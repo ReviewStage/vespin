@@ -59,6 +59,14 @@ export const PROVIDER_KEY_KIND = {
    * keeps it as the login connects, never as a pasted key.
    */
   CHATGPT_OAUTH: "chatgpt_oauth",
+  /**
+   * A Google AI plan's sign-in, as the files `agy`'s own login writes in a
+   * sandbox of the account's: its OAuth token file and its auth state,
+   * sealed whole; Google's alone. The service keeps them as the login
+   * connects and hands them back to `agy` alone, never calling Google with
+   * them and never refreshing them itself.
+   */
+  GEMINI_PLAN: "gemini_plan",
 } as const;
 
 export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_KEY_KIND];
@@ -67,6 +75,7 @@ export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_K
 export const SUBSCRIPTION_KIND_PROVIDER = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: PROVIDER_KEY_PROVIDER.ANTHROPIC,
   [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: PROVIDER_KEY_PROVIDER.OPENAI,
+  [PROVIDER_KEY_KIND.GEMINI_PLAN]: PROVIDER_KEY_PROVIDER.GOOGLE,
 } as const satisfies Record<
   Exclude<ProviderKeyKind, typeof PROVIDER_KEY_KIND.API_KEY>,
   ProviderKeyProvider
@@ -350,6 +359,17 @@ export function pastedKeyFits(pasted: string): boolean {
   return Option.isSome(readPastedKey(pasted));
 }
 
+/** The prefix a hint keeps: `sk-` and the one lowercase word after it that names the key's kind, as `sk-ant-` or `sk-proj-`, or Cursor's `crsr_`. */
+const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
+const HINT_TAIL_CHARS = 4;
+
+/** The hint an account is shown of a key: its prefix and its last four characters, as `sk-ant-…abcd`, never the key. */
+export function pastedKeyHint(revealed: string): string {
+  const prefix = HINT_PREFIX.exec(revealed)?.[0] ?? "";
+
+  return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
+}
+
 /**
  * Saving a key for a provider (PUT); a request naming no kind saves an API
  * key. A credential replaces the one of its kind its id names, keeping that
@@ -369,6 +389,7 @@ export const providerKeySaveRequestSchema = EffectSchema.Struct({
 const subscriptionKindSchema = EffectSchema.Literals([
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  PROVIDER_KEY_KIND.GEMINI_PLAN,
 ]);
 
 /** A subscription's name as the account gives it, or none to have it shown by its default name again. */
@@ -532,11 +553,143 @@ export const chatGptDevicePollAnswerSchema = EffectSchema.Struct({
 
 export type ChatGptDevicePollAnswer = typeof chatGptDevicePollAnswerSchema.Type;
 
+/**
+ * How a Google AI plan's login stands, as a wait, a code, and a cancel
+ * answer it. The service runs `agy`'s own login in a short-lived sandbox of
+ * the account's: it boots, prints the address the account signs in with
+ * Google at, takes the code Google shows back, and writes the sign-in `agy`
+ * keeps, which the service seals. A failure is answered as a fixed sentence
+ * of ours (`GEMINI_PLAN_LOGIN_FAILURE_MESSAGE`), never in `agy`'s words.
+ */
+export const GEMINI_PLAN_LOGIN = {
+  /** The login's sandbox is still starting `agy`; no address yet. */
+  STARTING: "starting",
+  /** `agy` printed the address to sign in at, and waits for the code Google shows. */
+  AWAITING_CODE: "awaiting_code",
+  /** The code went to `agy`, which is signing in with it. */
+  SIGNING_IN: "signing_in",
+  /** The plan is connected, replacing whichever Google AI plan the account held. */
+  CONNECTED: "connected",
+  /** The login was not finished before it lapsed. */
+  EXPIRED: "expired",
+  /** `agy` did not sign in, or its sandbox could not run the login. */
+  REFUSED: "refused",
+  /** The login was canceled, or is none of the account's. */
+  CANCELED: "canceled",
+} as const;
+
+export type GeminiPlanLoginOutcome = (typeof GEMINI_PLAN_LOGIN)[keyof typeof GEMINI_PLAN_LOGIN];
+
+/** How a login settled, which every wait after the one that settled it answers again. */
+export type GeminiPlanLoginSettled =
+  | typeof GEMINI_PLAN_LOGIN.CONNECTED
+  | typeof GEMINI_PLAN_LOGIN.EXPIRED
+  | typeof GEMINI_PLAN_LOGIN.REFUSED;
+
+/** Whether a login still stands: starting, waiting for its code, or signing in. */
+export function geminiPlanLoginPending(
+  outcome: GeminiPlanLoginOutcome,
+): outcome is
+  | typeof GEMINI_PLAN_LOGIN.STARTING
+  | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
+  | typeof GEMINI_PLAN_LOGIN.SIGNING_IN {
+  return (
+    outcome === GEMINI_PLAN_LOGIN.STARTING ||
+    outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE ||
+    outcome === GEMINI_PLAN_LOGIN.SIGNING_IN
+  );
+}
+
+/** The one sentence each failure is answered with. */
+export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
+  [GEMINI_PLAN_LOGIN.EXPIRED]: "The sign-in took too long and lapsed. Start again.",
+  [GEMINI_PLAN_LOGIN.REFUSED]:
+    "Gemini did not sign in with that code. Start again to try once more.",
+  [GEMINI_PLAN_LOGIN.CANCELED]: "This sign-in was canceled. Start again.",
+} as const satisfies Record<
+  Exclude<
+    GeminiPlanLoginOutcome,
+    | typeof GEMINI_PLAN_LOGIN.STARTING
+    | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
+    | typeof GEMINI_PLAN_LOGIN.SIGNING_IN
+    | typeof GEMINI_PLAN_LOGIN.CONNECTED
+  >,
+  string
+>;
+
+/** No login id we mint is longer; one past it is none of ours. */
+const GEMINI_PLAN_LOGIN_ID_MAX_CHARS = 64;
+
+/** No code Google shows, nor the address of the page it lands on, is longer; a paste past it is neither. */
+const GEMINI_PLAN_CODE_MAX_CHARS = 4096;
+
+/** A Google AI plan's login begun (POST): the login to wait on and send the code to, how often to ask after it, and when it lapses, in epoch milliseconds. */
+export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
+  loginId: EffectSchema.String,
+  intervalSeconds: countedNumber,
+  expiresAt: countedNumber,
+});
+
+export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
+
+/**
+ * A Google AI plan's login begun (POST): where the plan it connects lands,
+ * added at the bottom of the account's order (`add`), or in place of the
+ * plan of this id. A start that sends no body, as every client before the
+ * plans' shared list does, replaces the account's first.
+ */
+export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+  add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
+});
+
+export type GeminiPlanLoginStartRequest = typeof geminiPlanLoginStartRequestSchema.Type;
+
+/** A wait on or a cancel of a Google AI plan's login (POST), by the login its start answered. */
+export const geminiPlanLoginRequestSchema = EffectSchema.Struct({
+  loginId: EffectSchema.String.check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(GEMINI_PLAN_LOGIN_ID_MAX_CHARS),
+  ),
+});
+
+/**
+ * The code Google showed the account, or the whole address of the page it
+ * landed on, as `agy` takes either (POST), for the login its start
+ * answered. It goes to `agy` alone, which exchanges it; the service never
+ * keeps or reads it.
+ */
+export const geminiPlanLoginCodeRequestSchema = EffectSchema.Struct({
+  ...geminiPlanLoginRequestSchema.fields,
+  code: EffectSchema.String.check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(GEMINI_PLAN_CODE_MAX_CHARS),
+  ),
+});
+
+/**
+ * How a Google AI plan's login stands (a poll's, a code's, and a cancel's
+ * answer): its outcome, the address to sign in at while it waits for the
+ * code, the fixed sentence of a failure, and the account's keys as they
+ * then stand once it connected.
+ */
+export const geminiPlanLoginPollAnswerSchema = EffectSchema.Struct({
+  /** An outcome this build does not know reads as refused, which ends the wait. */
+  outcome: literalsReadingUnknown(Object.values(GEMINI_PLAN_LOGIN), GEMINI_PLAN_LOGIN.REFUSED),
+  /** Google's sign-in page for this login, as `agy` printed it; present while it waits for the code. */
+  loginUrl: EffectSchema.optionalKey(EffectSchema.String),
+  message: EffectSchema.optionalKey(EffectSchema.String),
+  keys: EffectSchema.optionalKey(providerKeysAnswerSchema),
+});
+
+export type GeminiPlanLoginPollAnswer = typeof geminiPlanLoginPollAnswerSchema.Type;
+
 /** What a plan of the provider's is called wherever a surface names it and the account gave it no name. */
 export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude plan",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "Codex plan",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "Cursor plan",
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: "Google AI plan",
 } as const satisfies Record<ProviderKeyProvider, string>;
 
 /** What a plan is named by: the name the account gave it, the ChatGPT account it signed in as, and when it was added. */

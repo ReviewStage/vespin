@@ -4,7 +4,7 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { IntegrationTriggerFilters } from "@repo/features/automation-wire";
 import type {
   IntegrationTriggerFilter,
-  SentryTriggerEvent,
+  TriggerEvent,
   TriggerProvider,
 } from "@repo/features/trigger-catalog";
 import type { UnparsedWireValue } from "@repo/wire";
@@ -62,7 +62,7 @@ export type TriggerAttributes = Readonly<
 
 /** One delivery read as one of the catalog's events. */
 export interface NormalizedEvent {
-  readonly event: SentryTriggerEvent;
+  readonly event: TriggerEvent;
   /** The key the run is recorded under, the same on the provider's redelivery. */
   readonly dedupeKey: string;
   readonly subject: TriggerSubject;
@@ -92,6 +92,12 @@ export interface TriggerSource<R> {
   /** The catalog's events the delivery is; none for a delivery the source does not read. */
   readonly normalize: (delivery: TriggerDelivery) => readonly NormalizedEvent[];
 }
+
+/** The most a summary spells, in UTF-8 bytes. */
+const SUMMARY_MAX_BYTES = 4096;
+
+/** What a summary cut to its bound ends with. */
+const SUMMARY_CUT = "\n…";
 
 /** How an HMAC signature header is spelled: its name, its encoding, and what it leads with before the digest. */
 export interface HmacSignature {
@@ -130,6 +136,26 @@ export function hmacVerifier(signature: HmacSignature) {
 
     return offered.length === wanted.length && timingSafeEqual(offered, wanted);
   };
+}
+
+/** The lines joined, cut on a character to fit the summary's bound in UTF-8 bytes. */
+export function boundedSummary(lines: readonly string[]): string {
+  const joined = lines.join("\n");
+  const encoder = new TextEncoder();
+
+  if (encoder.encode(joined).byteLength <= SUMMARY_MAX_BYTES) return joined;
+  const budget = SUMMARY_MAX_BYTES - encoder.encode(SUMMARY_CUT).byteLength;
+  let spent = 0;
+  let end = 0;
+
+  for (const character of joined) {
+    spent += encoder.encode(character).byteLength;
+
+    if (spent > budget) break;
+    end += character.length;
+  }
+
+  return `${joined.slice(0, end)}${SUMMARY_CUT}`;
 }
 
 /** One side of a filter, lower case. */

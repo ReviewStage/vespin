@@ -1,4 +1,10 @@
 import { CLOUD_SCRIPT_WORDS, scriptLastRunWords } from "@repo/features/cloud-environment-words";
+import {
+  CLOUD_SETUP_ASK,
+  CLOUD_SETUP_ASK_WORDS,
+  cloudSetupAskOf,
+} from "@repo/features/cloud-setup-brief";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -17,6 +23,8 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -80,7 +88,9 @@ import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
+import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
@@ -88,9 +98,11 @@ import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
+import { type SetupAgentStart, useSetupAgentStart } from "./setup-agent-start.js";
 
 /**
  * cloud-setup-sections.tsx -- Settings › Cloud environment's scripts: how the workspace's cloud agent sandboxes are set up, its install script and each repository's setup script, saved by its owners and admins.
@@ -408,6 +420,7 @@ function ScriptRow({
   pictures,
   added,
   saved,
+  agent,
 }: {
   workspaceId: string;
   name: string;
@@ -421,9 +434,14 @@ function ScriptRow({
   pictures: boolean;
   /** A setup script just added and not yet saved: what Cancel does to let it go. */
   added?: { readonly onCancel: () => void } | undefined;
+  /** A setup agent's start, which a saved setup script's ⋯ offers on its repository; none for the install script. */
+  agent?: SetupAgentStart | undefined;
 }): React.JSX.Element {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
+  // Note that under Instant surfaces the host draws a save the moment it is asked, so the row stands busy on none; a refusal takes it back, and the edit, kept until the save settles, stands again with why under the row.
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const busy = saving.isPending && !instant;
   const { repository } = target;
 
   // An edit the saved script now agrees with, its own save's or another's, is let go.
@@ -459,11 +477,34 @@ function ScriptRow({
   const editing = changed || added !== undefined;
   const leave = added === undefined ? discard : added.onCancel;
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved or deletes, with no save already out.
-  const saveKey = editing && (savable(shown) || emptied) && !saving.isPending ? save : undefined;
+  const saveKey = editing && (savable(shown) || emptied) && !busy ? save : undefined;
+
+  // Note that a run older than the save ran another script, so it asks for no fix.
+  const lastRun =
+    saved?.lastRun !== undefined && saved.lastRun.ranAt >= saved.updatedAt
+      ? saved.lastRun
+      : undefined;
+
+  const ask = cloudSetupAskOf(lastRun);
+
+  const agentAction =
+    agent === undefined || repository === undefined
+      ? []
+      : [
+          {
+            label: CLOUD_SETUP_ASK_WORDS[ask],
+            icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+            disabled: agent.starting,
+            onSelect: () => agent.start({ repository, ask, exitCode: lastRun?.exitCode }),
+          },
+        ];
 
   const actions =
     manages && script !== ""
-      ? [{ label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask }]
+      ? [
+          ...agentAction,
+          { label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask },
+        ]
       : [];
 
   return (
@@ -501,7 +542,7 @@ function ScriptRow({
           control: editing ? (
             <EditActions
               leave={added === undefined ? "Discard" : "Cancel"}
-              saving={saving.isPending}
+              saving={busy}
               canSave={savable(shown)}
               onLeave={leave}
               onSave={save}
@@ -524,11 +565,11 @@ function ScriptRow({
                     : PLACEHOLDER.SETUP
               }
               editable={manages}
-              busy={saving.isPending}
+              busy={busy}
               autoFocus={added !== undefined}
               changed={changed}
               onSave={saveKey}
-              onLeave={editing && !saving.isPending ? leave : undefined}
+              onLeave={editing && !busy ? leave : undefined}
             />
           ),
         }}
@@ -563,14 +604,20 @@ function ScriptRow({
 function AddRepositoryButton({
   workspaceId,
   label,
+  icon = <PlusIcon />,
   taken,
+  disabled = false,
   onPick,
 }: {
   workspaceId: string;
-  /** The press's words: Add script, Add repository. */
+  /** The press's words: Add script, Add repository, Set up with agent. */
   label: string;
+  /** The glyph the press leads with: Add's plus where none is given. */
+  icon?: React.JSX.Element;
   /** The repositories the menu leaves out: those already listed, saved or being added. */
   taken: readonly string[];
+  /** Whether the press stands disabled, as while what a pick starts is under way. */
+  disabled?: boolean;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -590,7 +637,8 @@ function AddRepositoryButton({
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
-        icon={<PlusIcon />}
+        icon={icon}
+        disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
         aria-controls={menu.open ? menu.menuId : undefined}
@@ -624,6 +672,7 @@ function RepositoryScriptsSection({
   pictures: boolean;
 }): React.JSX.Element {
   const [added, setAdded] = useState<readonly string[]>([]);
+  const agent = useSetupAgentStart(workspaceId);
 
   // A repository added and since saved is the saved list's now, so it is let go of here.
   const unsaved = added.filter(
@@ -654,12 +703,23 @@ function RepositoryScriptsSection({
       caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
       action={
         manages ? (
-          <AddRepositoryButton
-            workspaceId={workspaceId}
-            label="Add script"
-            taken={taken}
-            onPick={add}
-          />
+          <Inline gap={GAP.CONTROL} wrap={false}>
+            {/* Note that every repository is offered, a scripted one too, since the agent reads what is saved and asks before it replaces it. */}
+            <AddRepositoryButton
+              workspaceId={workspaceId}
+              label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
+              icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
+              taken={[]}
+              disabled={agent.starting}
+              onPick={(repository) => agent.start({ repository, ask: CLOUD_SETUP_ASK.SET_UP })}
+            />
+            <AddRepositoryButton
+              workspaceId={workspaceId}
+              label="Add script"
+              taken={taken}
+              onPick={add}
+            />
+          </Inline>
         ) : undefined
       }
     >
@@ -677,6 +737,7 @@ function RepositoryScriptsSection({
               pictures={pictures}
               added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
               saved={"added" in each ? undefined : each}
+              agent={agent}
             />
           ))}
         </>
@@ -1459,6 +1520,43 @@ function RunActionsOfRepository({
   );
 }
 
+/** The setup as the page draws it: its answer once read, whether its read failed with what it failed with, and its Try again. */
+interface SandboxSetupRead {
+  readonly answer: WorkspaceSandboxSetupAnswer | undefined;
+  readonly failed: boolean;
+  readonly error: unknown;
+  readonly retry: () => void;
+}
+
+/**
+ * The workspace's sandbox setup: under Instant surfaces the host's held
+ * read of it (`LIVE_READ.WORKSPACE_SANDBOX_SETUP`), drawn at once from what
+ * the device kept and asked again as a teammate saves it, every save drawn
+ * over it the moment it is asked; otherwise read as the page opens.
+ */
+function useSandboxSetup(workspaceId: string): SandboxSetupRead {
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const asked = useQuery({ ...setupQuery(workspaceId), enabled: !instant });
+  const held = useHeld(sandboxSetupHeldQuery(instant ? workspaceId : undefined));
+  const { mutate: retryHeld } = useMutation(sandboxSetupRetryMutation());
+
+  if (instant) {
+    return {
+      answer: heldValue(held),
+      failed: held.standing === HELD_STANDING.NEVER_FAILED,
+      error: held,
+      retry: () => retryHeld({ workspaceId }),
+    };
+  }
+
+  return {
+    answer: asked.data,
+    failed: asked.isError,
+    error: asked.error,
+    retry: () => void asked.refetch(),
+  };
+}
+
 /** The scripts over one workspace: its install script, then each repository's setup script, then each one's run actions where the workspace has Run actions on. */
 export function CloudSetupSections({
   workspace,
@@ -1474,14 +1572,15 @@ export function CloudSetupSections({
     view !== undefined && settingsSectionDrawn(SECTION.ENVIRONMENT_RUN_ACTIONS, view);
 
   const pictures = useRepositoryPictures();
-  const setup = useQuery(setupQuery(workspace.id));
-  const answer = setup.data;
+  const setup = useSandboxSetup(workspace.id);
+  const { answer } = setup;
 
-  const read = setup.isError ? (
+  const read = setup.failed ? (
     <ReadFailed
       line={CLOUD_SCRIPT_WORDS.READ_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ}
-      onRetry={() => void setup.refetch()}
+      error={setup.error}
+      onRetry={setup.retry}
     />
   ) : answer === undefined ? (
     <SettingsRowsSkeleton label={readingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />

@@ -26,29 +26,8 @@ import {
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 
-/**
- * integration-live.ts -- the account's integrations as the host follows them over the service's held poll: the read declared, and where every provider and account stands as its rows say.
- *
- * The service answers one statement, every integration row the account
- * holds, each where it stands as stored, with the providers the account is
- * offered and those that take several accounts beside it, which no
- * statement carries since they come from the deployment and the account's
- * email. GitHub's standing comes from the account's GitHub sign-in rather
- * than a row, so the host fetches it beside the read
- * (`ACCOUNT_INTEGRATIONS_GITHUB`). The rows, the providers, and GitHub's
- * standing are drawn into the same answer the statuses read gives
- * (`integrationStatusesAnswerSchema`), a row naming a provider or a status
- * this build does not know read as no row, as that read is read leniently.
- */
-
-/** Where every provider stands, each account, and where another may be added, as the statuses read answers it. */
 export type IntegrationStatusesAnswer = typeof integrationStatusesAnswerSchema.Type;
 
-/**
- * A row's standing as the statement words it, which a row of no other
- * standing says; one this build does not know reads as disconnected, which
- * stands for nothing, as no row does.
- */
 const rowStatusSchema = literalsReadingUnknown(
   [
     INTEGRATION_STATUS.CONNECTED,
@@ -59,16 +38,6 @@ const rowStatusSchema = literalsReadingUnknown(
   INTEGRATION_STATUS.DISCONNECTED,
 );
 
-/**
- * The account's integrations as the host follows them: one part, every
- * integration row the account holds, each where it stands as stored, and
- * the providers it is offered and those that take several accounts beside
- * it, each kept in words so one this build does not know hides none of the
- * others. The sign-in window a row's standing is read against is the
- * service's, from its clock (`issuedSince`). The rows are read each alone
- * (`integrationLiveRowsOf`), so one naming a provider or a status this
- * build does not know hides none of the others.
- */
 export const INTEGRATION_STATUSES_READ = liveRead({
   name: LIVE_READ.INTEGRATIONS,
   path: HOSTED_SERVICE_PATH.LIVE_INTEGRATION_STATUSES,
@@ -79,7 +48,6 @@ export const INTEGRATION_STATUSES_READ = liveRead({
       row: EffectSchema.Struct({
         id: EffectSchema.String,
         connection: integrationConnectionNameSchema,
-        /** A provider this build does not know is what the row is (`itemKind`), so the row is left out. */
         provider: itemKind(integrationProviderSchema),
         label: EffectSchema.NullOr(EffectSchema.String),
         status: rowStatusSchema,
@@ -96,50 +64,33 @@ export const INTEGRATION_STATUSES_READ = liveRead({
 
 export type IntegrationStatusesLiveAnswer = LiveReadAnswer<typeof INTEGRATION_STATUSES_READ>;
 
-/** One integration row as the statement delivers it, by its id. */
 export type IntegrationLiveRow = LiveRowOf<typeof INTEGRATION_STATUSES_READ.parts.connections>;
 
 const readRow = EffectSchema.decodeUnknownOption(INTEGRATION_STATUSES_READ.parts.connections.row);
 
-/** The rows this build reads, each alone, so one naming a provider or a status it does not know hides none of the others. */
 export function integrationLiveRowsOf(rows: readonly unknown[]): readonly IntegrationLiveRow[] {
   return rows.flatMap((row) => Option.toArray(readRow(row)));
 }
 
 const readProvider = EffectSchema.decodeUnknownOption(integrationProviderSchema);
 
-/** The providers this build knows among `words`. */
 function providersOf(words: readonly string[]): ReadonlySet<IntegrationProvider> {
   return new Set(words.flatMap((word) => Option.toArray(readProvider(word))));
 }
 
-/** A row's place among its provider's accounts, the first's being its provider's own; last where its name says none. */
 function placeOf(row: IntegrationLiveRow): number {
   return integrationConnectionOf(row.connection)?.place ?? Number.POSITIVE_INFINITY;
 }
 
-/** One row as an account, its label kept where the grant or the developer gave it a name. */
 function accountOf(row: IntegrationLiveRow): IntegrationAccount {
   return {
     provider: row.provider,
     connection: row.connection,
-    // An empty label marks an account whose grant named nothing, which is called by its place.
     ...(row.label !== null && row.label !== "" ? { label: row.label } : undefined),
     status: row.status,
   };
 }
 
-/**
- * Where every provider and account stands as the rows say, as the statuses
- * read that settles nothing answers it (`integrations-procedures.ts`): a
- * provider the account's GitHub sign-in grants stands as `github` does; one
- * not offered stands unavailable, its rows read as none; any other stands
- * as its first account does, disconnected with none. Every account of an
- * offered provider is listed in its place's order, but one disconnected,
- * as a first sign-in that lapsed is, which stands for nothing; and another
- * may be added where the provider takes several and holds fewer than the
- * most.
- */
 export function integrationStatusesOfLive(
   rows: readonly IntegrationLiveRow[],
   offered: readonly string[],

@@ -4,6 +4,8 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
+export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
+
 export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
@@ -11,11 +13,13 @@ export {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ASK_GLYPH,
   type AskAct,
   AskActs,
   AskNote,
   type AskResolve,
   type AskStep,
+  OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
@@ -36,14 +40,16 @@ export { StackSubtitle } from "./bar-title.js";
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
+  BAR_PRESS_LOOK,
+  type BarPress,
+  type BarPressLook,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
   type ButtonLook,
   type ButtonSize,
-  CHIP_LOOK,
+  barPress,
   Chip,
-  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -97,6 +103,8 @@ export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 
+export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
+
 export {
   COMPOSER_LOOK,
   Composer,
@@ -134,9 +142,14 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
+export { type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
+
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
@@ -156,6 +169,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -169,7 +183,9 @@ export {
   type FeedCardThread,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -256,6 +272,8 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
+export { KeyHeardContext } from "./key-heard.js";
+
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
 export {
@@ -267,6 +285,8 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
+
+export { changesSubtitle } from "./line-counts.js";
 
 export {
   ListRow,
@@ -300,7 +320,12 @@ export {
   Picture,
 } from "./markdown.js";
 
-export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
+export {
+  type MarkedWords,
+  markdownGithubPages,
+  markdownReplyButtons,
+  markdownShows,
+} from "./markdown-model.js";
 
 export { MarkdownPage } from "./markdown-page.js";
 
@@ -348,6 +373,14 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
+
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
@@ -456,6 +489,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,
@@ -513,6 +547,7 @@ export {
   MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
+  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
   NoteRow,
@@ -547,9 +582,11 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
+  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  ShowSidebarContext,
   SidebarColumn,
   SplitView,
   StackBarMenu,
@@ -560,6 +597,7 @@ export {
   type ChipMenuGroup,
   MENU_CHIP_LOOK,
   MenuChip,
+  START_LAYOUT,
   StartPage,
   ToolChip,
 } from "./start-page.js";
@@ -607,6 +645,7 @@ export {
   WORDS_EDGE,
   type WordsEdge,
   WordsRow,
+  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {
@@ -693,6 +732,8 @@ export {
   rejectionWords,
   useAsyncAction,
 } from "./use-async-action.js";
+
+export { useSideRail } from "./use-side-rail.js";
 
 export { useWindowSizeClass } from "./use-window-size-class.js";
 

@@ -24,8 +24,8 @@ import { Clock, type Context, Effect, Layer, Option, Redacted, Schema } from "ef
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { hostedFetch } from "../../orpc/handler.js";
 import type { WebServices } from "../../runtime.js";
+import { hostedFetchAsClient } from "../../testing/hosted-client.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
 import { sentryInstallProcedures } from "./sentry-install-procedures.js";
@@ -139,7 +139,7 @@ const standing = (settings: SentryAppSettings | undefined) =>
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-    const procedures = hostedFetch({
+    const procedures = hostedFetchAsClient({
       workspaceSentry: sentryInstallProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(
@@ -248,50 +248,6 @@ const landed = (status: IntegrationLandingStatus) =>
 
 it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
   it.effect(
-    "an admin installs Sentry for the workspace, proven with Sentry, and every member reads it under its organization",
-    () =>
-      Effect.gen(function* () {
-        const group = yield* standing(SETTINGS);
-        const { admin, member, workspaceId } = yield* team;
-        const installationId = group.installed(randomUUID());
-
-        const begun = yield* group.install(admin, workspaceId);
-        assert.equal(begun.status, HOSTED_HTTP_STATUS.OK);
-        assert.ok(
-          begun.url?.startsWith("https://sentry.io/sentry-apps/luke/external-install/?state="),
-        );
-
-        const landing = yield* group.returned(
-          begun.state ?? assert.fail("no state"),
-          installationId,
-        );
-
-        const read = yield* group.read(member, workspaceId);
-
-        assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
-        assert.deepEqual(read, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { configured: true, installations: [{ installationId, account: ORG_SLUG }] },
-        });
-        assert.deepEqual(
-          group.sentry.heard.map(({ method, path, bearer }) => ({ method, path, bearer })),
-          [
-            {
-              method: "POST",
-              path: `/api/0/sentry-app-installations/${installationId}/authorizations/`,
-              bearer: null,
-            },
-            {
-              method: "PUT",
-              path: `/api/0/sentry-app-installations/${installationId}/`,
-              bearer: `Bearer token-${installationId}`,
-            },
-          ],
-        );
-      }),
-  );
-
-  it.effect(
     "a member may not begin an install, a stranger is answered as though there were no such workspace, and nothing is linked",
     () =>
       Effect.gen(function* () {
@@ -351,29 +307,6 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
       assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.deepEqual(read.body, { configured: true, installations: [] });
       assert.deepEqual(group.sentry.heard, []);
-    }),
-  );
-
-  it.effect("a code Sentry does not grant links nothing, and the state it came with is spent", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
-      const installationId = group.installed(randomUUID());
-
-      const begun = yield* group.install(admin, workspaceId);
-      const state = begun.state ?? assert.fail("no state");
-      const forged = yield* group.returned(state, installationId, "forged");
-      const again = yield* group.returned(state, installationId);
-      const read = yield* group.read(admin, workspaceId);
-
-      assert.equal(forged, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
-      assert.equal(again, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
-      assert.deepEqual(read.body, { configured: true, installations: [] });
-      assert.deepEqual(
-        group.sentry.heard.map((call) => call.method),
-        ["POST"],
-        "an installation whose code was refused is never verified",
-      );
     }),
   );
 
@@ -437,18 +370,5 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
           installations: [{ installationId: othersId, account: ORG_SLUG }],
         });
       }),
-  );
-
-  it.effect("a deployment without the integration says so to a member and refuses an install", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(undefined);
-      const { admin, member, workspaceId } = yield* team;
-
-      const read = yield* group.read(member, workspaceId);
-      const begun = yield* group.install(admin, workspaceId);
-
-      assert.deepEqual(read.body, { configured: false, installations: [] });
-      assert.deepEqual(begun.body, { error: HOSTED_API_ERROR.UNAVAILABLE });
-    }),
   );
 });

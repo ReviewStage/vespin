@@ -37,6 +37,7 @@ import {
   selectWorkspaceAutomations,
   selectWorkspaceRuns,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ, buzz, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -45,9 +46,10 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-/** A held read as a page draws it: its rows once read, whether it failed before it ever answered, and its Try again. */
+/** A held read as a page draws it (`useHeld`): its rows, kept from an earlier launch or live, whether it failed before it ever answered, and its Try again. */
 export interface AutomationsRead<Rows> {
   readonly rows: Rows | undefined;
   readonly failed: boolean;
@@ -68,10 +70,7 @@ export function useWorkspaceAutomations(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceAutomations(workspaceId ?? ""), [workspaceId]),
-  });
+  const held = useHeld(useMemo(() => selectWorkspaceAutomations(workspaceId ?? ""), [workspaceId]));
 
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
@@ -80,7 +79,7 @@ export function useWorkspaceAutomations(
     );
   }, [acts, workspaceId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** One automation's runs, newest fired first, followed while the caller is drawn; none while no automation is named. */
@@ -92,10 +91,7 @@ export function useAutomationRuns(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.RUNS, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectAutomationRuns(automationId ?? ""), [automationId]),
-  });
+  const held = useHeld(useMemo(() => selectAutomationRuns(automationId ?? ""), [automationId]));
 
   const retry = useCallback(() => {
     if (automationId === undefined) return;
@@ -104,7 +100,7 @@ export function useAutomationRuns(
     );
   }, [acts, automationId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** Every run of one workspace's automations, newest fired first, followed while the caller is drawn; none while no workspace is named. */
@@ -116,10 +112,7 @@ export function useWorkspaceRuns(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]),
-  });
+  const held = useHeld(useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]));
 
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
@@ -129,12 +122,12 @@ export function useWorkspaceRuns(
     }).catch(retryLost);
   }, [acts, workspaceId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** What the workspace's integrations say to the Automations pages: whether its Slack bot is connected, so a run's result may be sent on Slack, and its Sentry, through whose installation a Sentry trigger's events arrive; neither while the read is out or failed. */
 export interface WorkspaceIntegrations {
-  readonly slackBot: boolean;
+  readonly slackBot: boolean | undefined;
   readonly sentry: WorkspaceSentry | undefined;
 }
 
@@ -152,7 +145,11 @@ export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrat
 
   const rows = useQuery({ ...appStateQuery, select }).data;
 
-  return { slackBot: rows?.slack.team !== undefined, sentry: rows?.sentry };
+  // Note that the bot is unknown while the read is out, so nothing offers to connect a workspace that may hold one.
+  return {
+    slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
+    sentry: rows?.sentry,
+  };
 }
 
 /** An automation's writes on the phone: Run now, its switch, Take over, and Delete. */

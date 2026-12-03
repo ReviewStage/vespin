@@ -102,6 +102,16 @@ Apart from them, we generally do not keep copies of repository content beyond
 what lands in an agent's transcript, except a pull request's number, title,
 state, and checks, and any chapters you generate for it.
 
+When an agent writes how it checked its pull request, the pictures and
+recordings it showed in its own transcript may be committed to the
+repository's `pr-assets` branch, where one already exists, and drawn in the
+pull request's description. They are then repository content on GitHub:
+anyone who can read the repository can see them, everyone on a public one,
+and they stay in the repository's history after the conversation is deleted
+in Vespin. Agents are told to post only pictures of the change itself on
+test data, never a conversation, a message, customer or production data, a
+credential, or a window of your Mac.
+
 ### Credentials you save
 
 If you save an Anthropic, OpenAI, or Cursor API key, a GitHub personal access
@@ -113,6 +123,17 @@ as, the name you give a plan, and whether the provider accepts it. We never
 log a saved credential or include it in analytics, error reports, or screen
 recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
+
+If you connect your Google AI plan for Gemini agents, we keep the sign-in
+Google's Antigravity CLI wrote as you signed in, sealed the same way, until
+you disconnect the plan or delete your account. When your plan pays for one
+of your agent's turns, we write it into that agent's own sandbox, readable
+only by the sandbox's agent user, for the Antigravity CLI to use and renew
+there. We never use it ourselves. That copy is kept outside the agent's
+checkout and drive, so it goes when the sandbox stops (Section 7 says when).
+The agent's commands run as that user, so they can read it, and what they
+print reaches the agent's model and its transcript. A member of your
+workspace who can open that agent's Terminal can read it there too.
 
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud
@@ -157,7 +178,11 @@ never the Manager, you, or your workspace, and an emoji face is drawn from
 Twemoji's art, which we fetch from jsDelivr by that emoji alone. So messages in those channels may reach the agent that reads them, its
 transcript, and its traces. A private channel's messages an agent reads land
 in its transcript, which anyone who can open the task can read, whether or
-not they are in that channel. If you allow an app such as Claude Code or Cursor to connect to our MCP
+not they are in that channel. An automation your workspace sets to fire on a
+new Slack message is handed each new message in a channel the bot is in that
+it watches, with its writer's name and its link: its run's agent reads it, it
+lands in that agent's transcript and traces, and it is kept as the run's
+summary in the automation's history. If you allow an app such as Claude Code or Cursor to connect to our MCP
 server, we store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac
@@ -306,7 +331,14 @@ on those same steps, whether it came from the copy the app kept on the phone
 or was read from the Service, and how, whose picture it was (an agent's, a thread's,
 a description's, or a comment's), its size rounded to a step (under 100 KB,
 500 KB, 1 MB, 3 MB, or larger), and the app's build number, never which
-picture it was or what it showed. They go through the Service, as the Mac
+picture it was or what it showed, and, each time you tap, how long the app
+took to hear the tap after your finger lifted, each time you stop typing in
+a message box, how many keys you typed and how long the app took to hear
+them (nearly the slowest, and the slowest), and each time a row's menu
+opens, how long it took from your finger landing, each rounded down to a
+step (under 4 thousandths of a second, then steps from 4 thousandths up to
+10 seconds or more), and the app's build number, never what you tapped,
+what you typed, or which row it was. They go through the Service, as the Mac
 app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach
@@ -542,14 +574,64 @@ changes you made offline, the words of messages to agents that were not
 delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
-Inbox last showed them, so it can draw your Inbox at once when it opens. All
+Inbox last showed them, so it can draw your Inbox at once when it opens.
+For the workspaces that turned on Instant surfaces, it also keeps their older
+threads your Inbox's All showed past those, as far as about 192 KB allows in
+all, and their Done and Canceled tasks Tasks showed past what its list holds, as
+far as about 192 KB allows for each of up to 8 workspaces, with the tasks and
+agents they stand on, so they draw at once too; it lets go of one Vespin no
+longer answers when it reads them again. It
+also keeps the newest messages of the Manager chats and agent transcripts you
+opened most recently, up to 40 of each, as they last showed them, the commands
+and tools an agent ran and what they answered among them, and the Inbox threads
+a Manager asked on those messages, with their messages' words and the names of
+their files; for the agents of a workspace that turned on Instant surfaces,
+also each of those transcripts' older messages you scrolled back to, as far as
+about 256 KB allows, the agent's status, queue, usage, and cost as it last
+showed them, and the transcripts of the workers you opened most recently, up
+to 20, the same way; up to 40 agents you
+opened that are not in your task list, such as a teammate's or an archived one,
+with each agent's name, task, status, model, and repositories, never the
+automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
+comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
+versions of its description and when, up to 20, and the comment threads of the pages
+you opened most recently, up to 20; and the newest page of the
+Manager chat threads you are in, each thread's Manager, its first message and
+latest replies, and your read marks and reminders on it; all as they last showed
+them, so one opens at once while the app asks for what changed, and the view choices
+you last made on any device (how Tasks are grouped and filtered, and how
+Managers and DMs are sorted), so those lists stand as you left them from the
+first moment. It also
+keeps your account's settings as last read (your default model, where your
+agents run, your chapters model, your Slack notifications switch, and your
+sounds' names), so New task and New Manager start on your own default at once.
+It keeps, the same way, the runs of the automations and workspaces whose runs
+you opened most recently, up to 20 of each: what fired each run, with the title,
+branch and link of the GitHub event, the first line and link of the Slack
+message, or the title and link of the Sentry issue that fired it, when it fired
+and settled, how it stands, and its agent's title, whether or not it started an
+agent.
+It keeps, the same way, what Settings last showed of your workspaces' memories
+and skills, your machines, and the apps you let in over MCP, so those pages open
+at once too. It also
+keeps the GitHub repositories and App installations each workspace reaches, as
+last read, up to 20 workspaces, so New task and New Manager offer them at once. It also
+keeps the suggestions in agents' replies you saw most recently, up to 200, each
+its label and what it would start or send, so a reply draws them at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. On the Mac your sign-in tokens
+Protection, and deletes it when you sign out. In it the app also keeps, on the
+Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
+description, state, checks, chapters, and conversation (its newest comments,
+reviews, and review threads, with who wrote them) as GitHub last answered
+them, and, where its workspace turned on Instant surfaces, its changed files
+and their diffs, unless together they come to more than about 256 KB, so one
+opens at once; it lets go of a pull request's copy as soon as
+GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
 are kept encrypted under a key in the macOS Keychain. That key stays in the
 Keychain, and a build of Vespin signed by another Apple developer team than
 the one that made it can read it only when you allow it, which macOS asks
@@ -565,12 +647,22 @@ your workspaces' lists and **your Inbox's open threads and those settled in
 the last 30 days**: each thread's title, who it waits on, and its messages'
 words and the names of their files (never a file itself), as the Inbox last
 showed them, so a page load can draw them at once and ask us only for what
-changed. It is in your browser's storage for vespin.dev (IndexedDB), for the
-account signed in. Your browser keeps it as it keeps any site's data, and it
+changed. It keeps there too what the Mac app keeps of the pages you opened
+most recently (the Manager chats and agent transcripts, tasks' descriptions
+and comments, automation runs, your settings, what Settings last showed, and
+the older Inbox threads and settled tasks you scrolled to, up to the same
+counts), and draws them when a page loads only while the
+Instant surfaces experiment is on in one of your workspaces. It is in your browser's
+storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
-Changes you made offline and messages to agents that were not delivered are
-held only in the open tab, and are lost when it closes.
+While the Instant surfaces experiment is on in one of your workspaces, the
+changes you make offline and your messages to agents that were not delivered
+are kept there too, by the one tab of the account that writes that copy, so
+they outlast a reload of that tab: a change is sent once we answer, and a
+message shows as not sent again. Each is deleted once it is sent or you let
+it go. Otherwise, and in every other tab, they are held only in the open
+tab, and are lost when it closes.
 
 While you write a New task in the Vespin iOS app, the app keeps its words
 on your iPhone or iPad, one draft for each workspace, in the app's own
@@ -580,7 +672,7 @@ them when you sign out. The draft's pictures are held only in the app's
 memory, so they're gone once the app quits. It sends none of it to us
 until you start the task.
 
-Transcripts and pictures you open are held in memory only.
+Pictures you open are held in memory only.
 
 ### Spotlight and Handoff on your iPhone
 

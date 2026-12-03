@@ -219,8 +219,11 @@ const WORKSPACE_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-/** A list as the page reads it: still reading, read, or refused with a line. */
-type ListRead<Item> = { readonly items: readonly Item[] } | { readonly failed: string } | undefined;
+/** A list as the page reads it: still reading, read, or refused with a line and the error it failed with. */
+type ListRead<Item> =
+  | { readonly items: readonly Item[] }
+  | { readonly failed: string; readonly error: unknown }
+  | undefined;
 
 /**
  * The workspace's members as the host holds them while the page stands
@@ -236,7 +239,7 @@ function useMembersRead(workspace: Workspace) {
     members.data !== undefined
       ? { items: members.data.members }
       : members.isError
-        ? { failed: WORKSPACE_READ_FAILED.MEMBERS }
+        ? { failed: WORKSPACE_READ_FAILED.MEMBERS, error: members.error }
         : undefined;
 
   return { read, retry: () => mutate({ workspaceId: workspace.id }) };
@@ -809,6 +812,7 @@ function TeamMembers({
       <ReadFailed
         line={members.failed}
         surface={FAILURE_SURFACE.WORKSPACE_MEMBERS_READ}
+        error={members.error}
         onRetry={onRetry}
       />
     );
@@ -922,6 +926,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
         <ReadFailed
           line={WORKSPACE_READ_FAILED.INVITATIONS}
           surface={FAILURE_SURFACE.WORKSPACE_INVITATIONS_READ}
+          error={invitations.error}
           onRetry={() => retry.mutate({ workspaceId })}
         />
       ) : pending === undefined ? (
@@ -935,16 +940,21 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
           key={one.id}
           thing={one.email}
           alone
-          actions={[
-            {
-              label: INVITATION_WORDS.CANCEL,
-              danger: true,
-              onSelect: () => {
-                setCanceling(one);
-                cancellation.ask();
-              },
-            },
-          ]}
+          // Note that an invitation still sending has no link or id of the service's yet, so it offers neither Cancel nor Copy link until it is made.
+          actions={
+            one.sending === true
+              ? []
+              : [
+                  {
+                    label: INVITATION_WORDS.CANCEL,
+                    danger: true,
+                    onSelect: () => {
+                      setCanceling(one);
+                      cancellation.ask();
+                    },
+                  },
+                ]
+          }
           row={{
             leading: <ActorMark actor={INVITED_ACTOR} size={ACTOR_SIZE.CARD} />,
             label: (
@@ -962,6 +972,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
             control: (
               <Button
                 variant={BUTTON_VARIANT.OUTLINE}
+                disabled={one.sending === true}
                 onClick={() => copy(one.acceptUrl, INVITE_LINK_COPIED)}
               >
                 Copy link
@@ -995,7 +1006,11 @@ export interface WorkspaceSettingsControl {
   workspaceId: string | undefined;
   /** Lands the window on the account's own workspace, at rest with no task open, once a workspace is left or deleted. */
   onLeft: (workspaceId: string) => void;
-  /** Whether the read the workspaces arrive with failed, so none will arrive until it is asked again. */
+  /**
+   * Whether the read the workspaces arrive with failed, so none will arrive
+   * until it is asked again. It fails only on a list of none, the app's own
+   * failure with nothing beneath it, so its `ReadFailed` names no error.
+   */
   listFailed: boolean;
   onRetryList: () => void;
 }
@@ -1277,6 +1292,7 @@ export function WorkspacePage({
         <ReadFailed
           line="Your workspaces could not be read."
           surface={FAILURE_SURFACE.WORKSPACES_READ}
+          error={undefined}
           onRetry={control.onRetryList}
         />
       </SettingsSection>

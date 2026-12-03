@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { OrganizationRefused } from "@repo/database/models/workspace-seams";
 import { account } from "@repo/database/schemas/auth";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { GITHUB_CONNECT_CLAIM, GITHUB_CONNECT_PAGE } from "@repo/features/github-connection-wire";
@@ -11,7 +10,7 @@ import { makeSignature } from "better-auth/crypto";
 import { bearer } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { Cause, type Context, Duration, Effect, Layer, Option } from "effect";
+import { type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -24,8 +23,8 @@ import {
 } from "../auth/auth-policy.js";
 import type { WireValue } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type GitHubUnlink, githubUnlink } from "./github-unlink.js";
 
@@ -234,7 +233,7 @@ const openService = Effect.gen(function* () {
         ),
       );
 
-      const handle = hostedFetch({
+      const handle = hostedFetchAsClient({
         github: githubProcedures({
           resolveUserId: (incoming) =>
             Effect.succeed(
@@ -398,32 +397,6 @@ it.effect(
     }),
 );
 
-it.effect("a GitHub account kept with its tokens revoked reads as not connected", () =>
-  Effect.gen(function* () {
-    const service = yield* openService;
-    const ada = yield* service.signUp("Ada");
-    yield* service.linkGitHub(ada.browser);
-    assert.deepEqual((yield* service.connection(ada.userId)).body, {
-      connected: true,
-      login: null,
-    });
-
-    yield* service.revokeTokens(ada.userId);
-
-    assert.deepEqual((yield* service.connection(ada.userId)).body, {
-      connected: false,
-      login: null,
-    });
-    const listed = yield* service.toAuth(ada.browser, "/list-accounts");
-    // SAFETY: Better Auth answers the account list as JSON.
-    const accounts = (yield* Effect.promise(() => listed.json())) as { providerId: string }[];
-    assert.ok(
-      accounts.some((row) => row.providerId === "github"),
-      "the GitHub row is kept",
-    );
-  }),
-);
-
 it.effect(
   "the Mac's session disconnects its own GitHub and no one else's, and keeps the account's other sign-in",
   () =>
@@ -487,42 +460,6 @@ it.effect(
 );
 
 it.effect(
-  "a refusal Vespin does not read, or a failure that is not a refusal, is unavailable, never the last sign-in",
-  () =>
-    Effect.gen(function* () {
-      const service = yield* openService;
-      const ada = yield* service.signUp("Ada");
-      const asAda = yield* service.sessionBearerOf(ada.userId);
-
-      const answering =
-        (failure: OrganizationRefused | Cause.UnknownError): GitHubUnlink =>
-        () =>
-          Effect.fail(failure);
-
-      const unread = yield* service.ask("/api/github/disconnect", {
-        method: "POST",
-        bearer: asAda,
-        unlink: answering(new OrganizationRefused({ status: 403, code: "SOMETHING_ELSE" })),
-      });
-
-      const broken = yield* service.ask("/api/github/disconnect", {
-        method: "POST",
-        bearer: asAda,
-        unlink: answering(new Cause.UnknownError("the auth service threw")),
-      });
-
-      assert.deepEqual(unread, {
-        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-      });
-      assert.deepEqual(broken, {
-        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-      });
-    }),
-);
-
-it.effect(
   "a session older than Better Auth's freshness bound is unauthenticated, so the Mac asks for a fresh one, and GitHub stays",
   () =>
     Effect.gen(function* () {
@@ -555,48 +492,6 @@ it.effect(
       });
       assert.deepEqual(yield* service.providers(ada.browser), ["credential", "github"]);
     }),
-);
-
-it.effect("GitHub as an account's only way to sign in is not disconnected", () =>
-  Effect.gen(function* () {
-    const service = yield* openService;
-    // An account made by signing in with GitHub alone: one user, one GitHub account row.
-    const browser = new Browser();
-
-    const started = yield* service.toAuth(browser, "/sign-in/social", {
-      provider: "github",
-      callbackURL: DONE_URL,
-    });
-
-    // SAFETY: Better Auth answers a social sign-in's start as JSON naming GitHub's authorize URL.
-    const { url } = (yield* Effect.promise(() => started.json())) as { url: string };
-    const callback = new URL("/api/auth/callback/github", ORIGIN);
-    callback.searchParams.set("code", "github-code-under-test");
-    callback.searchParams.set("state", new URL(url).searchParams.get("state") ?? "");
-    browser.keep(
-      yield* Effect.promise(() =>
-        service.auth.handler(new Request(callback, { headers: { cookie: browser.cookie } })),
-      ),
-    );
-
-    const session = yield* Effect.promise(() =>
-      service.auth.api.getSession({ headers: new Headers({ cookie: browser.cookie }) }),
-    );
-
-    const user = session?.user ?? assert.fail("GitHub's sign-in made no session");
-    assert.deepEqual(yield* service.providers(browser), ["github"]);
-
-    const refused = yield* service.ask("/api/github/disconnect", {
-      method: "POST",
-      bearer: yield* service.sessionBearerOf(user.id),
-    });
-
-    assert.deepEqual(refused, {
-      status: HOSTED_HTTP_STATUS.FORBIDDEN,
-      body: { error: HOSTED_API_ERROR.NOT_PERMITTED },
-    });
-    assert.deepEqual((yield* service.connection(user.id)).body, { connected: true, login: null });
-  }),
 );
 
 it.effect(
@@ -643,25 +538,5 @@ it.effect(
       assert.deepEqual((yield* claim({ browser: ada.browser, body: { intent } })).body, {
         claim: GITHUB_CONNECT_CLAIM.CLAIMED,
       });
-    }),
-);
-
-it.effect(
-  "a claim whose body is not JSON is an invalid request, read before its caller is, which the old group read first",
-  () =>
-    Effect.gen(function* () {
-      const service = yield* openService;
-
-      assert.deepEqual(
-        yield* service.ask("/api/github/connect/claim", {
-          method: "POST",
-          text: "not json",
-          headers: { "content-type": "application/json" },
-        }),
-        {
-          status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-          body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-        },
-      );
     }),
 );

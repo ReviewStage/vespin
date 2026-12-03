@@ -15,6 +15,7 @@ import {
   CHAT_EDIT_WORDS,
   CHAT_REACTION_PICKER_WORDS,
   CHAT_THREAD_WORDS,
+  chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
   chatWorkWords,
@@ -53,10 +54,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
 import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
@@ -80,6 +82,7 @@ import {
   PictureSetProvider,
   TurnActs,
   useCopyWords,
+  useMessageGround,
 } from "./held-menu.js";
 import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { InlineHost } from "./inline-host.js";
@@ -110,18 +113,23 @@ import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./pict
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
+import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
+import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
-import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
+import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
+  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
+  type CallGroupPlace,
   type CallStanding,
   type CardLead,
   type ChatInboxReply,
@@ -168,6 +176,9 @@ const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
+/** The safe area's edges the list stands inside: its sides, since the bar over it and the dock under it hold its top and its foot. */
+const SIDE_EDGES = ["left", "right"] as const;
+
 /** Which list stands: the one of rows, or the one holding the empty state alone, each mounted afresh, so a list whose rows land after it first stood, as a transcript's do once read, mounts with them and opens at its newest from its first frame (`initialScrollIndex`, which FlashList reads only as it mounts). */
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
 
@@ -180,6 +191,9 @@ const CALL_STANDING_HEARD = {
   [CALL_STANDING.FAILED]: "Failed",
   [CALL_STANDING.DONE]: "Done",
 } as const satisfies Record<CallStanding, string>;
+
+/** What a call that ended with no outcome known is heard as, in Done's place, as its line wears no check (`endStanding`). */
+const ENDED_HEARD = "Ended";
 
 /** What a call held for the reader's answer is heard as, in its standing's place. */
 const HELD_HEARD = "Waiting for your answer";
@@ -321,6 +335,8 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
+  // Note that the approval card's presses stand `SPACE.CARD` in from its sides and, with this, from its top and bottom, as its calls' card stands its lines.
+  heldCard: { paddingHorizontal: SPACE.CARD, paddingVertical: SPACE.TIGHT },
 });
 
 /** How far the list stands from its newest row's end, in points. */
@@ -331,6 +347,11 @@ function fromEnd({
   contentInset,
 }: NativeScrollEvent): number {
   return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
+}
+
+/** What kind of row an item stands as, which a cell is reused within. */
+function itemType(item: TranscriptItem): TranscriptItem["kind"] {
+  return item.kind;
 }
 
 /** An item's key in the list: its place, written out whole, since the list keys each row by a string. */
@@ -371,7 +392,7 @@ function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void 
   }, [newest, hasRows]);
 }
 
-type InsetResult = { readonly paddingLeft: number };
+type InsetResult = { readonly paddingLeft: number; readonly paddingRight?: number };
 
 /** The step a row stands in by, for the folds that hold it. */
 function inset(depth: number): InsetResult {
@@ -390,20 +411,49 @@ function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
     : 0;
 }
 
-/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column. */
+/** How many steps further in than its card a row stands, for the folds inside the card that hold it; none outside a card. */
+function stepsInCard(item: TranscriptItem): number {
+  return item.group === undefined ? 0 : item.depth - item.group.depth;
+}
+
+/** How far a step's card stands in from the column's edge, where a row at the card's own depth would stand: by the steps the card is held in, a Manager's chat's work from its messages' words column, as a fold of its stands. */
+function cardInset(item: TranscriptItem, drawing: RowDrawing): number {
+  const depth = item.group?.depth ?? item.depth;
+
+  // Note that a Manager's chat's own rows stand past the seat, in line with its words, as its folds and pictures stand.
+  if (drawing.channel !== undefined && depth === 0) return SPACE.EDGE + MESSAGE_SEAT;
+
+  return inset(depth).paddingLeft + chatWorkShift(item, drawing);
+}
+
+/** How wide a step's card stands, inside its hairlines (`cardInset`). */
+function cardWidth(item: TranscriptItem, drawing: RowDrawing): number {
+  return drawing.column - cardInset(item, drawing) - SPACE.EDGE - CALL_GROUP_EDGE * 2;
+}
+
+/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column; or, in a step's card, from the card's hairline by the card's inside and the steps it is held in past the card's own. */
 function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
+  if (item.group !== undefined)
+    return {
+      paddingLeft: SPACE.CARD + stepsInCard(item) * DEPTH_INSET,
+      paddingRight: SPACE.CARD,
+    };
+
   return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
 }
 
 /** How wide a row's own content stands, inside its sides and wherever it stands in (`rowInset`). */
 function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
+  if (item.group !== undefined)
+    return cardWidth(item, drawing) - SPACE.CARD * 2 - stepsInCard(item) * DEPTH_INSET;
+
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
-/** What the press in a message's Add reaction that opens the picker over every emoji is called. */
+/** What the press in a message's row of reactions that opens the picker over every emoji is called. */
 const MORE_EMOJI = "More emoji…";
 
-/** The reactions a message's Add reaction offers first, in the order they stand: 👍, then 👎. */
+/** The reactions a message's row of reactions offers first, in the order they stand: 👍, then 👎. */
 const OFFERED_REACTIONS = Object.values(MANAGER_CHAT_REACTION);
 
 /** The group 👍 and 👎 lead the picker over every emoji in, as they lead the panel's. */
@@ -424,11 +474,12 @@ function reactedWith(reactions: readonly ManagerChatReactionCount[], kind: strin
 }
 
 /**
- * A chat message's Add reaction, as its long press menu offers it, after
- * its own acts as a comment's stands: 👍 and 👎 as the panel's actions offer
- * them, each ticked where the reader gave it, a press giving it or taking it
- * back, then More emoji…, which opens the picker over every emoji; none
- * where the message takes no reaction, such as a line on its way.
+ * A chat message's reactions, as its long press menu leads with them: one
+ * row of the system's palette (`SUBMENU_LOOK.QUICK_ROW`), 👍 and 👎 as
+ * the panel's actions offer them, each standing chosen where the reader gave
+ * it, a press giving it or taking it back, then More emoji…, which opens the
+ * picker over every emoji; none where the message takes no reaction, such
+ * as a line on its way.
  */
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
@@ -446,6 +497,7 @@ function reactionGroups(
       {
         label: CHAT_ADD_REACTION_WORDS,
         symbol: GLYPH.REACT,
+        look: SUBMENU_LOOK.QUICK_ROW,
         choices: OFFERED_REACTIONS.map((kind) => {
           const reacted = reactedWith(reactions, kind);
           const face = MANAGER_CHAT_REACTION_FACES[kind];
@@ -492,6 +544,12 @@ function ChatReactionChips({
         label: chatReactionWords(reaction),
         reacted: reaction.reacted,
       }))}
+      onHold={(kind) => {
+        const reaction = reactions.find((each) => each.kind === kind);
+
+        if (reaction === undefined) return;
+        drawing.onHoldReaction?.(chatReactionCard(reaction));
+      }}
       onPress={(kind) => {
         const reaction = reactions.find((each) => each.kind === kind);
 
@@ -594,8 +652,8 @@ function ShownRun({
  * A message of a Manager's chat as a flat message (`MessageRow`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
- * which leads with Reply in thread where the channel opens threads and
- * ends in Add reaction, the mark of words edited since it was sent run on
+ * which leads with its row of reactions, then Reply in thread where the
+ * channel opens threads, the mark of words edited since it was sent run on
  * after them, then the reactions it was given, and under them the
  * summary of its thread's replies, which opens it, as the panel's channel
  * stands each message whoever sent it.
@@ -622,6 +680,7 @@ function ChannelSaid({
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
+  const ground = useMessageGround();
 
   const replyAct: readonly HeldAct[] =
     thread === undefined || open === undefined
@@ -646,7 +705,7 @@ function ChannelSaid({
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
-      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
+      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, its row of reactions leading even that, and ends it with Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
           {/* Note that what the Manager showed stands over its words and before anything it carried, as the panel's chat stands it. */}
@@ -729,7 +788,12 @@ function ChannelSaid({
   return (
     <View style={styles.message}>
       {bare ? (
-        <HeldMenu acts={threadAct} groups={reacting} width={rowWidth(drawing.column)}>
+        <HeldMenu
+          acts={threadAct}
+          groups={reacting}
+          width={rowWidth(drawing.column)}
+          ground={ground}
+        >
           {message}
         </HeldMenu>
       ) : (
@@ -754,26 +818,49 @@ function TranscriptWorkingMark() {
   );
 }
 
-/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and nothing once it ended well; heard in its row's value rather than apart. */
-function StandingMark({
-  running,
-  failed,
-}: {
-  readonly running: boolean;
-  readonly failed: boolean;
-}) {
+/** The glyph and tone a call that ended stands at its line's end: the failed mark in danger, or round 4's check in the complete tone once it ended well (screen 3). */
+const ENDED_MARK = {
+  [CALL_STANDING.FAILED]: { glyph: GLYPH.FAILED, tone: STATUS_TONE.DANGER },
+  [CALL_STANDING.DONE]: { glyph: GLYPH.CHECK, tone: STATUS_TONE.COMPLETE },
+} as const satisfies Record<
+  Exclude<CallStanding, typeof CALL_STANDING.RUNNING>,
+  { readonly glyph: Glyph; readonly tone: StatusTone }
+>;
+
+/** Where a call's line says it stands at its end: where it stands, but nothing once it ended with no outcome known, as one stopped or cut off by the plan's limit (`checked`), so only a call that ended well wears the check. */
+function endStanding(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): CallStanding | undefined {
+  return item.standing === CALL_STANDING.DONE && !item.checked ? undefined : item.standing;
+}
+
+/** Where a call stands, as VoiceOver hears it, saying what its line's end mark says: Done only for one that ended well. */
+function standingHeard(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): string {
+  const standing = endStanding(item);
+
+  return standing === undefined ? ENDED_HEARD : CALL_STANDING_HEARD[standing];
+}
+
+/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and the check once it ended well; nothing where `standing` says none, as a fold that finished or a call held for the reader's answer; heard in its row's value rather than apart. */
+function StandingMark({ standing }: { readonly standing: CallStanding | undefined }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
-  if (running) return <TranscriptWorkingMark />;
+  if (standing === undefined) return null;
 
-  if (!failed) return null;
+  if (standing === CALL_STANDING.RUNNING) return <TranscriptWorkingMark />;
+
+  const ended = ENDED_MARK[standing];
 
   return (
     <SymbolView
-      name={glyphSymbol(GLYPH.FAILED)}
+      name={glyphSymbol(ended.glyph)}
       size={size}
-      tintColor={colors.DANGER}
+      tintColor={toneColor(colors, ended.tone)}
       accessibilityElementsHidden
     />
   );
@@ -874,15 +961,16 @@ const SENT_NOTE = "Note";
 function SentQuotes({
   sent,
   drawing,
-  depth,
+  row,
 }: {
   readonly sent: SentWords;
   readonly drawing: RowDrawing;
-  readonly depth: number;
+  /** How wide its call's row stands (`rowWidthOf`). */
+  readonly row: number;
 }) {
   const colors = useColors();
   // Note that the quote's chips are held to the width inside the body's step, its rule, and its padding.
-  const width = rowWidth(drawing.column, depth) - BODY_STEP - QUOTE_INSET;
+  const width = row - BODY_STEP - QUOTE_INSET;
 
   return (
     <>
@@ -908,6 +996,35 @@ function SentQuotes({
         </Quote>
       )}
     </>
+  );
+}
+
+/**
+ * An ask's own card standing in the place of the call that posted it, in
+ * SwiftUI, handing the transcript its place as the call's row would, so a
+ * reader sent to the call lands on the card.
+ */
+function AskInCallPlace({
+  item,
+  drawing,
+  children,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>;
+  readonly drawing: RowDrawing;
+  readonly children: ReactNode;
+}) {
+  const { callId } = item;
+  const { placeCall } = drawing;
+
+  const place = useCallback(
+    (row: HostInstance | null) => placeCall?.(callId, row),
+    [callId, placeCall],
+  );
+
+  return (
+    <View ref={place} style={[styles.row, rowInset(item, drawing)]}>
+      <InlineHost matchContents={{ vertical: true }}>{children}</InlineHost>
+    </View>
   );
 }
 
@@ -964,7 +1081,7 @@ function CallRow({
   const subject = line.subject === undefined || line.subject === "" ? undefined : line.subject;
   // Note that the integration's mark is hidden from VoiceOver, so its name is heard in the mark's place.
   const mark = item.provider === undefined ? undefined : INTEGRATION_NAME[item.provider];
-  const standing = held?.waiting === true ? HELD_HEARD : CALL_STANDING_HEARD[item.standing];
+  const standing = held?.waiting === true ? HELD_HEARD : standingHeard(item);
 
   return (
     <View style={[styles.row, rowInset(item, drawing)]}>
@@ -1056,12 +1173,9 @@ function CallRow({
           </Text>
         )}
         {/* Note that a call held for an answer is not working, so its line says so under it rather than turning. */}
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING && held?.waiting !== true}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={held?.waiting === true ? undefined : endStanding(item)} />
       </Press>
-      {held === undefined ? null : (
+      {held === undefined || heldApart(item, held) ? null : (
         <View style={styles.body}>
           {/* Note that the presses are SwiftUI's, hosted in the row at the height they draw. */}
           <InlineHost matchContents={{ vertical: true }}>
@@ -1072,7 +1186,7 @@ function CallRow({
       {item.open && opensWhole === undefined ? (
         <View style={styles.body}>
           {item.sent === undefined ? null : (
-            <SentQuotes sent={item.sent} drawing={drawing} depth={item.depth} />
+            <SentQuotes sent={item.sent} drawing={drawing} row={rowWidthOf(item, drawing)} />
           )}
           {item.body.map((block) => (
             <BodyBlock key={block.title} title={block.title} text={block.text} colors={colors} />
@@ -1166,19 +1280,20 @@ function TodoLine({
  */
 function TodosRow({
   item,
-  onToggle,
+  drawing,
 }: {
   readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.TODOS }>;
-  readonly onToggle: (item: TranscriptItem) => void;
+  readonly drawing: RowDrawing;
 }) {
+  const { onToggle } = drawing;
   const colors = useColors();
   const large = useAccessibilitySize();
   const lines = large ? undefined : 1;
   const words = CALL_WORDS[CALL_KIND.TODOS];
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => onToggle(item)}
         accessibilityRole="button"
@@ -1206,10 +1321,7 @@ function TodosRow({
             {item.summary}
           </Text>
         </View>
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.open ? (
         <View style={[styles.body, styles.todos]}>
@@ -1464,7 +1576,7 @@ function OriginBody({ body }: { readonly body: string }) {
   const colors = useColors();
   const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const column = useScaledSize(MARK_SIZE.GLYPH);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
 
   return (
     <View style={styles.originBody}>
@@ -1529,6 +1641,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
+        surface={colors.SURFACE}
       >
         <Press
           onPress={() => drawing.onToggle(item)}
@@ -1637,7 +1750,7 @@ function FoldRow({
         >
           {item.summary}
         </Text>
-        <StandingMark running={item.running} failed={false} />
+        <StandingMark standing={item.running ? CALL_STANDING.RUNNING : undefined} />
       </Press>
     </View>
   );
@@ -1653,18 +1766,19 @@ function FoldRow({
  */
 function ThoughtRow({
   item,
-  onToggle,
+  drawing,
 }: {
   readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.THOUGHT }>;
-  readonly onToggle: (item: TranscriptItem) => void;
+  readonly drawing: RowDrawing;
 }) {
+  const { onToggle } = drawing;
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const large = useAccessibilitySize();
   const reading = item.cut !== undefined;
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => onToggle(item)}
         accessibilityRole="button"
@@ -1793,14 +1907,26 @@ interface RowDrawing {
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
   /** The reset credit the agent's plan offers, which a usage limit's pause still standing draws as Use reset; none where it offers none. */
   readonly usageLimitReset?: UsageLimitReset | undefined;
-  /** Gives the reader's reaction to a Manager chat message or takes it back, from its chips and its Add reaction; none where messages take no reaction. */
+  /** Gives the reader's reaction to a Manager chat message or takes it back, from its chips and its menu's row of reactions; none where messages take no reaction. */
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
+  /** Says who gave a Manager chat message's reaction, from a long press on its chip; the transcript's own. */
+  readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
   /** On a Manager's thread's own page, what a member's message laid in from one of its asks' Inbox threads is drawn from, as the classic thread draws it: its answer, the ask's card with its picks checked at its head (`MessageAnswer`), then its files and words, read under the ask's own item's pictures (`MessageBody`); none where the page lays none in. */
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
+  /**
+   * What stands in the place of the newest call that posted an ask on an
+   * Inbox thread (`postsAsk`), by the thread's id: the ask's own card,
+   * answerable in SwiftUI, set in its place by `frame`, while it waits on
+   * the reader and its thread is read, and the call's `row` otherwise; none
+   * where the call's row always stands.
+   */
+  readonly threadAsk?:
+    | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
+    | undefined;
 }
 
 /** A message whose acts the transcript draws: a sent line, held for its menu, and a finished turn's foot. */
@@ -1887,11 +2013,14 @@ function ShownMediaView({
 }) {
   // Note that a clip plays from a file alone, so one held any other way stands as one that could not be read; a recording plays from its address too, as a picture draws from it.
   const played = source == null || Predicate.isString(source) ? source : null;
+  // Note that what a player or a picture holds of its piece, where it stood in its playing or its size, is let go as its cell is handed another item.
+  const row = useRecycledRow();
 
   switch (shown.kind) {
     case SHOWN_MEDIA.VIDEO:
       return (
         <Video
+          key={row}
           source={source}
           label={shown.label}
           onOpenElsewhere={onOpenElsewhere}
@@ -1899,10 +2028,16 @@ function ShownMediaView({
         />
       );
     case SHOWN_MEDIA.AUDIO:
-      return <AudioClip source={played} label={shown.label} onRetry={onRetry} />;
+      return <AudioClip key={row} source={played} label={shown.label} onRetry={onRetry} />;
     case SHOWN_MEDIA.PICTURE:
       return (
-        <Picture source={source} alt={shown.label} caption={shown.caption} onRetry={onRetry} />
+        <Picture
+          key={row}
+          source={source}
+          alt={shown.label}
+          caption={shown.caption}
+          onRetry={onRetry}
+        />
       );
   }
 }
@@ -2045,10 +2180,10 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
   const running = item.standing === CALL_STANDING.RUNNING;
   const { onOpenWorker, onToggle } = drawing;
   const opens = onOpenWorker !== undefined && !item.native;
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => (opens ? onOpenWorker(item) : onToggle(item))}
         accessibilityRole="button"
@@ -2092,7 +2227,7 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
           </Text>
         )}
         {running && item.startedAt !== undefined ? <WorkerTime startedAt={item.startedAt} /> : null}
-        <StandingMark running={running} failed={item.standing === CALL_STANDING.FAILED} />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
         <View style={[styles.body, styles.failure]}>
@@ -2312,17 +2447,15 @@ function TurnWriter({
   );
 }
 
-/**
- * One of the transcript's rows, as its kind draws it. Note that it is drawn
- * again only as its item or the list's drawing moves, because a working
- * agent's transcript moves several times a second, and every row on screen
- * drawn again for each move held the JS thread behind the reader's keys.
- */
-const TranscriptRow = memo(function TranscriptRow({
+/** One of the transcript's rows, as its kind draws it. */
+function RowBody({
   item,
+  held,
   drawing,
 }: {
   readonly item: TranscriptItem;
+  /** The answer the agent holds the call it draws for, where it draws a call held for one. */
+  readonly held: HeldCall | undefined;
   readonly drawing: RowDrawing;
 }) {
   const colors = useColors();
@@ -2330,20 +2463,6 @@ const TranscriptRow = memo(function TranscriptRow({
   const pageMark = useScaledSize(MARK_SIZE.WRITER);
   const pageChevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const copyWords = useCopyWords();
-
-  // Note that an agent's own rows stand past the seat of the head its turn opened under, which stands over its first, as a flat message's words stand past its writer's face.
-  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
-    return (
-      <View>
-        {item.opensTurn === undefined ? null : (
-          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
-        )}
-        <View style={styles.seated}>
-          <TranscriptRow item={item} drawing={drawing.seated} />
-        </View>
-      </View>
-    );
-  }
 
   switch (item.kind) {
     case TRANSCRIPT_ITEM.SAID: {
@@ -2434,39 +2553,41 @@ const TranscriptRow = memo(function TranscriptRow({
         </View>
       );
     case TRANSCRIPT_ITEM.THOUGHT:
-      return <ThoughtRow item={item} onToggle={drawing.onToggle} />;
-    case TRANSCRIPT_ITEM.CALL:
-      return (
+      return <ThoughtRow item={item} drawing={drawing} />;
+    case TRANSCRIPT_ITEM.CALL: {
+      const row = (
         <CallRow
           item={item}
-          held={drawing.heldCall?.(item.callId)}
+          held={held}
           drawing={drawing}
           onToggle={drawing.onToggle}
           onOpenThread={drawing.onOpenThread}
           placeCall={drawing.placeCall}
         />
       );
+
+      // Note that the newest call that posted an ask on its thread stands as that ask's own card, answered in place, while it waits on the reader, as round 4's chat stands it, and as its row otherwise.
+      if (item.thread === undefined || !item.postsAsk || drawing.threadAsk === undefined)
+        return row;
+
+      return drawing.threadAsk(item.thread, row, (card) => (
+        <AskInCallPlace item={item} drawing={drawing}>
+          {card}
+        </AskInCallPlace>
+      ));
+    }
+
     case TRANSCRIPT_ITEM.WORKER:
       return <WorkerRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.TODOS:
-      return <TodosRow item={item} onToggle={drawing.onToggle} />;
+      return <TodosRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.FOLD:
-      // Note that a fold in a Manager's chat stands past the seat, in line with its words, as its pictures stand.
-      return (
-        <FoldRow
-          item={item}
-          onToggle={drawing.onToggle}
-          inset={
-            drawing.channel === undefined || item.depth > 0
-              ? rowInset(item, drawing)
-              : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT }
-          }
-        />
-      );
+      // Note that a fold stands in its step's card, which stands where its depth stands it (`cardInset`).
+      return <FoldRow item={item} onToggle={drawing.onToggle} inset={rowInset(item, drawing)} />;
     case TRANSCRIPT_ITEM.MEDIA: {
       // Note that what a Manager shows in its chat stands past its face, in line with its bubbles.
       const mediaInset =
-        drawing.channel === undefined || item.depth > 0
+        drawing.channel === undefined || item.depth > 0 || item.group !== undefined
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT };
 
@@ -2610,6 +2731,80 @@ const TranscriptRow = memo(function TranscriptRow({
       throw new Error(`A transcript item of no kind the list draws: ${JSON.stringify(unknown)}`);
     }
   }
+}
+
+/** The places in a step's card that close it, after which a card of its own may stand. */
+const CLOSES_CARD: ReadonlySet<CallGroupPlace> = new Set([
+  CALL_GROUP_PLACE.LAST,
+  CALL_GROUP_PLACE.ALONE,
+]);
+
+/**
+ * Whether a call's answer stands in a card of its own after its step's card,
+ * as round 4's approval card stands (screen 3): a call held for the reader's
+ * answer whose step's card closes on it, as the model closes it on a call
+ * waiting (`inCallGroups`); else its answer stands under its line inside the
+ * card. Note that the card's place decides, not the answer's waiting alone,
+ * because an answer on its way still waits here after the service took the
+ * call off the waiting list, and an approval card between two slices of one
+ * card would split it.
+ */
+function heldApart(item: TranscriptItem, held: HeldCall): boolean {
+  return held.waiting && item.group !== undefined && CLOSES_CARD.has(item.group.place);
+}
+
+/**
+ * A row of the transcript, past its turn's seat where it stands under its
+ * writer, then in its slice of its step's card where one holds it
+ * (`CallGroup`), the card standing where a row at its depth stands, and a
+ * call held for the reader's answer standing it in a card of its own after
+ * it. Note that it is drawn again only as its item or the list's drawing
+ * moves, because a working agent's transcript moves several times a second,
+ * and every row on screen drawn again for each move held the JS thread
+ * behind the reader's keys.
+ */
+const TranscriptRow = memo(function TranscriptRow({
+  item,
+  drawing,
+}: {
+  readonly item: TranscriptItem;
+  readonly drawing: RowDrawing;
+}) {
+  // Note that an agent's own rows, its step's cards among them, stand past the seat of the head its turn opened under, which stands over its first, as a flat message's words stand past its writer's face.
+  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
+    return (
+      <View>
+        {item.opensTurn === undefined ? null : (
+          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
+        )}
+        <View style={styles.seated}>
+          <TranscriptRow item={item} drawing={drawing.seated} />
+        </View>
+      </View>
+    );
+  }
+
+  const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
+
+  if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
+
+  return (
+    <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.EDGE }}>
+      <CallGroup place={item.group.place}>
+        <RowBody item={item} held={held} drawing={drawing} />
+      </CallGroup>
+      {held === undefined || !heldApart(item, held) ? null : (
+        <CallGroup place={CALL_GROUP_PLACE.ALONE}>
+          <View style={styles.heldCard}>
+            {/* Note that the presses are SwiftUI's, hosted in the card at the height they draw. */}
+            <InlineHost matchContents={{ vertical: true }}>
+              <HeldCallBody held={held} />
+            </InlineHost>
+          </View>
+        </CallGroup>
+      )}
+    </View>
+  );
 });
 
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
@@ -2656,7 +2851,7 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
   );
 }
 
-type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
+type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHoldReaction"> & {
   /** The rows, oldest first (`transcriptItems`). */
   readonly items: readonly TranscriptItem[];
   /** What stands over the oldest row, such as the agent's head. */
@@ -2672,7 +2867,10 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
 };
 
 /** What a list's caller hands its rows: the drawing less what the list measures and places itself. */
-type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction" | "seated">;
+type HandedDrawing = Omit<
+  RowDrawing,
+  "column" | "placeCall" | "onPickReaction" | "onHoldReaction" | "seated"
+>;
 
 /** A drawing's presses, by their names (`onOpenLink`, `onToggle`), which a row calls only as it is pressed. */
 const PRESS_NAME = /^on[A-Z]/;
@@ -2719,14 +2917,16 @@ function keptDrawing(held: HandedDrawing, next: HandedDrawing): HandedDrawing {
  * anew on each render never draws a row again; every field named `on…` is a
  * press, so one added later is held the same way. Note that a row the reader
  * opens lets the end go (`letGo`), so the call or fold they opened stays
- * where they pressed it rather than scrolling away under the body it opens.
+ * where they pressed it rather than scrolling away under the body it opens,
+ * and is held there as its body lands (`holdOpened`).
  */
 function useRowDrawing(
   drawing: HandedDrawing,
   column: number,
   placeCall: NonNullable<RowDrawing["placeCall"]>,
   onPickReaction: NonNullable<RowDrawing["onPickReaction"]>,
-  letGo: () => void,
+  onHoldReaction: NonNullable<RowDrawing["onHoldReaction"]>,
+  letGo: (item: TranscriptItem) => void,
 ): RowDrawing {
   const handed = useRef(drawing);
   useLayoutEffect(() => {
@@ -2742,7 +2942,11 @@ function useRowDrawing(
       if (!isPress(field) || value === undefined) return [field, value] as const;
 
       const press: RowPress = (...pressed) => {
-        if (field === "onToggle") letGo();
+        if (field === "onToggle") {
+          // SAFETY: a row's toggle is pressed with the row it opens or closes (`RowDrawing["onToggle"]`).
+          letGo(pressed[0] as TranscriptItem);
+        }
+
         // SAFETY: a field named as a press holds a press, or nothing where it is not offered.
         const current = handed.current[field] as RowPress | undefined;
 
@@ -2758,13 +2962,20 @@ function useRowDrawing(
       column,
       placeCall,
       onPickReaction,
+      onHoldReaction,
     };
 
     // Note that a page naming its writers stands its agent's rows past their turn's head, in a column that much narrower, made once with the drawing rather than for each row.
     return row.writers === undefined
       ? row
       : { ...row, seated: { ...row, column: column - MESSAGE_SEAT } };
-  }, [kept, column, placeCall, onPickReaction, letGo]);
+  }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
+}
+
+/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it. */
+interface OpenedRow {
+  readonly key: string;
+  readonly at: number;
 }
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
@@ -2887,17 +3098,25 @@ export function AgentTranscript({
   );
 
   const reduceMotion = useReduceMotion();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const list = useRef<FlashListRef<TranscriptItem>>(null);
+  // The rows as they stand now, which a reveal and a held row read without being asked anew as each lands.
+  const itemsNow = useRef(items);
+  useEffect(() => {
+    itemsNow.current = items;
+  }, [items]);
+  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
+  const opened = useRef<OpenedRow | undefined>(undefined);
+  const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
   const [followsEnd, setFollowsEnd] = useState(true);
   const [away, setAway] = useState(false);
-  // The list's own width, so a wide window's rows stand centered within the reading width rather than across it.
+  // The list's own width inside its view's safe area, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - left - right - READING_WIDTH) / 2);
-  const column = width - left - right - sides * 2;
+  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const column = width - sides * 2;
 
   // The calls' rows as they stand, and the call a reader was sent to whose row has not yet taken VoiceOver's focus.
   const calls = useRef(new Map<string, HostInstance>());
@@ -2921,6 +3140,8 @@ export function AgentTranscript({
   const [picking, setPicking] = useState<string | undefined>(undefined);
   const picked = picking === undefined ? undefined : saidAt(items, picking);
   const react = drawing.onReact;
+  // Who gave the reaction a long press on its chip asked about; none while its sheet stands away.
+  const [held, setHeld] = useState<ReactionSheetLook | undefined>(undefined);
 
   const placeCall = useCallback(
     (callId: string, row: HostInstance | null) => {
@@ -2938,13 +3159,29 @@ export function AgentTranscript({
     [focusSentTo],
   );
 
-  // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
-  const letGo = useCallback(() => {
-    anchored.current = false;
-    setFollowsEnd(false);
+  // Where a row stands from the top of the list's content as it is drawn now, from the list's own layout of it, which counts the room a short list stands its rows under; none while it is not laid out.
+  const rowTop = useCallback((key: string) => {
+    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
+    const layout = index < 0 ? undefined : list.current?.getLayout(index);
+    const first = list.current?.getFirstItemOffset();
+
+    return layout === undefined || first === undefined ? undefined : layout.y + first;
   }, []);
 
-  const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, letGo);
+  // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens, and where it stood on screen is kept to hold it there (`holdOpened`).
+  const letGo = useCallback(
+    (item: TranscriptItem) => {
+      anchored.current = false;
+      setFollowsEnd(false);
+      const key = itemKey(item);
+      const top = rowTop(key);
+
+      opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
+    },
+    [rowTop],
+  );
+
+  const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
@@ -2969,6 +3206,7 @@ export function AgentTranscript({
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -2976,6 +3214,7 @@ export function AgentTranscript({
 
   // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
   const jumpToLatest = useCallback(() => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -2995,13 +3234,24 @@ export function AgentTranscript({
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
+  // Note that a row the reader opened is held where they pressed it as its body lands, since the room a short list stands its rows under goes as they outgrow the window, which would carry the row up by that much, the whole of it on a short window such as the folded Duo's. The scroll view keeps the hold within its content, so a row too near the top to stay put stands as low as the content allows.
+  const holdOpened = useCallback(() => {
+    const held = opened.current;
+    const top = held === undefined ? undefined : rowTop(held.key);
+
+    if (held === undefined || top === undefined) return;
+    list.current?.scrollToOffset({ offset: top - held.at, animated: false });
+  }, [rowTop]);
+
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
-  }, []);
+    else holdOpened();
+  }, [holdOpened]);
 
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
+    opened.current = undefined;
     anchored.current = false;
     setFollowsEnd(true);
   }, []);
@@ -3014,6 +3264,7 @@ export function AgentTranscript({
 
   // Note that only the reader's own scroll up reads an older page, never the list's as it opens at its newest row, and a read that failed waits for Try again.
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrolledTo.current = event.nativeEvent.contentOffset.y;
     setAway(fromEnd(event.nativeEvent) > LATEST_REACH);
     const pages = olderNow.current;
 
@@ -3037,26 +3288,23 @@ export function AgentTranscript({
   // The message a link brought into view, whose row is lit once.
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
 
+  // Note that a cell FlashList hands another item as the list scrolls keeps its views, SwiftUI's hosts among them, as Slack's and UIKit's lists reuse a cell, and only what a row's pieces hold of the item they drew is let go (`RecycledRow`), so a row scrolled in costs its new item's words rather than every view anew.
   const renderItem = useCallback(
     ({ item }: { readonly item: TranscriptItem }) => (
-      <PictureSetProvider key={itemKey(item)}>
-        {landed !== undefined && itemKey(item) === landed.key ? (
-          <LandedWash key={landed.serial}>
+      <RecycledRow value={itemKey(item)}>
+        <PictureSetProvider>
+          {landed !== undefined && itemKey(item) === landed.key ? (
+            <LandedWash key={landed.serial}>
+              <TranscriptRow item={item} drawing={rowDrawing} />
+            </LandedWash>
+          ) : (
             <TranscriptRow item={item} drawing={rowDrawing} />
-          </LandedWash>
-        ) : (
-          <TranscriptRow item={item} drawing={rowDrawing} />
-        )}
-      </PictureSetProvider>
+          )}
+        </PictureSetProvider>
+      </RecycledRow>
     ),
     [rowDrawing, landed],
   );
-
-  // The rows as they stand now, which a reveal reads without being asked anew as each lands.
-  const itemsNow = useRef(items);
-  useEffect(() => {
-    itemsNow.current = items;
-  }, [items]);
 
   // Note that a revealed row lets the anchor go, so a row landing at the end does not scroll it away again.
   // Note that an ask made before the list has its width waits for it, since the list stands only once measured, and its scroll waits a frame, past the list's own first scroll to its newest row.
@@ -3067,6 +3315,8 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
+    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
+    opened.current = undefined;
     anchored.current = false;
 
     if ("callId" in reveal) {
@@ -3106,98 +3356,105 @@ export function AgentTranscript({
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
   }, [dock]);
 
+  // Note that the rows stand inside the list's own view's safe area at its sides, measured natively where it stands rather than read from the window's, so they stay clear of a rail the system draws there, as the folded iPhone Duo's, and rewrap to the width left them where a column stands over the list's side, as an iPad's thread column stands over a Manager's chat, whose rows otherwise stood at the chat's whole width, cut under the thread.
   return (
-    <View
-      style={[styles.list, { backgroundColor: colors.GROUND }]}
-      onLayout={(event) => {
-        setWidth(event.nativeEvent.layout.width);
+    <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
+      <View
+        style={styles.list}
+        onLayout={(event) => {
+          setWidth(event.nativeEvent.layout.width);
 
-        // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
-        if (anchored.current) list.current?.scrollToEnd({ animated: false });
-      }}
-    >
-      {measured ? (
-        <FlashList
-          key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-          ref={list}
-          data={items}
-          keyExtractor={itemKey}
-          // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
-          // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
-          renderItem={renderItem}
-          // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
-          extraData={landed}
-          ListHeaderComponent={
-            <>
-              {head}
-              {older === undefined ? null : <OlderRow older={older} />}
-            </>
-          }
-          // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
-          ListEmptyComponent={
-            empty === undefined || hasRows ? undefined : (
-              <InlineHost style={styles.emptyHost}>
-                <EmptyState {...empty} />
-              </InlineHost>
-            )
-          }
-          ListFooterComponent={<View style={{ height: foot }} />}
-          // Note that the rows stand inside the window's safe area at its sides too, clear of a rail the system draws there, as the folded iPhone Duo's.
-          contentContainerStyle={[
-            styles.content,
-            hasRows ? undefined : styles.emptyContent,
-            { paddingLeft: left + sides, paddingRight: right + sides },
-          ]}
-          contentInsetAdjustmentBehavior="automatic"
-          // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
-          initialScrollIndex={
-            !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-          }
-          initialScrollIndexParams={
-            revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-          }
-          // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
-          maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-          // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
-          automaticallyAdjustKeyboardInsets
-          // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
-          keyboardDismissMode="interactive"
-          onScroll={onScroll}
-          onScrollBeginDrag={onScrollBegin}
-          onContentSizeChange={onContentSize}
-          onScrollEndDrag={onDragEnd}
-          onMomentumScrollEnd={(event) => {
-            onScrollSettled(event);
-            focusSentTo();
-          }}
-          scrollEventThrottle={64}
-          onViewableItemsChanged={onShown}
-          accessibilityLabel="Transcript"
-        />
-      ) : null}
-      {react === undefined ? null : (
-        <IconPickerEmojiSheet
-          title={CHAT_ADD_REACTION_WORDS}
-          presented={picked !== undefined}
-          lead={QUICK_REACTIONS}
-          chosen={
-            new Set(
-              (picked?.reactions ?? [])
-                .filter((each) => each.reacted)
-                .map((each) => chatReactionEmoji(each)),
-            )
-          }
-          onPick={(emoji) => {
-            setPicking(undefined);
-            const kept = reactionOfEmoji(emojiIndex(), emoji);
+          // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
+          if (anchored.current) list.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {measured ? (
+          <FlashList
+            key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+            ref={list}
+            data={items}
+            keyExtractor={itemKey}
+            // Note that a cell is reused only for a row of its own kind, whose views it already holds.
+            getItemType={itemType}
+            // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
+            renderItem={renderItem}
+            // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
+            extraData={landed}
+            ListHeaderComponent={
+              <>
+                {head}
+                {older === undefined ? null : <OlderRow older={older} />}
+              </>
+            }
+            // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
+            ListEmptyComponent={
+              empty === undefined || hasRows ? undefined : (
+                <InlineHost style={styles.emptyHost}>
+                  <EmptyState {...empty} />
+                </InlineHost>
+              )
+            }
+            ListFooterComponent={<View style={{ height: foot }} />}
+            // Note that the rows stand centered within the reading width in a wide column, the safe area's sides already left out by the view around the list.
+            contentContainerStyle={[
+              styles.content,
+              hasRows ? undefined : styles.emptyContent,
+              { paddingLeft: sides, paddingRight: sides },
+            ]}
+            contentInsetAdjustmentBehavior="automatic"
+            // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
+            initialScrollIndex={
+              !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+            }
+            initialScrollIndexParams={
+              revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+            }
+            // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+            maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+            // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
+            automaticallyAdjustKeyboardInsets
+            // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
+            keyboardDismissMode="interactive"
+            onScroll={onScroll}
+            onScrollBeginDrag={onScrollBegin}
+            onContentSizeChange={onContentSize}
+            onScrollEndDrag={onDragEnd}
+            onMomentumScrollEnd={(event) => {
+              onScrollSettled(event);
+              focusSentTo();
+            }}
+            scrollEventThrottle={64}
+            onViewableItemsChanged={onShown}
+            accessibilityLabel="Transcript"
+          />
+        ) : null}
+        {react === undefined ? null : (
+          <IconPickerEmojiSheet
+            title={CHAT_ADD_REACTION_WORDS}
+            presented={picked !== undefined}
+            lead={QUICK_REACTIONS}
+            chosen={
+              new Set(
+                (picked?.reactions ?? [])
+                  .filter((each) => each.reacted)
+                  .map((each) => chatReactionEmoji(each)),
+              )
+            }
+            onPick={(emoji) => {
+              setPicking(undefined);
+              const kept = reactionOfEmoji(emojiIndex(), emoji);
 
-            if (picking === undefined || kept === undefined) return;
-            const given = reactedWith(picked?.reactions ?? [], kept.name);
-            react({ messageId: picking, kind: kept.name, reacted: !given, emoji: kept.emoji });
-          }}
-          onDismiss={() => setPicking(undefined)}
-        />
-      )}
-    </View>
+              if (picking === undefined || kept === undefined) return;
+              const given = reactedWith(picked?.reactions ?? [], kept.name);
+              react({ messageId: picking, kind: kept.name, reacted: !given, emoji: kept.emoji });
+            }}
+            onDismiss={() => setPicking(undefined)}
+          />
+        )}
+        {react === undefined ? null : (
+          <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
+        )}
+      </View>
+    </SafeAreaView>
   );
 }

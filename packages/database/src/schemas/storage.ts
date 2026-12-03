@@ -378,6 +378,13 @@ export const turns = pgTable(
      */
     waitsUntil: timestamptz("waits_until"),
     /**
+     * Where the turn's cap runs from once a hold for a limit's reset moved
+     * it (`TURN_DEADLINE.CAP_MS`): the reset it was last held until, kept
+     * past its release, since the time held is no time run. Null for a turn
+     * never held, whose cap runs from its start.
+     */
+    capFrom: timestamptz("cap_from"),
+    /**
      * The attempt the turn runs under: the launch of the runner that took it
      * (`agent.runner_launch`), set as it starts, 0 until then and for a turn
      * no launch runs. Every move of an open turn compares it, so a runner a

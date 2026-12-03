@@ -56,6 +56,12 @@ appId: dev.vespin.ios
 - launchApp:
     arguments:
       fixture: inbox
+# Note that the relaunched app is waited for by its list's title before the
+# other workspace's thread is asserted gone, because an assertion made at
+# once read SpringBoard's tree, in which the thread was always gone.
+- extendedWaitUntil:
+    visible: "Activity"
+    timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 # New workspace opens its sheet, a team's name and Create.
 - runFlow:
@@ -79,7 +85,10 @@ appId: dev.vespin.ios
 # and would stand on it after the switch.
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Ada Lovelace, Personal workspace"
+# Note that the row is matched with what follows its kind, since it counts
+# the threads waiting there while another workspace is picked ("Personal
+# workspace · 14 waiting").
+- tapOn: "Ada Lovelace, Personal workspace.*"
 - runFlow:
     file: subflows/tab.yaml
     env:

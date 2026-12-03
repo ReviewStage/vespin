@@ -6,16 +6,10 @@ import { ORPCError } from "@orpc/client";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ViewChoiceWriteParams, ViewChoiceWrittenView } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type {
-  RepositoryChangesAnswerView,
-  RepositoryPullRequestParams,
-} from "@repo/features/pull-request-view";
-import type { TaskFileRequest } from "@repo/features/task-wire";
 import {
   type ListedApart,
   type ListedTasksView,
   listedApart,
-  type TasksFileAnswer,
   type TasksView,
 } from "@repo/features/tasks-view";
 import type { AppStateDelivery, AppStateRead, AppStateSnapshot } from "@repo/host/app-state";
@@ -112,11 +106,12 @@ export function fakeAppBridgeCalls(): Partial<AppBridge> {
   return answering;
 }
 
-/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, and a task's description. */
+/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, a task's description, and a repository's files, folders, and paths. */
 type HoldKind =
   | typeof AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_TRANSCRIPT
   | typeof AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW
+  | typeof AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW
   | typeof AGENT_INBOX_ACT_KIND.AGENTS_INBOX_FOLLOW
   | typeof INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW
@@ -134,6 +129,9 @@ type HoldKind =
   | typeof INTEGRATION_ACT_KIND.MCP_CLIENTS_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_FILE_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_FOLDER_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_PATHS_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_LINK_STANDING_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.ALLOWED_COMMANDS_FOLLOW
@@ -155,6 +153,7 @@ const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW,
   AGENT_ACT_KIND.AGENTS_TRANSCRIPT,
   AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW,
+  AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
   AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
   AGENT_INBOX_ACT_KIND.AGENTS_INBOX_FOLLOW,
   INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW,
@@ -172,6 +171,9 @@ const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   INTEGRATION_ACT_KIND.MCP_CLIENTS_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOLLOW,
   TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
+  TASKS_ACT_KIND.TASKS_FILE_FOLLOW,
+  TASKS_ACT_KIND.TASKS_FOLDER_FOLLOW,
+  TASKS_ACT_KIND.TASKS_PATHS_FOLLOW,
   TASKS_ACT_KIND.TASKS_LINK_STANDING_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.ALLOWED_COMMANDS_FOLLOW,
@@ -234,7 +236,7 @@ const NEVER_SETTLED = new Promise<never>(() => undefined);
  * it, under the account each document names. A document with no account
  * signed in draws nothing, as the host keeps nothing for it.
  */
-export function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
+function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
   const { id, key, workspaceId, value } = write;
 
   // Note that the choice is drawn under each document's own account as it is drawn, since a test may hand the window's account, and its id, after the write.
@@ -302,95 +304,14 @@ export function fakeActPortCalls(): Partial<FakeActPort> {
 }
 
 /** A procedure's refusal as the act port answers it: the declared error, carrying `sentence`. */
-export function refusedOnPort(sentence: string): ORPCError<string, unknown> {
+function refusedOnPort(sentence: string): ORPCError<string, unknown> {
   return new ORPCError(ACT_ERROR.REFUSED, { message: sentence });
-}
-
-/** A page a press opened in the browser, as the act that opened it. */
-export interface OpenedLink {
-  readonly kind: typeof TASKS_ACT_KIND.GITHUB_OPEN | typeof TASKS_ACT_KIND.WEB_OPEN;
-  readonly payload: { readonly url: string };
-}
-
-/**
- * The act port's two link openers, each handing `opened` the page it opened
- * as the act it was, for a test to spread into its `fakeActPort`.
- */
-export function openingLinks(
-  opened: (link: OpenedLink) => void,
-): Pick<FakeActPort, OpenedLink["kind"]> {
-  return {
-    [TASKS_ACT_KIND.GITHUB_OPEN]: ({ url }) => {
-      opened({ kind: TASKS_ACT_KIND.GITHUB_OPEN, payload: { url } });
-
-      return Promise.resolve();
-    },
-    [TASKS_ACT_KIND.WEB_OPEN]: ({ url }) => {
-      opened({ kind: TASKS_ACT_KIND.WEB_OPEN, payload: { url } });
-
-      return Promise.resolve();
-    },
-  };
-}
-
-/**
- * The act port's file read answered through `read`, which hears each window
- * of a file as the surface asked it, the place it is read through left out,
- * for a test to spread into its `fakeActPort`.
- */
-export function readingFiles(
-  read: (request: TaskFileRequest) => Promise<TasksFileAnswer>,
-): Pick<FakeActPort, typeof TASKS_ACT_KIND.TASKS_FILE> {
-  return {
-    [TASKS_ACT_KIND.TASKS_FILE]: ({ path, firstLine, lastLine, raw, ref }) =>
-      read({
-        path,
-        firstLine,
-        lastLine,
-        ...(raw === undefined ? undefined : { raw }),
-        ...(ref === undefined ? undefined : { ref }),
-      }),
-  };
-}
-
-/**
- * The act port's read of a pull request's changes answered through `read`,
- * which hears the pull request by its workspace, repository, and number, for
- * a test to spread into its `fakeActPort`.
- */
-export function answeringChanges(
-  read: (pullRequest: RepositoryPullRequestParams) => Promise<RepositoryChangesAnswerView>,
-): Pick<FakeActPort, typeof PULL_REQUEST_ACT_KIND.PULL_REQUESTS_CHANGES> {
-  return { [PULL_REQUEST_ACT_KIND.PULL_REQUESTS_CHANGES]: (payload) => read(payload) };
 }
 
 /** Each port kind's procedure as a test answers it: its payload in, its answer or a rejection out. */
 export type FakeActPort = {
   readonly [Kind in PortActKind]: (payload: PortActPayload<Kind>) => Promise<PortActResult<Kind>>;
 };
-
-/** One act as a window sent it on its act port: its kind, and its payload where it carries one. */
-export type SentPortAct = { readonly kind: PortActKind; readonly payload?: WireBoundaryInput };
-
-/**
- * Installs an act port answering every kind through `answer`, as a test
- * that writes down what its window sent, whichever kind it was, does.
- */
-export function fakeActPortAnswering(
-  answer: (request: SentPortAct) => Promise<WireBoundaryInput>,
-): void {
-  const procedures: Partial<FakeActPort> = {};
-
-  for (const kind of Record.keys(actContract)) {
-    // Note that each kind is answered alike, whatever its own answer is, so it is assigned rather than typed by the kind.
-    Object.assign(procedures, {
-      [kind]: (payload: WireBoundaryInput) =>
-        answer(payload === undefined ? { kind } : { kind, payload }),
-    });
-  }
-
-  fakeActPort(procedures);
-}
 
 /** One act a window sent on its act port, its payload typed by its kind, and absent where the kind carries none. */
 type PortAct = {
@@ -416,17 +337,6 @@ export type FakeActAnswer =
   | { readonly status: typeof FAKE_ANSWER.REFUSED; readonly reason: string }
   | { readonly status: typeof FAKE_ANSWER.UNKNOWN_ACT };
 
-let answeringActs: ((request: AnyAct) => Promise<FakeActAnswer>) | undefined;
-
-/** The answer {@link fakeActs} installed last, for a test that answers a kind more over it. */
-export function fakeActsAnswer(): (request: AnyAct) => Promise<FakeActAnswer> {
-  const answer = answeringActs;
-
-  if (answer === undefined) throw new Error("No acts are answered in this test yet.");
-
-  return answer;
-}
-
 /**
  * Installs an act port answered by `calls.act`, as a test whose one switch
  * answers every kind does: a done answer is the kind's bare value, a refusal
@@ -439,7 +349,6 @@ export function fakeActs(
   },
 ): void {
   const { act: answer, ...bridge } = calls;
-  answeringActs = answer;
   fakeAppBridge(bridge);
   const procedures: Partial<FakeActPort> = {};
 

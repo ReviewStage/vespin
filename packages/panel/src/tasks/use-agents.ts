@@ -34,7 +34,6 @@ import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { EXPERIMENT } from "@repo/settings";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -44,7 +43,6 @@ import {
   type QueryClient,
   useIsMutating,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
@@ -91,7 +89,6 @@ import {
   toastOnlyUndo,
   withdrawUndo,
 } from "../undo-stack.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import type { ApprovalAnswerWriter, PermissionModeWriter } from "./agent-approvals.js";
 import {
@@ -305,7 +302,7 @@ const NO_ROWS: Pick<AgentsControl, ListedRows> = {
   pullRequests: new Map(),
 };
 
-/** The open task's agents control as `useAgents` holds it, with where the newest read of the models stands, which New task alone waits on and the window hands it apart (`NewTaskShown.modelsRead`). */
+/** The open task's agents control as `useAgents` holds it, with where the newest read of the models stands, which the New Manager card waits on and the window hands it apart (`NewTaskShown.modelsRead`). */
 export interface HeldTaskAgents {
   readonly control: TaskAgentsControl;
   readonly modelsRead: ModelsRead;
@@ -967,6 +964,8 @@ export interface AgentsControl {
   onPermissionMode: PermissionModeWriter;
   /** Changes a Manager's face, drawn at once by the host wherever the Manager is drawn, and taken back should the service refuse it. */
   onFace: (agentId: string, face: ManagerFace) => Promise<AgentActAnswer>;
+  /** Writes a Manager's instructions whole, empty clearing them, which its next turn reads; answers whether the service took them. */
+  onInstructions: (agentId: string, instructions: string) => Promise<AgentActAnswer>;
   /** Answers one tool call an agent holds: allow, allow for the agent, or deny with words. */
   onAnswerApproval: ApprovalAnswerWriter;
   /** Opens Settings on its Integrations page, where an MCP server is connected. */
@@ -1000,7 +999,7 @@ export interface AgentsControl {
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
   /** The words a dictation into an agent's box is likely to say, read off the open task. */
   keywords: readonly string[];
-  /** The skills of the open plan's repository a `/` in an agent's box offers, read once for the plan (`repository-skills.ts`), or of the agent's own where no plan is open; nothing while neither names a workspace, or while the Skills experiment is off. */
+  /** The skills of the open plan's repository a `/` in an agent's box offers, read once for the plan (`repository-skills.ts`), or of the agent's own where no plan is open; nothing while neither names a workspace. */
   readSkills: SkillSource | undefined;
   /** One answer to an inbox item, as a card sends it. */
   answerInbox: InboxAnswerer;
@@ -1228,7 +1227,7 @@ interface PendingStart {
  * refused turn's offer names (`refusal-offer.ts`), else on the source's
  * own; answers why it did not start, or nothing once it did.
  */
-export type AgentContinuer = (
+type AgentContinuer = (
   agentId: string,
   note?: string,
   attachments?: readonly AgentAttachment[],
@@ -1359,6 +1358,10 @@ export function useAgents(input: {
   );
 
   const { mutateAsync: sendFace } = useMutationCalls(actMutation(ACT_KIND.AGENTS_FACE));
+
+  const { mutateAsync: sendInstructions } = useMutationCalls(
+    actMutation(ACT_KIND.AGENTS_INSTRUCTIONS),
+  );
 
   const { mutateAsync: sendApprovalAnswer } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_ANSWER_APPROVAL),
@@ -2270,6 +2273,12 @@ export function useAgents(input: {
     [sendFace],
   );
 
+  const onInstructions = useCallback(
+    (agentId: string, instructions: string) =>
+      sendInstructions({ agentId, instructions }).catch(agentUnreached),
+    [sendInstructions],
+  );
+
   const onAnswerApproval = useCallback<ApprovalAnswerWriter>(
     (agentId, approvalId, request) =>
       sendApprovalAnswer({ agentId, approvalId, ...request }).catch(agentUnreached),
@@ -2497,17 +2506,13 @@ export function useAgents(input: {
   // another repository, is another one.
   // Note that a plan with no repository still reads its member's installed skills, and
   // that the plan's repository stays a dependency, so a plan moved to another repository reads afresh.
-  // While the Skills experiment is off, no box offers a skill and no sent message draws one.
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
-
   const readSkills = useMemo(() => {
-    if (!skillsOn || taskId === undefined) return undefined;
+    if (taskId === undefined) return undefined;
 
     return keptSkills(() =>
       queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
     );
-  }, [queryClient, skillsOn, taskId, repository]);
+  }, [queryClient, taskId, repository]);
 
   // A start reads the agents as they stand when it is pressed, so the doors to it stand across draws.
   const steadyStartPrompt = useSteadyDoor(startPrompt);
@@ -2568,6 +2573,7 @@ export function useAgents(input: {
     onSwitchServers,
     onPermissionMode,
     onFace,
+    onInstructions,
     onAnswerApproval,
     onOpenIntegrations: () => latest.current.onOpenIntegrations(),
     me: input.me,

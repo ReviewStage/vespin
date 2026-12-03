@@ -13,7 +13,8 @@
  * to end while such an agent stands, and draws the list again as it does.
  * The follow's answers past a sync id are drawn once a tick
  * (`drawnPerTick`), since every draw pushes the list to every window; a
- * write, a whole answer, and an edge draw at once.
+ * write, a whole answer, the session's first answer, and an edge draw at
+ * once.
  *
  * What the list derives row by row is a TanStack DB live query: its plans
  * and agents with their pins (`task-list-tasks.ts`), each agent's pull
@@ -85,10 +86,12 @@ import {
   type Answered,
   type Confirmation,
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
+  NOT_KEPT,
   type PoolRead,
   type RowKind,
   scopedCollection,
@@ -220,6 +223,8 @@ export interface TaskListDependencies {
   readonly readAgain: (id: string) => Effect.Effect<TaskListLiveRows | undefined>;
   /** The kinds the follow's plans and agents stand in (`taskListKinds`); in memory where none is named. Note that a task read outside the list stands in memory always. */
   readonly kinds?: TaskListKinds;
+  /** Whether the rows the local database kept are drawn tasks and agents together, the list said drawn only once both are, as Instant surfaces draws them; tasks first, their agents filling behind, where none is named. */
+  readonly keptTogether?: () => boolean;
 }
 
 /** The account's task list standing in the pool, for as long as its scope stands. */
@@ -244,7 +249,7 @@ export interface TaskListCollections {
    * held neither its plans nor its agents.
    */
   readonly stored: () => StoredTaskList | undefined;
-  /** Ends once the tasks the local database kept are drawn, their agents still filling behind, which they are just after the list stands; at once where it kept none. */
+  /** Ends once the tasks the local database kept are drawn, their agents still filling behind, which they are just after the list stands, or with them where they are drawn together (`keptTogether`); at once where it kept none. */
   readonly keptDrawn: Effect.Effect<void>;
   /** Whether the list draws the task or the agent `id` names, from its follow or as a cold one. */
   readonly holds: (id: string) => boolean;
@@ -259,6 +264,12 @@ export interface TaskListCollections {
    * it.
    */
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
+  /**
+   * Lets go of the cold tasks `taskIds` names, with their agents, as a page
+   * read again found them gone; each the follow holds is the follow's and
+   * stands, and none is drawn back by a read asked before.
+   */
+  readonly coldGone: (taskIds: readonly string[]) => Effect.Effect<void>;
 }
 
 /**
@@ -621,11 +632,13 @@ export function taskListCollections(
     let coldAgentKeys: readonly string[] = [];
 
     const coldPlans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
+      kept: ephemeral(NOT_KEPT.PENDING),
       redraw: plansRedraw,
       confirmation,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
+      kept: ephemeral(NOT_KEPT.PENDING),
       redraw: agentsRedraw,
       confirmation,
     });
@@ -765,6 +778,8 @@ export function taskListCollections(
     // Note that the rows the local database held are the list's own as it stands, so its follow's next answer settles them as any it held.
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
     const keptDrawn = yield* Deferred.make<void>();
+    // Note that a list let go before its kept rows are drawn says them drawn, so nothing waiting on it waits for good.
+    yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
 
     if (!(plans.loaded || agents.loaded || shownAtStand))
       yield* Deferred.succeed(keptDrawn, undefined);
@@ -772,22 +787,29 @@ export function taskListCollections(
       planKeys = new Set(plans.synced().map((row) => row.id));
       agentKeys = new Set(agents.synced().map((row) => row.id));
 
+      const planIds = () => plans.rows().map((row) => row.id);
+      const agentIds = () => agents.rows().map((row) => row.id);
+
       // Note that they are drawn after the list stands, a chunk at a time, rather than before, because drawing an account of thousands through the live queries held the host's start for seconds on a phone, and the first document waited on it. Each row is read as it stands when its chunk is drawn, so an answer landing between chunks is never drawn over.
+      const together = Effect.gen(function* () {
+        // Note that the list is drawn once, after the last chunk of both, so a window never shows a task whose agents are still to come; each chunk still yields as before, so the thread is held no longer at a stretch.
+        yield* inChunks(planIds(), plansDrawn);
+        yield* inChunks(agentIds(), agentsDrawn);
+        yield* ticks.drawn;
+        yield* Deferred.succeed(keptDrawn, undefined);
+      });
+
       yield* Effect.forkScoped(
-        Effect.gen(function* () {
-          yield* inChunks(
-            plans.rows().map((row) => row.id),
-            plansDrawn,
-          );
-          // Note that the tasks are drawn and said before their agents, because a task's row and the Inbox's threads under it need the task alone, and an account's agents are most of the work: their marks fill in behind.
-          yield* ticks.drawn;
-          yield* Deferred.succeed(keptDrawn, undefined);
-          yield* inChunks(
-            agents.rows().map((row) => row.id),
-            agentsDrawn,
-          );
-          yield* ticks.drawn;
-        }),
+        dependencies.keptTogether?.() === true
+          ? together
+          : Effect.gen(function* () {
+              yield* inChunks(planIds(), plansDrawn);
+              // Note that the tasks are drawn and said before their agents, because a task's row and the Inbox's threads under it need the task alone, and an account's agents are most of the work: their marks fill in behind.
+              yield* ticks.drawn;
+              yield* Deferred.succeed(keptDrawn, undefined);
+              yield* inChunks(agentIds(), agentsDrawn);
+              yield* ticks.drawn;
+            }),
       );
     }
 
@@ -971,6 +993,8 @@ export function taskListCollections(
 
           if (still) return Effect.as(keptAgedOut, false);
           answers += 1;
+          // Note that the session's first answer is drawn at once, read past a sync id or not, since it is what makes the list the service's word (`listAnswered`), which no window may be told before the rows that make it so.
+          const first = answers === 1;
 
           for (const id of letGoKeys) letGoAt.set(id, answers);
 
@@ -1009,7 +1033,7 @@ export function taskListCollections(
             yield* inChunks(plansMoved, plansDrawn);
             yield* inChunks(agentsMoved, agentsDrawn);
             // Note that a whole answer, the list's first or one read again, draws at once, and one past a sync id rides the tick, since a busy account's agents answer many a second.
-            yield* past ? ticks.soon : ticks.drawn;
+            yield* past && !first ? ticks.soon : ticks.drawn;
 
             return plansMoved.length + agentsMoved.length > 0;
           });
@@ -1026,6 +1050,30 @@ export function taskListCollections(
         plans.holds(id) || agents.holds(id) || coldPlans.holds(id) || coldAgents.holds(id),
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
+      coldGone: (taskIds) =>
+        Effect.suspend(() => {
+          const gone = new Set(taskIds.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
+
+          if (gone.size === 0) return Effect.void;
+          const at = mark();
+
+          const agentsGone = coldAgentKeys.filter((id) =>
+            gone.has(coldAgents.row(id)?.taskId ?? ""),
+          );
+
+          for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
+          const agentsLeft = new Set(agentsGone);
+          coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
+          coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
+
+          return Effect.gen(function* () {
+            yield* coldPlans.answer([], { held: coldPlanKeys });
+            yield* coldAgents.answer([], { held: coldAgentKeys });
+            plansDrawn([...gone]);
+            agentsDrawn(agentsGone);
+            yield* redraw();
+          });
+        }),
     };
   });
 }

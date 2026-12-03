@@ -14,14 +14,6 @@ import {
 } from "./experiments.js";
 import { SETTINGS_PAGE, type SettingsPage } from "./schema.js";
 
-/**
- * How this package's own value sets are said in the counting vocabulary. The
- * analytics package cannot import this one — the edge would close a loop — so
- * each bridge lives here as a total `Record`. A new settings page does not
- * build until the analytics vocabulary has answered for it, rather than
- * quietly arriving on the wire under a name nothing documents.
- */
-
 export const SETTINGS_VIEW_COUNTED_AS = {
   [SETTINGS_PAGE.ACCOUNT]: PRODUCT_SETTINGS_VIEW.ACCOUNT,
   [SETTINGS_PAGE.PREFERENCES]: PRODUCT_SETTINGS_VIEW.PREFERENCES,
@@ -42,13 +34,15 @@ export const SETTINGS_VIEW_COUNTED_AS = {
 } satisfies Record<SettingsPage, ProductSettingsView>;
 
 export const EXPERIMENT_COUNTED_AS = {
-  [EXPERIMENT.SKILLS]: PRODUCT_EXPERIMENT.SKILLS,
   [EXPERIMENT.REWIND_FILES]: PRODUCT_EXPERIMENT.REWIND_FILES,
   [EXPERIMENT.TURN_CHANGES]: PRODUCT_EXPERIMENT.TURN_CHANGES,
   [EXPERIMENT.REPLY_BUTTONS]: PRODUCT_EXPERIMENT.REPLY_BUTTONS,
   [EXPERIMENT.COMPUTER_USE]: PRODUCT_EXPERIMENT.COMPUTER_USE,
   [EXPERIMENT.CURSOR]: PRODUCT_EXPERIMENT.CURSOR,
   [EXPERIMENT.INBOX_FEED]: PRODUCT_EXPERIMENT.INBOX_FEED,
+  [EXPERIMENT.HARNESS_SWITCH]: PRODUCT_EXPERIMENT.HARNESS_SWITCH,
+  [EXPERIMENT.GEMINI]: PRODUCT_EXPERIMENT.GEMINI,
+  [EXPERIMENT.INSTANT_SURFACES]: PRODUCT_EXPERIMENT.INSTANT_SURFACES,
 } satisfies Record<Experiment, ProductExperiment>;
 
 export const EXPERIMENT_SCOPE_COUNTED_AS = {

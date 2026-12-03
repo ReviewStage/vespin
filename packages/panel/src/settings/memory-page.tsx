@@ -89,6 +89,7 @@ import { mutationOptions, useIsMutating, useMutation, useQuery } from "@tanstack
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
@@ -106,6 +107,7 @@ import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
+import { rejectedWith, useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -662,8 +664,8 @@ const FIELD_SELECTOR = EDITOR_ROOT_SELECTOR;
 const CARD_SELECTOR = '[aria-modal="true"]';
 
 /**
- * The card a memory's words are written in: New task's card over the
- * window (`new-task-dialog.tsx`), its head naming what it does, over the
+ * The card a memory's words are written in: a card over the
+ * window, its head naming what it does, over the
  * agent's box (`MessageBox` as `agent-composer.tsx` draws it), its words,
  * dictation, and round send, which saves. ⌘↩ saves, since a bare Return
  * writes a line; Esc in the words and a press outside put it away, which a
@@ -772,11 +774,15 @@ function refusalNote(result: ActionResult): ComposerNote | undefined {
  * and no other Edit or Add opens over it, while a save is out. An edit goes
  * with its memory: one deleted meanwhile puts the card away, and the answer
  * that follows finds no opening of its own standing, so it opens nothing
- * again.
+ * again. Under Instant surfaces the card goes as Save is pressed, the host
+ * drawing the words at once, and a refusal is said in a toast.
  */
 function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>) {
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const [openings, setOpenings] = useState(0);
+  const instant = useInstantWorkspaceWrites(place.workspaceId);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
 
   const saving = useMutation({
     mutationKey: [ACT_KIND.MEMORIES_SAVE, place.workspaceId, place.managerId],
@@ -812,6 +818,21 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
     }
 
     const { opening } = editing;
+
+    // Note that the host draws the words over the memory as they are asked, so the card goes at once, its save sent apart from the card's own mutation so nothing holds it busy, and a refusal, the old words back, is said in a toast.
+    if (instant) {
+      setEditing(undefined);
+      void saveAtOnce({
+        ...place,
+        text: words,
+        ...(editing.replaces !== undefined && { replaces: editing.replaces.id }),
+      })
+        .then(saveAnswered, (cause: unknown) => rejectedWith(actFailureWords(cause)))
+        .then(refusalToast);
+
+      return;
+    }
+
     void saving
       .mutateAsync({ text: words, replaces: editing.replaces?.id })
       .then(saveAnswered, (cause: unknown): ActionResult => {
@@ -1139,6 +1160,7 @@ export function MemorySection({
       <ReadFailed
         line={PAGE_LINE.WORKSPACES_FAILED}
         surface={FAILURE_SURFACE.WORKSPACES_READ}
+        error={undefined}
         onRetry={onRetryWorkspaces}
       />
     ) : (
@@ -1165,6 +1187,7 @@ export function MemorySection({
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
+      error={memories.error}
       about={{ workspaceId: workspace.id }}
       onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
     />

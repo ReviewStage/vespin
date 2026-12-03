@@ -21,14 +21,19 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
  * row for each such pull request a window holds and asks the tab's parts
  * again as it moves, and its viewed marks as its head does. The service
  * answers one statement, the pull request's row as one or none: none where
- * no delivery has named it yet.
+ * no delivery has named it yet. Its row says, beside when it last moved,
+ * when a delivery about more than its checks last moved it
+ * (`overviewMovedAt`), so a reader that sees the one move while the other
+ * stood still may ask its checks again rather than every part; a service
+ * older than it answers none, and a reader asks every part as before.
  */
 
-/** When GitHub last said the pull request moved, and its head commit as the latest delivery naming one gave it, null until one has. */
+/** When GitHub last said the pull request moved, when a delivery about more than its checks last did (null until one has, absent from a service older than it), and its head commit as the latest delivery naming one gave it, null until one has. */
 const movedRowSchema = EffectSchema.Struct({
   number: countedNumber,
   headSha: EffectSchema.NullOr(EffectSchema.NonEmptyString),
   movedAt: countedNumber,
+  overviewMovedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
 /**
@@ -64,9 +69,10 @@ export type RepositoryPullRequestMovedLiveAnswer = LiveReadAnswer<
   typeof REPOSITORY_PULL_REQUEST_MOVED_READ
 >;
 
-/** When GitHub last said a pull request moved, and its head as GitHub last named it, null where no delivery has. */
+/** When GitHub last said a pull request moved, when a delivery about more than its checks last did (null where none is known), and its head as GitHub last named it, null where no delivery has. */
 export interface PullRequestMoved {
   readonly movedAt: number;
+  readonly overviewMovedAt: number | null;
   readonly headSha: string | null;
 }
 
@@ -79,6 +85,12 @@ export function pullRequestMovedOfLive(
   rows: readonly unknown[],
 ): Option.Option<PullRequestMoved | null> {
   return Option.map(readRows(rows), ([row]) =>
-    row === undefined ? null : { movedAt: row.movedAt, headSha: row.headSha },
+    row === undefined
+      ? null
+      : {
+          movedAt: row.movedAt,
+          overviewMovedAt: row.overviewMovedAt ?? null,
+          headSha: row.headSha,
+        },
   );
 }

@@ -40,10 +40,16 @@ function joins(last: Grouped, next: Grouped): boolean {
  * writer, after a line of what happened to the thread, where a comment
  * pending in the reader's review meets a published one, or where the same
  * writer comes back more than `RUN_REACH_MS` later, so each run's head names who wrote it and when once, and the
- * messages after its first stand under it with no head of their own.
+ * messages after its first stand under it with no head of their own. The
+ * message `alone` names, such as a thread's first over the rule counting
+ * its replies, stands in a run of its own, and the message `leads` names,
+ * such as the oldest a thread carried before its earlier pages were read,
+ * always starts a run, so a page laid above it never takes that run's head.
  */
-export function threadRuns<Message extends Grouped>(
+export function threadRuns<Message extends Grouped & { readonly id: string }>(
   messages: readonly Message[],
+  alone?: string | undefined,
+  leads?: string | undefined,
 ): readonly (readonly Message[])[] {
   const runs: Message[][] = [];
 
@@ -51,7 +57,15 @@ export function threadRuns<Message extends Grouped>(
     const run = runs.at(-1);
     const last = run?.at(-1);
 
-    if (run !== undefined && last !== undefined && joins(last, message)) run.push(message);
+    const joinsRun =
+      run !== undefined &&
+      last !== undefined &&
+      last.id !== alone &&
+      message.id !== alone &&
+      message.id !== leads &&
+      joins(last, message);
+
+    if (joinsRun) run.push(message);
     else runs.push([message]);
   }
 

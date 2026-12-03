@@ -5,8 +5,15 @@
 // how many are working, and the compact one's trailing side ticks the
 // newest turn's time while any works, which the system advances itself, so
 // the island shows work moving. The expanded one and the Lock Screen list
-// up to three, each with its title, the time its turn has run, and Stop
-// (`StopAgentIntent`). Every such time is an `ElapsedTime`, which fits its
+// the Managers the running agents work under, each with its face, its
+// name, and how many of its agents are working, then the agents under no
+// Manager the member sees, each its own row, in four rows at most
+// (`ManagedList`); where none works under a Manager, or a service from
+// before Managers pushed it, they list up to three agents. An agent's row
+// holds its harness's tile (`AgentTileMark`), its title, and the time its
+// turn has run, and no control: stopping
+// an agent is a press on its page in the app. Every such
+// time is an `ElapsedTime`, which fits its
 // widest reading and reads hours and minutes once the screen dims. While
 // agents work the count stands as words alone, with no mark beside it,
 // since a Live Activity runs no animation of its own and a still working
@@ -23,8 +30,8 @@
 // has a preview at the end of the file.
 
 import ActivityKit
-import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 @main
@@ -44,7 +51,7 @@ struct AgentsLiveActivity: Widget {
     } dynamicIsland: { context in
       let state = context.state
       return DynamicIsland {
-        // Note that the header stands in from the island's sides as far as the rows do, so its ends line up with the rows' titles and Stop.
+        // Note that the header stands in from the island's sides as far as the rows do, so its ends line up with the rows' titles and times.
         DynamicIslandExpandedRegion(.leading) {
           if state.running > 0 {
             CountLabel(state: state).padding(.leading, ExpandedInset.side)
@@ -60,7 +67,7 @@ struct AgentsLiveActivity: Widget {
         DynamicIslandExpandedRegion(.bottom) {
           Group {
             if state.running > 0 {
-              AgentList(state: state)
+              RunningRows(state: state)
             } else {
               HeaderRow(state: state)
             }
@@ -92,7 +99,10 @@ struct ActivityContentView: View {
     case .small:
       VStack(alignment: .leading, spacing: 2) {
         CountLabel(state: state)
-        if let agent = state.agents.first {
+        if let manager = state.managers?.first {
+          Text(manager.name).font(.caption).lineLimit(1)
+          Text(manager.workingText).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        } else if let agent = state.agents.first {
           Text(agent.title).font(.caption).lineLimit(1)
           ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .leading)
             .font(.caption2)
@@ -103,10 +113,11 @@ struct ActivityContentView: View {
       .padding(8)
     default:
       // Note that once none works the header stands alone, in the same row as while agents work, so the done mark and the asks stand where the count and the asks stood, centered top to bottom by the even padding.
-      VStack(alignment: .leading, spacing: 10) {
+      // Note that the rows stand closer under the header while a Manager's are drawn, so four of them and the header fit the Lock Screen's 160 points.
+      VStack(alignment: .leading, spacing: state.managers == nil ? 10 : 8) {
         HeaderRow(state: state)
         if state.running > 0 {
-          AgentList(state: state)
+          RunningRows(state: state)
         }
       }
       .padding(16)
@@ -180,15 +191,109 @@ struct WaitingLabel: View {
   }
 }
 
-/// The running agents, the newest turn first.
-struct AgentList: View {
-  /// The room between two rows, in points.
-  static let spacing: CGFloat = 8
-
+/// The rows the running agents stand in: their Managers' and then those under none, or, where none works under a Manager or from a service before Managers, the agents themselves.
+struct RunningRows: View {
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
+    if let managers = state.managers {
+      ManagedList(managers: managers, agents: state.unmanaged ?? [])
+    } else {
+      AgentList(state: state)
+    }
+  }
+}
+
+/// The Managers the running agents work under, the busiest first, then the agents under none, each its own row, as many as the Lock Screen's height fits (`LIVE_ACTIVITY_BOUNDS.MAX_ROWS`).
+struct ManagedList: View {
+  /// The most rows, Managers' and agents' together.
+  static let most = 4
+  /// The room between two rows, in points, closer than the agents' own list, so four rows and the header fit the Lock Screen's 160 points.
+  static let spacing: CGFloat = 6
+
+  let managers: [AgentsActivityAttributes.Manager]
+  let agents: [AgentsActivityAttributes.Agent]
+
+  var body: some View {
     VStack(spacing: Self.spacing) {
+      ForEach(managers.prefix(Self.most)) { manager in
+        ManagerRow(manager: manager)
+      }
+      ForEach(agents.prefix(max(0, Self.most - managers.count))) { agent in
+        AgentRow(agent: agent)
+      }
+    }
+  }
+}
+
+/// One Manager's row: its face, its name, and how many of its agents are working.
+struct ManagerRow: View {
+  /// A face's side, in points: a sidebar row's.
+  static let faceSide: CGFloat = 20
+
+  let manager: AgentsActivityAttributes.Manager
+
+  var body: some View {
+    HStack(spacing: 8) {
+      ManagerFaceMark(face: manager.face, size: Self.faceSide).accessibilityHidden(true)
+      Text(manager.name).font(.subheadline.weight(.medium)).lineLimit(1)
+      Spacer(minLength: 4)
+      Text(manager.workingText)
+        .contentTransition(.numericText(value: Double(manager.working)))
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+  }
+}
+
+/// A Manager's face, as the app draws it (`@repo/ui-native`'s `ManagerFace`), at rest: its character, one vector picture of the catalog in its color, or its emoji on a disc of its color's fill, inside a hairline in the light. A character or a color this build does not know draws as the set's first, as the app reads one.
+struct ManagerFaceMark: View {
+  /// How much of the disc an emoji fills, as the app's faces do.
+  static let emojiScale: CGFloat = 0.62
+
+  @Environment(\.colorScheme) private var scheme
+  let face: AgentsActivityAttributes.Face
+  let size: CGFloat
+
+  var body: some View {
+    if let emoji = face.emoji {
+      Text(emoji)
+        .font(.system(size: size * Self.emojiScale))
+        .lineLimit(1)
+        .fixedSize()
+        .frame(width: size, height: size)
+        .background {
+          Circle().fill(Color(Self.held(color: "ManagerFaces/fill-\(face.color)") ?? Self.defaultFill))
+        }
+        .overlay {
+          if scheme == .light {
+            Circle().strokeBorder(Color("ManagerFaceEdge"), lineWidth: 0.5)
+          }
+        }
+    } else {
+      Image(Self.held(image: "ManagerFaces/\(face.character)-rest-\(face.color)") ?? Self.defaultCharacter)
+        .resizable()
+        .frame(width: size, height: size)
+    }
+  }
+
+  /// The set's first character and color, which a face of a character or a color this build does not know draws as (`managerFaceSchema`).
+  private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
+  private static let defaultFill = "ManagerFaces/fill-yellow"
+
+  /// The catalog's color or picture of the name given, where the catalog holds one.
+  private static func held(color name: String) -> String? { UIColor(named: name) == nil ? nil : name }
+  private static func held(image name: String) -> String? { UIImage(named: name) == nil ? nil : name }
+}
+
+/// The running agents, the newest turn first.
+struct AgentList: View {
+  let state: AgentsActivityAttributes.ContentState
+
+  var body: some View {
+    VStack(spacing: 8) {
       ForEach(state.agents.prefix(3)) { agent in
         AgentRow(agent: agent)
       }
@@ -196,14 +301,14 @@ struct AgentList: View {
   }
 }
 
-/// One running agent: its title and the time its turn has run, opening its page, and Stop.
+/// One running agent: its title and the time its turn has run, the time at the trailing edge, in line with the header's asks.
 struct AgentRow: View {
-  @Environment(\.isLuminanceReduced) private var dimmed
   let agent: AgentsActivityAttributes.Agent
 
   var body: some View {
-    // Note that the circle's gap from the timer is this spacing and the target's whole extra width, 18 points, as it was while the circle stood centered in its target.
-    HStack(spacing: 10 - (StopTarget.width - StopTarget.mark) / 2) {
+    // Note that the tile stands where a Manager's row stands its face, at the same side and gap, so the titles of both kinds line up.
+    HStack(spacing: 8) {
+      AgentTileMark(harness: agent.harness, size: ManagerRow.faceSide)
       HStack(spacing: 4) {
         Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
         Spacer(minLength: 4)
@@ -212,37 +317,46 @@ struct AgentRow: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      Button(intent: StopAgentIntent(agentId: agent.id)) {
-        // The panel's Stop is a filled square, which SF Symbols' stop.fill draws, in the ground on an ink circle, as the composer's Stop stands.
-        // Note that with the screen dimmed, as Always On stands it, Stop is drawn as an outline, so no bright disc stands on the dark Lock Screen.
-        Image(systemName: "stop.fill")
-          .font(.caption)
-          .foregroundStyle(dimmed ? Color("Text") : Color("Ground"))
-          .frame(width: StopTarget.mark, height: StopTarget.mark)
-          .background {
-            if dimmed {
-              Circle().strokeBorder(Color("Text"), lineWidth: 1.5)
-            } else {
-              Circle().fill(Color("Text"))
-            }
-          }
-          // Note that the target is wider and taller than the circle, but gives its height back to the row, so three rows still fit the expanded island; it reaches halfway into the gap between rows, never into the next row's Stop.
-          // Note that the circle stands at the target's trailing edge, so it lines up with the header's trailing edge, and the target's extra width reaches toward the title instead.
-          .frame(width: StopTarget.width, height: StopTarget.height, alignment: .trailing)
-          .contentShape(Rectangle())
-          .padding(.vertical, (StopTarget.mark - StopTarget.height) / 2)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Stop \(agent.title)")
     }
   }
 }
 
-/// Stop's circle and the target around it, in points. The target is Apple's least width, and as tall as a row and half the gap to each neighbor (`AgentList`'s spacing), so a press between two rows stops the nearer agent.
-enum StopTarget {
-  static let mark: CGFloat = 28
-  static let width: CGFloat = 44
-  static let height: CGFloat = mark + AgentList.spacing
+/// An agent's tile, as the app's rows lead an agent with it (`@repo/ui-native`'s `AgentTile`): a rounded square on the well, the mark of the harness it runs in on it, Claude's spark and Gemini's in their own colors and OpenAI's blossom and Cursor's cube in the ink, or the agents' HardHat where the harness is not known. It is never heard, as the app's is not, since it stands beside the title it leads.
+struct AgentTileMark: View {
+  /// How round the tile's corners stand, and how much of it a mark or the HardHat fills, of its side, as the app's tile (`TILE_ROUNDING`, `TILE_MARK_SCALE`, `TILE_GLYPH_SCALE`).
+  static let rounding: CGFloat = 0.28
+  static let markScale: CGFloat = 0.72
+  static let glyphScale: CGFloat = 0.5
+
+  /// Each harness's mark, by its provider, as the app's catalog names them (`HARNESS_MARK_ASSET`).
+  static let marks = [
+    "anthropic": "ClaudeMark",
+    "openai": "OpenAIMark",
+    "cursor": "CursorMark",
+    "google": "GeminiMark",
+  ]
+
+  let harness: String?
+  let size: CGFloat
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: size * Self.rounding).fill(Color("Well"))
+      if let mark = harness.flatMap({ Self.marks[$0] }) {
+        Image(mark)
+          .resizable()
+          .scaledToFit()
+          .frame(width: size * Self.markScale, height: size * Self.markScale)
+          .foregroundStyle(Color("Text"))
+      } else {
+        Image("HardHat")
+          .font(.system(size: size * Self.glyphScale))
+          .foregroundStyle(Color("Text"))
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
+  }
 }
 
 /// How far the expanded island's header and rows stand in from its sides, in points, clear of the curve of its corners.
@@ -347,6 +461,11 @@ struct RunningCount: View {
 
 // MARK: - The state as drawn
 
+extension AgentsActivityAttributes.Manager {
+  /// How many of its agents are working, in the count's words.
+  var workingText: String { "\(working) working" }
+}
+
 extension AgentsActivityAttributes.ContentState {
   /// The count's words: how many are working, or that they all finished.
   var countText: String { running > 0 ? "\(running) working" : "Done" }
@@ -364,7 +483,13 @@ extension AgentsActivityAttributes.ContentState {
   var keyline: Color { waiting > 0 ? Color("Attention") : tone }
 
   /// An agent's page in the app, which a call's activity opens (`CallLiveActivity.swift`).
-  static func route(agent id: String) -> URL { StopAgentIntent.page(agent: id) }
+  static func route(agent id: String) -> URL {
+    var components = URLComponents()
+    components.scheme = "vespin"
+    components.host = "tasks"
+    components.path = "/agent/\(id)"
+    return components.url!
+  }
 }
 
 // MARK: - Previews
@@ -375,14 +500,32 @@ extension AgentsActivityAttributes.ContentState {
     agents: [
       .init(
         id: "a1", title: "Fix the token refresh",
-        startedAt: Date.now.addingTimeInterval(-94).timeIntervalSince1970 * 1000),
+        startedAt: Date.now.addingTimeInterval(-94).timeIntervalSince1970 * 1000, harness: "anthropic"),
       .init(
         id: "a2", title: "Add Live Activities",
-        startedAt: Date.now.addingTimeInterval(-612).timeIntervalSince1970 * 1000),
+        startedAt: Date.now.addingTimeInterval(-612).timeIntervalSince1970 * 1000, harness: "openai"),
       .init(
         id: "a3", title: "Resend expired invites",
         startedAt: Date.now.addingTimeInterval(-8).timeIntervalSince1970 * 1000),
     ])
+  /// Managers in a character's face and an emoji's, then an agent under none, in its own row.
+  fileprivate static let managed = Self(
+    running: 4, waiting: 1, agents: working.agents,
+    managers: [
+      .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
+      .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
+    ],
+    unmanaged: [working.agents[2]])
+  /// Four Managers, as many rows as stand, and no agent under none.
+  fileprivate static let managersOnly = Self(
+    running: 5, waiting: 0, agents: working.agents,
+    managers: [
+      .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
+      .init(id: "m2", name: "Docs manager", face: .init(character: "mug", color: "green"), working: 1),
+      .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
+      .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange"), working: 1),
+    ],
+    unmanaged: [])
   fileprivate static let waitingOnYou = Self(running: 2, waiting: 1, agents: Array(working.agents.prefix(2)))
   /// Turns past an hour, the newest 22 hours and 38 minutes in, where the timers read their widest.
   fileprivate static let longRunning = Self(
@@ -401,6 +544,8 @@ extension AgentsActivityAttributes.ContentState {
 #Preview("Lock Screen", as: .content, using: AgentsActivityAttributes()) {
   AgentsLiveActivity()
 } contentStates: {
+  AgentsActivityAttributes.ContentState.managed
+  AgentsActivityAttributes.ContentState.managersOnly
   AgentsActivityAttributes.ContentState.working
   AgentsActivityAttributes.ContentState.waitingOnYou
   AgentsActivityAttributes.ContentState.longRunning
@@ -425,6 +570,8 @@ extension AgentsActivityAttributes.ContentState {
 #Preview("Expanded", as: .dynamicIsland(.expanded), using: AgentsActivityAttributes()) {
   AgentsLiveActivity()
 } contentStates: {
+  AgentsActivityAttributes.ContentState.managed
+  AgentsActivityAttributes.ContentState.managersOnly
   AgentsActivityAttributes.ContentState.working
   AgentsActivityAttributes.ContentState.waitingOnYou
   AgentsActivityAttributes.ContentState.longRunning

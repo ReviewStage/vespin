@@ -1,0 +1,28 @@
+# back.yaml -- goes back from a pushed page: by the stack's back button, id BackButton, where the bar stands one, and by "Back" otherwise.
+#
+# Note that the folded iPhone Duo draws the bar as a rail beside the page,
+# its back button a bare chevron with the id and no label, so a tap on
+# "Back" found nothing there (run 46782351875). Note too that which way to
+# go is read once, before either tap, because each `when` is read as its
+# step comes: after the chevron's tap went back to a list with no bar, the
+# second branch found no BackButton and pressed "Back", which stood nowhere.
+appId: dev.vespin.ios
+---
+- evalScript: ${output.backById = false}
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - evalScript: ${output.backById = true}
+- runFlow:
+    when:
+      true: ${output.backById}
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      true: ${!output.backById}
+    commands:
+      - tapOn: "Back"

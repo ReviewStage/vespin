@@ -136,6 +136,18 @@ const ROW_COLUMNS = {
   createdAt: accountProviderKey.createdAt,
 } as const;
 
+/**
+ * Only the rows of a provider and a kind this build knows. Note that a read
+ * passes over the rest rather than failing on them, because a later build
+ * may have saved a credential of a kind this one never heard of, and its
+ * revert must not fail the account's every other key.
+ */
+const known = () =>
+  and(
+    inArray(accountProviderKey.provider, Object.values(PROVIDER_KEY_PROVIDER)),
+    inArray(accountProviderKey.kind, Object.values(PROVIDER_KEY_KIND)),
+  );
+
 /** The account's rows of the provider's kind, in the account's order. */
 const ofKind = (key: typeof KindKeySchema.Type) =>
   and(
@@ -176,7 +188,11 @@ const findRows = SqlSchema.findAll({
         .select(ROW_COLUMNS)
         .from(accountProviderKey)
         .where(
-          and(eq(accountProviderKey.userId, read.userId), eq(accountProviderKey.kind, read.kind)),
+          and(
+            eq(accountProviderKey.userId, read.userId),
+            eq(accountProviderKey.kind, read.kind),
+            known(),
+          ),
         )
         .orderBy(
           asc(accountProviderKey.provider),
@@ -194,7 +210,7 @@ const findAccountRows = SqlSchema.findAll({
       db
         .select(ROW_COLUMNS)
         .from(accountProviderKey)
-        .where(eq(accountProviderKey.userId, read.userId))
+        .where(and(eq(accountProviderKey.userId, read.userId), known()))
         .orderBy(
           asc(accountProviderKey.provider),
           asc(accountProviderKey.kind),
@@ -212,6 +228,7 @@ const findEveryRow = SqlSchema.findAll({
       db
         .select({ userId: accountProviderKey.userId, ...ROW_COLUMNS })
         .from(accountProviderKey)
+        .where(known())
         .orderBy(
           asc(accountProviderKey.userId),
           asc(accountProviderKey.provider),
@@ -271,7 +288,8 @@ const lockProviderRows = SqlSchema.findAll({
   Request: KeySchema,
   Result: Schema.Struct({
     id: Schema.String,
-    kind: KindSchema,
+    // Note that a kind this build does not know is read as it stands, because the order holds it too.
+    kind: Schema.String,
     position: Schema.Int,
     accountEmail: Schema.NullOr(Schema.String),
   }),
@@ -557,27 +575,6 @@ const replacePlanUsage = SqlSchema.void({
               isNull(accountProviderKey.usageHeardAt),
               lte(accountProviderKey.usageHeardAt, write.askedAt),
             ),
-          ),
-        ),
-    ),
-});
-
-const updateFastAccess = SqlSchema.void({
-  Request: Schema.Struct({
-    ...KeySchema.fields,
-    sealedKey: Schema.String,
-    fastAccess: FastAccessSchema,
-  }),
-  execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(accountProviderKey)
-        .set({ fastAccess: write.fastAccess })
-        .where(
-          and(
-            eq(accountProviderKey.userId, write.userId),
-            eq(accountProviderKey.provider, write.provider),
-            eq(accountProviderKey.sealedKey, write.sealedKey),
           ),
         ),
     ),
@@ -997,16 +994,6 @@ export function setPlanUsageWindows(
   resetCredits: StoredResetCredits | null = null,
 ): TaskStoreEffect<void> {
   return replacePlanUsage({ userId, subscriptionId, windows, resetCredits, askedAt });
-}
-
-/** Writes what a fast call on the key a step ran on showed of its organization, where the row still holds that key. */
-export function setProviderKeyFastAccess(
-  userId: string,
-  provider: ProviderKeyProvider,
-  sealedKey: string,
-  fastAccess: FastAccess,
-): TaskStoreEffect<void> {
-  return updateFastAccess({ userId, provider, sealedKey, fastAccess });
 }
 
 /** Every stored key of every account, sealed, for the rewrap alone. */

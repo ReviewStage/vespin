@@ -30,7 +30,13 @@ import {
   type StartNoteHeading,
   toolStep,
 } from "@repo/features/agent-replay";
-import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL, CURSOR_TOOL } from "@repo/features/agent-tools";
+import {
+  AGENT_TOOL,
+  CLAUDE_CODE_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
+} from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -69,6 +75,7 @@ import { cutText } from "../text-cut.js";
 import {
   type FittedSteps,
   fitReplay,
+  REPLAY_FIT,
   replayBudgetBytes,
   replayTokens,
   withinWindow,
@@ -123,7 +130,7 @@ import { CURSOR_START } from "./transcript.js";
  * new agent to the default branch.
  */
 
-export const REPLAY_BOUNDS = {
+const REPLAY_BOUNDS = {
   /** The most characters of a step's one-line summary drawn from words; the step's words themselves are replayed whole. */
   SUMMARY_CHARS: 160,
   /** The most rows of the source's transcript read, the newest at or before where it is cut, besides its brief, and the most read after a fork's cut for the files it edited. */
@@ -176,6 +183,10 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   [CURSOR_TOOL.DELETE, { verb: "Deleted", key: "path" }],
   [CURSOR_TOOL.GLOB, { verb: "Searched", key: "globPattern" }],
   [CURSOR_TOOL.GREP, { verb: "Searched", key: "pattern" }],
+  [GEMINI_TOOL.COMMAND, { verb: "Ran", key: "command" }],
+  [GEMINI_TOOL.READ, { verb: "Read", key: "path" }],
+  [GEMINI_TOOL.DELETE, { verb: "Deleted", key: "path" }],
+  [GEMINI_TOOL.MOVE, { verb: "Moved", key: "path" }],
   // Note that its verb is the transcript's own, which the replay card reads back as the pull request's line.
   [
     AGENT_TOOL.OPEN_PULL_REQUEST,
@@ -183,7 +194,7 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   ],
 ]);
 
-/** The tools that edit the one file their input names: the retired runtime's own, Claude Code's, and Cursor's. */
+/** The tools that edit the one file their input names: the retired runtime's own, Claude Code's, Cursor's, and Gemini's. */
 const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
   AGENT_TOOL.WRITE_FILE,
   CLAUDE_CODE_TOOL.WRITE,
@@ -192,6 +203,16 @@ const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
   CURSOR_TOOL.WRITE,
   CURSOR_TOOL.EDIT,
   CURSOR_TOOL.DELETE,
+  GEMINI_TOOL.DELETE,
+  // Note that a Gemini move is kept by the path it moved from alone, as ACP's first location names it.
+  GEMINI_TOOL.MOVE,
+]);
+
+/** The tools that edit the files they name in a list of their own: a patch, a Codex file change, and a Gemini edit. */
+const MANY_FILE_EDITS: ReadonlySet<string> = new Set([
+  AGENT_TOOL.APPLY_PATCH,
+  CODEX_TOOL.FILE_CHANGE,
+  GEMINI_TOOL.EDIT,
 ]);
 
 /** A patch header naming a file, as `apply_patch` spells one: a file added, updated, or deleted, or where an update moves it to. */
@@ -256,18 +277,29 @@ function changedFiles(input: UnparsedWireValue): readonly string[] {
   });
 }
 
-/** The files a patch or a Codex file change edits; none for any other call. */
+/** The files a Gemini edit's diffs name, in the order written. */
+function diffFiles(input: UnparsedWireValue): readonly string[] {
+  const diffs = isRecord(input) && Array.isArray(input.diffs) ? input.diffs : [];
+
+  return diffs.flatMap((diff: UnparsedWireValue) =>
+    isRecord(diff) && isWireString(diff.path) ? [diff.path] : [],
+  );
+}
+
+/** The files a patch, a Codex file change, or a Gemini edit edits; none for any other call. */
 function patchedFiles(name: string, input: UnparsedWireValue): readonly string[] {
   if (name === AGENT_TOOL.APPLY_PATCH) return patchFiles(input);
 
   if (name === CODEX_TOOL.FILE_CHANGE) return changedFiles(input);
+
+  if (name === GEMINI_TOOL.EDIT) return diffFiles(input);
 
   return [];
 }
 
 /** What a call was done to, read from its input alone. */
 function subjectOf(name: string, input: UnparsedWireValue): string {
-  if (name === AGENT_TOOL.APPLY_PATCH || name === CODEX_TOOL.FILE_CHANGE) {
+  if (MANY_FILE_EDITS.has(name)) {
     return patchedFiles(name, input).join(", ");
   }
 
@@ -283,10 +315,9 @@ function subjectOf(name: string, input: UnparsedWireValue): string {
 export function callEntry(part: StoredToolPart): string {
   const name = part.type.slice("tool-".length);
 
-  const verb =
-    name === AGENT_TOOL.APPLY_PATCH || name === CODEX_TOOL.FILE_CHANGE
-      ? CALL_ENTRY_WORDS.EDITED
-      : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
+  const verb = MANY_FILE_EDITS.has(name)
+    ? CALL_ENTRY_WORDS.EDITED
+    : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
 
   // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
   const subject = subjectOf(name, part.input as UnparsedWireValue) || name;
@@ -1247,6 +1278,52 @@ export const sourceTranscriptOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+/** The agent's own steps a session opened afresh on its conversation is handed, as `restartReplayOf` says: those its own replay carried ahead of them and its note among them, how many there were, and the summary its replay carried of those before them. */
+interface OwnSteps {
+  readonly steps: readonly ReplayStep[];
+  readonly totalSteps: number;
+  readonly carried: ReplaySummary | undefined;
+}
+
+/** The agent's own steps, as `restartReplayOf` reads them; none where it has none, or its rows cannot be read. */
+const ownStepsOf = (
+  agent: Agent,
+  sending: string | undefined,
+): Effect.Effect<OwnSteps | undefined, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const read = yield* recordsOf(agent, undefined);
+
+    if (read === undefined) return undefined;
+
+    const records = read.records.filter(
+      (record, index) =>
+        index === 0 ||
+        record.message.role !== MESSAGE_ROLE.USER ||
+        (record.turnId !== undefined && record.clientId !== sending),
+    );
+
+    const senders = yield* lineSendersOf(
+      { userId: agent.userId, conversationId: agent.conversationId },
+      records.filter((record) => record.message.role === MESSAGE_ROLE.USER).map(({ id }) => id),
+    );
+
+    const own = transcriptSteps(records, senders, undefined) ?? [];
+    const opened = records[0]?.message.role === MESSAGE_ROLE.USER ? records[0].placedAt : undefined;
+    // Note that a first message handed again carries its own note and replay, so neither is replayed ahead of it.
+    const resent = sending !== undefined && records[0]?.clientId === sending;
+    const handed = agent.prompt === null || resent ? undefined : briefOf(agent.prompt, opened);
+    const mine = handed?.note === undefined ? own : [handed.note, ...own];
+    const steps = [...(handed?.carried?.steps ?? []), ...mine];
+
+    if (steps.length === 0) return undefined;
+
+    return {
+      steps,
+      totalSteps: (handed?.carried?.totalSteps ?? 0) + mine.length,
+      carried: handed?.carried?.summary,
+    };
+  });
+
 /**
  * What the preamble of a session opened afresh on the agent's own
  * conversation says: it goes on in its own checkout as it left it, on the
@@ -1303,37 +1380,15 @@ export const restartReplayOf = (
   sending?: string,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
-    const read = yield* recordsOf(agent, undefined);
+    const own = yield* ownStepsOf(agent, sending);
 
-    if (read === undefined) return undefined;
-
-    const records = read.records.filter(
-      (record, index) =>
-        index === 0 ||
-        record.message.role !== MESSAGE_ROLE.USER ||
-        (record.turnId !== undefined && record.clientId !== sending),
-    );
-
-    const senders = yield* lineSendersOf(
-      { userId: agent.userId, conversationId: agent.conversationId },
-      records.filter((record) => record.message.role === MESSAGE_ROLE.USER).map(({ id }) => id),
-    );
-
-    const own = transcriptSteps(records, senders, undefined) ?? [];
-    const opened = records[0]?.message.role === MESSAGE_ROLE.USER ? records[0].placedAt : undefined;
-    // Note that a first message handed again carries its own note and replay, so neither is replayed ahead of it.
-    const resent = sending !== undefined && records[0]?.clientId === sending;
-    const handed = agent.prompt === null || resent ? undefined : briefOf(agent.prompt, opened);
-    const mine = handed?.note === undefined ? own : [handed.note, ...own];
-    const steps = [...(handed?.carried?.steps ?? []), ...mine];
-
-    if (steps.length === 0) return undefined;
-    const totalSteps = (handed?.carried?.totalSteps ?? 0) + mine.length;
+    if (own === undefined) return undefined;
+    const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
 
     const fitted = yield* fitReplay(
       steps,
-      handed?.carried?.summary,
+      own.carried,
       replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
       () => Effect.succeed(Option.none()),
     );
@@ -1356,4 +1411,138 @@ export const restartReplayOf = (
     );
 
     return textOf(held);
+  });
+
+/** What a switch to another provider's harness measured of the agent's history (`switch.ts`): how many of its oldest steps its new window cannot keep, and their summary, where one was written. */
+export interface SwitchHistory {
+  readonly olderSteps: number;
+  readonly summary?: ReplaySummary | undefined;
+}
+
+/**
+ * The agent's own steps fitted to the window of the model it switches to,
+ * as its first session there will be handed them (`switchReplayOf`), with
+ * nothing beside them yet, and no model asked: none older where they all
+ * fit; else how many of its oldest steps do not fit beside the summary its
+ * old harness wrote at its latest compaction (`compacted`), sized by its own
+ * words, with that summary standing for them, where it was written and
+ * fits; else how many do not fit alone.
+ */
+export const switchHistoryOf = (
+  agent: Agent,
+  windowTokens: number,
+  compacted: string | undefined,
+): Effect.Effect<SwitchHistory, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const own = yield* ownStepsOf(agent, undefined);
+
+    if (own === undefined) return { olderSteps: 0, summary: undefined };
+    const budget = replayBudgetBytes(windowTokens, REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS, 0);
+    const none = () => Effect.succeed(Option.none<ReplaySummary>());
+    const whole = yield* fitReplay(own.steps, own.carried, budget, none);
+
+    if (whole.kept.length === own.steps.length || compacted === undefined) {
+      return { olderSteps: own.steps.length - whole.kept.length, summary: undefined };
+    }
+
+    // Note that the summary is fitted as the one the replay carries, so the newest steps beside it are sized by its own words.
+    const recap: ReplaySummary = { text: compacted, steps: own.steps.length };
+    const fitted = yield* fitReplay(own.steps, recap, budget, none);
+    const olderSteps = own.steps.length - fitted.kept.length;
+
+    return {
+      olderSteps,
+      summary: fitted.summary === undefined ? undefined : { ...recap, steps: olderSteps },
+    };
+  });
+
+/** What the first session after a switch is handed: the replay's block, its note first, and the steps it leaves out as the file's text, where it leaves any out. */
+export interface SwitchReplay {
+  readonly text: string;
+  readonly older: { readonly text: string; readonly steps: number } | undefined;
+}
+
+/** What the file of a switch's oldest steps opens with. */
+const OLDER_STEPS_PREAMBLE =
+  "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
+  "which no longer fit your window. Each is as it was said or run then.";
+
+/**
+ * What an agent's first session on the harness it switched to is handed
+ * ahead of its next turn's words, as `restartReplayOf` hands a restart: its
+ * own steps as history, behind the switch's note (`preambleOf`), fitted to
+ * its new window less the instructions and the rest of the line. The
+ * oldest steps the switch measured as not fitting (`SwitchHistory`) stand
+ * as the summary the switch wrote of them, where it wrote one; every step
+ * the replay leaves out, those among them, goes into the file the note
+ * names, with the summary the agent's own replay carried of those before
+ * them, so no step is dropped for good. The note alone where the agent has
+ * no step yet.
+ */
+export const switchReplayOf = (
+  agent: Agent,
+  fit: RestartFit,
+  measured: SwitchHistory,
+  preambleOf: (olderSteps: number | undefined) => string,
+  sending?: string,
+): Effect.Effect<SwitchReplay, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const own = yield* ownStepsOf(agent, sending);
+
+    if (own === undefined) return { text: preambleOf(undefined), older: undefined };
+    const { steps, totalSteps } = own;
+    const { windowTokens, instructionsTokens, besideBytes } = fit;
+    const cut = Math.min(measured.olderSteps, steps.length);
+    const budget = replayBudgetBytes(windowTokens, instructionsTokens, besideBytes);
+    const none = () => Effect.succeed(Option.none<ReplaySummary>());
+
+    const fitted = yield* fitReplay(
+      steps.slice(cut),
+      cut === 0 ? own.carried : measured.summary,
+      budget,
+      none,
+    );
+
+    const textOf = (held: FittedSteps, olderSteps: number | undefined) =>
+      replayText({
+        agentId: agent.id,
+        preamble: preambleOf(olderSteps),
+        ...(held.summary === undefined ? undefined : { summary: held.summary }),
+        steps: held.kept,
+        totalSteps,
+      });
+
+    // Note that the window is told with the longest note, which names a file of every step.
+    const heldOf = (each: FittedSteps) =>
+      withinWindow(
+        each,
+        (told) =>
+          instructionsTokens +
+          replayTokens(
+            new TextEncoder().encode(textOf(told, steps.length)).byteLength + besideBytes,
+          ),
+        windowTokens,
+      );
+
+    const recapped = heldOf(fitted);
+
+    // Note that a recap this launch has no room for leaves the steps it stood for free to come back, so they are fitted again from the newest.
+    const held =
+      cut > 0 && recapped.summary === undefined
+        ? heldOf(yield* fitReplay(steps, own.carried, budget, none))
+        : recapped;
+
+    const left = steps.slice(0, steps.length - held.kept.length);
+
+    if (left.length === 0) return { text: textOf(held, undefined), older: undefined };
+
+    const older = replayText({
+      agentId: agent.id,
+      preamble: OLDER_STEPS_PREAMBLE,
+      ...(own.carried === undefined ? undefined : { summary: own.carried }),
+      steps: left,
+      totalSteps,
+    });
+
+    return { text: textOf(held, left.length), older: { text: older, steps: left.length } };
   });

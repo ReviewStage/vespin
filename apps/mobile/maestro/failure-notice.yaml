@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-refuseWrites true`, so the
 # fixture refuses a task's status, its pin, its start, a follower added and a
@@ -74,16 +76,27 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     notVisible: "The task could not be unpinned\\..*"
     timeout: 3000
-# Done from the same menu's Status, as the panel's row menu offers it, asks
-# first in the system's alert, since the task's agent is at work and only the
-# person can decide to stop it; once confirmed, it is refused too: the task
-# stays in the list and the notice says it could not be marked done.
+# Done from the row's status ring, which opens its Status menu as the panel's
+# status chip does, asks first in the system's alert, since the task's agent
+# is at work and only the person can decide to stop it; once confirmed, it is
+# refused too: the task stays in the list and the notice says it could not be
+# marked done. Note that the ring is pressed alone, never over a long press
+# menu, because every row's ring is heard as Status, the menu's Status among
+# them, and a tap on Status over that menu went to the ring behind it, which
+# put the menu away (run 46764081866, iPhone and Duo). Note too that it is
+# found as the list's first ring (`task-row`, index 0), Weekly digest email's,
+# the first pinned task, rather than as its row's child, because the row's
+# title is a second element of the row's name, which Maestro took as the
+# parent and found no ring under (run 46782648274); a ring of another row
+# raises no Stop agent below, since only this task's agent is at work.
 - runFlow:
-    file: subflows/row-menu.yaml
+    file: subflows/to-row.yaml
     env:
       ROW: Weekly digest email
-      ITEM: Status
-- tapOn: "Status"
+- tapOn:
+    text: "Status"
+    id: "task-row"
+    index: 0
 - tapOn: "Done"
 - tapOn: "Stop agent"
 - extendedWaitUntil:
@@ -105,6 +118,15 @@ appId: dev.vespin.ios
       ROW: Billing export
 - tapOn:
     id: "following-chip"
+# Note that a phone's sheet is drawn up to its full height first, because a
+# phone opens it at half height with Add a follower at or past its foot:
+# below the folded Duo's window (run 46871980527, light and dark), and on
+# the iPhone with only its top on screen, where a scroll from the window's
+# middle moved the page behind the sheet (#12072's run 46914415964, light).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
 - tapOn: "Add a follower"
 - tapOn: "Alan Turing.*"
 - assertVisible: "Following could not be changed\\..*"
@@ -122,7 +144,8 @@ appId: dev.vespin.ios
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Settings(, .*)?"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Memory"
@@ -138,19 +161,26 @@ appId: dev.vespin.ios
 # New task closes the moment Start is pressed, as the panel's does; its start
 # refused, the notice says so with Try again, which sends the same start, and
 # the start taken on Try again opens its task, which the fixture never reads.
+# Note that the notice is held until pressed (`-holdNotices true`), as
+# undo.yaml holds its Undo, because the wait for the screen to settle and the
+# shot ran past its six seconds, and the press on Try again found it gone
+# (run 46859525145, every simulator).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       refuseWrites: "true"
+      holdNotices: "true"
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Write the invite reminder email."
-- hideKeyboard
-- tapOn: "Send"
+# Note that Start is pressed with the keyboard up, since it stands in the
+# sheet's bar (#11723) and the sheet's field offers no way to put the
+# keyboard away (run 46871980527, iPhone, both themes).
+- tapOn: "Start"
 - assertNotVisible: "Describe the task"
 - assertVisible: "Try again"
 - waitForAnimationToEnd

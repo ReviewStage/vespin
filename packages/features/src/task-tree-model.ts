@@ -53,10 +53,10 @@ import type { TaskListParts, TasksView } from "./tasks-view.js";
 import { taskKey } from "./workspace-key.js";
 
 /** What heads the reader's pinned tasks, as the sidebar's section is called. */
-export const PINNED_HEAD = "Pinned";
+const PINNED_HEAD = "Pinned";
 
 /** What heads the tasks the reader follows that no other list holds, as the sidebar's group is called. */
-export const FOLLOWING_HEAD = "Following";
+const FOLLOWING_HEAD = "Following";
 
 /** What a group of the tree stands for: Pinned, Following, one of the member's sections, a repository under the reader's tasks, or all of them in one where the view groups none. */
 export const TASK_TREE_GROUP = {

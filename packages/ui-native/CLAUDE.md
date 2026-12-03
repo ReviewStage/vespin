@@ -42,14 +42,15 @@ builds a control of its own.
   such as an invitation's address), `AuthPage` and `ProviderButton`, `SettingsForm` and its
   rows, with `WordsField` (its `SECRET` look the system's secure field, for a key or
   a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
-  pictures and choices, `StartPage` for a page that starts work, as a new
-  conversation starts in Messages, ChatGPT and Claude (an empty page over
-  the agent page's own `Composer`, docked on the keyboard, with the + and
-  the `MenuChip` capsule menus in a row under its field inside the same
-  glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph or a model's harness mark, and over the glass, on the
-  page, what the desktop stands over its box, such as New task's
-  repository capsule (`over`)),
+  pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
+  (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
+  filled Start, which sends the field's words as Send does, `startAsk`;
+  the words on the page itself in the body's type with no glass,
+  `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
+  so it never covers them, the + and the `MenuChip` capsule menus in their
+  `DOCK` look, the system's glass capsule, each led by the panel's glyph
+  but the model's, which is its words alone, then Dictate and Talk,
+  `DockedTools`),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -90,7 +91,7 @@ builds a control of its own.
   Transcribing), and a call's presses in the chip's and Dictate's place
   while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, New task and the share
+  chip hold them). A page that composes a new item, the share
   page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
   one line until its words wrap, and under it one row of the + and the
   capsules saying where the work runs, then the model chip, Dictate, and
@@ -108,24 +109,36 @@ builds a control of its own.
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
   scrolling sideways where it outruns the column and stepping aside while
-  a `/` or an `@` offers its list; and its head, inside the same glass,
+  a `/` offers its list; and its head, inside the same glass,
   holds a thread's open ask (its `ChoiceList`, `StepList`, or
   `AnswerFields`), as the panel's box holds an ask's controls as its body
-  over the field, stepping aside while an `@` offers its list, an agent's
+  over the field, an agent's
   `HeldCallBanner` of a call no row draws, standing while it waits until its
   capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
   approval.", as the panel's box says it over its field while a call waits),
-  each stepping aside while a `/` or an `@` offers its list, the
-  `SkillSuggestions` a `/` offers, the `MentionSuggestions` an `@`
-  offers (the panel's groups and words, each row led by the mark its pill
-  wears, a bare `@` listing Suggested then Browse, a row per kind with
-  iOS's chevron, and a list narrowed to one kind, `@people:`, standing
-  under its crumb, whose ‹ widens it), its `AttachedPictures`, an `EditingLine` with Cancel while the field
+  each stepping aside while a `/` offers its list, the
+  `SkillSuggestions` a `/` offers, its `AttachedPictures`, an `EditingLine` with Cancel while the field
   holds a sent message's words to send in its place (the panel's Edit, the field
   taking the keyboard through `focusAsk`), and an `AskNote`. While the
   agent is archived, `ArchivedBar` stands in the composer's place, in the
   same glass, saying so beside Unarchive, as the panel's note stands in its
   box's.
+- **What an `@` offers in a composer** stands in the field's own native
+  list (`PillField`'s `offer`, `offer-tree.ts`, drawn by
+  `OfferList.swift`): the system's plain `List` in UIKit's own popover over
+  the field, built once the field first holds the keyboard and kept, and
+  opened by the field itself on the keystroke that types the `@`, from what
+  a bare `@` offers, handed over ahead of time, so no JavaScript stands
+  between the key and the list. JavaScript keeps the one matcher
+  (`@repo/features/mention-offer`) and hands each word's tree, named by the
+  words it answers; the list shows the newest it holds, and a press acts
+  only on a tree answering the words now typed. It has a `Section` per
+  group under the system's header, its rows the system's buttons, each led
+  by the mark its pill wears, a kind's row ending in Settings' chevron, a
+  narrowed list (`@people:`) under its way back, and ↑/↓/Return its own.
+  Since it floats over the composer, nothing in the composer steps aside
+  for it. A document's field (`DocumentField`) still stands its
+  `MentionSuggestions` in its dock.
 - **`PillField`** is the one field whose words hold pills: each mention and
   each marker of a held file drawn as the chip it becomes once sent
   (`pill-look.ts`), selected and deleted as one, copied as its Markdown,
@@ -235,7 +248,9 @@ builds a control of its own.
   panel's sidebar row draws it in Home's look (`ROW_HEAD_LOOK.HOME`, round
   4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
-  tile with its `KindBadge`, MANAGER or AGENT, after its name; its name,
+  tile with its `KindBadge`, MANAGER or AGENT, after its name, but
+  without the badge under a heading that already names its kind, such as
+  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -322,7 +337,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   is the system's field in its own column, never a lone button over the
   detail, whose bar stays the page's alone. A pushed page shows its path (task › agent, repository › key) small
   and muted in the bar, `PATH_PART` joining it, with the page's own heading
-  under it; a split view's detail column draws the same path in its bar, but
+  under it; on an iPad every pushed page's bar words stand at its leading
+  edge, UIKit's `.editor` style (`TabStack`'s layout), a page with no heading
+  of its own naming itself there, so no page names itself twice; a split view's detail column draws the same path in its bar, but
   for a thread's, which heads the page over its title (`pathInHead`), so the
   column's narrow bar holds the thread's acts and the path's words stand uncut.
   A thread's path opens its task and its agent, as the panel's crumbs do: in a
@@ -349,7 +366,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. One button leads every tab's root bar, as
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. One button leads every tab's root bar, as
   Notion's does: the workspace switcher (`WorkspaceSwitcher`, the tile alone
   at the photo's size in the bar's round glass, `SWITCHER_LOOK.TILE`, so the
   screen's title keeps its place beside it, as the App Store's photo does), whose menu, the
@@ -466,7 +487,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   short, the system's menu picker naming the scope chosen
   (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
   Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  scrolling sideways and fading out at an edge while more lies past it
+  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
   developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
@@ -580,8 +602,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   split view stands at the app's root (UISplitViewController, expo-router's
   `SplitView`), as Mail's does: its sidebar column the app's sidebar
   (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher with New task's glyph at its end,
-  `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
+  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
   `PlaceRow` for each place and the tasks), then the list of the place
   picked (`ListColumn`, reading what the place holds above the split view,
   as its page does), then the picked

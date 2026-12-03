@@ -53,6 +53,7 @@ import {
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
 } from "@repo/features/automation-live";
+import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { and, desc, eq, inArray, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -60,7 +61,7 @@ import { failureWordOf, latestTurnOf, sessionEndedOf } from "../agent-standing.j
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
 /** The most runs an automation's live history holds, as its held read answers them. */
-export const AUTOMATION_RUNS_HELD = 50;
+export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
 /** The most runs a workspace's live runs hold, newest first. */
 const AUTOMATION_WORKSPACE_RUNS_HELD = 100;

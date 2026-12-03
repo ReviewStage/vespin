@@ -6,8 +6,9 @@
  * takes only a handler `declaredMethod` built from a write declaration, which
  * draws the write over the pool at once; a handler written by hand does not
  * compile. A host's declared act that writes a row is held the same way, by
- * a handler `declaredWrite` built. The brand that tells the two apart is a
- * type alone, which only `declaredMethod` and `declaredWrite` give.
+ * a handler `declaredWrite` built, or one `declaredEither` chose among two
+ * such. The brand that tells the two apart is a type alone, which only
+ * `declaredMethod`, `declaredWrite`, and `declaredEither` give.
  */
 
 import { Effect } from "effect";
@@ -55,7 +56,7 @@ export function declaredMethod<Params, Context, Input, Refusal, Row extends obje
   const handler = (params: Params, context: Context) =>
     Effect.flatMap(input(params, context), (read) => pool.write(declaration, read));
 
-  // SAFETY: the brand is a type no value carries, and it is given only here and in `declaredWrite`, each to a handler built from a write declaration.
+  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredWrite`, and in `declaredEither`, each to a handler built from a write declaration or choosing among two.
   return handler as DeclaredHandler<typeof handler>;
 }
 
@@ -97,6 +98,24 @@ export function declaredWrite<
       Effect.flatMap(answered),
     );
 
-  // SAFETY: the brand is a type no value carries, and it is given only here and in `declaredMethod`, each to a handler built from a write declaration.
+  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredMethod`, and in `declaredEither`, each to a handler built from a write declaration or choosing among two.
+  return handler as DeclaredHandler<typeof handler>;
+}
+
+/**
+ * A row write's handler that writes each input through one of two declared
+ * handlers, `first` where `chosen` says so and `second` otherwise, as a
+ * write drawn over another kind while an experiment stands asks. Note that
+ * it is declared, since each handler it may call is.
+ */
+export function declaredEither<Input, Output, Refusal>(
+  chosen: (input: Input) => boolean,
+  first: DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>>,
+  second: DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>>,
+): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> {
+  const handler = (input: Input) =>
+    Effect.suspend(() => (chosen(input) ? first(input) : second(input)));
+
+  // SAFETY: the brand is a type no value carries, and the handler calls only the two declared handlers it was given.
   return handler as DeclaredHandler<typeof handler>;
 }

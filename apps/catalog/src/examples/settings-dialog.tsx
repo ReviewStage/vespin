@@ -4,14 +4,11 @@ import {
   EmptyState,
   Inline,
   PlusIcon,
-  SETTINGS_SKELETON_CONTROL,
   SettingsDialog,
   type SettingsDialogSection,
-  SettingsDialogSkeleton,
   SettingsRow,
   SettingsRowValue,
   SettingsSection,
-  type SettingsSectionSkeletonLayout,
   Switch,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -44,18 +41,6 @@ const SECTIONS: readonly SettingsDialogSection<Section>[] = [
   { id: SECTION.PEOPLE, title: "People", icon: <GLYPH.PEOPLE /> },
   { id: SECTION.AUTOMATIONS, title: "Automations", icon: <GLYPH.AUTOMATION /> },
   { id: SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
-];
-
-/** What People's rows land as while they are read: three people, each with a switch. */
-const PEOPLE_LAYOUT: readonly SettingsSectionSkeletonLayout[] = [
-  {
-    headed: true,
-    rows: [
-      { described: true, controls: [SETTINGS_SKELETON_CONTROL.SWITCH] },
-      { described: true, controls: [SETTINGS_SKELETON_CONTROL.VALUE] },
-      { described: true, controls: [SETTINGS_SKELETON_CONTROL.SWITCH] },
-    ],
-  },
 ];
 
 /** A switch that keeps its own state, named for its row. */
@@ -176,36 +161,11 @@ function LoadedDialog(): React.JSX.Element {
   );
 }
 
-/** The same dialog on People while its rows are read. */
-function ReadingDialog(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<Section>(SECTION.PEOPLE);
-
-  return (
-    <>
-      <Button variant={BUTTON_VARIANT.OUTLINE} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        While it reads…
-      </Button>
-      <SettingsDialogSkeleton
-        open={open}
-        title="Release Manager"
-        sections={SECTIONS}
-        current={section}
-        onChoose={setSection}
-        onDismiss={() => setOpen(false)}
-        label="Reading the people"
-        layouts={PEOPLE_LAYOUT}
-      />
-    </>
-  );
-}
-
 function SettingsDialogs(): React.JSX.Element {
   return (
     <CatalogSection id="settings-dialog-states" title="Settings dialog">
       <Inline>
         <LoadedDialog />
-        <ReadingDialog />
       </Inline>
     </CatalogSection>
   );

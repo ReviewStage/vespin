@@ -17,8 +17,6 @@
 import { Data, Duration, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import type { ManifestFile } from "./mirror-disk.js";
 import {
-  type AskedProcess,
-  type AskedProcessListeners,
   answerFor,
   type SpawnAskedProcess,
   type StandingProcess,
@@ -55,12 +53,6 @@ export type MatchMirror = (
   listed: readonly string[],
   files: readonly ManifestFile[],
 ) => Effect.Effect<readonly string[], MirrorMatchFailed>;
-
-/** A process that matches, as the asking side holds it: a message sent to it, and its end. */
-export type MirrorMatchProcess = AskedProcess<typeof mirrorMatchRequestSchema.Encoded>;
-
-/** What the process's spawner hands what it hears: each message, and the process's exit. */
-export type MirrorMatchProcessListeners = AskedProcessListeners;
 
 /** Starts a process that matches, wired to `listeners`; a throw is a process that could not be started. */
 export type SpawnMirrorMatchProcess = SpawnAskedProcess<typeof mirrorMatchRequestSchema.Encoded>;

@@ -34,11 +34,16 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   type ChatAsk,
+  type ChatThreadReplies,
   chatAskOf,
+  chatThreadAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
+import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import type { ManagerChatLine } from "@repo/features/manager-chat-view";
+import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
   createContext,
@@ -53,7 +58,7 @@ import {
 import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
@@ -117,34 +122,37 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-/** How many answers the Inbox gave a thread's asks, and when the latest came; none before any. */
-export interface ThreadAnswers {
-  readonly count: number;
-  readonly lastAt: number | undefined;
-}
-
-const NO_ANSWERS: ThreadAnswers = { count: 0, lastAt: undefined };
-
 /**
- * The answers given in the Inbox to the asks the thread's `messages` carry,
- * which the thread lays among its replies as their writers' own
- * (`threadRowsOf`), so its summary counts what its tab draws and says when
- * the latest came; none outside a Manager's page or card.
+ * The replies of the thread on the chat message `root`, its chat `replies`
+ * read, as its summary says them (`chatRowThreadReplies`): its chat replies and
+ * the answers its asks were given in the Inbox, which its tab lays among
+ * them as their writers' own (`threadRowsOf`), so the summary counts and
+ * faces what the tab draws. Outside a Manager's page or card, its chat
+ * replies alone.
  */
-export function useThreadAnswers(messages: readonly string[]): ThreadAnswers {
+/** No ids, as a thread whose replies are read names no reply apart. */
+const NO_IDS: readonly string[] = [];
+
+export function useThreadReplies(
+  root: string,
+  replies: readonly ManagerChatLine[],
+  summary?: ManagerChatThreadSummary | undefined,
+): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
+  const messages = replies.map(({ message }) => message);
+  // Note that the root's summary names the replies an ask stands on, whose asks ride on the chat's page, where its replies are not all read.
+  const asked = summary?.asked ?? NO_IDS;
 
-  if (asks === undefined) return NO_ANSWERS;
+  // The asks the thread's root and replies carry, each with its Inbox thread, whose answers stand among its replies.
+  const threadAsks = [...new Set([root, ...messages.map(({ id }) => id), ...asked])].flatMap(
+    (id) => {
+      const item = asks?.byMessage.get(id);
 
-  const answers = messages.flatMap((id) =>
-    (asks.byMessage.get(id)?.thread ?? []).filter((message) => message.answers !== undefined),
+      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+    },
   );
 
-  return {
-    count: answers.length,
-    lastAt:
-      answers.length === 0 ? undefined : Math.max(...answers.map((message) => message.createdAt)),
-  };
+  return chatRowThreadReplies(messages, threadAsks, summary);
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
@@ -186,10 +194,9 @@ export function useThreadMark(
   const now = useMinute();
   const root = messages[0];
 
-  const { data: thread } = useQuery({
-    ...managerThreadsQuery(asks?.readerId),
-    select: (page) => page.threads.find((each) => each.agentId === agentId && each.rootId === root),
-  });
+  const thread = heldValue(useHeld(managerThreadsQuery(asks?.readerId)))?.threads.find(
+    (each) => each.agentId === agentId && each.rootId === root,
+  );
 
   if (asks === undefined) return undefined;
 
@@ -238,7 +245,7 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
         <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-        <WaitingMarker on={ask.waitsOn.name} />
+        <WaitingMarker on={ask.waitsOn} />
       </div>
     </InboxPictures>
   );

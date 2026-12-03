@@ -1,4 +1,4 @@
-# new-task.yaml -- New task from the Inbox's New task (the round floating over an iPhone's tab bar, an iPad bar's compose): Home's composer as a page of its own, the task described, its repository picked from its capsule over the composer, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the composer's + Photos opening the system's photo picker, closed unpicked.
+# new-task.yaml -- New task from the Inbox's New task (the round floating over an iPhone's tab bar, an iPad bar's compose): the system sheet with Cancel and a filled Start in its bar, the task described on the page, its repository and its section picked from their capsules docked on the keyboard, and the task started with its agent from Start, the agent's page opened; then a task related to another picked from the docked +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the docked + menu's Photos opening the system's photo picker, closed unpicked.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -16,15 +16,34 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+# Note that the list settles before New task is pressed, because a press on
+# the floating round right after launch, while the Inbox's rows still
+# landed, reached the app and opened nothing (run 46764196050, iPhone 18
+# Pro, dark).
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/relay"
+- assertVisible: "No section"
 - waitForAnimationToEnd
 - takeScreenshot: new-task-sheet
 - inputText: "Let a workspace owner revoke a pending invite."
-# The keyboard is lowered by a drag on the page over the composer (`StartPage`).
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+# The words on the page, and the capsules docked on the keyboard under them,
+# with the keyboard up.
+- waitForAnimationToEnd
+- takeScreenshot: new-task-typed
+# The keyboard is lowered by a drag on the page under the words
+# (`StartPage`), the capsules docked at the sheet's foot. Note that the drag
+# is made a quarter of the way down the window, as new-agent.yaml's is,
+# rather than at its middle, where `lower-keyboard.yaml` drags, because on
+# the folded iPhone Duo the capsules docked on the keyboard reach the
+# window's middle, and a drag on them left the keyboard up (run
+# 46764081866).
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
 # The repository's capsule, which says the one picked, opens a menu of what
 # the workspace's GitHub reaches.
 - tapOn: "ada/relay"
@@ -33,8 +52,17 @@ env:
 - takeScreenshot: new-task-repositories
 - tapOn: "ada/ledger"
 - waitForAnimationToEnd
+# The section's capsule, "No section" until one is picked, opens a menu of
+# the member's sections, the task filed in the one picked once it starts.
+- tapOn: "No section"
+- assertVisible: "Launch"
+- waitForAnimationToEnd
+- takeScreenshot: new-task-sections
+- tapOn: "Launch"
+- assertVisible: "Launch"
+- waitForAnimationToEnd
 - takeScreenshot: new-task-filled
-- tapOn: "Send"
+- tapOn: "Start"
 # Note that the sheet's close is waited on for 15 seconds, because a loaded
 # Mac's iPhone 18 Pro closed it and opened the agent's page only after the 5
 # its other closes wait (the rig's run of 1c82e80f67).
@@ -43,21 +71,23 @@ env:
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: new-task-started
-# A task may start related to another, Blocked by it here, and File for
-# later, before Start in the bar, files it in the Backlog with no agent,
-# opening its page.
+# A task may start related to another, Blocked by it here.
 - launchApp:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-# A relation is picked from the sheet's + menu: Task relation, its kind,
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
+# A relation is picked from the docked + menu: Task relation, its kind,
 # then the task it names; it then stands over the words as a capsule.
 - tapOn:
     id: "new-task-attach"
@@ -85,6 +115,7 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Show who sent each pending invite."
@@ -119,7 +150,7 @@ env:
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000
-# The sheet's + menu's Photos opens the system's photo picker. Maestro may
+# The docked + menu's Photos opens the system's photo picker. Maestro may
 # read none of it, since it runs out of the app's process: always on an
 # iPad, and now and then on an iPhone, where a run has drawn the picker and
 # read none of its words for half a minute. And since the flows read
@@ -141,10 +172,13 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
 - waitForAnimationToEnd
 - takeScreenshot: new-task-add
 - tapOn:

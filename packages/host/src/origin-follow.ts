@@ -1,11 +1,11 @@
 import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentOrigin } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { ephemeral, NOT_KEPT } from "@repo/sync";
 import { Effect, Option, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
 /**
  * origin-follow.ts -- the run of an automation that started each agent whose tab the windows hold, followed over the service's held poll and told whole on its app-state slice.
@@ -38,11 +38,6 @@ export interface OriginFollowDependencies {
   readonly tell: (held: AppAgentOrigins) => void;
 }
 
-/** A refusal that names nothing the account reaches, after which the read is followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
-}
-
 /** Follows `agentId`'s origin live until let go, each change told through `answers`: null for an agent no run started, and unanswered where a row is off its own shape. */
 function followOrigin(
   dependencies: OriginFollowDependencies,
@@ -51,14 +46,14 @@ function followOrigin(
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
+  /** Whether that account still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
         ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) =>
-            "failure" in sealed
-              ? { failure: sealed.failure, gone: goneAfter(sealed.failure) }
-              : sealed,
+            "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.origin),
@@ -84,6 +79,7 @@ export function heldAgentOrigins(
   dependencies: OriginFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
+    kept: ephemeral(NOT_KEPT.PENDING),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

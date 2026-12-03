@@ -813,6 +813,39 @@ export function queueWhileBooting(
   );
 }
 
+/**
+ * A line sent to the agent queued instead, whatever holds it, as
+ * `queueWhileBooting` queues one while its machine boots: what a send does
+ * while a switch to another provider's harness waits on the agent's turn
+ * (the service's `coder-host/switch.ts`), so the line reaches the harness
+ * the agent switches to once that turn ends. Answers whether it was queued,
+ * repeated, or the queue was full. For a caller that already admitted the
+ * sender.
+ */
+export function queueSentLine(
+  agentId: string,
+  userId: string,
+  message: {
+    readonly id: string;
+    readonly sendKey: string;
+    readonly text: string;
+    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly line: QueuedLine;
+  },
+): AgentQueueEffect<QueueOutcome> {
+  let inserted = false;
+
+  return underAgentQueueLock(
+    agentId,
+    Effect.map(queueLineInLock(agentId, userId, message), (queued) => {
+      inserted = queued.inserted;
+
+      return queued.outcome;
+    }),
+    () => inserted,
+  );
+}
+
 /** The pause written over the queue inside a caller's lock, naming the refusal for a hand-off refused, answering whether it wrote one; a queue already paused keeps the reason it paused for first. */
 export function pauseInLock(
   agentId: string,
@@ -836,9 +869,16 @@ export function resumeInLock(agentId: string, because: QueuePause): AgentQueueEf
   });
 }
 
-/** Whether the queue holds any message, inside a caller's lock. */
-export function queueHoldsInLock(agentId: string): AgentQueueEffect<boolean> {
-  return Effect.map(findTail({ agentId }), ([tail]) => (tail?.size ?? 0) > 0);
+/** Whether the queue holds a message it may hand on, inside a caller's lock: any at all, and no pause standing over them. */
+export function queueHandsOnInLock(agentId: string): AgentQueueEffect<boolean> {
+  return Effect.gen(function* () {
+    const [tail] = yield* findTail({ agentId });
+
+    if ((tail?.size ?? 0) === 0) return false;
+    const [row] = yield* findQueueRow({ agentId });
+
+    return (row?.pausedBecause ?? null) === null;
+  });
 }
 
 /** The files a message keeps as its row writes them, each minted an id: null where it keeps none. */
@@ -975,14 +1015,17 @@ export function claimQueuedMessage(
 
 /**
  * The queue put in a new order: `order` names every message it lists, each
- * once, which is every one but a message being sent. Answers whether it
- * did, false where `order` names other messages than the queue lists now,
- * or none where the account does not reach the agent.
+ * once, which is every one but a message being sent and one under a key
+ * of `unlisted`, which no reader lists and which keeps its place ahead of
+ * the rest. Answers whether it did, false where `order` names other
+ * messages than the queue lists now, or none where the account does not
+ * reach the agent.
  */
 export function reorderAgentQueue(
   userId: string,
   agentId: string,
   order: readonly string[],
+  unlisted: ReadonlySet<string> = new Set(),
 ): AgentQueueEffect<Option.Option<boolean>> {
   return underAgentQueueLock(
     agentId,
@@ -991,7 +1034,13 @@ export function reorderAgentQueue(
       const now = yield* DateTime.nowAsDate;
       // Note that a message claimed to send is in no member's order, as no window lists it.
       const rows = (yield* findMessages({ agentId })).map(messageOf);
-      const standing = new Set(rows.filter((row) => !claimedAt(row, now)).map((row) => row.id));
+      const open = rows.filter((row) => !claimedAt(row, now));
+
+      const isUnlisted = (row: QueuedMessageRow) =>
+        row.sendKey !== undefined && unlisted.has(row.sendKey);
+
+      const kept = open.filter(isUnlisted).map((row) => row.id);
+      const standing = new Set(open.filter((row) => !isUnlisted(row)).map((row) => row.id));
       const named = new Set(order);
 
       const same =
@@ -1001,7 +1050,7 @@ export function reorderAgentQueue(
 
       if (!same) return Option.some(false);
 
-      for (const [position, messageId] of order.entries()) {
+      for (const [position, messageId] of [...kept, ...order].entries()) {
         yield* updatePosition({ agentId, messageId, position, now });
       }
 

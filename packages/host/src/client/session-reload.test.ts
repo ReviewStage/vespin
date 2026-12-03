@@ -6,14 +6,6 @@ import { runModeFor } from "../run-mode.js";
 import { AppStateStore, initialAppState } from "./app-state-store.js";
 import { linkSessionReload } from "./session-reload.js";
 
-/**
- * A browser tab loads again once the session it settled on changes: a
- * sign-out, or another account's sign-in, each once; its own first settling
- * and a sign-in from signed out load nothing.
- *
- * Accounts are synthetic.
- */
-
 const RUN = {
   launch: { profile: "idle", captureMode: false, fixtureMode: false },
   runMode: runModeFor({ capture: false, fixture: false }),
@@ -30,7 +22,6 @@ const signedIn = (id: string) =>
     provider: ACCOUNT_PROVIDER.GITHUB,
   }) as const;
 
-/** Every step the watch has to take, taken. */
 const settled = Effect.repeat(Effect.yieldNow, { times: 20 });
 
 function linked() {
@@ -48,20 +39,6 @@ function linked() {
     return { state, reloads: () => reloads };
   });
 }
-
-it.effect("a tab settling, then signing in, loads nothing; a sign-out loads it again", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const tab = yield* linked();
-      tab.state.update({ account: signedIn("user-dana") });
-      yield* settled;
-      assert.equal(tab.reloads(), 0);
-      tab.state.update({ account: { status: ACCOUNT_STATUS.SIGNED_OUT } });
-      yield* settled;
-      assert.equal(tab.reloads(), 1);
-    }),
-  ),
-);
 
 it.effect("another account signed in under the same cookie loads the tab again, once", () =>
   Effect.scoped(

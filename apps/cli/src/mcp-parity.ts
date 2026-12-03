@@ -1,36 +1,17 @@
-/**
- * mcp-parity.ts -- the `vespin` command that does what each member MCP tool does, or why there is none, so the CLI stays level with the member MCP server.
- *
- * The member MCP server and this command are two front ends over the same
- * hosted procedures (the service's `coverage.ts` names a tool's), one written
- * for a model and one for a terminal. Neither calls the other, so this table
- * is what keeps them level: every tool named in `MEMBER_MCP_TOOL` has a row,
- * and a tool added without one does not build. A row names the command path
- * as typed after `vespin`, which `mcp-parity.test.ts` holds to a command that
- * exists; a command may answer in other words and take several calls where
- * the tool takes one. A row with no command names why: `NOT_YET_BUILT` is the
- * backlog, reached today only through `vespin api`, and each leaf that adds
- * the command replaces its row. A reason by design, a tool that cannot make
- * sense in a terminal, is added to `MCP_CLI_GAP` with the first row it holds.
- */
-
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 
-/** Why a tool has no command of its own. */
 const MCP_CLI_GAP = {
-  /** Not written yet: `vespin api` reaches its procedures until a typed command does. */
   NOT_YET_BUILT: "not-yet-built",
 } as const;
 
 type McpCliGap = (typeof MCP_CLI_GAP)[keyof typeof MCP_CLI_GAP];
 
-/** One tool's row: the command path after `vespin`, or why there is none. */
 type McpCliRow = { readonly command: readonly [string, ...string[]] } | { readonly gap: McpCliGap };
 
-/** Each tool's command, or its gap. */
 export const MEMBER_MCP_CLI_PARITY = {
   [MEMBER_MCP_TOOL.LIST_WORKSPACES]: { command: ["workspace", "list"] },
   [MEMBER_MCP_TOOL.CREATE_WORKSPACE]: { command: ["workspace", "create"] },
+  [MEMBER_MCP_TOOL.SEND_FEEDBACK]: { command: ["feedback"] },
   [MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS]: { command: ["workspace", "members"] },
   [MEMBER_MCP_TOOL.SET_WORKSPACE_SLUG]: { command: ["workspace", "slug"] },
   [MEMBER_MCP_TOOL.RENAME_WORKSPACE]: { command: ["workspace", "rename"] },

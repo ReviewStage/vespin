@@ -1,5 +1,13 @@
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { EntityPool, FieldChange, HeldRows, RowKind } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  type FieldChange,
+  type HeldRows,
+  NOT_KEPT,
+  type RowKind,
+} from "@repo/sync";
 import { Effect, type Schema } from "effect";
 import { drawnAtEdges, type HeldAnswers } from "./live-collection.js";
 import {
@@ -24,22 +32,25 @@ import {
  * `drawnAtEdges`). Nothing is told before the read first answers, since a
  * write drawn on no rows shows nothing.
  *
- * A read the service did not answer is told unanswered and asked for again
+ * A read the service did not answer is told unanswered, with what failed
+ * beneath it where the call said, and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One refused for good
- * (`endsFollow`) is told unanswered and ends; one refused because the
+ * (`endsFollow`) lets go of what it held, its kept copy among it, and ends
+ * (`HeldAnswers.refused`); one refused because the
  * session is no longer the account the follow started for ends unsaid, and
  * the next sign-in follows it again.
  */
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface Unanswered {
+/** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the call said. */
+export interface LiveReadUnanswered {
   readonly failure: string;
+  readonly cause?: FailureFacts;
 }
 
 /** One live read as `followLiveRead` follows it. */
 export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn> {
   /** The read sealed, its rows inline at the poll address where it polls, held past `after` where it names one; signed out (`LIVE_SIGNED_OUT`) where the session is not the account it is followed for. */
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | Unanswered>;
+  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | LiveReadUnanswered>;
   /** Every part's rows, as the read declares them (`READ.rows`). */
   readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
   /** The part whose rows stand in the pool. */
@@ -75,25 +86,34 @@ export function followLiveRead<
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
-        answers.unanswered();
 
-        return !read.endsFollow(first.failure);
+        // Note that a read refused for good, such as a workspace the account left, lets go of what it held, the device's kept copy among it, so it is never drawn again.
+        if (read.endsFollow(first.failure)) {
+          answers.refused(first.cause);
+
+          return false;
+        }
+
+        answers.unanswered(first.cause);
+
+        return true;
       }
 
       let wait: TxWait | undefined;
       let answered = false;
-      /** Why a poll ended the follow for good, the first such failure kept, so one the account no longer reaches is told unanswered. */
-      let endedBy: string | undefined;
+      /** Why a poll ended the follow for good, the first such failure kept with what failed beneath it, so one the account no longer reaches is told refused, as a first read refused for good is. */
+      let endedBy: LiveReadUnanswered | undefined;
 
       const drawn: Effect.Effect<void> = yield* drawnAtEdges((now) => {
         if (!answered) return undefined;
         const rows = held.rows();
-        answers.answered(read.draw(rows, first, now));
+        answers.answered(read.draw(rows, first, now), () => read.draw(held.synced(), first, now));
 
         return read.edge?.(rows, now);
       });
 
       const held: HeldRows<Row> = yield* read.pool.stand(read.kind, {
+        kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => drawn,
         confirmation: () => {
           const handed = wait;
@@ -110,7 +130,7 @@ export function followLiveRead<
               if (!("failure" in sealed)) return sealed;
               const ended = ends(sealed.failure);
 
-              if (ended && endedBy === undefined) endedBy = sealed.failure;
+              if (ended && endedBy === undefined) endedBy = sealed;
 
               return { failure: sealed.failure, gone: ended };
             }),
@@ -136,7 +156,10 @@ export function followLiveRead<
 
       if (!gone) return true;
 
-      if (endedBy !== undefined && endedBy !== LIVE_SIGNED_OUT.failure) answers.unanswered();
+      // Note that a read a poll finds refused for good lets go of what it held, its kept copy among it, as one refused on its first read does, so it is never drawn on.
+      if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
+        answers.refused(endedBy.cause);
+      }
 
       return false;
     }),

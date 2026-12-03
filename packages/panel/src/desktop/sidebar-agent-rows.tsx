@@ -1,0 +1,368 @@
+import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import { agentLastMovedAt } from "@repo/features/task-agents-model";
+import { isManager } from "@repo/features/workspace-managers-model";
+import type { ListRowFold, ListRowNest } from "@repo/ui";
+import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
+import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
+import { createContext, memo, useContext, useMemo, useRef } from "react";
+import { useCoarsePointer } from "../coarse-pointer.js";
+import { useSteadyDoor } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
+import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
+import { ManagerRow } from "./manager-row.js";
+import { movedBeside, nestsOf } from "./nested-rows.js";
+import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
+import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
+import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
+import { useRunRowDrag } from "./use-row-drag.js";
+
+const AGENTS_OF = "Agents of";
+
+export interface SidebarAgentGroups {
+  readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
+  readonly folded: (managerId: string) => boolean;
+  readonly onToggle: (managerId: string) => void;
+  readonly shown: string | undefined;
+  readonly marking: boolean;
+  readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  readonly waits: ReadonlyMap<string, number>;
+  readonly onOpen: (agent: ListedAgent) => void;
+}
+
+const NO_GROUPS: SidebarAgentGroups = {
+  byManager: new Map(),
+  folded: () => false,
+  onToggle: () => undefined,
+  shown: undefined,
+  marking: false,
+  pullRequests: new Map(),
+  waits: new Map(),
+  onOpen: () => undefined,
+};
+
+export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GROUPS);
+
+export interface SidebarAgentEntry {
+  readonly agent: ListedAgent;
+  readonly depth: number;
+}
+
+const NONE: readonly ListedAgent[] = [];
+
+function nestedUnder(
+  manager: ListedAgent,
+  groups: SidebarAgentGroups,
+  groupFolded: boolean,
+): readonly ListedAgent[] {
+  if (!isManager(manager)) return NONE;
+  const agents = groups.byManager.get(manager.id) ?? NONE;
+
+  return groupFolded || groups.folded(manager.id)
+    ? agents.filter((agent) => agent.id === groups.shown)
+    : agents;
+}
+
+export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups): boolean {
+  return (
+    agent.id === groups.shown ||
+    (groups.byManager.get(agent.id) ?? NONE).some((each) => each.id === groups.shown)
+  );
+}
+
+export function withNested(
+  tops: readonly ListedAgent[],
+  groups: SidebarAgentGroups,
+  groupFolded = false,
+): SidebarAgentEntry[] {
+  return tops.flatMap((agent) => [
+    { agent, depth: 0 },
+    ...nestedUnder(agent, groups, groupFolded).map((nested) => ({ agent: nested, depth: 1 })),
+  ]);
+}
+
+function SidebarManagerRow({
+  agent,
+  tasks,
+  shown,
+  place,
+  nest,
+  groupFolded,
+  onOpen,
+}: {
+  agent: ListedAgent;
+  tasks: SidebarTasksControl;
+  groupFolded: boolean;
+  shown: boolean;
+  place?: VirtualRowPlace | undefined;
+  nest?: ListRowNest | undefined;
+  onOpen: (agentId: string) => void;
+}): React.JSX.Element {
+  const more = !useCoarsePointer();
+  const groups = useContext(SidebarAgentGroupsContext);
+  const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
+  const open = useSteadyDoor(onOpen);
+  const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
+  const folded = groups.folded(agent.id);
+  const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
+
+  const fold = useMemo(
+    (): ListRowFold | undefined =>
+      holds
+        ? {
+            open: !folded,
+            onOpenChange: (asked) => {
+              if (asked === folded) toggle();
+            },
+            label: `${AGENTS_OF} ${agent.title ?? agent.model}`,
+          }
+        : undefined,
+    [holds, folded, toggle, agent.title, agent.model],
+  );
+
+  return (
+    <ManagerRow
+      agent={agent}
+      agents={agents}
+      me={tasks.me}
+      shown={shown}
+      more={more}
+      current={agent.id === tasks.agentView.agentId}
+      chosen={undefined}
+      place={place}
+      nest={nest}
+      fold={fold}
+      look={AGENT_ROW_LOOK.SIDEBAR}
+      onOpen={open}
+    />
+  );
+}
+
+const SidebarCoderRow = memo(function SidebarCoderRow({
+  agent: handed,
+  tasks,
+  shown,
+  place,
+  nest,
+  depth,
+}: {
+  agent: ListedAgent;
+  tasks: SidebarTasksControl;
+  shown: boolean;
+  place: VirtualRowPlace | undefined;
+  nest: ListRowNest | undefined;
+  depth: number;
+}): React.JSX.Element {
+  const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
+  const groups = useContext(SidebarAgentGroupsContext);
+  const control = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
+  const more = !useCoarsePointer();
+  const { taskId, id } = agent;
+  const { marking } = groups;
+
+  const current = useSidebarOpen(
+    (open) =>
+      open.tasks.agentView.agentId === id ||
+      (marking &&
+        taskId !== null &&
+        open.tasks.boundFor === taskId &&
+        sameTab(open.tasks.mainTabs.tab, agentTab(id))),
+  );
+
+  const at = agentLastMovedAt(agent);
+  const { pullRequests } = groups;
+
+  const subject = listedRowSubject(agent, at, {
+    models: control.models,
+    me: tasks.me,
+    pullRequests,
+  });
+
+  const pullRequest = pullRequests.get(id);
+  const open = () => groups.onOpen(agent);
+
+  const openPullRequest = () => {
+    const url = pullRequest?.url;
+    const address = url === undefined ? undefined : pullRequestAddressOf(url);
+
+    if (taskId === null || address === undefined) open();
+    else tasks.onShowPanelTab(taskId, changesTab(address));
+  };
+
+  return (
+    <AgentListRow
+      agent={agent}
+      agents={control}
+      shown={shown}
+      subject={subject}
+      at={at}
+      card={<AgentCard subject={subject} models={control.models} />}
+      pullRequest={pullRequest}
+      waits={groups.waits.get(id) ?? 0}
+      chosen={undefined}
+      place={place}
+      nest={nest}
+      depth={depth}
+      more={more}
+      current={current}
+      runsOn={false}
+      look={AGENT_ROW_LOOK.SIDEBAR}
+      onPress={open}
+      onOpenPullRequest={openPullRequest}
+    />
+  );
+});
+
+function SidebarAgentEntryRow({
+  entry,
+  tasks,
+  shown,
+  place,
+  nest,
+  groupFolded,
+}: {
+  entry: SidebarAgentEntry;
+  tasks: SidebarTasksControl;
+  shown: boolean;
+  place: VirtualRowPlace | undefined;
+  nest: ListRowNest | undefined;
+  groupFolded: boolean;
+}): React.JSX.Element {
+  const groups = useContext(SidebarAgentGroupsContext);
+  const { agent, depth } = entry;
+
+  return isManager(agent) ? (
+    <SidebarManagerRow
+      agent={agent}
+      tasks={tasks}
+      shown={shown}
+      place={place}
+      nest={nest}
+      groupFolded={groupFolded}
+      onOpen={() => groups.onOpen(agent)}
+    />
+  ) : (
+    <SidebarCoderRow
+      agent={agent}
+      tasks={tasks}
+      shown={shown}
+      place={place}
+      nest={nest}
+      depth={depth}
+    />
+  );
+}
+
+function entryKey(entry: SidebarAgentEntry): string {
+  return entry.agent.id;
+}
+
+const depthOf = (entry: SidebarAgentEntry) => ({ depth: entry.depth });
+
+export function AgentRun({
+  tops,
+  tasks,
+  shown,
+  runs,
+  drops,
+  onMove,
+  onDropOut,
+  onCarried,
+  folded = false,
+}: {
+  tops: readonly ListedAgent[];
+  tasks: SidebarTasksControl;
+  shown: boolean;
+  runs: SidebarRunsPlace;
+  drops: boolean;
+  onMove: ((from: number, to: number) => void) | undefined;
+  onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
+  onCarried?: ((carried: boolean) => void) | undefined;
+  folded?: boolean | undefined;
+}): React.JSX.Element {
+  const groups = useContext(SidebarAgentGroupsContext);
+  const entries = useMemo(() => withNested(tops, groups, folded), [tops, groups, folded]);
+  const keys = useMemo(() => entries.map(entryKey), [entries]);
+  const depths = entries.map(depthOf);
+  const nests = nestsOf(depths);
+  const topAt = new Map(tops.map((agent, at) => [agent.id, at]));
+
+  const pressed = useRef<readonly SidebarAgentEntry[]>(entries);
+
+  const moveAgent = (agentId: string | undefined, to: number) => {
+    const from = entries.findIndex((entry) => entry.agent.id === agentId);
+    const beside = from < 0 ? undefined : movedBeside(depths, from, to);
+    const by = beside === undefined ? undefined : entries[beside];
+    const fromTop = agentId === undefined ? undefined : topAt.get(agentId);
+    const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
+
+    if (onMove !== undefined && fromTop !== undefined && toTop !== undefined)
+      onMove(fromTop, toTop);
+  };
+
+  const move =
+    onMove === undefined
+      ? undefined
+      : (from: number, to: number) => moveAgent(entries[from]?.agent.id, to);
+
+  const drag = useRunRowDrag(
+    onMove === undefined ? undefined : (from, to) => moveAgent(pressed.current[from]?.agent.id, to),
+    {
+      onDropOut:
+        onDropOut === undefined
+          ? undefined
+          : (from, zone, at) => {
+              const entry = pressed.current[from];
+
+              if (entry !== undefined) onDropOut(entry.agent, zone, at);
+            },
+      onCarried,
+    },
+  );
+
+  const press =
+    drag === undefined
+      ? undefined
+      : (event: React.PointerEvent<HTMLElement>) => {
+          pressed.current = entries;
+          drag(event);
+        };
+
+  const moveKeys = useRowMoveKeys(move);
+  const keptPlace = useRowPlaces();
+
+  const placeOf = (entry: SidebarAgentEntry, key: string) => {
+    const at = entry.depth === 0 ? topAt.get(entry.agent.id) : undefined;
+
+    return keptPlace(
+      key,
+      onMove === undefined || at === undefined ? undefined : { at, count: tops.length, onMove },
+    );
+  };
+
+  return (
+    <SidebarRun place={runs} keys={keys} drops={drops} onPointerDown={press} block={moveKeys}>
+      {(index, place) => {
+        const entry = entries[index];
+        const key = keys[index];
+
+        if (entry === undefined || key === undefined) return null;
+
+        return (
+          <RowPlaced key={key} place={placeOf(entry, key)}>
+            <SidebarAgentEntryRow
+              entry={entry}
+              tasks={tasks}
+              shown={shown}
+              place={place}
+              nest={nests[index]}
+              groupFolded={folded}
+            />
+          </RowPlaced>
+        );
+      }}
+    </SidebarRun>
+  );
+}

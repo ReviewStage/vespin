@@ -33,29 +33,8 @@ import type { ShortcutSubject } from "../shortcut-target.js";
 import { inboxItemChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackUndoRefusal, type TakeBackWrite } from "../undo-stack.js";
 
-/**
- * inbox-close.tsx -- open Inbox items resolved without an answer, at once and with Undo, from every place that offers it: an item's menus, its question card, the list's head, a chosen row's menu, and E.
- *
- * Resolve is one act wherever it is pressed: it asks nothing, the items
- * read resolved at once in every read the window draws, and one toast
- * offers Undo (`packages/panel/AGENTS.md`'s Confirms), as ⌘Z does for as
- * long as it keeps the entry, its toast gone or not (`undo-stack.ts`'s
- * take-back entries). Each close goes to the service at once, and its Undo
- * takes it back there by its key (`AGENTS_INBOX_TAKE_BACK`): the item open
- * again, its question asking again. One whose agent was told, an agent waiting to hear
- * back, cannot be taken back, and its Undo says so, as it does of an item
- * changed since.
- *
- * Each close goes under a key of its own, at the revision the item was
- * pressed on, so an agent's change since is never resolved unseen: the
- * service does not take it, the item lands as the service answered it, and
- * a toast says why. One the service did not answer is taken back.
- */
-
-/** What a close the act channel refused hears, as the service not answering, with the error beneath. */
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
 
-/** Why the service did not take one close, in a toast's words, or none where it took it. */
 function refusalWords(
   answer: AgentInboxAnsweredView | { readonly failure: AgentCallFailure },
 ): string | undefined {
@@ -64,33 +43,26 @@ function refusalWords(
   return answer.taken ? undefined : NOT_RESOLVED[answer.item.status];
 }
 
-/** Resolves the open items given without an answer, at once, with Undo; one already on its way, or no longer open, is passed over. */
 export type InboxResolver = (items: readonly InboxFields[]) => void;
 
-/** How an act of `Kind` is sent: the `mutateAsync` of its kind's mutation (`act-mutations.ts`). */
 export type Send<Kind extends PortActKind> = (
   variables: ActVariables<Kind>,
 ) => Promise<ActResult<Kind>>;
 
-/** The mutation a settle is taken back on. */
 export type TakeBackDoor = Send<typeof ACT_KIND.AGENTS_INBOX_TAKE_BACK>;
 
-/** The mutations a resolve is sent on: the close, and the take-back its Undo asks. */
 interface ResolveDoors {
   readonly close: Send<typeof ACT_KIND.AGENTS_INBOX_CLOSE>;
   readonly takeBack: TakeBackDoor;
 }
 
-/** One press's settles, a resolve or a nod: the open items it settles, and the key each settle goes under, by the item's place. */
 export interface Settles {
   readonly items: readonly InboxFields[];
   readonly keys: readonly string[];
 }
 
-/** What one close answered: the item as the service answered it, or why the service was not reached. */
 type CloseAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
 
-/** How each settle answered being taken back, by its item's place. */
 export function tookBack(
   takeBack: TakeBackDoor,
   { items, keys }: Settles,
@@ -105,11 +77,6 @@ export function tookBack(
   );
 }
 
-/**
- * What an Undo of settles says where it did not take each back: the Undo
- * not reached, asked again for those alone; one whose agent was told; or one
- * changed since. None where each was taken back.
- */
 export function untakenSettles(
   { items, keys }: Settles,
   answers: readonly TookBack[],
@@ -136,16 +103,9 @@ export function untakenSettles(
     : { words: said, failure: { surface, cause: said, refused: true } };
 }
 
-/**
- * A resolve as the undo stack holds it (`undo-stack.ts`'s `TakeBackWrite`):
- * each close sent at once, and taken back by its key whenever its Undo asks.
- * Note that a take-back that did not reach the service is asked again for
- * those alone.
- */
 const RESOLVE_WRITE = {
   words: ({ items }) => (items.length === 1 ? RESOLVED_ONE : resolvedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
-  // Note that its words are the app's own, the one item's title standing in its chip, which a screen recording masks.
   unmasked: () => true,
   act: ({ close }, { items, keys }) =>
     Promise.all(
@@ -171,7 +131,6 @@ const RESOLVE_WRITE = {
     if (first === undefined) return undefined;
 
     return {
-      // Note that a close the service never answered may have landed, so only a refusal of every one is whole.
       whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
       words:
         items.length === 1
@@ -188,7 +147,6 @@ const RESOLVE_WRITE = {
     untakenSettles(resolving, answers, RESOLVE_UNTAKEN, FAILURE_SURFACE.INBOX_CLOSE),
 } satisfies TakeBackWrite<ResolveDoors, Settles, readonly CloseAnswer[], readonly TookBack[]>;
 
-/** The Inbox's resolves, each taken back by the service whenever its Undo asks. */
 export function useInboxResolver(): InboxResolver {
   const { mutateAsync: close } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_CLOSE));
   const { mutateAsync: takeBack } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_TAKE_BACK));
@@ -212,12 +170,6 @@ export function useInboxResolver(): InboxResolver {
   );
 }
 
-/**
- * The items' resolve as a menu offers it: while one of them is open and the
- * surface hands a resolver, which one that answers nothing, an archived
- * task's say, hands none of. It names E where E resolves `subject`, the
- * chosen item; none where no key reaches what it resolves.
- */
 export function resolveAction(
   items: readonly InboxFields[],
   onResolve: InboxResolver | undefined,

@@ -24,39 +24,12 @@ import { useToast } from "../toast.js";
 import { type ChosenRows, useChosen, useChosenOf } from "./tasks-selection.js";
 import { useRefusalHeard } from "./use-refusal-heard.js";
 
-/**
- * agents-selection.tsx -- the agents chosen together in a list of them, a task's Agents at the head of its description and a person's agents alike, and what a chosen row's menu does to them all.
- *
- * Each list keeps its own selection (`useAgentsSelection`), chosen as the
- * task lists choose theirs (`tasks-selection.tsx`'s `useChosen`), only the
- * agents it still draws, and offers no bar: a row chosen among several
- * offers the acts from its ⋯, a right-click, a long press, and the menu
- * key, under how many it acts on (`chosenRowMenu`), as a task's related
- * tasks do. Archive, or Unarchive where every agent chosen is archived,
- * keeps one agent's rules (`agent-archive.tsx`): those at rest are
- * archived at once, a teammate's drawn at rest read again first; and one
- * still working, or one whose read did not land, asks one question for them
- * all first, in red. However many
- * it takes, one toast says them all and its one Undo brings them all back,
- * on the toast alone where a question was asked (`use-agents.ts`).
- * Permanently delete always asks first, naming how many. A question holds
- * the agents it was asked of, so a selection changed meanwhile acts on none
- * it never named, and a refusal leaves only the agents refused asked of.
- */
-
-/** What a confirmed act on every agent chosen answers once the service took them all. */
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/** The first refusal of `answers`, or that every one was taken. */
 function firstRefusal(answers: readonly ActionResult[]): ActionResult {
   return answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED;
 }
 
-/**
- * The question archiving the agents chosen asks where one still works, or
- * could not be read again. Unarchive brings them back but not the work their
- * stop cut off, so the act is red.
- */
 function archiveChosenQuestion(several: boolean): DialogQuestion {
   return {
     ...archiveStopWords(several),
@@ -66,11 +39,6 @@ function archiveChosenQuestion(several: boolean): DialogQuestion {
   };
 }
 
-/**
- * The question Permanently delete asks of the agents chosen, naming how
- * many, and, where one is not archived, the archive that keeps them out of
- * the way instead.
- */
 function deleteChosenQuestion(count: number, archived: boolean): DialogQuestion {
   const one = count === 1;
   const named = countWords(count, TERM.AGENT);
@@ -88,34 +56,21 @@ function deleteChosenQuestion(count: number, archived: boolean): DialogQuestion 
   };
 }
 
-/** The agents a Permanently delete was asked of, and whether every one was archived, as its question names them. */
 interface Doomed {
   readonly agentIds: readonly string[];
   readonly archived: boolean;
 }
 
-/** No agent asked of. */
 const NONE_DOOMED: Doomed = { agentIds: [], archived: true };
 
-/** A list's selection of its agents, as `useAgentsSelection` keeps it. */
 export interface AgentsSelection {
-  /** The id its `SelectionRegion` stands under. */
   readonly regionId: string;
-  /** The agents chosen, only those the list draws. */
   readonly selected: ReadonlySet<string>;
   readonly onChange: (selected: ReadonlySet<string>) => void;
-  /** The selection a row of the agent stands in, where it is one of several chosen; none otherwise. */
   readonly chosenOf: (agentId: string) => ChosenRows | undefined;
-  /** The questions its acts ask, Archive and Permanently delete, which the list draws beside its rows. */
   readonly dialog: React.JSX.Element;
 }
 
-/**
- * The agents a list has chosen of those it draws (`listed`), and what a
- * chosen row's menu does to them all; see the module's head. `agents` acts
- * on them and reads a teammate's again, and `shown` says whether the list is
- * on screen, which its questions ask on.
- */
 export function useAgentsSelection(
   agents: AgentsControl,
   listed: readonly Pick<AgentSummary, "id" | "status" | "archivedAt" | "startedBy">[],
@@ -129,7 +84,6 @@ export function useAgentsSelection(
 
   const chosen = listed.filter((agent) => selected.has(agent.id));
 
-  // An archive asking nothing, a refusal said in a toast since no question stands to say it.
   const { mutateAsync: archiveAtOnce } = useMutation(agents.archiveAgents);
 
   const pressArchive = (agentIds: readonly string[], archived: boolean) =>
@@ -144,10 +98,8 @@ export function useAgentsSelection(
       });
     });
 
-  // The agents Stop and archive was asked of, held as it asks.
   const [stopping, setStopping] = useState<readonly string[]>([]);
 
-  // Note that an archive asked about is drawn at once, which may take the rows the dialog stands over with it.
   const archiveHeard = useRefusalHeard(stopping.length > 0 && shown, {
     surface: FAILURE_SURFACE.AGENT_ARCHIVE,
   });
@@ -190,7 +142,6 @@ export function useAgentsSelection(
     archiveConfirm.ask();
   };
 
-  // Note that a teammate's agent drawn at rest is read again first, because nothing follows an agent whose tab is not shown, and a read that did not land asks rather than stop a turn it could not see.
   const [reading, setReading] = useState(false);
 
   const archive = () => {
@@ -229,7 +180,6 @@ export function useAgentsSelection(
     });
   };
 
-  // The agents Permanently delete was asked of, held as it asks.
   const [doomed, setDoomed] = useState<Doomed>(NONE_DOOMED);
 
   const deleteHeard = useRefusalHeard(doomed.agentIds.length > 0 && shown, {
@@ -258,7 +208,6 @@ export function useAgentsSelection(
       }
 
       setDoomed({ ...doomed, agentIds: refused });
-      // Note that the agents refused are chosen again, since each left the selection as the host drew it gone, and the deleted stay out.
       setChosen(
         (held) => new Set([...[...held].filter((id) => !doomed.agentIds.includes(id)), ...refused]),
       );

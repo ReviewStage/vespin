@@ -1,6 +1,3 @@
-/**
- * tasks-subject.ts -- the tasks and the workspaces composed over a fake service, as the host composes them, for the tests of each.
- */
 import assert from "node:assert/strict";
 import {
   type FollowersWritten,
@@ -14,6 +11,7 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
@@ -33,6 +31,7 @@ import {
   type LiveRead,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { PageVersion } from "@repo/features/page-wire";
 import { PICTURE_TYPE, type PictureType } from "@repo/features/picture-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -66,6 +65,7 @@ import {
   type TaskAgentsSummary,
   type TaskCreateRequest,
   type TaskFileAnswer,
+  type TaskFileRequest,
   type TaskSkillsAnswer,
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
@@ -84,6 +84,8 @@ import {
   type TaskCallFailure,
   type TasksCommentAnswer,
 } from "@repo/features/tasks-view";
+import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
+import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
@@ -91,9 +93,12 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
+import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   WORKSPACE_ROLE,
   type Workspace,
+  type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
 } from "@repo/features/workspace-wire";
@@ -120,18 +125,16 @@ import {
   type TASKS_FOLLOWS,
   WORKSPACE_ACTS,
 } from "../contract/index.js";
+import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 
-/** A declared act the tasks composer answers, by its name. */
 type TasksActName = keyof typeof TASKS_ACTS;
 
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-export const SECTION_ID = "3c9e1a2b-4d5f-4a6b-8c7d-9e0f1a2b3c4d";
 
-/** The text the edit tests' task opens on. */
 export const INVITES_TEXT = "# Teammate invitations";
 export const BILLING = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 
@@ -150,68 +153,46 @@ export function task(id: string, name: string, body: string, updatedAt: number):
   };
 }
 
-/** The instant the fake service stamps every pin with. */
-export const MARKED_AT = 5_000;
+const MARKED_AT = 5_000;
 
-/** The service as a table of tasks the test edits between beats. */
+const FAKE_MANAGER = {
+  name: "Rollout",
+  face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+} as const;
+
 export interface FakeService extends TasksClient, WorkspacesClient {
-  /** The task list's live read, by the sync id the follow asks past: its answer, or why not. */
   listLive: (userId: string | undefined, sync: string | undefined) => Effect.Effect<unknown>;
   tasks: Task[];
-  /** Each task's comment threads, by task id, and every comment write asked, in order. */
   threads: Record<string, DescriptionCommentThread[]>;
   commentCalls: string[];
-  /** What a write to a thread answers, once `commentGate` opens where one stands; a deletion where none is named. */
   commentAnswer: TasksCommentAnswer | undefined;
   commentGate: Deferred.Deferred<void> | undefined;
-  /** Each description's comments' live read by its task's id, and each page's by the page's; none answers unanswered. */
   commentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
-  /** What the list says of each task's coding agents, by task id; a task with none says nothing. */
   agents: Record<string, TaskAgentsSummary>;
-  /** How many times the list's live read was first asked, its polls apart. */
   liveListReads: number;
-  /** The instant the list's live set is bound at, which each answer carries beside its rows; none, as a service before the set was narrowed. */
   liveSince: number | undefined;
-  /** Whether a delete is refused, as a service that did not answer refuses it. */
   deleteFails: boolean;
-  /** Whether a read of one task outside the list, or of its relations, goes unanswered, as a service that did not answer leaves it. */
   taskRowsFail: boolean;
-  /** What a read of the task outside the list each id names waits on before it answers, so a test can see what is drawn while it is out; none waits where its id has none. */
+  /** Whether a page of settled tasks goes unanswered, as one asked offline does. */
+  settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
-  /** What a delete's answer waits on, so a test can see what is drawn while it is out. */
   deleteAnswered: Effect.Effect<void>;
-  /** Whether a relation's change is refused, as a service that did not answer refuses it. */
   relationFails: boolean;
-  /** What a relation change's answer waits on, so a test can see what is drawn while it is out. */
   relationAnswered: Effect.Effect<void>;
   createAnswer: TaskCallResult<TaskStarted, RepositoryCallFailure>;
-  /** The idempotency key each start asked was sent under, in order. */
   createKeys: (string | undefined)[];
-  /** Each start's request as the service was sent it, in order. */
   createRequests: TaskCreateRequest[];
-  /** The repositories the account reaches, as the service answers them; a failure is the service refusing the read. */
   repositoriesAnswer: TaskCallResult<GitHubRepositoriesAnswer, typeof TASK_CALL_FAILURE.UNANSWERED>;
-  /** Whether a repository is refused as one the App does not reach. */
   repositoryUnreachable: boolean;
-  /** Every read the service answered, in order, so a test can see that nothing reads on a clock. */
   readonly reads: string[];
-  /** Each task's pages' and calls' live read, by task id; a task with none is not found, as the service answers one the account does not reach. */
   recordLives: Record<string, PolledLive<RecordPart, typeof NOT_FOUND_LIVE>>;
-  /** How many opens the service leaves unanswered before it answers again. */
   opensUnanswered: number;
-  /** Each task's pages' live read; none answers unanswered. */
   pageLives: Record<string, PolledLive<"pages", typeof NOT_FOUND_LIVE>>;
-  /** Each task's Browser tabs' live read; none answers unanswered. */
   browserTabLives: Record<string, PolledLive<"tabs", typeof NOT_FOUND_LIVE>>;
-  /** Each task's newest page of history's live read; none answers unanswered. */
-  historyLives: Record<string, PolledLive<"revisions">>;
-  /** What the service answers for each file's window, by path; a path with none answers nothing, as a service that did not answer. */
+  historyLives: Record<string, PolledLive<"revisions", typeof NOT_FOUND_LIVE>>;
   files: Record<string, TaskFileAnswer>;
-  /** What the service answers for each folder's listing, by path; a path with none answers nothing, as a service that did not answer. */
   folders: Record<string, TaskTreeAnswer>;
-  /** What the service answers for each task's skills, by task id; a task with none answers nothing, as a service that did not answer. */
   skills: Record<string, TaskSkillsAnswer>;
-  /** What the service answers of a repository a workspace reaches, read with no plan, by workspace id and then repository: its files' windows and its folders by path, and its skills. */
   places: Record<
     string,
     Record<
@@ -223,86 +204,53 @@ export interface FakeService extends TasksClient, WorkspacesClient {
       }
     >
   >;
-  /** What the service answers for a repository's pull requests, by workspace id, then repository, then number; one with none answers nothing, as a service that did not answer. */
   pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
-  /** How many more pull request reads the service answers before it answers nothing, as GitHub refusing an App over its rate limit; none for no limit. And the gate a read waits on before it answers, where one is set. */
   pullRequestQuota: number | undefined;
-  /** What setting a workspace's token repository answers; unanswered where a test gives none. */
   tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
+  /** The sandbox setup every workspace answers; none answers it unanswered. */
+  sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
+  /** The machines every member's read answers; none answers it unanswered. */
+  machines: WorkspaceMachinesAnswer | undefined;
+  /** The billing every workspace's read answers; none answers it unanswered. */
+  billing: BillingStatusAnswer | undefined;
+  /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
+  installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
-  /** What the service answers for a repository's issues, kept as its pull requests are. */
   issues: Record<string, Record<string, Map<number, GitHubRepositoryIssueAnswer>>>;
-  /** The newest page of the history, for any task; none answers nothing, as a service that did not answer. */
   history: DescriptionRevisionsAnswer | undefined;
-  /** The older pages of the history, by the revision each is read before. */
   olderHistory: Record<number, DescriptionRevisionsAnswer>;
-  /** Each revision the service holds, by its number, which a restore puts back as the task's document. */
   revisions: Record<number, DescriptionRevisionAnswer["revision"]>;
-  /** Every version of every page the service holds, for any task. */
   pages: PageVersion[];
-  /** The descriptions' pictures the service holds, by plan and then by picture. */
   pictures: Map<string, Map<string, { contentType: PictureType; base64: string }>>;
-  /** What an edit answers in place of a save, where a test sets one: a conflict or a refusal. */
   editAnswer: DescriptionEditAnswer | undefined;
-  /** The transaction an edit answers it committed in, where a test names one. */
   editTxid: string | undefined;
-  /** The account's pinned repositories, newest pinned first, as the service keeps them. */
   pins: RepositoryPin[];
-  /** Whether the pins are refused, read and written alike, as a service that did not answer refuses them. */
   pinsFail: boolean;
-  /** The transaction a pin's write answers it committed in, where a test names one. */
   pinTxid: string | undefined;
-  /** The transaction a task's pin answers it committed in, where a test names one. */
   markTxid: string | undefined;
-  /** Whether a task's pin is refused, as a service that did not answer refuses it. */
   markFails: boolean;
-  /** The transaction a task's repository change answers it committed in, where a test names one. */
+  markUntaken: WriteUntaken | undefined;
+  markKeys: (string | undefined)[];
   repositoryTxid: string | undefined;
-  /** What a task pin's answer waits on once the store has moved, so a test can sign out while it is still out. */
   markAnswered: Effect.Effect<void>;
-  /** What a pin's answer waits on once the store has moved, so a test can sign out while it is still out. */
   pinAnswered: Effect.Effect<void>;
-  /** The account's sidebar sections as the service keeps them; none where it does not answer, as before any test sets them. */
   sections: TaskSections | undefined;
-  /** Every change to the sections the service was asked for, in order. */
   sectionWrites: TaskSectionWrite[];
-  /** The kind of section change the service refuses, where a test names one. */
   sectionRefused: TaskSectionWrite["kind"] | undefined;
-  /** How a task's rename goes untaken where a test names it: unanswered as offline, or refused. */
   renameUntaken: WriteUntaken | undefined;
-  /** The idempotency key each rename asked was sent under, in order. */
   renameKeys: (string | undefined)[];
-  /** What a section change's answer waits on once the service has it, so a test can ask another meanwhile. */
   sectionAnswered: Effect.Effect<void>;
-  /** The workspaces the account is a member of, as the service lists them. */
   memberships: Workspace[];
-  /** Our GitHub App's install address a connection answers. */
   installUrl: string;
-  /** Whether the workspaces are not sealed, as a service that did not answer. */
   workspacesFail: boolean;
-  /** Whether the service answers the workspaces' seals and polls as signed out, as a changed session does. */
   workspacesSignedOut: boolean;
-  /** The name another Mac renames a workspace to just after this one's rename answers, where one does. */
   renamedAgain: string | undefined;
-  /** What a rename's answer waits on once the store has moved, so a test can have the follow deliver first. */
   renameAnswered: Effect.Effect<void>;
-  /** Waited on before an experiment's write answers, which a test holds open to see it drawn while it is out. */
   experimentAnswered: Effect.Effect<void>;
-  /** What a role change's answer waits on once the store has answered, so a test can see what is drawn before it. */
   roleAnswered: Effect.Effect<void>;
-  /** A slug another workspace holds, which the service refuses as taken; none where every slug is free. */
   slugTaken: string | undefined;
-  /** What a slug change's answer waits on, so a test can see what is drawn before it. */
   slugAnswered: Effect.Effect<void>;
-  /** Whether the workspaces' follow misses the store's changes, the live read answering none of them. */
   followMisses: boolean;
-  /**
-   * The account's live reads as the service answers them polled
-   * (`testing/polled-live.ts`): the workspaces and the sidebar read from the
-   * service's own state, the workspaces moved on every change to them; a
-   * workspace's people and invitations, and the task list, as a test sets
-   * their rows.
-   */
   readonly live: {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
     readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
@@ -314,6 +262,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     readonly integrations: PolledLive<
       "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
     >;
+    readonly environment: PolledLive<"variables">;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
       {
@@ -322,27 +271,23 @@ export interface FakeService extends TasksClient, WorkspacesClient {
       }
     >;
   };
-  /** Each workspace's members, by its id. */
   members: Record<string, WorkspaceMember[]>;
-  /** Each workspace's pending invitations, by its id. */
   invitations: Record<string, WorkspaceInvitation[]>;
-  /** Each workspace's photo, by its id: its type and its bytes in base64; one with none is not found. */
   photos: Record<string, { contentType: WorkspacePhotoType; base64: string }>;
-  /** How many photo fetches from now go unanswered, as one sent under a token the service has stopped taking does. */
   photosUnanswered: number;
-  /** Whether a write is refused as the account's role not allowing it. */
   notPermitted: boolean;
-  /** What a Sentry disconnect answers, once `integrationsGate` lets it. */
   sentryAnswer: WorkspaceCallResult<WorkspaceSentry>;
-  /** What the Slack bot's read and every Slack write answer, once `integrationsGate` lets a write. */
   slackBotAnswer: WorkspaceCallResult<WorkspaceSlackBot>;
-  /** What a Sentry or Slack write waits on before the service answers it; nothing from the start. */
   integrationsGate: Effect.Effect<void>;
-  /** The account's GitHub as the service last says it; none answers nothing, as a service that did not answer. */
+  /** Each config's value the environment read answers beside its rows, by its name. */
+  environmentConfigs: readonly { readonly name: string; readonly value: string }[];
+  /** What a save of variables answers, once `variablesAnswered` lets it, as a delete's does too. */
+  variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
+  variablesAnswered: Effect.Effect<void>;
+  /** What a delete of a variable answers. */
+  variableDeleted: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   connection: GitHubConnection | undefined;
-  /** Where a GitHub connection read waits before answering what it read, so a test can hold one on the wire. */
   githubGate: Effect.Effect<void>;
-  /** The single-use pages the service hands out to connect GitHub, the newest last. */
   connectPages: string[];
 }
 
@@ -366,10 +311,7 @@ export const ACME: Workspace = {
   memberCount: 3,
 };
 
-/** A workspace's photo as the window sends it: a WebP's `data:` URL. */
-export const PHOTO_URL = "data:image/webp;base64,UklGRgAAAABXRUJQ";
-
-export const RELAY: Workspace = {
+const RELAY: Workspace = {
   id: "workspace-relay",
   name: "Relay Labs",
   slug: "relay-labs",
@@ -379,22 +321,16 @@ export const RELAY: Workspace = {
   memberCount: 1,
 };
 
-/** The parts of a task's record's live read. */
 export type RecordPart = "description" | "pages" | "calls" | "code";
 
-/** The parts a subject's comments' live read delivers. */
-export type CommentPart = "threads" | "entries" | "files";
+type CommentPart = "threads" | "entries" | "files";
 
-/** A live read the service answers not found, as one the account does not reach. */
 export const NOT_FOUND_LIVE = { failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
 
-/** A live read the service did not answer. */
 const UNANSWERED_LIVE = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-/** The origin a workspace's invitations are answered with, which each accept link is built on. */
 const INVITATIONS_ORIGIN = "https://app.test";
 
-/** The sidebar as its live statements' rows carry it: what the wire leaves out is null. */
 function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly RepositoryPin[]) {
   return {
     sections: (sections?.sections ?? []).map((section) => ({
@@ -414,8 +350,7 @@ function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly Repo
   };
 }
 
-/** The workspaces as the live statements' rows carry them, the account's own first one being Ada's. */
-export function workspacesLiveRows(workspaces: readonly Workspace[]) {
+function workspacesLiveRows(workspaces: readonly Workspace[]) {
   return {
     workspaces: workspaces.map((each) => ({
       id: each.id,
@@ -446,21 +381,7 @@ export function workspacesLiveRows(workspaces: readonly Workspace[]) {
   };
 }
 
-export const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
-
-export const ADA: WorkspaceMember = {
-  userId: "user-ada",
-  name: "Ada Lovelace",
-  email: "ada@app.test",
-  role: WORKSPACE_ROLE.ADMIN,
-};
-
-export const GRACE: WorkspaceMember = {
-  userId: "user-grace",
-  name: "Grace Hopper",
-  email: "grace@app.test",
-  role: WORKSPACE_ROLE.MEMBER,
-};
+const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
 
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
@@ -469,26 +390,31 @@ const NOT_PERMITTED_WORKSPACE = {
   failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
 } as const;
 
-/** The instant the fake service stamps every edit's save with. */
 export const EDITED_AT = 7_000;
 
-/** The task list's read as the service answers it, before it is read by sync id. */
 type ListAnswer = Exclude<
   ReturnType<PolledLive<"tasks" | "agents" | "issues">["first"]>,
   { readonly failure: string }
 >;
 
-/** Each part of the task list's rows by id as they stood at each sync id answered, so a read past one is answered what moved since. */
 type ListAt = Map<string, ReadonlyMap<"tasks" | "agents", ReadonlyMap<string, string>>>;
 
-/** A row's id; none where it is no object carrying one as words. */
+function answeredTo(
+  answer: TaskFileAnswer | undefined,
+  window: TaskFileRequest,
+): TaskFileAnswer | undefined {
+  if (answer === undefined || window.raw !== true || !("file" in answer)) return answer;
+  const { path, repository, branch, lines } = answer.file;
+
+  return { text: { path, repository, branch: window.ref ?? branch, text: lines.join("\n") } };
+}
+
 function rowIdOf<Row>(row: Row): string | undefined {
   return Predicate.isObjectOrArray(row) && "id" in row && Predicate.isString(row.id)
     ? row.id
     : undefined;
 }
 
-/** A part's rows by id, each as JSON, to tell which moved. */
 function rowsById(rows: readonly unknown[] | undefined): ReadonlyMap<string, string> {
   return new Map(
     (rows ?? []).flatMap((row) => {
@@ -499,12 +425,6 @@ function rowsById(rows: readonly unknown[] | undefined): ReadonlyMap<string, str
   );
 }
 
-/**
- * The task list's read as the service answers it by sync id, each version
- * of the rows its id: past none, every row whole with the id to read past
- * next; past an id, each part only the rows that moved since, with the ids
- * of its own rows that stand no longer.
- */
 function listBySyncId(answer: ListAnswer, past: string | undefined, listAt: ListAt): ListAnswer {
   const next = answer.queries.tasks.digest ?? "0";
   const before = past === undefined ? undefined : listAt.get(past);
@@ -541,16 +461,13 @@ function listBySyncId(answer: ListAnswer, past: string | undefined, listAt: List
   };
 }
 
-/** The account a follower write of the fake service's reader names: the subject's default account. */
 const READER_ID = "user-dana";
 
 export function fakeService(tasks: Task[]): FakeService {
   let memberships: Workspace[] = [PERSONAL];
-  /** What the task list's read keeps to answer by sync id. */
   const listAt: ListAt = new Map();
   let followMisses = false;
 
-  // A follower write on a task the service holds, answering its followers as they then stand.
   const followersWrite = (
     taskId: string,
     change: (followers: readonly TaskFollowerWire[]) => readonly TaskFollowerWire[],
@@ -584,6 +501,7 @@ export function fakeService(tasks: Task[]): FakeService {
     integrations: polledLive<
       "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
     >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
+    environment: polledLive<"variables">(["variables"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
       {
@@ -593,14 +511,12 @@ export function fakeService(tasks: Task[]): FakeService {
     >(["tasks", "agents", "issues"]),
   };
 
-  /** A live read first asked, or polled past `after`. */
   const asked = <Part extends string, Refused extends { readonly failure: string }>(
     read: PolledLive<Part, Refused>,
     poll: boolean | undefined,
     after: string | undefined,
   ) => (poll === true ? read.poll(after) : Effect.succeed(read.first()));
 
-  /** The fake's live read of the declared read named, for the task, agent, or page its params name, first asked or polled past `after`; none where the service holds none. */
   const liveOf = (
     name: string,
     params: { readonly id: string; readonly page?: string },
@@ -634,7 +550,6 @@ export function fakeService(tasks: Task[]): FakeService {
     commentAnswer: undefined,
     commentGate: undefined,
     commentLives: {},
-    // The service starts the thread as asked, the member its writer, and holds it on the description.
     startComment: (taskId, start) =>
       Effect.sync(() => {
         if ("page" in start) throw new Error("the fake holds no page's threads");
@@ -684,6 +599,7 @@ export function fakeService(tasks: Task[]): FakeService {
     liveSince: undefined,
     deleteFails: false,
     taskRowsFail: false,
+    settledPageFails: false,
     taskRowsAnswered: new Map(),
     deleteAnswered: Effect.void,
     relationFails: false,
@@ -706,6 +622,10 @@ export function fakeService(tasks: Task[]): FakeService {
     pullRequests: {},
     pullRequestQuota: undefined,
     tokenRepositorySet: undefined,
+    sandboxSetup: undefined,
+    machines: undefined,
+    billing: undefined,
+    installScriptAnswered: Effect.void,
     pullRequestGate: undefined,
     issues: {},
     history: undefined,
@@ -717,7 +637,6 @@ export function fakeService(tasks: Task[]): FakeService {
     readRevision: (_taskId, seq) => Effect.sync(() => service.revisions[seq]),
     pages: [],
     pictures: new Map(),
-    // The service keeps a picture under the next id, and refuses one more where the description holds two, a bound small enough to reach.
     keepPicture: (taskId, picture) =>
       Effect.sync(() => {
         const held = service.pictures.get(taskId) ?? new Map();
@@ -741,7 +660,6 @@ export function fakeService(tasks: Task[]): FakeService {
       Effect.sync(() =>
         service.pages.find((page) => page.id === pageId && page.version === version),
       ),
-    // The service answers the page's highest version it holds.
     readNewestPage: (_place, pageId) =>
       Effect.sync(() =>
         service.pages
@@ -752,7 +670,6 @@ export function fakeService(tasks: Task[]): FakeService {
             undefined,
           ),
       ),
-    // The service puts the revision's document back and names the developer its last editor.
     restore: (taskId, seq) =>
       Effect.sync(() => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
@@ -784,6 +701,8 @@ export function fakeService(tasks: Task[]): FakeService {
     pinTxid: undefined,
     markTxid: undefined,
     markFails: false,
+    markUntaken: undefined,
+    markKeys: [],
     repositoryTxid: undefined,
     markAnswered: Effect.void,
     pinAnswered: Effect.void,
@@ -825,12 +744,14 @@ export function fakeService(tasks: Task[]): FakeService {
     sentryAnswer: UNANSWERED_WORKSPACE,
     slackBotAnswer: UNANSWERED_WORKSPACE,
     integrationsGate: Effect.void,
+    environmentConfigs: [],
+    variablesSaved: UNANSWERED_WORKSPACE,
+    variablesAnswered: Effect.void,
+    variableDeleted: UNANSWERED_WORKSPACE,
     connection: { connected: false, login: null },
     githubGate: Effect.void,
     connectPages: [],
-    // Each connect is a fresh page bound to the account, as the service mints one.
     github: {
-      // The service reads the connection when asked and answers it after the gate.
       status: () =>
         Effect.suspend(() => {
           const read = service.connection;
@@ -846,7 +767,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { url };
         }),
-      // The service unlinks the session's GitHub and answers the connection as it then stands.
       disconnect: () =>
         Effect.sync(() => {
           service.reads.push("github-disconnect");
@@ -860,7 +780,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return service.connection;
         }),
     },
-    // The service answers an admin read with what it read, and stars any account.
     admin: {
       read: (params) =>
         Effect.sync(() => {
@@ -875,25 +794,49 @@ export function fakeService(tasks: Task[]): FakeService {
           return true;
         }),
     },
-    // The service's workspaces as a table the test edits, each write moving it as the store does.
     workspaces: {
       tokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
+      setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      saveVariables: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      deleteVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      sandboxSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      putInstallScript: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
+      deleteVariable: () =>
+        Effect.andThen(
+          service.variablesAnswered,
+          Effect.sync(() => service.variableDeleted),
+        ),
+      sandboxSetup: () =>
+        Effect.sync(() =>
+          service.sandboxSetup === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.sandboxSetup } as const),
+        ),
+      machines: () =>
+        Effect.sync(() =>
+          service.machines === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.machines } as const),
+        ),
+      putInstallScript: () =>
+        Effect.andThen(
+          service.installScriptAnswered,
+          Effect.sync(() =>
+            service.notPermitted ? NOT_PERMITTED_WORKSPACE : UNANSWERED_WORKSPACE,
+          ),
+        ),
       putRepositorySetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putRunActions: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putSandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingStatus: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingStatus: () =>
+        Effect.sync(() =>
+          service.billing === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.billing } as const),
+        ),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      // Each workspace read as the service answers it; a poll is not counted among the reads.
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
       liveRead: ((
         read: { readonly name: string },
@@ -906,7 +849,6 @@ export function fakeService(tasks: Task[]): FakeService {
           const workspaceId = params.workspaceId ?? "";
 
           switch (read.name) {
-            // A workspace's invitations are read for an owner or an admin alone, as the service reads them.
             case WORKSPACE_INVITATIONS_READ.name:
               if (!polled) service.reads.push(`invitations-live:${workspaceId}`);
 
@@ -918,7 +860,6 @@ export function fakeService(tasks: Task[]): FakeService {
                 ...answer,
                 origin: INVITATIONS_ORIGIN,
               }));
-            // A workspace's people are read for a member alone, as the service reads them.
             case WORKSPACE_MEMBERS_READ.name:
               if (!polled) service.reads.push(`people-live:${workspaceId}`);
 
@@ -929,7 +870,6 @@ export function fakeService(tasks: Task[]): FakeService {
               return service.members[workspaceId] === undefined
                 ? Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND })
                 : asked(live.people, polled, after);
-            // The workspaces as the store holds them, each poll held until they move.
             case WORKSPACES_READ.name:
               if (!polled) service.reads.push("workspaces-live");
 
@@ -939,11 +879,9 @@ export function fakeService(tasks: Task[]): FakeService {
 
               if (service.workspacesSignedOut) return Effect.succeed(LIVE_SIGNED_OUT);
 
-              // Note that a poll held until the workspaces moved reads the session again as it answers.
               return Effect.map(asked(live.workspaces, polled, after), (answer) =>
                 service.workspacesSignedOut ? LIVE_SIGNED_OUT : answer,
               );
-            // A workspace's integrations are read for a member alone, with both integrations held by the deployment.
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
@@ -951,6 +889,14 @@ export function fakeService(tasks: Task[]): FakeService {
                 ...answer,
                 sentryConfigured: true,
                 slackConfigured: true,
+              }));
+            case WORKSPACE_SANDBOX_MOVED_READ.name:
+              // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
+              return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
+            case WORKSPACE_ENVIRONMENT_READ.name:
+              return Effect.map(asked(live.environment, polled, after), (answer) => ({
+                ...answer,
+                configs: service.environmentConfigs,
               }));
             default:
               return assert.fail(`no script answers the live read ${read.name}`);
@@ -1012,7 +958,6 @@ export function fakeService(tasks: Task[]): FakeService {
             ? ({ ok: false, failure: WORKSPACE_CALL_FAILURE.SLUG_TAKEN } as const)
             : UNANSWERED_WORKSPACE;
         }).pipe(Effect.tap(() => service.slugAnswered)),
-      // A photo set stands as its version, the photo's own text, and null takes the version away.
       setPhoto: (workspaceId, photo) =>
         Effect.sync(() => {
           service.reads.push(`photoSet:${workspaceId}:${photo ?? "none"}`);
@@ -1127,7 +1072,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: changed } as const;
         }).pipe(Effect.tap(() => service.roleAnswered)),
-      // A handover makes the heir the owner and the account, the owner until then, an admin.
       transfer: (workspaceId, userId) =>
         Effect.sync(() => {
           service.reads.push(`transfer:${workspaceId}:${userId}`);
@@ -1151,7 +1095,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: handedOver } as const;
         }),
-      // The service answers the invitation it made, with its accept link.
       invite: (workspaceId, email, role) =>
         Effect.sync(() => {
           service.reads.push(`invite:${workspaceId}:${email}`);
@@ -1201,7 +1144,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return { ok: true, answer: workspaceId } as const;
         }),
     },
-    // The service keeps a pin's first instant, newest pinned first, and answers the pins as they then stand.
     pinRepository: (repository, pinned) =>
       Effect.andThen(
         Effect.sync((): TaskCallResult<RepositoryPinsWritten, WriteUntaken> => {
@@ -1220,7 +1162,6 @@ export function fakeService(tasks: Task[]): FakeService {
         }),
         (answer) => Effect.as(service.pinAnswered, answer),
       ),
-    // The service answers its sections as they stand, the test having set them to what the write left.
     writeTaskSection: (write) =>
       Effect.sync((): TaskCallResult<TaskSectionsWritten, WriteUntaken> => {
         service.sectionWrites.push(write);
@@ -1230,7 +1171,6 @@ export function fakeService(tasks: Task[]): FakeService {
           ? { ok: false, failure: WRITE_UNTAKEN.REFUSED }
           : { ok: true, answer: sections };
       }).pipe(Effect.tap(() => service.sectionAnswered)),
-    // The service writes the edit's value into the document's decisions and answers the task whole.
     edit: (taskId, edit) =>
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, typeof TASK_CALL_FAILURE.NOT_FOUND> => {
         if (service.editAnswer !== undefined) return { ok: true, answer: service.editAnswer };
@@ -1258,7 +1198,8 @@ export function fakeService(tasks: Task[]): FakeService {
           answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
         };
       }),
-    readFile: (_taskId, window) => Effect.sync(() => service.files[window.path]),
+    readFile: (_taskId, window) =>
+      Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
     readSkills: (taskId) =>
       Effect.sync(() => {
@@ -1268,7 +1209,12 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     linkPreview: () => Effect.succeed(LINK_PREVIEW_UNANSWERED),
     readRepositoryFile: (place, window) =>
-      Effect.sync(() => service.places[place.workspaceId]?.[place.repository]?.files[window.path]),
+      Effect.sync(() =>
+        answeredTo(
+          service.places[place.workspaceId]?.[place.repository]?.files[window.path],
+          window,
+        ),
+      ),
     readRepositoryTree: (place, folder) =>
       Effect.sync(
         () => service.places[place.workspaceId]?.[place.repository]?.folders[folder.path],
@@ -1293,7 +1239,6 @@ export function fakeService(tasks: Task[]): FakeService {
     readRepositoryIssue: (place, number) =>
       Effect.sync(() => service.issues[place.workspaceId]?.[place.repository]?.get(number)),
     openBrowserTab: () => Effect.succeed({ failure: BROWSER_TAB_OPEN_FAILURE.UNANSWERED }),
-    // A declared live read answers as its follow asks it: first, or polled past `after`; the sidebar as the service holds it, a poll not counted among the reads; the record of a task with none is not found, every other read unanswered.
     // SAFETY: the stand-in answers each declared read in the shape its declaration names.
     liveRead: ((
       read: { readonly name: string },
@@ -1311,7 +1256,6 @@ export function fakeService(tasks: Task[]): FakeService {
       Effect.suspend((): Effect.Effect<unknown> => {
         if (read.name === TASK_LIST_READ.name) return service.listLive(params.userId, params.sync);
 
-        // One task outside the list, read with its agents, none of which the fake's tasks hold.
         if (read.name === TASK_ROWS_READ.name) {
           service.reads.push(`task-rows:${params.id}`);
 
@@ -1328,7 +1272,6 @@ export function fakeService(tasks: Task[]): FakeService {
           );
         }
 
-        // A task's relations, its sub-tasks, its parent, and its blocks among the fake's tasks, none with agents.
         if (read.name === TASK_RELATIONS_READ.name) {
           service.reads.push(`task-relations:${params.id}`);
 
@@ -1352,7 +1295,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return Effect.succeed(rows.first());
         }
 
-        // A search, finding each of the fake's tasks whose name holds the query, none with agents.
         if (read.name === TASK_SEARCH_READ.name) {
           const query = params.query?.toLowerCase() ?? "";
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
@@ -1366,9 +1308,10 @@ export function fakeService(tasks: Task[]): FakeService {
           return Effect.succeed(rows.first());
         }
 
-        // A page of the workspace's settled tasks, every one the fake holds in a page of its own, with no agents.
         if (read.name === TASK_PAGE_READ.name) {
           service.reads.push(`task-page:${params.workspaceId}`);
+
+          if (service.settledPageFails) return Effect.succeed(UNANSWERED_LIVE);
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
 
           const settled = service.tasks.filter(
@@ -1382,7 +1325,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return Effect.succeed(rows.first());
         }
 
-        // A person's page: every task of the workspace the fake assigns them, counted and read with no agents, as none of theirs were created by them.
         if (read.name === PERSON_PAGE_READ.name) {
           service.reads.push(`person-page:${params.personId}`);
           const rows = polledLive<"counts" | "tasks" | "agents">(["counts", "tasks", "agents"]);
@@ -1417,11 +1359,13 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (followed !== undefined) return followed;
 
-        return Effect.succeed(
-          read.name === TASK_RECORD_READ.name ? NOT_FOUND_LIVE : UNANSWERED_LIVE,
-        );
+        // Note that a task's record no test follows is not found only where the service no longer holds the task, as a deleted task's is.
+        const gone =
+          read.name === TASK_RECORD_READ.name &&
+          !service.tasks.some((each) => each.id === params.id);
+
+        return Effect.succeed(gone ? NOT_FOUND_LIVE : UNANSWERED_LIVE);
       })) as TasksClient["liveRead"],
-    // Note that a poll past a sync id is not counted among the list's reads, as each is held until its rows move.
     listLive: (_userId, sync) =>
       Effect.suspend((): Effect.Effect<unknown> => {
         if (sync === undefined) return Effect.succeed(live.list.first());
@@ -1473,7 +1417,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return service.repositoriesAnswer;
       }),
-    // The service keeps the repository on the task and answers the task whole.
     setRepository: (taskId, repository) =>
       Effect.sync((): TaskCallResult<TaskWritten, RepositoryCallFailure> => {
         if (service.repositoryUnreachable) {
@@ -1494,7 +1437,6 @@ export function fakeService(tasks: Task[]): FakeService {
           answer: { task: changed, ...(txid === undefined ? undefined : { txid }) },
         };
       }),
-    // The service moves the task and answers it whole.
     move: (taskId, workspaceId) =>
       Effect.sync((): TaskCallResult<TaskWritten, TaskCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
@@ -1507,7 +1449,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: moved } };
       }),
-    // The service adds the block to the task the change names, as the store does, and answers the task whole.
     block: (taskId, change) =>
       Effect.sync((): TaskCallResult<TaskWritten, BlockCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
@@ -1520,7 +1461,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: blocked } };
       }),
-    // The service keeps each task's followers as the store does: the reader is the subject's default account, followed last, its machines off.
     follow: (taskId) =>
       followersWrite(taskId, (followers) =>
         followers.some((each) => each.userId === READER_ID)
@@ -1542,7 +1482,6 @@ export function fakeService(tasks: Task[]): FakeService {
       ),
     removeFollower: (taskId, userId) =>
       followersWrite(taskId, (followers) => followers.filter((each) => each.userId !== userId)),
-    // The service sets the task's parent, or clears it, as the store does, and answers the task whole.
     setParent: (taskId, { parentTaskId }) =>
       Effect.sync((): TaskCallResult<TaskWritten, ParentCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
@@ -1556,7 +1495,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: parented } };
       }),
-    // The service moves the relation to the kind named, as the store does: the other made the parent here, and answers the task whole.
     changeRelation: (taskId, { taskId: otherId }) =>
       Effect.sync((): TaskCallResult<TaskWritten, RelationCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
@@ -1577,7 +1515,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: moved } };
       }).pipe(Effect.tap(() => service.relationAnswered)),
-    // The service re-titles the document with the name, as the store does.
     rename: (taskId, { name }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         service.renameKeys.push(key);
@@ -1600,21 +1537,28 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: renamed } };
       }),
-    // The service sets the status, the priority, and the assignee named, naming the assignee by
-    // their account, and leaves the rest standing; null assigns the task to no one.
-    setStanding: (taskId, { assigneeId, ...standing }) =>
+    setStanding: (taskId, { assigneeId, managerAgentId, ...standing }) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
         const { assignee: _standingAssignee, ...rest } = found;
 
-        const changed =
+        const assigned =
           assigneeId === undefined
             ? { ...found, ...standing }
             : assigneeId === null
               ? { ...rest, ...standing }
               : { ...rest, ...standing, assignee: { userId: assigneeId, name: "Ada Lovelace" } };
+
+        const { manager: _standingManager, ...unmanaged } = assigned;
+
+        const changed =
+          managerAgentId === undefined
+            ? assigned
+            : managerAgentId === null
+              ? unmanaged
+              : { ...unmanaged, manager: { ...FAKE_MANAGER, agentId: managerAgentId } };
 
         service.tasks = service.tasks.map((candidate) =>
           candidate.id === taskId ? changed : candidate,
@@ -1622,9 +1566,11 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: changed } };
       }),
-    // The service stamps a pin at its own clock, and a false takes it away.
-    mark: (taskId, { pinned }) =>
+    mark: (taskId, { pinned }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
+        service.markKeys.push(key);
+
+        if (service.markUntaken !== undefined) return { ok: false, failure: service.markUntaken };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined || service.markFails) {
@@ -1663,44 +1609,24 @@ export function fakeService(tasks: Task[]): FakeService {
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
-/** `settled`, then the host's next poll asked, which waits half a second after the last answered (`live-follow.ts`), then `settled` again. */
-export const nextPoll = (settled: Effect.Effect<void>) =>
+const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
-
-/** The host's own fibers given their turn, as `subject`'s `settled` gives them. */
-const settledTurns = Effect.repeat(Effect.yieldNow, { times: 200 });
-
-/** The followed list answered with the parts given, the rest as they stood, on the poll standing or the next. */
-export const listAnswers = (
-  service: FakeService,
-  parts: {
-    readonly tasks?: readonly unknown[];
-    readonly agents?: readonly unknown[];
-    readonly issues?: readonly unknown[];
-  },
-) =>
-  Effect.andThen(
-    Effect.sync(() => service.live.list.set(parts)),
-    nextPoll(settledTurns),
-  );
 
 export function subject(
   service: FakeService,
   options: {
     signedIn?: boolean;
-    /** Whether the run reaches the service, which a fixture run does not. */
     sendsNetwork?: boolean;
-    /** The account signed in now, Dana's where none is named. */
-    accountId?: () => string;
-    /** The pool the composer's rows stand in, a fresh one that keeps no write waiting where none is named. */
+    accountId?: () => string | undefined;
     pool?: EntityPool;
+    modelsMoved?: Effect.Effect<void>;
+    held?: HeldKeptStore;
+    instant?: () => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
-    /** Every event the composer emitted besides the view, by its kind, a live follow's slice by the slice it is told on. */
     const pushed: [GatewayEventKind | LiveRead, WireValue][] = [];
     const told: ListedTasksView[] = [];
-    /** Every other event the host emitted, in order, a live follow's slice by the slice it is told on. */
     const events: { readonly kind: string; readonly payload: WireValue }[] = [];
 
     const waiters: {
@@ -1717,7 +1643,6 @@ export function subject(
     const kernel = {
       runMode: { sendsNetwork: options.sendsNetwork ?? true },
       now: () => 0,
-      // Note that the id the host mints for a task it starts is the one the service answers it under.
       createId: () => INVITES,
       emit: (kind: GatewayEventKind, payload: WireValue) => {
         if (kind === GATEWAY_EVENT.LIVE_READ_CHANGED) {
@@ -1760,9 +1685,10 @@ export function subject(
       focus,
       pool,
       offlineRefused: { clear: () => undefined },
+      held: options.held,
+      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
-    // Note that the workspaces are composed beside the tasks as the host composes them (`compose-host.ts`).
     const workspaces = yield* composeWorkspaces({
       kernel,
       account,
@@ -1773,16 +1699,16 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
+      modelsMoved: options.modelsMoved ?? Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
+      held: options.held,
+      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });
-    /** The account gate opening, as the host opens it. */
-    const open = Effect.andThen(tasks.open, workspaces.open);
-    /** The account gate closing, as the host closes it. */
+    const open = Effect.all([workspaces.laid, tasks.open, workspaces.open], { discard: true });
     const reset = Effect.andThen(workspaces.reset, tasks.reset);
-    /** A declared act answered by the handler of the composer that answers it, or a Gateway method either answers. */
     function call<Name extends TasksActName>(
       act: Name,
       input: ActInput<(typeof TASKS_ACTS)[Name]>,
@@ -1813,10 +1739,8 @@ export function subject(
       return Effect.orDie(handler(params as WireRecord, context));
     }
 
-    /** The windows' holds on the Tasks tab's live follows, each one fiber standing until let go, as a window's stream stands. */
     const windowHolds = yield* FiberMap.make<WindowHold>();
 
-    /** The follow `name`'s handler, by a name not yet known. */
     const followOf = <Name extends keyof typeof TASKS_FOLLOWS>(name: Name) =>
       // SAFETY: every Tasks follow's handler holds and asks again by its own key, which the overloads below pair with its name.
       tasks.acts[name] as {
@@ -1826,7 +1750,6 @@ export function subject(
         readonly retry?: (key: FollowKey<(typeof TASKS_FOLLOWS)[Name]>) => Effect.Effect<void>;
       };
 
-    /** Holds `name`'s read at `key` as a window's stream does, until `unfollow`; a hold that stands already holds nothing anew. */
     const follow = <Name extends keyof typeof TASKS_FOLLOWS>(
       name: Name,
       key: FollowKey<(typeof TASKS_FOLLOWS)[Name]>,
@@ -1840,19 +1763,16 @@ export function subject(
         ),
       );
 
-    /** Lets go the window's hold of `name`'s read at `key`. */
     const unfollow = <Name extends keyof typeof TASKS_FOLLOWS>(
       name: Name,
       key: FollowKey<(typeof TASKS_FOLLOWS)[Name]>,
     ) => FiberMap.remove(windowHolds, windowHoldOf(name, key));
 
-    /** Asks `name`'s read at `key` again, as its Try again does. */
     const retry = <Name extends keyof typeof TASKS_FOLLOWS>(
       name: Name,
       key: FollowKey<(typeof TASKS_FOLLOWS)[Name]>,
     ) => followOf(name).retry?.(key) ?? Effect.void;
 
-    /** One of the workspaces' acts, as the act port answers it: its value, or the sentence it was refused in. */
     const act = <Name extends keyof typeof WORKSPACE_ACTS>(
       name: Name,
       input: ActInput<(typeof WORKSPACE_ACTS)[Name]>,
@@ -1873,7 +1793,6 @@ export function subject(
 
     const last = () => told.at(-1);
 
-    /** The first view told, from now on, that `wanted` holds of. */
     const viewWhere = (wanted: (view: ListedTasksView) => boolean) =>
       Effect.gen(function* () {
         const seen = yield* Deferred.make<ListedTasksView>();
@@ -1882,7 +1801,6 @@ export function subject(
         return yield* Deferred.await(seen);
       });
 
-    /** Waits from now on for the first view `wanted` holds of, and answers the wait. */
     const viewLands = (wanted: (view: ListedTasksView) => boolean) =>
       Effect.map(Deferred.make<ListedTasksView>(), (seen) => {
         waiters.push({ wanted, seen });
@@ -1890,32 +1808,23 @@ export function subject(
         return Deferred.await(seen);
       });
 
-    /** The host's own fibers given their turn, so what a poll answered is drawn. */
     const settled = Effect.gen(function* () {
       for (let tick = 0; tick < 200; tick += 1) yield* Effect.yieldNow;
     });
 
-    /**
-     * The followed list answered as the service holds it: a row for each of
-     * its tasks, and the agents given, on the poll standing or the next, half
-     * a second after the last answered (`live-follow.ts`).
-     */
     const listed = (agents: readonly unknown[] = []) =>
       Effect.gen(function* () {
         service.live.list.set({ tasks: service.tasks.map(rowOfTask), agents, issues: [] });
         yield* nextPoll(settled);
       });
 
-    /** Holds a task's description as the window does while it has the task open. */
     const holdDescription = (taskId: string) => follow("TASKS_HELD_FOLLOW", { taskId });
 
-    /** Opens a task as the window's press does, the window then holding its description, and lets the description's read land. */
     const openTask = (taskId: string) =>
       Effect.tap(call("TASKS_SELECT", { taskId }), () =>
         Effect.andThen(holdDescription(taskId), settled),
       );
 
-    /** The descriptions the host holds for the windows as it last told them (`LIVE_READ.HELD_TASK`). */
     const descriptions = (): AppHeldTasks => {
       const told = pushed.findLast(([kind]) => kind === LIVE_READ.HELD_TASK);
 
@@ -1923,10 +1832,8 @@ export function subject(
       return (told?.[1] ?? NO_KEYS_HELD) as AppHeldTasks;
     };
 
-    /** `taskId`'s description as the host last told it held; none where it holds none. */
     const held = (taskId: string): AppHostRead<HeldTask> | undefined => descriptions()[taskId];
 
-    /** The task `taskId`'s held description holds; none where none is held, or it is gone. */
     const description = (taskId: string): Task | undefined => {
       const rows = held(taskId)?.rows;
 
@@ -1961,13 +1868,11 @@ export function subject(
   });
 }
 
-/** A window's hold on one of the Tasks tab's live follows: the follow's name, and the key it holds. */
 class WindowHold extends Data.Class<{
   readonly name: string;
   readonly [field: string]: WireBoundaryInput;
 }> {}
 
-/** `name`'s hold at `key`, equal to another of the same follow and the same key, field by field. */
 function windowHoldOf<Key extends Readonly<Record<string, WireBoundaryInput>>>(
   name: string,
   key: Key,
@@ -1975,7 +1880,6 @@ function windowHoldOf<Key extends Readonly<Record<string, WireBoundaryInput>>>(
   return new WindowHold({ ...key, name });
 }
 
-/** Every step a live follow has to take, taken. */
 export const followSettled = Effect.repeat(
   Effect.andThen(
     Effect.yieldNow,
@@ -1984,7 +1888,6 @@ export const followSettled = Effect.repeat(
   { times: 20 },
 );
 
-/** Rows set on a live read, then its next poll asked, half a second after the last answered. */
 export const answered = (set: () => void) =>
   Effect.andThen(
     Effect.sync(set),
@@ -1994,8 +1897,7 @@ export const answered = (set: () => void) =>
     ),
   );
 
-/** One plan as the tasks statement delivers its row. */
-export function planRow(id: string, name: string) {
+function planRow(id: string, name: string) {
   return {
     id,
     workspaceId: "workspace-personal",
@@ -2005,7 +1907,6 @@ export function planRow(id: string, name: string) {
     ownerName: "Dana",
     pinnedAt: null,
     pinPosition: null,
-    // A key the service still answers for older builds, which this one reads past.
     archivedAt: null,
     createdAt: 1_000,
     updatedAt: 2_000,
@@ -2017,8 +1918,7 @@ export function planRow(id: string, name: string) {
   };
 }
 
-/** One plan as the tasks statement delivers the service's task. */
-export function rowOfTask(each: Task) {
+function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

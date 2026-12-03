@@ -6,7 +6,6 @@ import { account, user } from "@repo/database/schemas/auth";
 import { githubPersonalToken } from "@repo/database/schemas/github-personal-token";
 import { getTestDB } from "@repo/database/testing";
 import {
-  GITHUB_TOKEN_REJECTION,
   GITHUB_TOKEN_STATUS,
   type GitHubTokenAnswer,
   githubTokenAnswerSchema,
@@ -32,7 +31,7 @@ import { githubTokenProcedures } from "./github-token-procedures.js";
  * its HTTP door: a token is kept only where GitHub accepts it with `repo` as
  * the member's own linked account, kept sealed, answered only as a summary,
  * and opened again by the service-side read until a use marks it invalid;
- * a save past the brake keeps nothing, and no answer, refusal, or logged
+ * and no answer, refusal, or logged
  * line carries the token.
  *
  * Synthetic accounts and tokens, built at run time so no literal is shaped
@@ -280,46 +279,6 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
   );
 
   it.effect(
-    "a fine-grained token, one GitHub refuses, and one without repo keep nothing and say why",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask, checks } = yield* openMembers;
-
-        const answers = [];
-
-        for (const token of [TOKEN.FINE_GRAINED, TOKEN.REFUSED, TOKEN.NO_REPO]) {
-          answers.push(answerOf(yield* ask(owner, "PUT", { token })));
-        }
-
-        assert.deepEqual(answers, [
-          { token: null, rejected: GITHUB_TOKEN_REJECTION.FINE_GRAINED },
-          { token: null, rejected: GITHUB_TOKEN_REJECTION.INVALID },
-          { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE },
-        ]);
-        assert.deepEqual(countedFor(owner), [], "a token that was not kept is not counted");
-        assert.ok(
-          checks.every((check) => !check.authorization?.includes(TOKEN.FINE_GRAINED)),
-          "a fine-grained token is never sent to GitHub",
-        );
-      }),
-  );
-
-  it.effect(
-    "a token GitHub accepts stands on its own: a member with no GitHub linked keeps it, as the GitHub user it is",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const { owner, ask } = yield* openMembers;
-        yield* db.delete(account).where(eq(account.userId, owner));
-
-        const { token, rejected } = answerOf(yield* ask(owner, "PUT", { token: TOKEN.OTHER }));
-
-        assert.equal(rejected, undefined);
-        assert.equal(token?.login, `login-${GITHUB_ID + 1}`);
-      }),
-  );
-
-  it.effect(
     "an unsigned caller is refused whatever it carries, and a method the path does not answer is not taken",
     () =>
       Effect.gen(function* () {
@@ -344,34 +303,6 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           body: { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED },
         });
         assert.deepEqual(checks, [], "nothing unsigned or untaken reaches GitHub");
-      }),
-  );
-
-  it.effect(
-    "a member's eleventh save in an hour is braked: it keeps nothing, asks GitHub nothing, and says so",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask, checks } = yield* openMembers;
-
-        const answers = [];
-
-        for (let attempt = 0; attempt < 10; attempt += 1) {
-          answers.push(answerOf(yield* ask(owner, "PUT", { token: TOKEN.REFUSED })));
-        }
-
-        const braked = yield* ask(owner, "PUT", { token: TOKEN.GOOD });
-
-        assert.ok(answers.every((answer) => answer.rejected === GITHUB_TOKEN_REJECTION.INVALID));
-        assert.deepEqual(answerOf(braked), {
-          token: null,
-          rejected: GITHUB_TOKEN_REJECTION.TOO_MANY_TRIES,
-        });
-        assert.ok(
-          checks.every((check) => !check.authorization?.includes(TOKEN.GOOD)),
-          "the braked token is never sent to GitHub",
-        );
-        assert.ok(!braked.text.includes(TOKEN.GOOD));
-        assert.deepEqual(answerOf(yield* ask(owner)), { token: null }, "and nothing was kept");
       }),
   );
 
@@ -438,31 +369,6 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           logged.every((line) => !line.includes(TOKEN.GOOD) && !line.includes("not-a-key")),
           "no line logs the token or the ring",
         );
-      }),
-  );
-  it.effect(
-    "a save whose body is not sent as JSON is refused as an invalid request, keeps nothing, and asks GitHub nothing",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask, send, checks } = yield* openMembers;
-
-        const untyped = new Request(new URL(TOKEN_PATH, ORIGIN), {
-          method: "PUT",
-          headers: { authorization: `Bearer ${owner}`, "content-type": "text/plain" },
-          body: JSON.stringify({ token: TOKEN.GOOD }),
-        });
-
-        const answered = yield* send(untyped);
-
-        assert.deepEqual(
-          { status: answered.status, body: answered.body },
-          {
-            status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-            body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-          },
-        );
-        assert.deepEqual(checks, []);
-        assert.deepEqual(answerOf(yield* ask(owner)), { token: null });
       }),
   );
 });

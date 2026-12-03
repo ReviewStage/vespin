@@ -11,8 +11,9 @@
  * The tables are the sync engine's replica (`row`, `held`, `cursor`, as
  * `local-rows.ts` writes them), its
  * waiting writes (`outbox`), the agent messages the service refused
- * (`refused`), and `meta`, which holds one hash over every kept row shape
- * and their generation.
+ * (`refused`), the held reads' last answers (`held_read`, `held-kept.ts`),
+ * each kept under its own read's version rather than the hash, and `meta`,
+ * which holds one hash over every kept row shape and their generation.
  * A build whose hash differs clears the replica, which the service redraws
  * at once, and keeps the two queues, as Linear keeps one schema hash and
  * re-reads from the server.
@@ -101,12 +102,21 @@ CREATE TABLE IF NOT EXISTS outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL
+  input TEXT NOT NULL,
+  kept_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS refused (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entry TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS held_read (
+  read TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  json TEXT NOT NULL,
+  PRIMARY KEY (read, key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -286,6 +296,14 @@ const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
   return path.join(stateRoot, ACCOUNTS_FOLDER, accountId);
 });
 
+/** Adds `outbox`'s `kept_at` where a build from before it made the table; its rows read as kept now (`local-queues.ts`), so none is let go early. */
+function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
+  const columns = connection.prepare("PRAGMA table_info(outbox)").all();
+
+  if (!columns.some((column) => column.name === "kept_at"))
+    connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
+}
+
 /** Creates the tables, sets WAL, and clears the cached lists where the stored schema hash is not `hash`, in one transaction. */
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
@@ -294,6 +312,7 @@ function prepared(connection: LocalDatabaseConnection, hash: string): void {
 
   try {
     connection.exec(CREATE_TABLES);
+    outboxKeptAtAdded(connection);
 
     const [stored] = connection
       .prepare("SELECT value FROM meta WHERE key = ?")

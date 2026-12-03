@@ -20,6 +20,7 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
+import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -27,7 +28,7 @@ import {
   type LineSender,
 } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import {
   firstMessageText,
@@ -49,7 +50,6 @@ import {
   type AgentSummary,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -94,11 +94,8 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
-import {
-  CursorModelCatalog,
-  offersCursor,
-  withCursorModels,
-} from "../../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
+import { geminiInAnyWorkspace, withGeminiModels } from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -174,7 +171,7 @@ import {
  * agent on a task, the task moves into progress from the backlog or to do
  * and never back (`beginTaskWork`), a move that fails logged rather than
  * the Start's failure; a Start by hand on a task no one is assigned to assigns it to
- * its starter (`assignUnassignedTask`), as that fails logged too. A tool's
+ * its starter (`assignUnassignedTaskCommitted`), as that fails logged too. A tool's
  * Start (`start_agent`) does neither, since its words say it leaves the task
  * alone.
  * A Start from another agent, to continue it or to fork it at one of its messages,
@@ -267,6 +264,8 @@ export type StartAsk = StartPlace & {
   readonly kind?: AgentKind | undefined;
   /** The face a Manager's creator picked; none for the service's pick, and for a coder. */
   readonly face?: ManagerFace | undefined;
+  /** A Manager's instructions, as its creator wrote them; none for a Manager made without them, and for a coder. */
+  readonly instructions?: string | undefined;
   /** What carried the prompt where something other than the Start did, which the first line says in place of its brief: a member's message to the Slack bot; none for every other Start. */
   readonly carried?: SlackLineMetadata | undefined;
   /** How the summary of the steps a replay cannot keep is written, for a Start from another agent; none leaves those steps out unsummarized. */
@@ -371,10 +370,11 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
-  const { preferences, keys, read } = yield* Effect.all(
+  const { preferences, keys, read, gemini } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      gemini: geminiInAnyWorkspace(userId),
       read: catalog.read.pipe(
         Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
           Effect.logWarning(
@@ -388,23 +388,21 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
 
-  // Note that this build's own version is the client here, since these choices are checked and listed in the service and never cross the wire whole.
-  const cursor = {
-    experimentOn:
-      preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor =
+    preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR);
 
   // Cursor's own list is read with the account's key only where it is offered at all and the caller wants it.
-  const offersCursorModels = offersCursor(cursor);
-  const cursorRead = offersCursorModels && cursorWanted(preferences?.agent);
+  const cursorRead = cursor && cursorWanted(preferences?.agent);
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+      withGeminiModels(
+        withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+        gemini,
+      ),
       keys,
     ),
   );
@@ -413,7 +411,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     choices: { offered, defaultChoice: stored ?? agentFallbackChoice(offered) },
-    complete: cursorRead || !offersCursorModels,
+    complete: cursorRead || !cursor,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
     newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),
@@ -1096,6 +1094,16 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
 
+  // Note that a Gemini agent starts only in a workspace with Gemini on, since its launches run there alone (`gemini-sessions.ts`).
+  if (
+    runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
+    !(yield* hostedStoreOrUnavailable(
+      workspaceExperimentOn(landing.workspaceId, EXPERIMENT.GEMINI),
+    ))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
   const placed = yield* startMachineOf(
     userId,
     where.asked,
@@ -1118,6 +1126,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       title: rules.title,
       kind: ask.kind,
       face: ask.face,
+      instructions: ask.instructions,
       idempotencyKey: ask.idempotencyKey,
       model: choice.model,
       effort: choice.effort,

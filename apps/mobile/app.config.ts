@@ -11,6 +11,7 @@ import {
 import { basename, join } from "node:path";
 import plist, { type PlistValue } from "@expo/plist";
 import { everyLucideSymbol } from "@repo/brand/every-lucide-symbol";
+import { FILE_TYPE_ICON_ART, FILE_TYPE_ICONS_FOLDER } from "@repo/brand/file-type-icon-art";
 import { LUCIDE_SYMBOL_TEMPLATES } from "@repo/brand/lucide-symbols";
 import { BRAND_PALETTE, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import { PRODUCT_MARK_SYMBOL_TEMPLATE } from "@repo/brand/product-mark-symbol";
@@ -18,6 +19,9 @@ import {
   CLAUDE_PATH,
   CLAUDE_VIEW_BOX,
   CURSOR_PATH,
+  GEMINI_GRADIENT,
+  GEMINI_PATH,
+  GEMINI_VIEW_BOX,
   GITHUB_PATH,
   GOOGLE_MARK_LAYERS,
   OPENAI_PATH,
@@ -116,7 +120,7 @@ const PNG_COLOR_TYPE_RGB = 2;
 // marks from the brand's paths: GitHub's a template SwiftUI draws in the ink
 // of the words beside it, Google's in its own four colors; and the harness
 // marks `AgentTile` draws (`HARNESS_MARK_ASSET`), Claude's spark in its own
-// clay, and OpenAI's blossom and Cursor's cube templates in the ink of the
+// clay, Gemini's spark in Google's own gradient, and OpenAI's blossom and Cursor's cube templates in the ink of the
 // row they lead.
 const IMAGE_SETS = [
   {
@@ -145,6 +149,15 @@ const IMAGE_SETS = [
     NAME: "ClaudeMark",
     LIGHT: {
       SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${CLAUDE_VIEW_BOX}"><path fill="#D97757" d="${CLAUDE_PATH}"/></svg>`,
+    },
+    TEMPLATE: false,
+  },
+  {
+    NAME: "GeminiMark",
+    LIGHT: {
+      SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GEMINI_VIEW_BOX}"><defs><linearGradient id="fill" x1="${GEMINI_GRADIENT.x1}" y1="${GEMINI_GRADIENT.y1}" x2="${GEMINI_GRADIENT.x2}" y2="${GEMINI_GRADIENT.y2}" gradientTransform="${GEMINI_GRADIENT.transform}" gradientUnits="userSpaceOnUse">${GEMINI_GRADIENT.stops
+        .map(({ offset, color }) => `<stop offset="${offset}" stop-color="${color}"/>`)
+        .join("")}</linearGradient></defs><path fill="url(#fill)" d="${GEMINI_PATH}"/></svg>`,
     },
     TEMPLATE: false,
   },
@@ -213,7 +226,8 @@ const copiedName = ({ NAME, AS }: ExtensionFile) => AS ?? NAME;
  * signing registers beside the app's, its Swift (the app's native code),
  * its extension point and, where the point names them, its principal class
  * and attributes, the brand's colors its asset catalog holds, by the name
- * its Swift reads each by, Lucide's glyphs it holds as symbols, the
+ * its Swift reads each by, Lucide's glyphs it holds as symbols, whether it
+ * holds a Manager's faces, the
  * entitlements it is signed with, and any other keys its Info.plist carries
  * over the rest.
  */
@@ -226,6 +240,10 @@ type AppExtension = {
   readonly ATTRIBUTES?: Readonly<Record<string, PlistValue>>;
   readonly COLORS?: Readonly<Record<string, keyof typeof BRAND_PALETTE.LIGHT>>;
   readonly SYMBOLS?: readonly string[];
+  /** Whether its catalog holds a Manager's faces and their fills, as the app's does (`writeManagerFaces`). */
+  readonly MANAGER_FACES?: boolean;
+  /** The app's own vector images (`IMAGE_SETS`) its catalog holds too, by name. */
+  readonly IMAGES?: readonly (typeof IMAGE_SETS)[number]["NAME"][];
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
   /**
@@ -299,12 +317,11 @@ const NOTIFICATION_CONTENT: AppExtension = {
   },
 };
 
-// The Live Activities' button intents, Stop on an agent's row and a voice
-// call's presses, which iOS runs in the app's process, so the app builds
-// them too, beside the widget that draws them.
-const STOP_AGENT_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "StopAgentIntent.swift" };
+// The Live Activities' button intent, a voice call's presses, which iOS
+// runs in the app's process, so the app builds it too, beside the widget
+// that draws it.
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
-const LIVE_ACTIVITY_INTENTS = [STOP_AGENT_INTENT, CALL_PRESS_INTENT] as const;
+const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
 // The intents the app alone runs: Start a task and Dictate a task, and the
 // App Shortcuts that offer them to Siri, Spotlight, and Shortcuts, which iOS
@@ -321,8 +338,12 @@ const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as cons
 // to the widget's by the type's name. Its glyphs are the panel's own Lucide
 // ones, as the app's are: the Inbox's, the asks' Split, SquareCheck and
 // PenLine, as the app's Inbox row leads them, and a call's waveform, mutes,
-// and hang-up, as its card draws them, End call in the danger red; and the
-// agents' working and done marks are the panel's own status marks.
+// and hang-up, as its card draws them, End call in the danger red; the
+// agents' working and done marks are the panel's own status marks; an
+// agent's row leads with the app's agent tile, its harness's mark on the
+// well, or the HardHat where the harness is not known; and a Manager's
+// faces are the app's own, with the hairline an emoji face's disc wears in
+// the light.
 const LIVE_ACTIVITY: AppExtension = {
   TARGET: "AgentsLiveActivity",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.AgentsLiveActivity`,
@@ -346,10 +367,13 @@ const LIVE_ACTIVITY: AppExtension = {
     Text: "TEXT",
     TextMuted: "TEXT_MUTED",
     Danger: "DANGER_FILL",
+    ManagerFaceEdge: "CHIP_EDGE_STRONG",
+    Well: "WELL",
   },
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
+    "HardHat",
     "Split",
     "SquareCheck",
     "PenLine",
@@ -361,6 +385,8 @@ const LIVE_ACTIVITY: AppExtension = {
     "PhoneOff",
     "SquarePen",
   ],
+  MANAGER_FACES: true,
+  IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark"],
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
 
@@ -423,7 +449,7 @@ const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
 // The version TestFlight lists the build under, beside its number.
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 // The Sentry project the app reports to and uploads its symbols under: the
 // desktop's, under the one DSN the release secrets hold for both
@@ -491,18 +517,21 @@ const colorComponents = (hex: string) => ({
 });
 
 // An asset catalog's color set of one of the brand's colors, light and dark.
-const colorSet = (role: keyof typeof BRAND_PALETTE.LIGHT) => {
-  const entry = (hex: string, dark: boolean) => ({
-    ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
+const colorSetOf = (light: string, dark: string) => {
+  const entry = (hex: string, isDark: boolean) => ({
+    ...(isDark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
     color: { "color-space": "srgb", components: colorComponents(hex) },
     idiom: "universal",
   });
 
   return {
-    colors: [entry(BRAND_PALETTE.LIGHT[role], false), entry(BRAND_PALETTE.DARK[role], true)],
+    colors: [entry(light, false), entry(dark, true)],
     info: { author: "xcode", version: 1 },
   };
 };
+
+const colorSet = (role: keyof typeof BRAND_PALETTE.LIGHT) =>
+  colorSetOf(BRAND_PALETTE.LIGHT[role], BRAND_PALETTE.DARK[role]);
 
 // Sentry's native start, written into the AppDelegate as Sentry's plugin
 // writes it (`useNativeInit`), at the head of `didFinishLaunching`, but held
@@ -691,7 +720,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
   if (missing.length > 0)
     throw new Error(`${extension.TARGET} names symbols with no template: ${missing.join(", ")}`);
 
-  const catalogued = colors.length > 0 || symbols.length > 0;
+  const faces = extension.MANAGER_FACES === true;
+  const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
+  const catalogued = colors.length > 0 || symbols.length > 0 || faces || images.length > 0;
 
   const written = withDangerousMod(config, [
     "ios",
@@ -730,6 +761,12 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
 
       for (const { name, svg } of symbols)
         writeSymbolSet(join(folder, extensionCatalogName(extension)), name, svg);
+
+      if (faces)
+        writeManagerFaces(join(folder, extensionCatalogName(extension)), projectRoot, true);
+
+      for (const set of images)
+        writeImageSet(join(folder, extensionCatalogName(extension)), set, projectRoot);
 
       return modConfig;
     },
@@ -848,8 +885,101 @@ const withLiveActivityIntents = (config: ExpoConfig): ExpoConfig => {
   });
 };
 
+// Each of a Manager's faces under the catalog's `ManagerFaces` folder, once
+// in every color a face may be, as `MANAGER_FACES` says, and, where
+// `fills` asks, each color's fill as a color set beside them, `fill-<color>`,
+// in its light and dark values, the disc an emoji face stands on.
+const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) => {
+  const facesFolder = join(catalog, MANAGER_FACES_FOLDER);
+  mkdirSync(facesFolder, { recursive: true });
+
+  writeFileSync(
+    join(facesFolder, "Contents.json"),
+    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+  );
+
+  const faces = join(projectRoot, MANAGER_FACES);
+
+  for (const file of readdirSync(faces).filter((name) => name.endsWith(".svg"))) {
+    const face = basename(file, ".svg");
+    const drawn = readFileSync(join(faces, file), "utf8");
+
+    for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS)) {
+      const name = `${face}-${color}`;
+      const imageSet = join(facesFolder, `${name}.imageset`);
+      mkdirSync(imageSet, { recursive: true });
+      writeFileSync(join(imageSet, `${name}.svg`), drawn.replaceAll("currentColor", fill.LIGHT));
+      writeFileSync(
+        join(imageSet, `${name}-dark.svg`),
+        drawn.replaceAll("currentColor", fill.DARK),
+      );
+
+      const contents = {
+        images: [
+          { filename: `${name}.svg`, idiom: "universal" },
+          {
+            appearances: [{ appearance: "luminosity", value: "dark" }],
+            filename: `${name}-dark.svg`,
+            idiom: "universal",
+          },
+        ],
+        info: { author: "xcode", version: 1 },
+        properties: {
+          "preserves-vector-representation": true,
+          "template-rendering-intent": "original",
+        },
+      };
+
+      writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+    }
+  }
+
+  if (!fills) return;
+
+  for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS)) {
+    const set = join(facesFolder, `fill-${color}.colorset`);
+    mkdirSync(set, { recursive: true });
+    writeFileSync(
+      join(set, "Contents.json"),
+      `${JSON.stringify(colorSetOf(fill.LIGHT, fill.DARK), null, 2)}\n`,
+    );
+  }
+};
+
 /** One appearance's SVG: a file of the brand's, or drawn here. */
 type ImageSource = { readonly FILE: string } | { readonly SVG: string };
+
+// One of `IMAGE_SETS` as a vector image set of the asset catalog given, its
+// dark appearance beside its light one where it has one.
+const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projectRoot: string) => {
+  const svgOf = (source: ImageSource) =>
+    "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
+
+  const imageSet = join(catalog, `${set.NAME}.imageset`);
+  mkdirSync(imageSet, { recursive: true });
+
+  const appearances = [
+    { file: `${set.NAME}.svg`, source: set.LIGHT, dark: false },
+    ...("DARK" in set ? [{ file: `${set.NAME}-dark.svg`, source: set.DARK, dark: true }] : []),
+  ];
+
+  for (const { file, source } of appearances) writeFileSync(join(imageSet, file), svgOf(source));
+
+  const contents = {
+    images: appearances.map(({ file, dark }) => ({
+      ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
+      filename: file,
+      idiom: "universal",
+    })),
+    info: { author: "xcode", version: 1 },
+    properties: {
+      "preserves-vector-representation": true,
+      "template-rendering-intent": set.TEMPLATE ? "template" : "original",
+    },
+  };
+
+  writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+};
 
 // Each of `IMAGE_SETS` as a vector image set of the asset catalog, its dark
 // appearance beside its light one where it has one, and every one of Lucide's
@@ -866,38 +996,7 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
       const { projectRoot } = modConfig.modRequest;
       const catalog = join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets");
 
-      const svgOf = (source: ImageSource) =>
-        "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
-
-      for (const set of IMAGE_SETS) {
-        const imageSet = join(catalog, `${set.NAME}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-
-        const appearances = [
-          { file: `${set.NAME}.svg`, source: set.LIGHT, dark: false },
-          ...("DARK" in set
-            ? [{ file: `${set.NAME}-dark.svg`, source: set.DARK, dark: true }]
-            : []),
-        ];
-
-        for (const { file, source } of appearances)
-          writeFileSync(join(imageSet, file), svgOf(source));
-
-        const contents = {
-          images: appearances.map(({ file, dark }) => ({
-            ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
-            filename: file,
-            idiom: "universal",
-          })),
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent": set.TEMPLATE ? "template" : "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
+      for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
 
       const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
       mkdirSync(marksFolder, { recursive: true });
@@ -948,52 +1047,41 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
         writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
       }
 
-      const facesFolder = join(catalog, MANAGER_FACES_FOLDER);
-      mkdirSync(facesFolder, { recursive: true });
+      // Each file type's icon in its ink, the file tree's own art, light and dark, as the panel's file type icon draws it.
+      const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
+      mkdirSync(typesFolder, { recursive: true });
 
       writeFileSync(
-        join(facesFolder, "Contents.json"),
+        join(typesFolder, "Contents.json"),
         `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
       );
 
-      const faces = join(projectRoot, MANAGER_FACES);
+      for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
+        const imageSet = join(typesFolder, `${type}.imageset`);
+        mkdirSync(imageSet, { recursive: true });
+        writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
+        writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
 
-      for (const file of readdirSync(faces).filter((name) => name.endsWith(".svg"))) {
-        const face = basename(file, ".svg");
-        const drawn = readFileSync(join(faces, file), "utf8");
-
-        for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS)) {
-          const name = `${face}-${color}`;
-          const imageSet = join(facesFolder, `${name}.imageset`);
-          mkdirSync(imageSet, { recursive: true });
-          writeFileSync(
-            join(imageSet, `${name}.svg`),
-            drawn.replaceAll("currentColor", fill.LIGHT),
-          );
-          writeFileSync(
-            join(imageSet, `${name}-dark.svg`),
-            drawn.replaceAll("currentColor", fill.DARK),
-          );
-
-          const contents = {
-            images: [
-              { filename: `${name}.svg`, idiom: "universal" },
-              {
-                appearances: [{ appearance: "luminosity", value: "dark" }],
-                filename: `${name}-dark.svg`,
-                idiom: "universal",
-              },
-            ],
-            info: { author: "xcode", version: 1 },
-            properties: {
-              "preserves-vector-representation": true,
-              "template-rendering-intent": "original",
+        const contents = {
+          images: [
+            { filename: `${type}.svg`, idiom: "universal" },
+            {
+              appearances: [{ appearance: "luminosity", value: "dark" }],
+              filename: `${type}-dark.svg`,
+              idiom: "universal",
             },
-          };
+          ],
+          info: { author: "xcode", version: 1 },
+          properties: {
+            "preserves-vector-representation": true,
+            "template-rendering-intent": "original",
+          },
+        };
 
-          writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-        }
+        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
       }
+
+      writeManagerFaces(catalog, projectRoot);
 
       // Note that the glyphs the app names stand as their committed templates, and every other Lucide glyph a section may wear is outlined here, each a variable template as theirs are.
       const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
@@ -1116,8 +1204,9 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       // string, the same as every other plugin naming it.
       ["expo-audio", { microphonePermission: MICROPHONE_USAGE, enableBackgroundRecording: false }],
       // The Home Screen's quick actions on the app's icon, written into the
-      // Info.plist so they stand from install: New task, Search, and the
-      // Inbox, each opening the route its `href` names once the tabs mount
+      // Info.plist so they stand from install: New task, Search, and
+      // Activity, under a bell as its tab stands, each opening the route its
+      // `href` names once the tabs mount, Activity's still the Inbox's
       // (`useQuickActionRouting` in `src/app/(tabs)/_layout.tsx`). Note that
       // their glyphs are SF Symbols, since the Home Screen draws the menu as
       // its own.
@@ -1137,7 +1226,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
               icon: "symbol:magnifyingglass",
               params: { href: "/search" },
             },
-            { id: "inbox", title: "Inbox", icon: "symbol:tray", params: { href: "/inbox" } },
+            { id: "inbox", title: "Activity", icon: "symbol:bell", params: { href: "/inbox" } },
           ],
         },
       ],
@@ -1177,7 +1266,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
 // catalog over the rest, and the Notification Service and Content
 // Extensions, the Live Activity's widget extension, and the share extension
 // beside the app, with
-// the Stop intent the widget draws built into the app as well.
+// the call's intent the widget draws built into the app as well.
 const config = (context?: ConfigContext): ExpoConfig =>
   [NOTIFICATION_SERVICE, NOTIFICATION_CONTENT, LIVE_ACTIVITY, SHARE_EXTENSION].reduce(
     withAppExtension,

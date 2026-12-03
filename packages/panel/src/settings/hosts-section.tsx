@@ -123,7 +123,7 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * account's says so where turning it on or off is refused. A browser tab has no This
  * Mac, so it draws none.
  *
- * The list opens with the member's default machine, where agents' calls go
+ * Above the list stands the member's default machine, where agents' calls go
  * that name none (`DefaultMachineRow`), and under each machine stands what
  * agents may do on it, a host or a Mac that only runs the app alike
  * (`machine-settings-section.tsx`).
@@ -787,7 +787,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         <SettingsLine>{WORDS.NONE}</SettingsLine>
       ) : loaded ? (
         <>
-          <DefaultMachineRow machines={machines} thisMac={thisMac} />
           {thisMac === undefined ? null : (
             <div id={thisMacId === undefined ? undefined : machineRowsId(thisMacId)}>
               <SettingsRowsFold
@@ -865,6 +864,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             <ReadFailed
               line={readFailedWords("each machine's settings")}
               surface={FAILURE_SURFACE.MACHINES_READ}
+              error={machineSettings.error}
               onRetry={machineSettings.retry}
             />
           ) : null}
@@ -873,6 +873,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         <ReadFailed
           line={readFailedWords("your machines")}
           surface={FAILURE_SURFACE.HOSTS_READ}
+          error={read.error}
           onRetry={() => retry.mutate()}
         />
       ) : (
@@ -901,6 +902,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         </>
       ) : (
         <>
+          {loaded ? <DefaultMachineRow machines={machines} thisMac={thisMac} /> : null}
           {list}
           {add}
         </>

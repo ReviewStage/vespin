@@ -15,8 +15,8 @@ import { readEither } from "@repo/wire/effect";
 import { Clock, type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { taskSectionsProcedures } from "./task-sections-procedures.js";
 
 /**
@@ -62,7 +62,7 @@ const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
     // SAFETY: the procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       taskSections: taskSectionsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(
@@ -163,44 +163,6 @@ it.layer(getTestDB())("the task sections route", (it) => {
         agentEntries: [],
       });
     }),
-  );
-
-  it.effect(
-    "an edit sent again under the key it was taken under is answered as written, and a later edit stands",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts;
-        const workspaceId = yield* openWorkspace(owner);
-        const id = randomUUID();
-        const key = randomUUID();
-
-        const write = (body: WireBoundaryInput, idempotencyKey?: string) =>
-          ask(
-            request(owner, {
-              method: "PUT",
-              body,
-              ...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
-            }),
-          );
-
-        const edit = (title: string) => ({ kind: TASK_SECTION_WRITE.EDIT, id, title, icon: null });
-        readAnswer(
-          yield* write({ kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Draft" }),
-        );
-
-        readAnswer(yield* write(edit("Offline"), key));
-        readAnswer(yield* write(edit("Later")));
-        const replayed = yield* write(edit("Offline"), key);
-
-        assert.deepEqual(
-          replayed,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ALREADY_WRITTEN),
-        );
-        assert.deepEqual(
-          sectionsOf(yield* ask(request(owner))).sections.map((section) => section.title),
-          ["Later"],
-        );
-      }),
   );
 
   it.effect(

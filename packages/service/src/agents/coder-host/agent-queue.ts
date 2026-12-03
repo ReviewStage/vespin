@@ -26,6 +26,7 @@
  * as a queue's next receive takes back a message whose visibility ran out.
  */
 
+import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentBootHandedOff,
   agentBootOf,
@@ -54,7 +55,9 @@ import { MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { handedForOf } from "../agent-reach.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentStatusOf, startedBlank } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
@@ -75,7 +78,10 @@ function from(line: QueuedLine | undefined): { readonly name: string } | undefin
  * drawn over until a page stands at.
  */
 export function wireQueue(read: AgentQueueRead, now: Date): AgentQueue {
-  const queued = read.messages.filter((message) => !claimedAt(message, now));
+  // Note that a Manager's kickoff, held while its first launch boots, is the service's own and no one's to read or change.
+  const queued = read.messages.filter(
+    (message) => !claimedAt(message, now) && message.sendKey !== MANAGER_INTRO_KEY,
+  );
 
   return {
     messages: queued.map((message) => {
@@ -157,6 +163,8 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
   agent: Agent,
   message: QueuedMessageRow,
 ) {
+  // Note that another agent's line held in a Chief of Staff's queue is held under its member's account, so the account it stands for goes with it, asked again as it goes.
+  const handedFor = yield* hostedStoreOrUnavailable(handedForOf(agent, message.line?.sender));
   const agentSessions = yield* sessionsFor(message.userId);
 
   const { sent } = yield* steerAgentWritten(
@@ -187,6 +195,7 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
         : { mentionWords: message.line.mentionWords }),
       ...(message.line?.adopts === undefined ? undefined : { adopts: message.line.adopts }),
       ...(message.line?.chat === undefined ? undefined : { chat: message.line.chat }),
+      ...(Option.isSome(handedFor) ? { handedFor: handedFor.value } : undefined),
     },
     STEER_DELIVERY.NOW,
   );
@@ -328,14 +337,18 @@ export const queueAtTouch = Effect.fn("web/queueAtTouch")(function* (
  */
 export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
   sessionsFor: QueueSessions,
-  agent: Agent,
+  ended: Agent,
+  pendingSwitch?: PendingSwitchStep,
 ) {
   // A first launch whose first message went is over once its turn ends, so a later cold start reads as it always has.
-  yield* endAgentBoot(agent.id).pipe(
+  yield* endAgentBoot(ended.id).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("agent-queue: a first launch's boot was not ended", cause),
     ),
   );
+
+  // A switch picked while the turn ran applies before anything is handed on, so what waited for it reaches the new harness.
+  const agent = pendingSwitch === undefined ? ended : yield* pendingSwitch(ended);
 
   const turns = yield* latestTurnsOfReached([agent.conversationId]).pipe(
     Effect.catchCause((cause) =>
@@ -374,6 +387,15 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
   yield* handOnQueue(sessionsFor, agent);
 });
 
+/**
+ * The step that applies a switch that waited on the agent's turn, as the
+ * turn's end runs it before anything is handed on (`switch.ts`'s
+ * `agentAfterPendingSwitch`): the agent as it then stands, never failing.
+ * Handed in by the settled-turn listener, which reads off the settle
+ * whether one waits, so a turn that ends with none runs no step.
+ */
+export type PendingSwitchStep = (agent: Agent) => Effect.Effect<Agent, never, DatabaseServices>;
+
 /** Why a turn's end pauses the queue, by the status the turn ended under. */
 const PAUSE_OF_TURN: ReadonlyMap<string, QueuePause> = new Map([
   [TURN_STATUS.FAILED, QUEUE_PAUSE.TURN_FAILED],
@@ -391,7 +413,8 @@ const PAUSE_OF_TURN: ReadonlyMap<string, QueuePause> = new Map([
  * and a read that fails is logged.
  */
 export const queueAfterSettle = Effect.fn("web/queueAfterSettle")(function* (
-  turn: Pick<SettledAgentTurn, "userId" | "conversationId">,
+  turn: Pick<SettledAgentTurn, "userId" | "conversationId" | "switchPending">,
+  pendingSwitch: PendingSwitchStep,
 ) {
   const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId).pipe(
     Effect.catchCause((cause) =>
@@ -399,5 +422,8 @@ export const queueAfterSettle = Effect.fn("web/queueAfterSettle")(function* (
     ),
   );
 
-  if (Option.isSome(agent)) yield* queueAtTurnEnd(routedSessions, agent.value);
+  // Note that the settle read whether a switch waits off the row it locked, so a turn with none runs no step of it.
+  const step = turn.switchPending === true ? pendingSwitch : undefined;
+
+  if (Option.isSome(agent)) yield* queueAtTurnEnd(routedSessions, agent.value, step);
 });

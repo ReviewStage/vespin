@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { settleEndedSessionTurn } from "@repo/database/models/abandoned-turns";
-import { QUEUE_OUTCOME, queueWhileBooting } from "@repo/database/models/agent-queue-store";
+import {
+  QUEUE_OUTCOME,
+  type QueueOutcome,
+  queueSentLine,
+  queueWhileBooting,
+} from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -66,7 +71,7 @@ import {
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { controlsAgent, writesToAgent } from "../agent-reach.js";
+import { controlsAgent, handedSenderWrites, writesToAgent } from "../agent-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -83,6 +88,7 @@ import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
+import { ManagerFirstBoot } from "./manager-first-boot.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
@@ -175,6 +181,8 @@ export interface SteerLine {
   readonly adopts?: readonly string[] | undefined;
   /** The message of a Manager's chat a member's line is, written with it (`SteerChat`); none for a line of no chat. */
   readonly chat?: SteerChat | undefined;
+  /** The account another agent's line stands for where it is handed under a Chief of Staff's member (`handedForOf`), asked again under the dispatch claim (`handedSenderWrites`); none for a line handed under its sender's own. */
+  readonly handedFor?: string | undefined;
 }
 
 /**
@@ -413,7 +421,9 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     harness: runtime,
   });
 
-  if (!writesToAgent(userId, agent, payer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   const missing =
     harnessOf(runtime) === undefined
@@ -495,11 +505,21 @@ const heldTaskOf = (userId: string, agent: Agent) =>
 
 /**
  * Why the agent takes no message now, read again as the hand-over runs:
- * its task out of the sender's reach, or the agent archived or gone;
- * nothing while it still takes one.
+ * its task out of the sender's reach, the agent archived or gone, or, for a
+ * line handed under a Chief of Staff's member, its sender no longer free to
+ * write to it; nothing while it still takes one.
  */
-const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, agent: Agent) {
+const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  handedFor?: string,
+) {
   const { taskId } = agent;
+
+  // Note that a line handed under a Chief of Staff's member is held to what its sender may write on the route it goes by now.
+  if (handedFor !== undefined && !(yield* handedSenderWrites(handedFor, agent))) {
+    return HOSTED_REFUSAL.NOT_PERMITTED;
+  }
 
   // Note that an agent on no task is held by its own read alone, below.
   if (taskId !== null && !(yield* taskNamesOf(userId, [taskId])).has(taskId)) {
@@ -531,29 +551,54 @@ const heldWhileBooting = Effect.fnUntraced(function* (
   line: SteerLine,
 ) {
   const queued = yield* hostedStoreOrUnavailable(
-    queueWhileBooting(agent.id, userId, {
-      id: randomUUID(),
-      sendKey: line.clientKey,
-      text: line.text,
-      attachments: line.attachments,
-      line: {
-        sender: line.sender,
-        ...(line.metadata === undefined ? undefined : { metadata: line.metadata }),
-        ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
-        ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
-        ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
-        ...(line.chat === undefined ? undefined : { chat: line.chat }),
-      },
-    }),
+    queueWhileBooting(agent.id, userId, queuedLineOf(line)),
   );
 
   if (Option.isNone(queued)) return undefined;
 
-  if (queued.value === QUEUE_OUTCOME.FULL)
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-
-  return { outcome: STEER_OUTCOME.QUEUED } satisfies SteerWritten;
+  return yield* queuedAnswer(queued.value);
 });
+
+/**
+ * The line queued instead of sent where a switch of the agent to another
+ * provider's harness waits on its turn under way (`switch.ts`), so the
+ * harness it switches to takes it once that turn ends, as the queue hands it
+ * on, and the harness it leaves never hears it; answered as queued.
+ */
+const heldBehindSwitch = Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  line: SteerLine,
+) {
+  return yield* queuedAnswer(
+    yield* hostedStoreOrUnavailable(queueSentLine(agent.id, userId, queuedLineOf(line))),
+  );
+});
+
+/** A line as the queue keeps it until it goes: its words, files, key, and what carried it, its sender among them. */
+function queuedLineOf(line: SteerLine) {
+  return {
+    id: randomUUID(),
+    sendKey: line.clientKey,
+    text: line.text,
+    attachments: line.attachments,
+    line: {
+      sender: line.sender,
+      ...(line.metadata === undefined ? undefined : { metadata: line.metadata }),
+      ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
+      ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
+      ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
+      ...(line.chat === undefined ? undefined : { chat: line.chat }),
+    },
+  };
+}
+
+/** A line the queue took, answered as queued; refused where the queue was full. */
+function queuedAnswer(outcome: QueueOutcome) {
+  return outcome === QUEUE_OUTCOME.FULL
+    ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+    : Effect.succeed({ outcome: STEER_OUTCOME.QUEUED } satisfies SteerWritten);
+}
 
 /** Hands the line to an agent of the account's workspace, as above; every refusal is the hosted vocabulary's, which the route answers as it is. */
 export const steerAgent = (
@@ -596,6 +641,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   // An agent on its starter's own GitHub token, or on its starter's Mac, takes words from its starter alone.
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
   // The line is written in the agent's conversation, which is its starter's whichever member sends it.
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   // A turn past its deadline is reaped first, so the words open a turn of their own rather than
@@ -624,7 +670,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     { concurrency: "unbounded" },
   );
 
-  const runtime = yield* admittedRuntime(userId, agent, yield* Effect.fromResult(read.routing));
+  const routing = yield* Effect.fromResult(read.routing);
+  const runtime = yield* admittedRuntime(userId, agent, routing);
 
   // Note that a harness that keeps no goal, as Cursor's, is refused a `/goal` line rather than handed it as words, so the member is told no goal runs.
   if (!runsGoal(runtime) && leadingCommand(line.text)?.name === SLASH_COMMAND.GOAL) {
@@ -632,6 +679,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   }
 
   if (yield* Effect.fromResult(read.repeated)) return { outcome: STEER_OUTCOME.REPEATED };
+
+  // A line handed under a Chief of Staff's member is refused before it queues, replays a lost line, or writes, where its sender may
+  // not write to it, though a repeat of one delivered reads as the repeat above; asked again under the dispatch claim (`refusalNow`).
+  if (
+    line.handedFor !== undefined &&
+    !(yield* hostedStoreOrUnavailable(handedSenderWrites(line.handedFor, agent)))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
   const held = yield* Effect.fromResult(read.task);
 
   if (Option.isNone(held)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -646,6 +703,26 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     const queued = yield* heldWhileBooting(userId, agent, steered);
 
     if (queued !== undefined) return queued;
+
+    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
+    // Note that the words are queued with the boot itself, so no line sent meanwhile goes ahead of them.
+    if (
+      (yield* Effect.fromResult(read.sessionId)) === undefined &&
+      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent, {
+        userId,
+        ...queuedLineOf(steered),
+      }))
+    ) {
+      return { outcome: STEER_OUTCOME.QUEUED };
+    }
+
+    // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
+    // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
+    const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
+
+    if (pending !== null && (yield* Effect.fromResult(read.running)) !== undefined) {
+      return yield* heldBehindSwitch(userId, agent, steered);
+    }
   }
 
   // The lines the agent's failed turn never took go ahead of the words, whoever sends them, because a line that
@@ -742,7 +819,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   // Note that the archive is read again here, under the conversation's dispatch claim, because a plan's
   // archive takes the conversation's row lock the claim was taken under, and reads the line the claim
   // wrote as work under way, so the two never cross.
-  const handOver = Effect.flatMap(refusalNow(userId, agent), (refusal) => {
+  const handOver = Effect.flatMap(refusalNow(userId, agent, line.handedFor), (refusal) => {
     if (refusal === undefined) return send;
     outcome.refused = refusal;
 
@@ -904,6 +981,23 @@ const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLin
   });
 
 /**
+ * Whether every member who sent one of the lines given may still write to
+ * the agent (`writesToAgent`), as its next launch may spend. A line of no
+ * member's, as the app's or an automation's, was admitted by its steer and
+ * names no member to ask again.
+ */
+const sentByWriters = (
+  agent: Agent,
+  routing: Option.Option.Value<Effect.Success<ReturnType<typeof readAgentRouting>>>,
+  lines: readonly LostLine[],
+) =>
+  Effect.forEach(lines, (each) =>
+    each.sender === MESSAGE_SENDER.MEMBER && each.senderUserId !== null
+      ? writesToAgent(each.senderUserId, agent, routing)
+      : Effect.succeed(true),
+  ).pipe(Effect.map((admitted) => admitted.every(Boolean)));
+
+/**
  * A turn its plan's limit cut short handed on to a launch on the next
  * payer, acting for the agent's starter as every native call does: the line
  * that opened it (`turnOpeningLine`) handed again as it was first
@@ -950,7 +1044,12 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
   const line = yield* turnOpeningLine(target, turn.turnId);
 
-  if (Option.isNone(line)) return false;
+  if (Option.isNone(line) || Option.isNone(routing)) return false;
+
+  // Note that the relaunch chooses its payer anew, so a teammate's line the agent's plan no longer admits, as since its starter connected a plan of their own alone, goes no further.
+  const lines = [line.value, ...(yield* turnWaitingLines(target, turn.turnId))];
+
+  if (!(yield* sentByWriters(agent.value, routing.value, lines))) return false;
   const message = yield* lostLineMessage(target, agent.value, line.value);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);

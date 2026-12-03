@@ -25,42 +25,6 @@ import {
   useDeviceFold,
 } from "../view-choices.js";
 
-/**
- * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, Following, the Tasks head's, and the repositories', kept on this device, what the Inbox lists kept on the account, and how wide its list stands kept on this Mac.
- *
- * A fold is how this device's sidebar stands, as a window's sizes are, so it
- * is kept in the window's own storage (`use-kept.ts`) and never on the
- * account: a group folded on the Mac stands open on the web and the iPhone
- * until folded there. A group is kept by its repository's full name, and
- * the tasks with no repository by null. A repository whose last task goes
- * leaves its entry behind: it is a few bytes, and a task on it later comes
- * back folded as it was left. Pinned is kept under a key of its own, since
- * it is no repository, as are Following and the Tasks head, which folds the
- * sections and the list together whoever's tasks it names, and so are the
- * account's own sections, each by its id. A task's child tasks nested under
- * its row stand folded until it is opened, so the tasks opened are kept,
- * each by its id, under a key of their own, the latest `MAX_OPENED_TASKS`
- * of them (`openedTasksToggled`). The folds were the account's for a while
- * (`VIEW_CHOICE_KEY.SIDEBAR_*`), so a device that keeps none of one yet
- * starts from the account's, once (`useDeviceFold`), and reads and writes
- * the account's no more. A fixture run starts with every group open and
- * keeps nothing, so its frames never wear a developer's folds. The Inbox's
- * view choices are the account's (`view-choices.ts`), the scope it shows,
- * whom the items it lists are addressed to, a teammate by their account's
- * id, whether its pinned tasks' items stand first, and which of those runs
- * are folded, so the iPhone's Inbox lists what the Mac's does; a task's own
- * Inbox lists every item it holds, and keeps no choice. A choice kept under
- * a value this build no longer names reads as none, the default, until the
- * next choice is kept. A fixture run keeps none of them. The Inbox list's
- * width stays on this Mac, as a window's sizes do. A fixture run draws no
- * inbox, so it has nothing staged to keep apart. An automation's Runs panel keeps its width and whether it
- * stands on the same terms, one for every automation, as the side panel
- * keeps one for every plan, and so does the tree beside every File and
- * Changes tab, one width for them all, and a page's comments pane, one
- * width for every page.
- */
-
-/** Where the choices are kept in the renderer's storage: the sidebar's folds, and the Inbox's kept there before the account kept them. */
 const STORAGE_KEY = {
   GROUPS: "app.sidebarFoldedGroups",
   PINNED: "app.sidebarPinnedFolded",
@@ -79,24 +43,12 @@ const STORAGE_KEY = {
   PAGE_COMMENTS_WIDTH: "app.pageCommentsWidth",
 } as const;
 
-/** How wide an automation's Runs panel may stand, as the side panel is bounded. */
-/**
- * How wide the tree beside a File or Changes tab may be dragged, in CSS
- * pixels, and where it starts, as stage-cli's file picker is: wide enough
- * for a nested name, never so wide that it takes the diff's room.
- */
 export const FILE_TREE_WIDTH = {
   MIN: 220,
   MAX: 480,
   DEFAULT: 264,
 } as const;
 
-/**
- * How wide a page's comments pane may be dragged, in CSS pixels, and where
- * it starts: a comment card and the list's insets, as the description's margin
- * holds one, and never so wide that the page beside it loses its reading
- * width's worth of room.
- */
 export const PAGE_COMMENTS_WIDTH = {
   MIN: 280,
   MAX: 560,
@@ -109,40 +61,26 @@ export const RUNS_PANEL_WIDTH = {
   DEFAULT: 340,
 } as const;
 
-/**
- * How wide the Inbox's list may be dragged, in CSS pixels, and where it
- * starts: a mail app's message list, as narrow as Linear's Inbox list may
- * be, never so narrow that its head, with the folded sidebar's buttons
- * standing over its start, cannot name the Inbox beside its own buttons,
- * and never so wide that it takes the room the item it reads needs.
- */
 export const INBOX_LIST_WIDTH = {
   MIN: 300,
   MAX: 440,
   DEFAULT: 320,
 } as const;
 
-/** The folded groups, each by its repository, its creator, or its assignee, null for the plans with none. */
 const storedFolds = Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String)));
 
-/** Whether Pinned, Following, the Tasks head, or Managers is folded. */
 const storedFlag = Schema.fromJsonString(Schema.Boolean);
 
-/** The account's sections folded, or the tasks opened, by id. */
 const storedTasks = Schema.fromJsonString(Schema.Array(Schema.String));
 
-/** The Inbox's runs folded, Pinned or everything else. */
 const storedRuns = Schema.fromJsonString(Schema.Array(Schema.Literals(INBOX_RUNS)));
 
-/** How wide the Inbox's list stands. */
 const storedWidth = Schema.fromJsonString(Schema.Finite);
 
-/** How wide the Runs panel stands, and whether it stands at all. */
 const storedRunsPanel = Schema.fromJsonString(
   Schema.Struct({ width: Schema.Finite, open: Schema.Boolean }),
 );
 
-/** Whom the items the Inbox lists are addressed to. */
 const storedWhose = Schema.fromJsonString(
   Schema.Union([
     Schema.Struct({ kind: Schema.Literal(INBOX_WHOSE.EVERYONE) }),
@@ -155,10 +93,8 @@ const storedWhose = Schema.fromJsonString(
   ]),
 );
 
-/** Which scope the Inbox shows. */
 const storedShow = Schema.fromJsonString(Schema.Literals(Object.values(INBOX_SHOW)));
 
-/** The choices this Mac keeps, each under its own key, and the Inbox's it kept before they moved up to the account. */
 const KEPT = {
   INBOX_SHOW: keptKey<InboxShow>(STORAGE_KEY.INBOX_SHOW, storedShow),
   WHOSE: keptKey<InboxWhose>(STORAGE_KEY.INBOX_WHOSE, storedWhose),
@@ -177,12 +113,10 @@ const KEPT = {
   RUNS_PANEL: keptKey(STORAGE_KEY.RUNS_PANEL, storedRunsPanel),
 } as const;
 
-/** The folds with `held` folded where it was open, and open where it was folded. */
 function toggled<K extends string | null>(folded: readonly K[], held: K): K[] {
   return folded.includes(held) ? folded.filter((each) => each !== held) : [...folded, held];
 }
 
-/** Whether each group is folded, and the presses that fold or unfold one. */
 export interface FoldedGroups {
   folded: (repository: string | null) => boolean;
   toggle: (repository: string | null) => void;
@@ -190,23 +124,18 @@ export interface FoldedGroups {
   togglePinned: () => void;
   followingFolded: boolean;
   toggleFollowing: () => void;
-  /** Whether the Tasks head folds the sections and the list under it. */
   tasksFolded: boolean;
   toggleTasks: () => void;
   managersFolded: boolean;
   toggleManagers: () => void;
-  /** Whether one of the account's sections is folded, by its id. */
   sectionFolded: (sectionId: string) => boolean;
   toggleSection: (sectionId: string) => void;
-  /** Whether a task's child tasks stand open under its row, by its id; folded until first opened. */
   taskOpened: (taskId: string) => boolean;
   toggleTask: (taskId: string) => void;
 }
 
-/** No group folded, and no task opened. */
 const NONE: readonly never[] = [];
 
-/** One of the account's own choices, the Inbox's, moved up from the name this window kept it under. */
 function useMovedUp<Key extends ViewChoiceKey>(
   key: Key,
   kept: KeptKey<ViewChoiceValue<Key>>,
@@ -216,21 +145,16 @@ function useMovedUp<Key extends ViewChoiceKey>(
   return useAccountChoice(key, null, fallback, staged, useKeptLeaving(kept));
 }
 
-/** Each of the sidebar's folds, as this device keeps it. */
 interface FoldChoices {
   readonly groups: DeviceFold<ViewChoiceValue<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS>>;
   readonly pinned: DeviceFold<boolean>;
   readonly following: DeviceFold<boolean>;
-  /** The Tasks head's, which folds the sections and the list under it. */
   readonly tasks: DeviceFold<boolean>;
   readonly managers: DeviceFold<boolean>;
-  /** The account's own sections folded, by id. */
   readonly sections: DeviceFold<readonly string[]>;
-  /** The tasks whose child tasks stand open under them, by id. */
   readonly opened: DeviceFold<readonly string[]>;
 }
 
-/** The sidebar's folds, each kept on this device as it is pressed, unless the run is `staged`. */
 export function useFoldedGroups(staged: boolean): FoldedGroups {
   const KEY = VIEW_CHOICE_KEY;
 
@@ -244,7 +168,6 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
     opened: useDeviceFold(KEY.SIDEBAR_OPENED_TASKS, KEPT.OPENED_TASKS, NONE, staged),
   };
 
-  // Note that each press reaches the folds through a steady door and changes the fold standing as it is pressed, so the folds stand as one object until one of them moves, and a list drawn through them is drawn again only then.
   const press = useSteadyDoor((pressed: (folds: FoldChoices) => void) => pressed(choices));
   const groups = choices.groups.value;
   const pinned = choices.pinned.value;
@@ -278,39 +201,29 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
   );
 }
 
-/** Which scope the window's Inbox shows, and the press that shows another. */
 interface InboxShowChoice {
   show: InboxShow;
   onShow: (show: InboxShow) => void;
 }
 
-/** Which items the window's Inbox lists, by scope and whom they are addressed to, and the presses that change them, which a Manager's Inbox tab shares (`agent-threads.tsx`). */
 export interface InboxScopeChoices extends InboxShowChoice, InboxWhoseChoice {}
 
-/** How the window's Inbox orders what it lists: its pinned tasks' items first, and the runs folded under their headings. */
 export interface InboxOrderChoices {
-  /** Whether the pinned tasks' items stand first, under a heading of their own. */
   pinnedFirst: boolean;
   onPinnedFirst: (pinnedFirst: boolean) => void;
-  /** The runs folded under their headings while the pinned tasks' items stand first. */
   folded: readonly InboxRun[];
-  /** Folds a run, or opens it. */
   onFold: (run: InboxRun, folded: boolean) => void;
 }
 
-/** What the window's Inbox lists, and the presses that change it. */
 export interface InboxViewChoices extends InboxScopeChoices, InboxOrderChoices {}
 
-/** Whom the items the window's Inbox lists are addressed to, and the press that lists another's. */
 export interface InboxWhoseChoice {
   whose: InboxWhose;
   onWhose: (whose: InboxWhose) => void;
 }
 
-/** No run folded. */
 const NO_RUNS: readonly InboxRun[] = [];
 
-/** The Inbox's view choices, Open addressed to the reader, its pinned tasks' items first with no run folded, until first changed, each kept on the account as it is pressed. A fixture run keeps none of them. */
 export function useInboxViewChoices(): InboxViewChoices {
   const KEY = VIEW_CHOICE_KEY;
   const staged = useAppStateSlice(selectFixtureStaged) === true;
@@ -319,7 +232,6 @@ export function useInboxViewChoices(): InboxViewChoices {
   const pinnedFirst = useMovedUp(KEY.INBOX_PINNED_FIRST, KEPT.PINNED_FIRST, true, staged);
   const folded = useDeviceFold(KEY.INBOX_FOLDED_RUNS, KEPT.FOLDED_RUNS, NO_RUNS, staged);
 
-  // Note that a fold is made over the runs folded as it is pressed, so a menu left open never opens a run folded since.
   const { change: changeFolded } = folded;
 
   const onFold = useSteadyDoor((run: InboxRun, fold: boolean) =>
@@ -328,7 +240,6 @@ export function useInboxViewChoices(): InboxViewChoices {
     ),
   );
 
-  // Note that the presses stand as the same doors across draws, so a row handed one draws again only when its choice does.
   const onShow = useSteadyDoor(show.choose);
   const onWhose = useSteadyDoor(whose.choose);
   const onPinnedFirst = useSteadyDoor(pinnedFirst.choose);
@@ -345,54 +256,41 @@ export function useInboxViewChoices(): InboxViewChoices {
   };
 }
 
-/** A width held within the list's bounds, in whole pixels. */
 function clampListWidth(width: number): number {
   return Math.min(INBOX_LIST_WIDTH.MAX, Math.max(INBOX_LIST_WIDTH.MIN, Math.round(width)));
 }
 
-/** How wide the Inbox's list stands, and the drag that asks for another width. */
 export interface InboxListWidth {
-  /** Always within {@link INBOX_LIST_WIDTH}. */
   width: number;
-  /** Asks for a width; it is clamped to the bounds before it is kept. */
   onResize: (width: number) => void;
 }
 
-/** The Inbox list's width, the default until first dragged, and kept as it is. */
 export function useInboxListWidth(): InboxListWidth {
   const [kept, keep] = useKept(KEPT.INBOX_LIST_WIDTH, INBOX_LIST_WIDTH.DEFAULT);
 
   return { width: clampListWidth(kept), onResize: (asked) => keep(clampListWidth(asked)) };
 }
 
-/** How wide the tree beside File and Changes tabs stands, and the drag that asks for another width. */
 export interface FileTreeWidth {
-  /** Always within {@link FILE_TREE_WIDTH}. */
   width: number;
-  /** Asks for a width; it is clamped to the bounds before it is kept. */
   onResize: (width: number) => void;
 }
 
-/** A tree width held within its bounds, in whole pixels. */
 function clampTreeWidth(width: number): number {
   return Math.min(FILE_TREE_WIDTH.MAX, Math.max(FILE_TREE_WIDTH.MIN, Math.round(width)));
 }
 
-/** The tree's width, the default until first dragged, and kept as it is. */
 export function useFileTreeWidth(): FileTreeWidth {
   const [kept, keep] = useKept(KEPT.FILE_TREE_WIDTH, FILE_TREE_WIDTH.DEFAULT);
-  // Note that the drag's door is the same door across draws, so the tree the panel hands every tab is the same tree while nothing changed.
   const onResize = useCallback((asked: number) => keep(clampTreeWidth(asked)), [keep]);
 
   return { width: clampTreeWidth(kept), onResize };
 }
 
-/** A page comments pane's width held within its bounds, in whole pixels. */
 function clampPageCommentsWidth(width: number): number {
   return Math.min(PAGE_COMMENTS_WIDTH.MAX, Math.max(PAGE_COMMENTS_WIDTH.MIN, Math.round(width)));
 }
 
-/** The width of a page's comments pane, one for every page, the default until first dragged, and kept as it is. */
 export function usePageCommentsWidth(): FileTreeWidth {
   const [kept, keep] = useKept(KEPT.PAGE_COMMENTS_WIDTH, PAGE_COMMENTS_WIDTH.DEFAULT);
   const onResize = useCallback((asked: number) => keep(clampPageCommentsWidth(asked)), [keep]);
@@ -400,24 +298,18 @@ export function usePageCommentsWidth(): FileTreeWidth {
   return { width: clampPageCommentsWidth(kept), onResize };
 }
 
-/** A Runs panel width held within its bounds, in whole pixels. */
 function clampRunsWidth(width: number): number {
   return Math.min(RUNS_PANEL_WIDTH.MAX, Math.max(RUNS_PANEL_WIDTH.MIN, Math.round(width)));
 }
 
-/** An automation's Runs panel: how wide it stands, whether it stands, and the presses that change them. */
 export interface RunsPanel {
-  /** Always within {@link RUNS_PANEL_WIDTH}. */
   width: number;
   open: boolean;
-  /** Asks for a width; it is clamped to the bounds before it is kept. */
   onResize: (width: number) => void;
   onToggle: () => void;
-  /** Shows the panel where it is folded, and is kept so, as a press of its toggle would be. */
   onShow: () => void;
 }
 
-/** The Runs panel's width and fold, open at the default width until changed, and kept as they are. */
 export function useRunsPanel(): RunsPanel {
   const [stored, keep] = useKept(KEPT.RUNS_PANEL, { width: RUNS_PANEL_WIDTH.DEFAULT, open: true });
   const kept = { width: clampRunsWidth(stored.width), open: stored.open };

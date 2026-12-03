@@ -87,6 +87,9 @@ export const LEAVE_WORDS = {
   /** The owner of a workspace no one else is in, who has no member to promote: only an admin can be handed it. */
   OWNER_ALONE:
     "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
+  /** The same on the iOS app, which has no Delete: it says where the workspace can be deleted. */
+  OWNER_ALONE_ELSEWHERE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
   OWN: (name: string | undefined) =>
     name === undefined
       ? "Your own workspace isn't affected."

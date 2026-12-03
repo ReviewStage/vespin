@@ -18,9 +18,10 @@
  *   BUILDING    -> STARTING     agentBootBuilt, the drive built, under a
  *                               fresh deadline
  *   STARTING    -> HANDING_OFF  agentBootRunnerUp, its queue holding a
- *                               message, keeping the instant its attempt
- *                               began; READY where none
- *   HANDING_OFF -> READY        agentBootHandedOff
+ *                               message it may hand on, keeping the
+ *                               instant its attempt began; READY where
+ *                               none, or where a Stop paused the queue
+ *   HANDING_OFF -> READY        agentBootHandedOff, or pauseQueueForStop
  *   STARTING | BUILDING | HANDING_OFF -> FAILED  failAgentBoot, its
  *                               queue paused
  *   FAILED      -> STARTING     rebootAgent, the pause lifted
@@ -50,9 +51,11 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
+  agentQueueNow,
+  claimedAt,
   pauseInLock,
   type QueuedLine,
-  queueHoldsInLock,
+  queueHandsOnInLock,
   queueLineInLock,
   resumeInLock,
   underAgentQueueLock,
@@ -349,7 +352,10 @@ export function beginAgentBoot(
  * The agent's runner up (STARTING -> HANDING_OFF) under `attempt`, so its
  * queue's head goes next, still counted from when its attempt began, since
  * the transcript says it is starting until the hand-off ends; straight to
- * READY where nothing stands queued.
+ * READY where nothing stands queued, or where the queue stands paused, as a
+ * Stop while it booted leaves it. Note that a paused queue hands nothing
+ * on, so a hand-off over one would stand until the sweep failed it as a
+ * machine that never answered.
  * Answers the boot where it moved, none where it stood elsewhere or under
  * another attempt: an earlier poll moved it, or Retry replaced the machine
  * that came up.
@@ -362,7 +368,7 @@ export function agentBootRunnerUp(
   return underAgentQueueLock(
     agentId,
     Effect.gen(function* () {
-      const holds = yield* queueHoldsInLock(agentId);
+      const holds = yield* queueHandsOnInLock(agentId);
 
       return yield* moved(agentId, {
         attempt,
@@ -440,6 +446,40 @@ export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<v
       agentId,
       moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at }),
       () => false,
+    ),
+  );
+}
+
+/**
+ * The agent's queue paused for a Stop (`pauseAgentQueue`), and a first
+ * launch handing its queue off settled (HANDING_OFF -> READY) in the same
+ * transaction, since the paused queue hands nothing on: the boot ends as
+ * the Stop asked, its first message kept for Resume, rather than standing
+ * until the sweep fails it. A boot still under way is left to come up,
+ * which settles it the same way (`agentBootRunnerUp`). Note that a hand-off
+ * whose message stands claimed at `at` is left handing off, because the
+ * pause stops no send already on its way: its turn opens, and ends the
+ * hand-off, as one the Stop never reached, rather than the agent reading
+ * as stopped meanwhile.
+ */
+export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<void> {
+  return Effect.asVoid(
+    underAgentQueueLock(
+      agentId,
+      Effect.gen(function* () {
+        const paused = yield* pauseInLock(agentId, QUEUE_PAUSE.STOPPED);
+
+        const sending = (yield* agentQueueNow(agentId)).messages.some((message) =>
+          claimedAt(message, at),
+        );
+
+        if (!sending) {
+          yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
+        }
+
+        return paused;
+      }),
+      (paused) => paused,
     ),
   );
 }

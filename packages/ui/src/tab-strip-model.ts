@@ -233,11 +233,6 @@ export function agentTab(agent: string): AgentStripTab {
   return { kind: STRIP_TAB_KIND.AGENT, agent };
 }
 
-/** One coding agent's transcript tab in the side panel. */
-export function transcriptTab(transcript: string): TranscriptStripTab {
-  return { kind: STRIP_TAB_KIND.TRANSCRIPT, transcript };
-}
-
 /** A draft agent's tab, by the key its first message will start it under. */
 export function draftTab(draft: string): DraftStripTab {
   return { kind: STRIP_TAB_KIND.DRAFT, draft };

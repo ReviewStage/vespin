@@ -1,23 +1,3 @@
-/**
- * press.ts -- a button in an agent's reply as a member reads it, and its one press: the start or the send it keeps, run as the member who pressed it.
- *
- * A button is read and pressed only by a member who reaches its agent's
- * task, and only while its workspace has Reply buttons on: off, it is not
- * found, so the window draws its link as the plain link it is and no press
- * runs. A press claims the button for the member (`claimReplyButtonPress`);
- * a button another member's press holds, or one whose press landed, is
- * answered as it stands, so it runs once whoever presses it. The claim's
- * own presser runs it again under the same key, the button's id, which the
- * start keys the agent by and the send keys its line by, so a retry after a
- * press cut off starts or sends once, and an attempt refused releases only
- * its own claim, never a retry's. A start a press already made, whoever's,
- * is the agent a later press reaches, so a press taking over a claim cut off
- * after its start never starts a second. Every check runs again here as the
- * presser: a start lands on the button agent's task, on their model or the
- * one the button names; a send reaches an agent they reach. A press refused
- * is released, so the button may be pressed again.
- */
-
 import { type Agent, agentTaskId, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   claimReplyButtonPress,
@@ -55,7 +35,6 @@ import type { TypedTurn } from "../sessions/agent-sessions.js";
 import { experimentOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 
-/** The agent named by id and title, where the member still reaches it; none where they do not. */
 const namedAgent = (userId: string, agentId: string | null) =>
   Effect.gen(function* () {
     if (agentId === null) return null;
@@ -71,7 +50,6 @@ const namedAgent = (userId: string, agentId: string | null) =>
     });
   });
 
-/** The button as the window draws it, read as the member: where a start runs, whom a send goes to, and its press. */
 const viewOf = (userId: string, button: ReplyButton, made: Agent) =>
   Effect.gen(function* () {
     const { action } = button;
@@ -107,7 +85,6 @@ const viewOf = (userId: string, button: ReplyButton, made: Agent) =>
     return view;
   });
 
-/** The button the path names on the agent it names, with that agent, where the member reaches both and the workspace has Reply buttons on; not found otherwise. */
 const reachedButton = (userId: string, agentId: string, buttonId: string) =>
   Effect.gen(function* () {
     const { agent } = yield* reachedAgentById(userId, agentId);
@@ -125,7 +102,6 @@ const reachedButton = (userId: string, agentId: string, buttonId: string) =>
     return { button: read.value, agent };
   });
 
-/** One button in an agent's reply as the member reads it. */
 export const readReplyButtonView = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
@@ -136,7 +112,6 @@ export const readReplyButtonView = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* viewOf(userId, button, agent);
 });
 
-/** Whether what the member sent fits what the suggestion sets off: a send names nothing of a new agent's (title, branch, model, servers, place, or permissions), and a model goes with its effort. */
 function sentFits(button: ReplyButton, sent: ReplyButtonSent): boolean {
   const { title, branch, model, effort, disabledServers, runsOn, permissionMode } = sent;
 
@@ -149,16 +124,6 @@ function sentFits(button: ReplyButton, sent: ReplyButtonSent): boolean {
   return (model === undefined) === (effort === undefined);
 }
 
-/**
- * The suggestion run as the member, with what they sent from its draft: the
- * agent it reached, or why it was refused. The words, files, title, branch,
- * model, servers, place, and permissions are the draft's as the member left
- * them, never the button's,
- * which only filled the draft in. The words open with a link to the agent
- * whose reply held the suggestion, and the line keeps which suggestion it
- * was, so the agent they reach and its transcript both say who suggested
- * them.
- */
 const runPressed = (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -188,7 +153,6 @@ const runPressed = (
       return agent.id;
     }
 
-    // A start an earlier press made, another member's whose claim lapsed or was released after it ran, is the one this press reached.
     const already = yield* hostedStoreOrUnavailable(
       readAgentStartedByPress(button.id, button.taskId),
     );
@@ -225,14 +189,6 @@ const runPressed = (
     return started.agent.id;
   });
 
-/**
- * One suggestion in an agent's reply sent from its draft, as the member: run
- * once, and answered as the button then stands. A button another member's
- * send holds is answered as it stands, without running; one the member's own
- * send holds runs again under the same key. A send refused is released and
- * its refusal answered, and one that does not fit the suggestion is refused
- * before it claims anything.
- */
 export const pressReplyButton = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -257,7 +213,6 @@ export const pressReplyButton = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* hostedStoreOrUnavailable(settleReplyButtonPress(button.id, userId, reached, now));
   }
 
-  // Note that the button is read again either way, since a press unclaimed is another's that landed or runs since the first read.
   const settled = yield* hostedStoreOrUnavailable(readReplyButton(userId, button.id));
 
   return yield* viewOf(

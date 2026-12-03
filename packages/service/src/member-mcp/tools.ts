@@ -3,8 +3,7 @@
  *
  * A tool is declared once here and registered with the SDK by `server.ts`,
  * which runs its effect through the one promise door. Its input is a wire
- * schema: the node a model is shown is wire's own emission, recorded as a
- * golden under `fixtures/json-schema/member-mcp/`, and the SDK is handed the
+ * schema: the node a model is shown is wire's own emission, and the SDK is handed the
  * same declaration as a Standard Schema (`standardSchemaOf`), so a call's
  * arguments are checked against what the model was shown. Its annotations
  * tell the client what the tool does to the member's world, a read touching
@@ -82,6 +81,7 @@ import {
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
 import { descriptionNotesSchema, locatedPhrase } from "@repo/features/description-notes";
+import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import {
   githubPullRequestNumberSchema,
   githubRepositoryFullNameSchema,
@@ -133,6 +133,7 @@ import {
   type PullRequestWriteAnswer,
 } from "@repo/features/pull-request-write-wire";
 import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import {
   type WorkspaceSlackBot,
   workspaceSlackBotChannelRequestSchema,
@@ -166,8 +167,6 @@ import {
   workspaceInviteRequestSchema,
 } from "@repo/features/workspace-invitation-wire";
 import {
-  WORKSPACE_SANDBOX_SETUP_BOUNDS,
-  type WorkspaceRunActionEdit,
   type WorkspaceSandboxSetupAnswer,
   workspaceInstallScriptPutRequestSchema,
   workspaceRunActionEditRequestSchema,
@@ -190,6 +189,11 @@ import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
+import {
+  AGENT_FEEDBACK,
+  AGENT_FEEDBACK_DOOR,
+  sendAgentFeedback,
+} from "../accounts/agent-feedback.js";
 import { createdWorkspace, WorkspacePlugin } from "../accounts/workspace-create.js";
 import {
   workspaceInvitationCancel,
@@ -376,7 +380,6 @@ import {
   readSkill,
   removeSkill,
 } from "../installed-skills/installed-skills.js";
-import { parseSkillPaste } from "../installed-skills/skill-paste.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { PageLinks } from "../pages/page-links.js";
@@ -421,6 +424,11 @@ import {
   listWorkspaceEnvironment,
   putWorkspaceVariable,
 } from "../workspace-environment/workspace-environment.js";
+import {
+  RUN_ACTION_EDIT_INPUT,
+  RUN_ACTIONS_FULL,
+  runActionEdit,
+} from "../workspace-sandbox-setup/setup-tool-input.js";
 import {
   editRunAction,
   readSandboxSetup,
@@ -479,7 +487,7 @@ export type MemberMcpServices =
   | AdmittedMember;
 
 /** A tool's input declaration: a wire schema the emitter can show and the reader can read. */
-export type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
+type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
 
 /** What a tool answers: a record the agent reads as JSON. */
 export type MemberMcpToolResult = object;
@@ -746,7 +754,7 @@ const WORKSPACE_WORDS =
 /** `list_workspaces` takes nothing: the member's workspaces are the member's. */
 const NoInputSchema = Schema.Struct({});
 
-export const LIST_WORKSPACES_TOOL = memberMcpTool({
+const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
     "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, and the member's role in it (owner, admin, or member). Call it first to learn which workspace to work in.",
@@ -776,6 +784,7 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "Canceled ones among them: each with its id, its key (such as ACME-42), its name, where it " +
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
+    "Manager it is under (its agent mention link, null for none), the " +
     "repository its agents work in (null for none yet), who started it, its followers (each " +
     "with their name and id, whether they are its assignee, and whether its " +
     "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
@@ -813,6 +822,7 @@ const MEMBER_READ_TASK_NAMING =
   "Read one task the member can open, a teammate's included, by its id in whichever of the " +
   "member's workspaces it stands, or by its key (such as ACME-42) in the workspace named: its " +
   "id, key, name, where it stands (its status) and how much it matters (its priority), " +
+  "who it is assigned to, the Manager it is under (null for none), " +
   "repository, who started it (startedBy, and startedByUserId to link them by), the brief it " +
   "was started with (null for none), the tasks it is blocked by and the tasks it blocks (each " +
   "with its id, name, and status), ";
@@ -1341,6 +1351,7 @@ const CreateTaskInputSchema = Schema.Struct({
   status: CREATE_TASK_TOOL.inputSchema.fields.status,
   priority: CREATE_TASK_TOOL.inputSchema.fields.priority,
   assignee: CREATE_TASK_TOOL.inputSchema.fields.assignee,
+  manager: CREATE_TASK_TOOL.inputSchema.fields.manager,
   parentTaskId: CREATE_TASK_TOOL.inputSchema.fields.parentTaskId,
   subTaskIds: CREATE_TASK_TOOL.inputSchema.fields.subTaskIds,
   blockedBy: CREATE_TASK_TOOL.inputSchema.fields.blockedBy,
@@ -1351,7 +1362,8 @@ const CreateTaskInputSchema = Schema.Struct({
 const MEMBER_CREATE_TASK_WORDS =
   "Make a task in a workspace the member belongs to, as the member's own sidebar New task " +
   "would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
-  "it a status, a priority, and an assignee where the member said them. Give it a " +
+  "it a status, a priority, and an assignee where the member said them, and a manager to put " +
+  "it under one of the workspace's Managers. Give it a " +
   "parentTaskId to make it a child task of another, to any depth: a child always works in " +
   "its parent's repository, so leave repository out for one. Give it subTaskIds to make it " +
   "the parent of tasks that have none, and blockedBy and blocks for the tasks it waits on and " +
@@ -1360,7 +1372,7 @@ const MEMBER_CREATE_TASK_WORDS =
   `${WORKSPACE_WORDS} Then start an agent on it ` +
   `with ${MEMBER_MCP_TOOL.START_AGENT}'s taskId. Each call makes a task of its own, so call ` +
   "it once for each. Answers `accepted` with the task's id, key, name, status, priority, " +
-  "assignee, and repository, or `rejected` and why.";
+  "assignee, Manager, and repository, or `rejected` and why.";
 
 const MEMBER_CREATE_TASK_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CREATE_TASK,
@@ -1408,7 +1420,7 @@ const MEMBER_UPDATE_TASK_WORDS =
   "teammate's included, as the member's own " +
   "task menu would: rename it, set or clear its repository, set where it stands (its status) " +
   "or how much it matters (its priority), assign it to a member of its workspace or to no " +
-  "one, pin or unpin it in the member's sidebar, move it into one of their sidebar sections " +
+  "one, put it under one of the workspace's Managers or none (manager), pin or unpin it in the member's sidebar, move it into one of their sidebar sections " +
   "or back out of it (sectionId), put it under a parent task or take it out from under one, " +
   "or add and take away the tasks it is blocked by and the tasks it blocks; name at least " +
   "one change, and several go in one call. Mark a task whose work is done Done, with status " +
@@ -2602,6 +2614,7 @@ const AGENT_LIFECYCLE_REFUSAL = {
   AT_WORK: (verb: string) =>
     `Not ${verb}: the agent is starting or running, and this stops nothing. Stop it with ` +
     `${MEMBER_MCP_TOOL.STOP_AGENT}, then call this again.`,
+  CHIEF_OF_STAFF: "Not deleted: a member's Chief of Staff is never deleted.",
   RETIRED: "Not woken: that agent is archived, and an archived agent's sandbox is not woken.",
   SNAPSHOT_GONE: "Not woken: the sandbox's snapshot is gone, so nothing can resume it.",
   UNAVAILABLE: (verb: string) =>
@@ -2616,7 +2629,10 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
         ? AGENT_LIFECYCLE_REFUSAL.NO_LINE
         : AGENT_LIFECYCLE_REFUSAL.NO_AGENT;
     case HOSTED_API_ERROR.INVALID_REQUEST:
-      return AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
+      // Note that a delete is refused as invalid for a Chief of Staff alone (`deletedStoppedAgent`).
+      return verb === LIFECYCLE_VERB.DELETED
+        ? AGENT_LIFECYCLE_REFUSAL.CHIEF_OF_STAFF
+        : AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return AGENT_LIFECYCLE_REFUSAL.STARTER_ONLY(verb);
     case HOSTED_API_ERROR.AGENT_NOT_READY:
@@ -3038,7 +3054,10 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
         const listed = yield* listWorkspaceRepositories(userId, workspaceId);
         const added = yield* workspaceTokenRepositories(userId, workspaceId);
 
-        return { ...listed, tokenRepositories: added.repositories };
+        // Note that the App repositories a member unchecked are left out, because no task of the workspace may use them.
+        const { unchecked: _unchecked, ...reachable } = listed;
+
+        return { ...reachable, tokenRepositories: added.repositories };
       }),
     ),
 });
@@ -4990,9 +5009,7 @@ const RUN_ACTION_EDIT_REFUSAL = {
   NOT_FOUND:
     "Not saved: the member is no longer in that workspace, or the repository has no run action " +
     `of that id; ${MEMBER_MCP_TOOL.READ_SANDBOX_SETUP} lists each repository's actions.`,
-  INVALID:
-    `Not saved: a repository keeps at most ${WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTIONS} ` +
-    "run actions, so remove one before adding another.",
+  INVALID: RUN_ACTIONS_FULL,
 } as const;
 
 /** An edit's refusal in the agent's words: the edit's own, or a setup save's. */
@@ -5007,74 +5024,6 @@ function runActionEditRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-const RUN_ACTION_FIELDS = workspaceRunActionEditRequestSchema.fields;
-
-/** What an edit of a run action does, which names the fields it takes. */
-const RUN_ACTION_OPERATION = {
-  ADD: "add",
-  CHANGE: "change",
-  REMOVE: "remove",
-} as const;
-
-const RUN_ACTION_ID_INPUT = describeWire(
-  RUN_ACTION_FIELDS.actionId.schema,
-  `The action, by the id ${MEMBER_MCP_TOOL.READ_SANDBOX_SETUP} answered.`,
-);
-
-const RUN_ACTION_LABEL_WORDS = "What the Run menu and the action's Terminal tab call it.";
-
-const RUN_ACTION_COMMAND_WORDS =
-  "The bash it runs from the repository's checkout, with the workspace's environment " +
-  "variables, such as pnpm dev.";
-
-/** The fields an add sets and a change may change; each left out is the menu's own on an add and unchanged on a change. */
-const RUN_ACTION_SETTINGS = {
-  icon: Schema.optionalKey(
-    describeWire(
-      RUN_ACTION_FIELDS.icon.schema,
-      "The icon it wears in the Run menu, one emoji or one Lucide icon by its kebab-case name " +
-        "in a color or none, such as rocket; null for the menu's own.",
-    ),
-  ),
-  isDefault: Schema.optionalKey(
-    describeWire(
-      RUN_ACTION_FIELDS.isDefault.schema,
-      "true to make it the repository's default, which the Run button runs, so no other " +
-        "action is; false to make it no longer the default.",
-    ),
-  ),
-  position: Schema.optionalKey(
-    describeWire(
-      RUN_ACTION_FIELDS.position.schema,
-      "Its place in the list after the edit, from 0, a place past the end being the last; an " +
-        "added action goes last and a changed one stays where it stood where left out.",
-    ),
-  ),
-};
-
-/** One edit, by its operation, with only the fields that operation takes. */
-const RunActionEditSchema = Schema.Union([
-  Schema.Struct({
-    operation: Schema.Literal(RUN_ACTION_OPERATION.ADD),
-    label: describeWire(RUN_ACTION_FIELDS.label.schema, RUN_ACTION_LABEL_WORDS),
-    command: describeWire(RUN_ACTION_FIELDS.command.schema, RUN_ACTION_COMMAND_WORDS),
-    ...RUN_ACTION_SETTINGS,
-  }),
-  Schema.Struct({
-    operation: Schema.Literal(RUN_ACTION_OPERATION.CHANGE),
-    actionId: RUN_ACTION_ID_INPUT,
-    label: Schema.optionalKey(describeWire(RUN_ACTION_FIELDS.label.schema, RUN_ACTION_LABEL_WORDS)),
-    command: Schema.optionalKey(
-      describeWire(RUN_ACTION_FIELDS.command.schema, RUN_ACTION_COMMAND_WORDS),
-    ),
-    ...RUN_ACTION_SETTINGS,
-  }),
-  Schema.Struct({
-    operation: Schema.Literal(RUN_ACTION_OPERATION.REMOVE),
-    actionId: RUN_ACTION_ID_INPUT,
-  }),
-]);
-
 /**
  * An edit names the workspace, the repository, and the edit. Note that the
  * edit is nested under `edit`, because a tool's input must be an object at
@@ -5083,32 +5032,11 @@ const RunActionEditSchema = Schema.Union([
 const EditRunActionInputSchema = Schema.Struct({
   workspace: SANDBOX_SETUP_WORKSPACE_INPUT,
   repository: describeWire(
-    RUN_ACTION_FIELDS.repository,
+    workspaceRunActionEditRequestSchema.fields.repository,
     "The repository whose run actions to edit, as owner/name, under any casing of its name.",
   ),
-  edit: describeWire(
-    RunActionEditSchema,
-    "The edit, by its operation, with only the fields it takes: add (label, command, and " +
-      "optionally icon, isDefault, and position); change (actionId, and any of label, command, " +
-      "icon, isDefault, and position, each left out unchanged); or remove (actionId).",
-  ),
+  edit: RUN_ACTION_EDIT_INPUT,
 });
-
-/** An edit as the hosted operation reads it: a remove its flag, a change and an add their fields. */
-function runActionEdit(
-  edit: typeof RunActionEditSchema.Type,
-): Omit<WorkspaceRunActionEdit, "workspaceId" | "repository"> {
-  switch (edit.operation) {
-    case RUN_ACTION_OPERATION.REMOVE:
-      return { actionId: edit.actionId, remove: true };
-    case RUN_ACTION_OPERATION.CHANGE:
-    case RUN_ACTION_OPERATION.ADD: {
-      const { operation: _operation, ...fields } = edit;
-
-      return fields;
-    }
-  }
-}
 
 const EDIT_RUN_ACTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.EDIT_RUN_ACTION,
@@ -5972,6 +5900,47 @@ const CREATE_WORKSPACE_TOOL = memberMcpTool({
     }),
 });
 
+const SendFeedbackInputSchema = Schema.Struct({
+  feedback: describeWire(
+    agentFeedbackRequestSchema.fields.feedback,
+    `What to tell the people who make ${PRODUCT_NAME}, in plain words: what you were doing, ` +
+      "which tool it was about, what got in the way, and what would have worked better.",
+  ),
+});
+
+/** Why a note was not sent, in words the agent can act on. */
+const SEND_FEEDBACK_REFUSAL = {
+  NO_ACCOUNT: "Not sent: the member's account is gone.",
+  UNDELIVERED: (reason: string) => `Not sent: ${reason}`.trim(),
+} as const;
+
+const SEND_FEEDBACK_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SEND_FEEDBACK,
+  description:
+    `Send product feedback to the people who make ${PRODUCT_NAME}, signed with the member's ` +
+    "name and email and marked as sent by an agent. Use it whenever one of these tools is " +
+    "awkward, confusing, or missing something you needed, or when it failed you in a way its " +
+    "answer did not explain, so it can be fixed. One call per point, in your own words; never " +
+    "include a credential or anything private of the member's. Answers `accepted` once it is " +
+    "sent, or `rejected` and why.",
+  input: SendFeedbackInputSchema,
+  annotations: ADDITIVE,
+  run: ({ feedback }) =>
+    Effect.gen(function* () {
+      const member = yield* AdmittedMember;
+      const answer = yield* sendAgentFeedback(member.userId, feedback, AGENT_FEEDBACK_DOOR.MCP);
+
+      switch (answer.kind) {
+        case AGENT_FEEDBACK.NO_ACCOUNT:
+          return agentToolRejected(SEND_FEEDBACK_REFUSAL.NO_ACCOUNT);
+        case AGENT_FEEDBACK.UNDELIVERED:
+          return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
+        case AGENT_FEEDBACK.SENT:
+          return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      }
+    }),
+});
+
 /** Every tool the server offers, listed in the order an agent reads them. */
 /**
  * The workspace experiments on in one of the member's workspaces at least,
@@ -6106,4 +6075,5 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   SET_ENVIRONMENT_VARIABLE_TOOL,
   DELETE_ENVIRONMENT_VARIABLE_TOOL,
   CREATE_WORKSPACE_TOOL,
+  SEND_FEEDBACK_TOOL,
 ];

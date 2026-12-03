@@ -3,9 +3,8 @@
  *
  * The launch machinery the `claude_code` and `codex` implementations of
  * `AgentSessions` (`sessions/agent-sessions.ts`) share; each names what is
- * its own as a `RunnerHarness` (`claude-code-sessions.ts`,
- * `codex-sessions.ts`): the credential its runner is started with, its
- * config line, and the lines that go ahead of a message to a runner already
+ * its own as a `HarnessAdapter` (`harness-adapter.ts`): the credential its
+ * runner is started with, its config line, and the lines that go ahead of a message to a runner already
  * running. Its session is our own: an id minted as the session opens,
  * which the machine finds the agent's place by (in a sandbox, the name the
  * sandbox is opened under, so the Terminal tab and the stop find the
@@ -185,19 +184,23 @@ import {
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
 } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { leadingCommand } from "@repo/features/slash-command";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
+  SANDBOX_CALL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
   type SandboxFile,
+  SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
@@ -222,7 +225,6 @@ import { SqlError } from "effect/sql/SqlError";
 import { HostedEnvironment } from "../../environment.js";
 import {
   recordServerEvent,
-  type SERVER_AGENT_HARNESS,
   SERVER_EVENT,
   SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
@@ -237,6 +239,7 @@ import {
   ATTACHMENT_FILE_MODE,
   type DeliveredCredentials,
   type FoundPlace,
+  type HomeFile,
   LaunchRefused,
   type MachineLayout,
   type MachineLifecycle,
@@ -275,13 +278,16 @@ import {
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
+  launchFirewallSources,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
+import type { LaunchAdapter } from "./harness-adapter.js";
 import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-commands.js";
+import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
-import { restartReplayOf } from "./replay.js";
+import { restartReplayOf, type SwitchReplay, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
@@ -294,7 +300,13 @@ import {
 } from "./runtime-sessions.js";
 import { nativeSkills } from "./skills.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-import { handedToFreshSession, type SandboxResized, type TurnHanded } from "./turn-context.js";
+import {
+  type AgentSwitched,
+  handedToFreshSession,
+  type SandboxResized,
+  switchedWords,
+  type TurnHanded,
+} from "./turn-context.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 import {
   coderTurnMessage,
@@ -332,6 +344,8 @@ export interface RunnerSessionsOptions {
   readonly transcriptsUrl: string;
   /** Where a runner keeps a picture its harness's tool answered apart from its events (`RUNNER_KEPT_PICTURE_KEY`), which the composing edge names. */
   readonly picturesUrl: string;
+  /** Our token route, which Codex's runner asks for the plan's token, mid-turn included (`RUNNER_TOKEN_PATH`); the other harnesses never read it. */
+  readonly tokenUrl: string;
   /** The integrations the agent is handed as its launch starts, each an MCP server of its own beside ours. */
   readonly integrations: (agent: Agent) => Effect.Effect<readonly IntegrationServer[]>;
   /** Our coder instructions for the agent, naming its checkout and the files the service reads back where its machine keeps them, which the harness's config carries. */
@@ -351,51 +365,19 @@ export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   /** The harness's credentials, which its machine hands over beside the bearer (`AgentMachineService`'s `deliverCredentials`). */
   readonly credentials?: readonly RunnerCredential[];
+  /**
+   * The harness's sign-in as files it reads under the agent's home, as
+   * `agy`'s on a Google AI plan: written there before the runner reads its
+   * config (`AgentMachineService`'s `writeHomeFiles`), and digested in the
+   * launch's fingerprint as they stand at the store, so a sign-in the
+   * member made anew relaunches a warm runner on it.
+   */
+  readonly homeFiles?: readonly HomeFile[];
 }
 
 /** The lines a message to a running runner goes behind. */
-interface HarnessAhead {
+export interface HarnessAhead {
   readonly lines: readonly InputLine[];
-}
-
-/**
- * What a harness's sessions do of their own; everything else is shared. Its
- * effects reach the shared services alone, and fail with `LaunchRefused`, or
- * with anything else tagged, which answers as unavailable.
- */
-export interface RunnerHarness<E extends { readonly _tag: string }> {
-  /** How the log and a message's unsupported attachment name it. */
-  readonly name: string;
-  /** Which harness it is, as a counted hand-off names it (`SERVER_EVENT.AGENT_HANDOFF`). */
-  readonly runtime: (typeof SERVER_AGENT_HARNESS)[keyof typeof SERVER_AGENT_HARNESS];
-  /** What a session id it mints begins with, before a fresh UUID. */
-  readonly sessionPrefix: string;
-  /**
-   * Whether it keeps its sessions in files on its machine's disk, as Claude
-   * Code's and Codex's CLIs do, so a Mac's launch may resume one the store
-   * does not hold whole from there (`MachineLayout`'s `diskSessions`);
-   * Cursor's SDK keeps its store in memory and at the service alone.
-   */
-  readonly sessionsOnDisk: boolean;
-  /** The credential a launch on a machine of the layout given starts with, read afresh for every launch. */
-  readonly launch: (
-    agent: Agent,
-    layout: MachineLayout,
-  ) => Effect.Effect<HarnessLaunch, E | LaunchRefused, RunnerServices>;
-  /** The config line of a launch on a machine of the layout given, resuming the harness's session where one is named, cut before the line a rewind dropped where one waits. */
-  readonly config: (
-    agent: Agent,
-    layout: MachineLayout,
-    resume: string | undefined,
-    firstSequence: number,
-    rewindBefore: string | undefined,
-  ) => Effect.Effect<RunnerConfig, E | LaunchRefused, RunnerServices>;
-  /** What goes ahead of a message to a runner already running. */
-  readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, E | LaunchRefused, RunnerServices>;
-  /** How a message opening with the command named is handed to the harness (`harness-commands.ts`). */
-  readonly commandRoute: (name: string) => CommandRoute;
-  /** Whether a block of words the harness would read as a command is handed it as words, wherever it stands in the message (`claudeCodeHeldAsWords`); none where it holds none. */
-  readonly heldAsWords?: (text: string) => boolean;
 }
 
 /** How many hex characters of a launch's fingerprint its record keeps. */
@@ -453,6 +435,9 @@ function runnerBearer(bearer: string, host: string): RunnerCredential {
 /** How long a written file's name may be, which a tar header holds whole. */
 const ATTACHMENT_NAME_CHARS = 80;
 
+/** The name of the file a switch's oldest steps are written to, under its line's own folder. */
+const OLDER_STEPS_FILE = "older-steps.md";
+
 /** The developer's line as the runner takes it, under our id for it. */
 type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE }> & {
   readonly uuid: string;
@@ -462,6 +447,8 @@ type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE
 interface RunnerMessage {
   readonly line: MessageLine;
   readonly files: readonly SandboxFile[];
+  /** The folder outside the checkout its machine keeps a message's files under (`MachineLayout`'s `attachments`), where a switch's oldest steps are written too. */
+  readonly attachments: string;
   readonly turn: SessionTurn;
   readonly spoken: boolean;
   readonly timeZone: string | undefined;
@@ -545,6 +532,8 @@ interface OpenedLine {
   readonly handed: Option.Option<WireValue>;
   /** The same written on the row at once, for a line written to a runner's stdin, which takes it as it is written. */
   readonly taken: Effect.Effect<void, never, DatabaseServices>;
+  /** The files its words name beside the message's own: a switch's oldest steps, which go into its machine before it (`switchReplayOf`). */
+  readonly files: readonly SandboxFile[];
 }
 
 /** What a message line carries beside its words to the launch that takes it: the files it names, and what the session has handed once it is taken. */
@@ -689,9 +678,11 @@ function stopLine(launch: number): InputLine {
 
 /**
  * What a runner was launched with that it cannot take up while it runs: its
- * credential, the integrations it was handed, its permission mode where it
- * asks, and its workspace's variables as their names and when each was last
- * set (`workspaceVariableStampsOf`), never their values, as a digest. A warm
+ * credential, the harness's sign-in it was written as files, the
+ * integrations it was handed, its permission mode where it asks, its
+ * workspace's variables as their names and when each was last set
+ * (`workspaceVariableStampsOf`), never their values, and a Manager's
+ * instructions, which its prompt carries, as a digest. A warm
  * runner whose fingerprint no longer matches is relaunched rather than
  * handed the next message (`sendHolding`). The digest is one-way and
  * truncated, so the record carries nothing of the credential. Note that a
@@ -700,9 +691,12 @@ function stopLine(launch: number): InputLine {
  * slot once named it by, so a digest reads as it did; that a declared
  * credential its machine hands the runner itself is read among the
  * variables, as one the harness set there itself once was; that a launch
- * holding none digests what it did before any was held; and that a launch
+ * holding none digests what it did before any was held; that a harness's
+ * sign-in written as files (`homeFiles`) is read by its words as the store
+ * holds them, not as the harness may since have renewed them; and that a launch
  * whose workspace holds no variable digests what it did before they were
- * read, so its runner stays warm across the change.
+ * read, and one with no instructions what it did before they were kept, so
+ * its runner stays warm across the change.
  */
 function launchFingerprint(
   credential: HarnessLaunch,
@@ -710,6 +704,7 @@ function launchFingerprint(
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
+  instructions: string | null | undefined,
 ): string {
   const declared = credential.credentials ?? [];
   const isHeld = (each: RunnerCredential) => delivered.swaps.has(each.slot);
@@ -742,9 +737,23 @@ function launchFingerprint(
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
   const stamps = variables.length === 0 ? undefined : variables;
+  const told = instructions === null || instructions === "" ? undefined : instructions;
+
+  // Note that a launch writing no sign-in digests what it did before sign-ins were written, so its runner stays warm across the change.
+  const homeFiles = credential.homeFiles ?? [];
+
+  const signIn =
+    homeFiles.length === 0
+      ? undefined
+      : homeFiles.map((file) => [
+          file.path,
+          file.contents === undefined ? null : Redacted.value(file.contents),
+        ]);
 
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps }))
+    .update(
+      JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told, signIn }),
+    )
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1041,10 +1050,13 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
  * Whether a turn's hand-over that failed may succeed if the turn is
  * delivered again: the store unreached or refusing a statement, a checkout
  * that could not read the store or GitHub (`CODER_REFUSAL.GITHUB_UNAVAILABLE`),
- * or the sandbox answering that it is busy or at fault (`retryable`). Any other failure
- * (a refusal, a repository no longer reached, a snapshot missing, a sandbox
- * that could not be readied, a row that does not decode) is the turn's, as
- * every launch's failure past a Start's answer is.
+ * the sandbox answering that it is busy or at fault (`retryable`), or its
+ * get-or-create finding what it named gone, which only something vanishing
+ * under the call explains, since the next call makes the sandbox afresh
+ * where none stands. Any other failure (a refusal, a repository no longer
+ * reached, a snapshot missing, a sandbox that could not be readied, a row
+ * that does not decode) is the turn's, as every launch's failure past a
+ * Start's answer is.
  */
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
@@ -1053,15 +1065,14 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
 
+  if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
+
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
 
 /** The sessions for one account on the harness given, over the calling fiber's services. */
-export const runnerSessions = <
-  E extends { readonly _tag: string },
-  Turn extends SessionTurn = SessionTurn,
->(
-  harness: RunnerHarness<E>,
+export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
+  harness: LaunchAdapter,
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
   Effect.gen(function* () {
@@ -1084,10 +1095,10 @@ export const runnerSessions = <
         ? Effect.succeed(false)
         : Effect.map(readAgent(userId, found.agentId), Option.isSome);
 
-    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps; an agent with no repository has none, and nothing is written. */
+    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps, a Manager's with no repository its workspace's (`agentFirewallSources`); a coder with no repository has none, and nothing is written. */
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) return;
+        if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
         const sources = yield* agentFirewallSources(target, agent);
         yield* machine.firewall.write(place, agent.userId, sources);
       });
@@ -1120,7 +1131,7 @@ export const runnerSessions = <
       (files.length === 0 ? Effect.void : machine.writeFiles(place, files)).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(
-            `The installed skills of a ${harness.name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
+            `The installed skills of a ${HARNESS_SPEC[harness.harness].name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
           ),
         ),
       );
@@ -1233,7 +1244,8 @@ export const runnerSessions = <
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
                 ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
-                ...(resumed.fromDisk !== true
+                // Note that a harness whose sessions the store never keeps (`sessionsInPlace`) is handed no transcripts route.
+                ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
@@ -1279,9 +1291,11 @@ export const runnerSessions = <
             delivered.swaps.size === 0
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
-                ? agentFirewallSources(target, agent)
-                : Effect.map(repositoryToken, (read) =>
-                    read === undefined ? {} : { github: repositoryCredentialOf(read) },
+                ? launchFirewallSources(target, agent)
+                : Effect.flatMap(repositoryToken, (read) =>
+                    read === undefined
+                      ? launchFirewallSources(target, agent)
+                      : Effect.succeed({ github: repositoryCredentialOf(read) }),
                   ),
             workspaceEnvironmentOf(agent, kind),
             options.integrations(agent),
@@ -1293,6 +1307,7 @@ export const runnerSessions = <
           ...launch,
           delivered,
           sources,
+          homeFiles: credential.homeFiles ?? [],
           // Note that the workspace's variables go first, so ours win a name they share.
           env: { ...environment, ...credential.env, ...delivered.env },
           fingerprint: launchFingerprint(
@@ -1301,6 +1316,7 @@ export const runnerSessions = <
             integrations,
             permissionModeOf(agent),
             variables,
+            agent.instructions,
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -1315,7 +1331,8 @@ export const runnerSessions = <
      * the place's policy; then the launch's record written and the caller's
      * own steps (`alongside`) run, which the runner's start waits on
      * (`started`), and beside them and the runner's start the place's whole
-     * policy written, the files its lines name, and an earlier launch's
+     * policy written, the harness's sign-in written under the agent's home
+     * where it reads one from files, the files its lines name, and an earlier launch's
      * lines cleared, which only its config line waits on (`ready`); then
      * the runner, recorded by the machine before it reads anything, handed
      * its config line and first message as its first lines. On a machine whose runner
@@ -1398,10 +1415,16 @@ export const runnerSessions = <
           [
             // The files the lines it is handed name go before its runner reads them: its first
             // message's, and those of the messages waiting for a launch, which their lines carry.
-            first === undefined ? Effect.void : filesWritten(place.running, first),
+            first === undefined
+              ? Effect.void
+              : filesWritten(place.running, first, made.opening?.files),
             layout.linesRead ? waitingFilesWritten(agent, place.running) : Effect.void,
             // An earlier launch's lines go but its untaken messages in the window, which this launch is handed.
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
+            // The harness's sign-in, where it reads one from files, stands before it starts.
+            made.homeFiles.length === 0
+              ? Effect.void
+              : machine.writeHomeFiles(place.running, made.homeFiles),
             // Note that a post refused for want of its bearer is refused for good.
             made.sources === undefined
               ? Effect.void
@@ -1431,7 +1454,7 @@ export const runnerSessions = <
 
               if (layout.linesRead) {
                 yield* queued(agent, made.firstSequence, opened, {
-                  files: first?.files ?? [],
+                  files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
                   handed: made.opening?.handed ?? Option.none(),
                 });
 
@@ -1471,7 +1494,7 @@ export const runnerSessions = <
               userId: agent.userId,
               workspaceId: agent.organizationId,
               repository: agent.repository,
-              harness: harness.runtime,
+              harness: harness.harness,
             }),
             machine: place.running.machine,
             ...(path === undefined ? undefined : { path }),
@@ -1509,7 +1532,7 @@ export const runnerSessions = <
           SERVER_EVENT.AGENT_HANDOFF,
           { userId, workspaceId: agent.organizationId },
           {
-            harness: harness.runtime,
+            harness: harness.harness,
             path,
             turn_running: turnRunning,
             ...(!turnRunning &&
@@ -1526,7 +1549,7 @@ export const runnerSessions = <
 
       const { content, files } = runnerContent(
         message.message,
-        harness.name,
+        HARNESS_SPEC[harness.harness].name,
         uuid,
         layout.attachments,
       );
@@ -1534,6 +1557,7 @@ export const runnerSessions = <
       return {
         line: { type: INPUT_LINE.MESSAGE, uuid, content },
         files,
+        attachments: layout.attachments,
         turn: message.turn,
         spoken: message.spoken === true,
         timeZone: message.timeZone,
@@ -1621,11 +1645,19 @@ export const runnerSessions = <
           { concurrency: "unbounded" },
         );
 
-        // Note that the replay is fitted beside what else the line carries, so the whole line fits the window.
-        const replay = replayed
-          ? yield* restartReplay(agent, besideBytes(opened.text, content), sent.line.uuid)
-          : undefined;
+        // Note that a switch to this harness since the last turn opens its first session on the conversation
+        // replayed behind the switch's note, its oldest steps written to a file where they do not fit.
+        const switched = fresh ? handed.switched : undefined;
+        const beside = besideBytes(opened.text, content);
 
+        const fitted =
+          switched !== undefined
+            ? yield* switchReplay(agent, switched, beside, sent)
+            : replayed
+              ? { replay: yield* restartReplay(agent, beside, sent.line.uuid), files: [] }
+              : { replay: undefined, files: [] };
+
+        const { replay } = fitted;
         const words = [replay, opened.text].filter((part) => part !== undefined);
 
         const ahead: readonly ContentBlock[] =
@@ -1652,7 +1684,58 @@ export const runnerSessions = <
           line: { ...sent.line, ...routedContent(route, ahead, content) },
           handed: handedValue(next),
           taken: recordNativeTurnHanded(target, next),
+          files: fitted.files,
         };
+      });
+
+    /**
+     * What a session opened afresh on the harness the agent switched to is
+     * handed ahead of its turn's words (`switchReplayOf`), fitted as
+     * `restartReplay` fits a restart's, behind the switch's note
+     * (`switchedWords`), and the file of the steps it leaves out, under the
+     * line's own folder of the message files' folder, outside the checkout;
+     * the note alone where the rows cannot be read, logged, so the session
+     * still opens on the turn's words knowing it switched.
+     */
+    const switchReplay = (
+      agent: Agent,
+      switched: AgentSwitched,
+      beside: number,
+      sent: RunnerMessage,
+    ) =>
+      Effect.gen(function* () {
+        const path = `${sent.attachments}/${sent.line.uuid}/${OLDER_STEPS_FILE}`;
+
+        const noteOf = (steps: number | undefined) =>
+          switchedWords(switched, agent.model, steps === undefined ? undefined : { path, steps });
+
+        const fitted = yield* switchReplayOf(
+          agent,
+          {
+            windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+            instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
+            besideBytes: beside,
+          },
+          switched,
+          noteOf,
+          sent.line.uuid,
+        ).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed((): SwitchReplay => ({ text: noteOf(undefined), older: undefined })),
+        );
+
+        const files: readonly SandboxFile[] =
+          fitted.older === undefined
+            ? []
+            : [
+                {
+                  path,
+                  contents: new TextEncoder().encode(fitted.older.text),
+                  mode: ATTACHMENT_FILE_MODE,
+                },
+              ];
+
+        return { replay: fitted.text, files };
       });
 
     /**
@@ -1703,8 +1786,8 @@ export const runnerSessions = <
 
         const handed = Option.isSome(pending) ? pending.value : yield* readNativeTurnHanded(target);
 
-        // Note that a move opens afresh too, since the session's instructions name the place it left.
-        if (handed.moved !== undefined) return true;
+        // Note that a move or a switch opens afresh too, since the session's instructions name the place it left, or is another harness's.
+        if (handed.moved !== undefined || handed.switched !== undefined) return true;
         const opened = handed.experiments;
 
         if (opened === undefined) return false;
@@ -1737,9 +1820,16 @@ export const runnerSessions = <
         if (own !== undefined) yield* markSessionBroken(userId, agent.conversationId, own);
       });
 
-    /** The files a message names written into the running place, before its line names them. */
-    const filesWritten = (place: MachinePlace, message: RunnerMessage) =>
-      message.files.length === 0 ? Effect.void : machine.writeFiles(place, message.files);
+    /** The files a message names written into the running place, before its line names them, with those its opened line's words name beside them. */
+    const filesWritten = (
+      place: MachinePlace,
+      message: RunnerMessage,
+      named: readonly SandboxFile[] = [],
+    ) => {
+      const files = [...message.files, ...named];
+
+      return files.length === 0 ? Effect.void : machine.writeFiles(place, files);
+    };
 
     /** The files the agent's messages waiting for a launch name, which their lines carry, written into the place a launch reads them in. */
     const waitingFilesWritten = (agent: Agent, place: MachinePlace) =>
@@ -1756,7 +1846,7 @@ export const runnerSessions = <
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
         agentFailureSaid(
-          `A ${harness.name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
+          `A ${HARNESS_SPEC[harness.harness].name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
           failureKind(failure),
           !namedOutcome(failure),
         ),
@@ -1788,7 +1878,7 @@ export const runnerSessions = <
     const unavailable = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
         Effect.logWarning(
-          `A ${harness.name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
+          `A ${HARNESS_SPEC[harness.harness].name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
         ),
         {
           outcome: "failed" as const,
@@ -1809,7 +1899,7 @@ export const runnerSessions = <
         const pending = yield* readPendingTurnHanded(target, agent.id);
         const handed = Option.isSome(pending) ? pending.value : yield* heldNativeTurnHanded(target);
 
-        return handed.moved !== undefined;
+        return handed.moved !== undefined || handed.switched !== undefined;
       });
 
     /**
@@ -1824,7 +1914,11 @@ export const runnerSessions = <
      * (`replay`); on a Mac, whose disk keeps it (`diskSessions`) for a
      * harness that keeps it there (`sessionsOnDisk`), it resumes
      * from the disk with the store left out of the launch (`fromDisk`), so
-     * the store never comes to hold a tail it would load alone. A continued or forked agent with
+     * the store never comes to hold a tail it would load alone. A harness
+     * whose sessions the store never holds (`sessionsInPlace`) resumes from
+     * its place's disk wherever the place was not made anew, a sandbox's
+     * included, and one that cannot cut its session (`cutsSession`) opens
+     * afresh, its conversation replayed, while a rewind waits. A continued or forked agent with
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
@@ -1844,6 +1938,14 @@ export const runnerSessions = <
 
         // A move since the last turn opens afresh, its conversation replayed, since the session's instructions name the place it left.
         if (yield* movedSinceSession(agent)) return { replay: true } satisfies ResumedSession;
+
+        // Note that a harness that cannot cut its session before a line opens afresh on a rewind, handed the conversation as the rewind cut it.
+        if (harness.cutsSession === false) {
+          const rewind = yield* readNativeRewind({ userId, conversationId });
+
+          if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
+        }
+
         const routing = yield* readAgentRouting(userId, agent.id);
 
         const own = Option.getOrUndefined(
@@ -1855,7 +1957,11 @@ export const runnerSessions = <
             return { resume: own } satisfies ResumedSession;
           }
 
-          const fromDisk = harness.sessionsOnDisk && layout.diskSessions && !(yield* created);
+          // Note that a harness that keeps its sessions on its place's disk alone resumes from there in a sandbox too, wherever the sandbox was not made anew.
+          const fromDisk =
+            harness.sessionsOnDisk &&
+            (layout.diskSessions || harness.sessionsInPlace === true) &&
+            !(yield* created);
 
           return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
         }
@@ -1879,6 +1985,32 @@ export const runnerSessions = <
     /** The session a launch resumes in a place known made anew or not (`resumedSessionWhen`). */
     const resumedSessionOf = (agent: Agent, layout: MachineLayout, created: boolean) =>
       resumedSessionWhen(agent, layout, Effect.succeed(created));
+
+    /**
+     * The session a line queued for whichever launch runs next is composed
+     * on, the place read as it stands. A machine whose runner reads its lines
+     * keeps the CLI's transcript, so the session's resume does not turn on
+     * whether the delivery's place is made anew; and a harness whose sessions
+     * stand on its place's drive alone (`sessionsInPlace`) finds them there
+     * wherever a place is found, stopped or running, since a sandbox stopped
+     * is made again on the drive it kept, so its place counts as made anew
+     * only where none is found. Where such a session is not resumed, it is
+     * let go before the line is queued, so the launch that takes the line
+     * opens a fresh one, as the replay the line carries expects, whatever the
+     * delivery then finds of its place.
+     */
+    const queuedSessionOf = (agent: Agent, layout: MachineLayout, place: FoundPlace | undefined) =>
+      Effect.gen(function* () {
+        const inPlace = harness.sessionsInPlace === true;
+
+        const from = yield* resumedSessionOf(agent, layout, inPlace && place === undefined);
+
+        if (inPlace && from.replay === true) {
+          yield* recordAgentNativeSession(userId, agent.id, null);
+        }
+
+        return from;
+      });
 
     /**
      * A new place opened under the session given on the agent's machine, the
@@ -1927,7 +2059,7 @@ export const runnerSessions = <
             session: sessionId,
             target,
             agent,
-            harness: harness.name,
+            harness: HARNESS_SPEC[harness.harness].name,
             repositoryToken,
             setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
             beside: Effect.all(
@@ -1941,7 +2073,11 @@ export const runnerSessions = <
                     layout,
                     first,
                     credential,
-                    resumedSessionOf(agent, layout, true),
+                    // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`)
+                    // resumes its own as `relaunched` does, since a place opened anew mounts the drive its
+                    // session's last one kept, as after a remake Vercel answered as gone in passing, and
+                    // its runner says the session lost where the drive came through without it.
+                    resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
                     queuedFirst,
                     repositoryToken,
                   ),
@@ -1953,7 +2089,7 @@ export const runnerSessions = <
           (opened, [skills, made]) =>
             Effect.andThen(
               Effect.andThen(
-                Effect.logInfo(`A ${harness.name} launch opened its sandbox`),
+                Effect.logInfo(`A ${HARNESS_SPEC[harness.harness].name} launch opened its sandbox`),
                 sandboxOpened,
               ),
               Effect.flatMap(made, (ready) =>
@@ -1987,7 +2123,10 @@ export const runnerSessions = <
      * preparation that failed fails the launch once the place runs, as an
      * open's does. In a place made anew in place of one whose disk was lost
      * (`created`), the member's installed skills went with that disk, so
-     * they are uploaded again, as a new place's are. A launch whose
+     * they are uploaded again, as a new place's are; a harness whose
+     * sessions stand on the place's drive (`sessionsInPlace`) resumes its own
+     * there whatever, and its runner says the session lost where it is gone
+     * (`GEMINI_SESSION_LOST_DETAIL`), which goes on with the turn replayed. A launch whose
      * harness's session was lost (`replayed`) resumes it by no path, the disk's
      * included, and opens a fresh one handed the agent's steps. Answers the place.
      */
@@ -2009,7 +2148,12 @@ export const runnerSessions = <
         const [place, made] = yield* Effect.all(
           [
             placed.pipe(
-              Effect.tap((place) => Deferred.succeed(created, place.created)),
+              // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`) resumes
+              // its own wherever the place was found, its runner saying the session lost where the drive
+              // came through without it, as the line the delivery takes was composed on that resume.
+              Effect.tap((place) =>
+                Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
+              ),
               // Note that the agent's own checkout is cloned here where the place holds none, as a launch whose checkout failed leaves it.
               Effect.tap((place) =>
                 Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
@@ -2062,8 +2206,8 @@ export const runnerSessions = <
 
     /**
      * Whether the runner is warm, no turn of the agent's under way, and was
-     * launched with a credential, integrations, a permission mode, or
-     * workspace variables that have changed since,
+     * launched with a credential, integrations, a permission mode,
+     * workspace variables, or a Manager's instructions that have changed since,
      * which it cannot take up while it runs. A runner at work keeps going on
      * what it has, and one from before fingerprints were tagged is never
      * read as stale.
@@ -2086,6 +2230,7 @@ export const runnerSessions = <
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
+          agent.instructions,
         );
 
         return now !== runner.fingerprint;
@@ -2199,9 +2344,7 @@ export const runnerSessions = <
         // ACCEPTED to keep. Note that the request answers once it is queued, so a resume that waits
         // out a stop's snapshot never holds the send past the store's dispatch deadline.
         const queuedForDelivery = Effect.gen(function* () {
-          // Note that a machine whose runner reads its lines keeps the CLI's transcript, so whether
-          // the session resumes does not turn on whether the delivery's place is made anew.
-          const from = yield* resumedSessionOf(agent, layout, false);
+          const from = yield* queuedSessionOf(agent, layout, standing);
 
           const opened =
             restartLine ??
@@ -2214,7 +2357,7 @@ export const runnerSessions = <
             ));
 
           yield* queued(agent, ANY_LAUNCH, [opened.line], {
-            files: sent.files,
+            files: [...sent.files, ...opened.files],
             handed: opened.handed,
           });
 
@@ -2323,11 +2466,11 @@ export const runnerSessions = <
             // fails is logged and the message stands, since the runner already took it; the next
             // message renews it.
             yield* afterResponse(
-              `A ${harness.name} runner's credential renewal`,
+              `A ${HARNESS_SPEC[harness.harness].name} runner's credential renewal`,
               renewCredential(target, agent, runnerPlace).pipe(
                 Effect.catch((failure) =>
                   Effect.logWarning(
-                    `A ${harness.name} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,
+                    `A ${HARNESS_SPEC[harness.harness].name} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,
                   ),
                 ),
                 Effect.annotateLogs(runningLogId(runnerPlace.running)),
@@ -2358,7 +2501,7 @@ export const runnerSessions = <
         yield* handed(wasUp ? SERVER_HANDOFF_PATH.RELAUNCHED : SERVER_HANDOFF_PATH.RESUMED);
 
         return accepted;
-      }).pipe(Effect.withSpan("web/runnerSend", { attributes: { harness: harness.runtime } }));
+      }).pipe(Effect.withSpan("web/runnerSend", { attributes: { harness: harness.harness } }));
 
     /**
      * A Stop of the turn named, under the agent's runner lease, to the runner
@@ -2437,7 +2580,7 @@ export const runnerSessions = <
 
             if (Option.isSome(found) && live !== undefined && live.mark.firstSequence === launch) {
               yield* Effect.logWarning(
-                `A ${harness.name} runner did not end its turn on a Stop, and was ended`,
+                `A ${HARNESS_SPEC[harness.harness].name} runner did not end its turn on a Stop, and was ended`,
               );
               yield* letGo(found.value, agent.id, live.handle);
             }
@@ -2628,7 +2771,7 @@ export const runnerSessions = <
 
           if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
           yield* Effect.logWarning(
-            `A ${harness.name} runner left its line untaken past its grace, and was launched again`,
+            `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace, and was launched again`,
           );
           yield* letGo(found.value, agent.id, runner.handle);
         }
@@ -2674,7 +2817,8 @@ export const runnerSessions = <
         }
 
         // Note that a session no launch may resume is let go by the next message, whose line carries
-        // the agent's steps replayed, so none is launched warm with no line to hand them.
+        // the agent's steps replayed, so none is launched warm with no line to hand them. A place
+        // found keeps what its drive holds, a harness's sessions there among it (`sessionsInPlace`).
         if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
         yield* launchedWithoutMessage(sessionId, agent);
       });
@@ -2695,7 +2839,7 @@ export const runnerSessions = <
           const words = keptFailureWords(failureWords(failure));
           // The turn's failure is the one `settleRunnerLostTurns` writes below.
           yield* agentFailureSaid(
-            `A ${harness.name} launch failed on a turn's delivery: ${words}`,
+            `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
             failureKind(failure),
             !namedOutcome(failure),
             TURN_FAILURE.MODEL,
@@ -2818,7 +2962,9 @@ export const runnerSessions = <
         const ahead = yield* harness.ahead(agent);
 
         const from =
-          recorded === undefined ? yield* resumedSessionOf(agent, layout, false) : undefined;
+          recorded === undefined
+            ? yield* queuedSessionOf(agent, layout, Option.getOrUndefined(found))
+            : undefined;
 
         const opened = yield* openedLine(
           agent,
@@ -2828,7 +2974,7 @@ export const runnerSessions = <
           from?.replay === true,
         );
 
-        const carried = { files: [], handed: opened.handed };
+        const carried = { files: opened.files, handed: opened.handed };
         yield* recorded === undefined
           ? queued(agent, ANY_LAUNCH, [opened.line], carried)
           : queued(agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);
@@ -2899,7 +3045,11 @@ export const runnerSessions = <
       open: (message) =>
         Effect.gen(function* () {
           const agent = yield* agentOf(message.conversationId);
-          const sessionId = sessionIdOf(harness.sessionPrefix, yield* Clock.currentTimeMillis);
+
+          const sessionId = sessionIdOf(
+            NATIVE_SESSION_PREFIX[harness.harness],
+            yield* Clock.currentTimeMillis,
+          );
 
           return yield* Effect.gen(function* () {
             const layout = yield* machine.layout(agent);
@@ -2914,7 +3064,7 @@ export const runnerSessions = <
               const replayed = yield* movedSinceSession(agent);
               const opened = yield* openedLine(agent, sessionId, first, true, replayed);
               yield* queued(agent, ANY_LAUNCH, [opened.line], {
-                files: first.files,
+                files: [...first.files, ...opened.files],
                 handed: opened.handed,
               });
             } else {
@@ -2941,7 +3091,11 @@ export const runnerSessions = <
       boot: (conversationId) =>
         Effect.gen(function* () {
           const agent = yield* agentOf(conversationId);
-          const sessionId = sessionIdOf(harness.sessionPrefix, yield* Clock.currentTimeMillis);
+
+          const sessionId = sessionIdOf(
+            NATIVE_SESSION_PREFIX[harness.harness],
+            yield* Clock.currentTimeMillis,
+          );
 
           return yield* Effect.gen(function* () {
             const layout = yield* machine.layout(agent);
@@ -2965,7 +3119,7 @@ export const runnerSessions = <
               Effect.catch((failure) =>
                 Effect.as(
                   agentFailureSaid(
-                    `A ${harness.name} boot failed: ${keptFailureWords(failureWords(failure))}`,
+                    `A ${HARNESS_SPEC[harness.harness].name} boot failed: ${keptFailureWords(failureWords(failure))}`,
                     failureKind(failure),
                     !namedOutcome(failure),
                   ),
@@ -3080,7 +3234,7 @@ export const runnerSessions = <
 
             const launch = "launch" in canceled ? canceled.launch : undefined;
             yield* afterResponse(
-              `A ${harness.name} Stop's force`,
+              `A ${HARNESS_SPEC[harness.harness].name} Stop's force`,
               forcedStop(sessionId, turnId, agent.value, launch).pipe(
                 Effect.annotateLogs(agentLogIds(agent.value, sessionId)),
               ),
@@ -3128,7 +3282,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} halt failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_SPEC[harness.harness].name} halt failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               false,
             ),
@@ -3188,11 +3342,11 @@ export const runnerSessions = <
         Effect.gen(function* () {
           const agent = yield* agentOf(conversationId);
           yield* afterResponse(
-            `A ${harness.name} warm launch`,
+            `A ${HARNESS_SPEC[harness.harness].name} warm launch`,
             holdingRunnerIfFree(agent.id, warmHolding(sessionId, agent)).pipe(
               Effect.catch((failure) =>
                 Effect.logWarning(
-                  `A ${harness.name} warm launch failed: ${keptFailureWords(failureWords(failure))}`,
+                  `A ${HARNESS_SPEC[harness.harness].name} warm launch failed: ${keptFailureWords(failureWords(failure))}`,
                 ),
               ),
               Effect.annotateLogs(agentLogIds(agent, sessionId)),
@@ -3201,7 +3355,7 @@ export const runnerSessions = <
         }).pipe(
           Effect.catch((failure) =>
             Effect.logWarning(
-              `A ${harness.name} warm call failed: ${keptFailureWords(failureWords(failure))}`,
+              `A ${HARNESS_SPEC[harness.harness].name} warm call failed: ${keptFailureWords(failureWords(failure))}`,
             ),
           ),
           Effect.annotateLogs(agentLogIds({ conversationId }, sessionId)),
@@ -3218,7 +3372,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} answer to an ask failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_SPEC[harness.harness].name} answer to an ask failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               RUNNER_ANSWER.FAILED,
             ),
@@ -3238,7 +3392,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} model change failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_SPEC[harness.harness].name} model change failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               RUNNER_CHOICE.FAILED,
             ),

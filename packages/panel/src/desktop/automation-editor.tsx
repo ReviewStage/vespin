@@ -9,9 +9,11 @@ import {
   type DraftProblems,
   draftNextRuns,
   draftProblems,
+  draftTriggerChoice,
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
+  integrationFiltersOf,
   onceDateOf,
   onceDateText,
   presetDraft,
@@ -20,11 +22,14 @@ import {
   type ScheduleDraft,
   sameDraft,
   scheduleOf,
+  TRIGGER_CHOICE,
+  triggerChoiceMark,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
   withRepository,
   withScheduleKind,
+  withTriggerChoice,
 } from "@repo/features/automation-draft-model";
 import {
   AUTOMATION_EDITOR_SECTION,
@@ -44,6 +49,8 @@ import {
   SENTRY_EVENTS,
   SENTRY_LEVELS,
   SENTRY_WORDS,
+  SLACK_EVENTS,
+  SLACK_WORDS,
   WEBHOOK_WORDS,
   WEEKDAYS,
   zoneLabel,
@@ -57,6 +64,7 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
+
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -80,6 +88,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
@@ -89,7 +98,9 @@ import {
   readingWords,
   TERM,
 } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -110,6 +121,7 @@ import {
   ErrorState,
   FailureNote,
   Fill,
+  FiringGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -172,6 +184,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorMarkWidth, automationActor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { useScreenRef, useScreenSplit } from "../column-split.js";
@@ -211,43 +224,8 @@ import {
 } from "./use-automations.js";
 import { type RunChoices, useRunChoices } from "./use-run-choices.js";
 
-/**
- * automation-editor.tsx -- one automation's page, or a new one's: who owns it, its name, its schedule, its task, and its repository, saved by an explicit Create or Save.
- *
- * It stands where the list stood, in the task's place, and the first crumb
- * goes back to the list. Its form is drawn as a Settings page is, from
- * Settings' own rows: a group per part, each a card of rows naming a
- * setting and why on the left and its control on the right, every pick a
- * Settings picker on the window's menu and every yes or no a switch. Who
- * owns it is the form's first row, wherever a team workspace offers the
- * choice: Only you under the account's own picture, or the workspace under
- * its photo (`automation-owner.tsx`). Where its runs land is picked: a new agent each
- * run, on the agent box's model chip and archived once it succeeds where
- * asked, or the same agent, chosen from the workspace's agents on its
- * repository. Its runs stand in the panel on
- * the right (`automation-runs-panel.tsx`), with Run now in the toolbar. A schedule is chosen as the
- * picker writes one, every hour, every day, on weekdays, on one day of
- * the week, or once on a date, at a time in a zone, and a cron the picker
- * did not write stands as custom, kept as it was; its next two runs are
- * said under it. What
- * stops a draft saving is said at its field once a save is pressed. A
- * Sentry trigger picks its event, keeps to the projects, environments, and
- * levels named; where the workspace has no Sentry installed, an Install Sentry prompt
- * stands in its rows' place. A
- * save the service refuses says why in one line under the name. A save
- * sends only what moved (`automation-draft-model.ts`), so the model and the
- * target it runs on stand as they were.
- */
-
-/** A schedule's cron or time, or a review's rules file, at a picker's width beside them, giving way to a narrow form. */
 const AUTOMATION_FIELD = "automation-field w-automation-field max-w-full";
 
-/**
- * The workspace's Sentry as the editor offers it: the read, nothing while
- * it is out or where it failed, whether it failed with the Retry that asks
- * again, and the install, with whether one is under way and why the last
- * was refused.
- */
 export interface SentryOffer {
   readonly read: WorkspaceSentry | undefined;
   readonly failed: boolean;
@@ -257,44 +235,36 @@ export interface SentryOffer {
   readonly onInstall: () => void;
 }
 
-/**
- * Whether a draft fires on Sentry where the deployment holds no Sentry
- * integration and the automation did not already: a choice made before the
- * read said so, which is held back from saving rather than written as a
- * trigger nothing can fire. One saved on Sentry stays as it was.
- */
 function sentryWithheld(
   sentry: SentryOffer,
   automation: AutomationSummary | undefined,
   draft: AutomationDraft,
 ): boolean {
+  const saved = automation?.trigger;
+
   return (
     sentry.read?.configured === false &&
-    draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION &&
-    automation?.trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION
+    draftTriggerChoice(draft) === TRIGGER_CHOICE.SENTRY &&
+    !(saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === TRIGGER_PROVIDER.SENTRY)
   );
 }
 
-/** Why Sentry cannot be picked where the deployment holds no Sentry integration, as the Type menu says it. */
 const SENTRY_NOT_SET_UP = "Not set up on this deployment yet";
 
-/** What the page says where a Sentry trigger is held back from saving. */
 const SENTRY_WITHHELD = SENTRY_WORDS.WITHHELD;
 
-/** What the Trigger card says where the read of the workspace's Sentry did not land. */
 const SENTRY_UNREAD = readFailedWords("the workspace's Sentry");
 
-/** The writes the editor makes, as the list's hook answers them (`use-automations.ts`). */
+const SLACK_UNREAD = readFailedWords("the workspace's Slack bot");
+
 export interface AutomationWrites {
   create(params: AutomationCreateParams): Promise<AutomationWriteAnswer>;
   change(params: AutomationChangeParams): Promise<AutomationWriteAnswer>;
   toggle(automationId: string, enabled: boolean): Promise<AutomationWriteAnswer>;
 }
 
-/** Every zone this Mac knows, as the zone menu lists them. */
 const TIME_ZONES = timeZoneNames();
 
-/** What a short menu says where a search matches nothing, which it has no search to say. */
 const NO_MATCH = {
   DAYS: "No days match",
   TIMES: "No times match",
@@ -303,14 +273,6 @@ const NO_MATCH = {
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/**
- * An automation's on/off switch, the list row's and the editor's alike. It
- * reads the automation as the host draws it, which a press turns at once and
- * a write the service refuses turns back (`@repo/host`'s
- * `automation-collections.ts`), and says why in a FAILED toast, as a settings
- * switch does; it never rests for a write. Writes to one automation go to the
- * service in the order pressed, which the host keeps.
- */
 export function AutomationSwitch({
   automation,
   write,
@@ -330,10 +292,6 @@ export function AutomationSwitch({
   );
 }
 
-/**
- * Turns `automation` on or off through `write`, a refusal said on a toast in
- * red, as its switch and a phone's row menu turn it alike.
- */
 export function useAutomationTurn(
   automation: AutomationSummary,
   write: (enabled: boolean) => Promise<AutomationWriteAnswer>,
@@ -360,20 +318,10 @@ export function useAutomationTurn(
   };
 }
 
-/** What a time of day that cannot be read is told to be, under the time's row. */
 const UNREADABLE_TIME = "Write the time as 2:00 AM.";
 
-/** What a date that cannot be read is told to be, under the date's row, as the time's is; its example a fixed day, so the words never read the clock. */
 const UNREADABLE_DATE = "Write the date as Nov 27.";
 
-/**
- * The schedule's time of day, written as the summary says it ("2:00 AM")
- * rather than in the engine's own time input, which pads it ("02:00 AM").
- * What is typed stands as typed while it is unreadable, even after the
- * caret leaves, marked invalid and said to the editor (`onUnreadable`),
- * which refuses a save over it; a time that reads changes the schedule at
- * once and the schedule's own words return once the field is left.
- */
 function ClockField({
   hour,
   minute,
@@ -393,7 +341,6 @@ function ClockField({
 }): React.JSX.Element {
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const unreadable = typed !== undefined && parseAutomationClock(typed) === undefined;
-  // Note that the editor is told while the words stand and told otherwise as they go, the field's leaving the schedule included, because a save must never run over words it cannot see.
   useEffect(() => {
     onUnreadable(unreadable);
 
@@ -419,13 +366,6 @@ function ClockField({
   );
 }
 
-/**
- * A one-time schedule's date, said as "Nov 27, 2026" and read as a date
- * mention's words are ("Nov 27", "next fri") in the schedule's zone. What
- * is typed stands as typed while it names no day, marked invalid and said
- * to the editor (`onUnreadable`), as the time's field does; a day that
- * reads changes the schedule at once.
- */
 function DateField({
   date,
   timezone,
@@ -470,11 +410,6 @@ function DateField({
   );
 }
 
-/**
- * Who owns it, the form's first row: Only you under the account's own
- * picture, or the workspace under its photo, on the chip and in its menu
- * alike.
- */
 function OwnerRow({
   owner,
   owners,
@@ -485,16 +420,13 @@ function OwnerRow({
 }: {
   owner: AutomationScope;
   owners: readonly { value: AutomationScope; label: string }[];
-  /** Whether the reading account made it, so Only you is drawn as its own; a new one is. */
   mine: boolean;
-  /** Who made it, whom its detail names among those who change it: You for the reader's own, its creator while the members do not name them. */
   maker: Actor;
   workspace: Workspace | undefined;
   onOwner: (owner: AutomationScope) => void;
 }): React.JSX.Element {
   const parse = optionValue(owners);
 
-  // Note that a teammate's maker the members do not name yet is said as its creator, never as the reader, and one they name is drawn as their chip.
   const changers = mine ? (
     "You"
   ) : maker.kind === ACTOR_KIND.SOMEONE ? (
@@ -549,16 +481,10 @@ function OwnerRow({
   );
 }
 
-/**
- * Who made a saved automation, under its Owner: their face and name, which
- * hang their card, read and never changed, and what being its maker means,
- * since a run starts as them. Nothing where the members do not name them.
- */
 function MakerRow({ maker, at }: { maker: Actor; at: number }): React.JSX.Element | null {
   const now = useMinute();
 
   if (maker.kind === ACTOR_KIND.SOMEONE) return null;
-  // Note that the row's value already draws their chip, so the words name them no second time.
   const who = maker.kind === ACTOR_KIND.PERSON && maker.you ? "you" : "this member";
 
   return (
@@ -579,7 +505,6 @@ function MakerRow({ maker, at }: { maker: Actor; at: number }): React.JSX.Elemen
   );
 }
 
-/** A server the creator switched off, as another reader sees it: its provider's name, and its place where it is not the provider's first account. */
 function switchedOffName(connection: string): string {
   const account = integrationConnectionOf(connection);
 
@@ -589,32 +514,18 @@ function switchedOffName(connection: string): string {
   return account.place === 1 ? name : `${name} (account ${account.place})`;
 }
 
-/**
- * Which of the owner's connected MCP servers a run's new agent is handed:
- * a field chip like its neighbors', saying how many are on and opening the
- * agent box's own servers popover, whose switches, search, and way to
- * Settings › Integrations are the ones a task's Start offers, with the row's
- * words naming the few that differ (`../tasks/servers-row.tsx`). Every
- * server is on until switched off. Note that a run starts on its
- * creator's connections, so only its creator is shown them to switch;
- * anyone else reads which the creator switched off, and why they cannot
- * switch them.
- */
 function ServersRow({
   mine,
   maker,
   disabled,
   onSwitch,
 }: {
-  /** Whether the reading account made it, so its connections are the ones a run is handed. */
   mine: boolean;
-  /** Who made it, whose connections a run is handed, named where another reads the row. */
   maker: Actor;
   disabled: readonly string[];
   onSwitch: (disabled: readonly string[]) => void;
 }): React.JSX.Element {
   if (!mine) {
-    // Note that a maker the members do not name yet is said as its creator, as the Owner row says them, and one they name is drawn as their chip.
     const named = maker.kind !== ACTOR_KIND.SOMEONE;
     const name = named ? <ActorRef actor={maker} sentence /> : "its creator";
     const theirs = named ? <ActorRef actor={maker} sentence possessive /> : "its creator's";
@@ -630,10 +541,7 @@ function ServersRow({
         }
       >
         {() => (
-          <SettingsRowValue>
-            {/* Note that the words stay masked in a session replay, because they may name accounts, which a member labels. */}
-            {switchedOffWords(disabled.map(switchedOffName))}
-          </SettingsRowValue>
+          <SettingsRowValue>{switchedOffWords(disabled.map(switchedOffName))}</SettingsRowValue>
         )}
       </SettingsRow>
     );
@@ -648,34 +556,25 @@ function ServersRow({
   );
 }
 
-/** The parse a picker of `options` reads its picked id back with: the option of that value, or none. */
 function optionValue<Value extends string>(
   options: readonly { value: Value; label: string }[],
 ): (raw: string) => Value | undefined {
   return (raw) => options.find((option) => option.value === raw)?.value;
 }
 
-/** When the draft runs next; nothing for one we cannot read. */
 function nextRunsText(draft: AutomationDraft): string | undefined {
   const [next] = draftNextRuns(draft, new Date(), 1);
 
   return next === undefined ? undefined : `Next: ${dayAndTimeText(next)}`;
 }
 
-/** The parse the schedule's picker reads its kind back with. */
 const scheduleKindOf = optionValue(SCHEDULE_KINDS);
 
-/** Which field a schedule is written in: a cron for a custom one, a clock for the rest. */
 const SCHEDULE_FIELD = {
   CRON: "cron",
   CLOCK: "clock",
 } as const;
 
-/**
- * A schedule's rows: how often, under its next runs; then the time, day,
- * or cron that kind asks for; then its zone, searched since every zone this
- * Mac knows is listed.
- */
 function ScheduleRows({
   draft,
   problem,
@@ -684,14 +583,11 @@ function ScheduleRows({
   onUnreadable,
 }: {
   draft: AutomationDraft;
-  /** What stops a save in the schedule, said under the row it is about. */
   problem: string | undefined;
   onSchedule: (schedule: ScheduleDraft) => void;
   onTimezone: (timezone: string) => void;
-  /** Hears what the date's or the time's field holds that is no date or time, said as what to write; nothing while both read. */
   onUnreadable: (words: string | undefined) => void;
 }): React.JSX.Element {
-  // The cron's, the date's, and the time's Escape lets go of the caret and keeps the press, as every field's here does.
   const cron = useRef<HTMLInputElement>(null);
   const day = useRef<HTMLInputElement>(null);
   const time = useRef<HTMLInputElement>(null);
@@ -707,14 +603,12 @@ function ScheduleRows({
       ? UNREADABLE_TIME
       : undefined;
 
-  // Note that the editor hears the date's words over the time's, since the date's row stands first.
   useEffect(() => {
     onUnreadable(unreadable);
 
     return () => onUnreadable(undefined);
   }, [unreadable, onUnreadable]);
 
-  // Note that a zone we cannot read is said under the zone's row, and any other refusal under the cron's or the time's.
   const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), new Date());
 
   const zoneRefused =
@@ -849,16 +743,8 @@ function ScheduleRows({
   );
 }
 
-/** How many lines the prompt's field stands, written in or read. */
 const PROMPT_ROWS = 5;
 
-/**
- * The rows a saved automation's groups stand before it is read, as a
- * scheduled one, the kind most are, runs on a new agent each time: Sharing's
- * Owner and Created by; Trigger's Type, Runs, Time, and Time zone; and Where it runs'
- * Repository, Runs land in, Model on the account's default, MCP servers, and Archive
- * finished runs, each with the words under its name where it says them.
- */
 const SCHEDULED_ROWS = {
   [AUTOMATION_EDITOR_SECTION.SHARING]: [
     { described: true, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
@@ -867,7 +753,6 @@ const SCHEDULED_ROWS = {
   [AUTOMATION_EDITOR_SECTION.TRIGGER]: [
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
     { described: true, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    // The time's field stands at a picker's width beside the pickers (`.automation-field`).
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
   ],
@@ -880,33 +765,20 @@ const SCHEDULED_ROWS = {
   ],
 } as const satisfies Record<string, readonly SettingsRowSkeletonLayout[]>;
 
-/** How wide a placeholder page's name stands. */
 const SKELETON_NAME = { TITLE: "160px" } as const;
 
-/** How wide the placeholder toolbar's worded acts stand: where the draft stands, Run now, and Save. */
 const SKELETON_ACTS = { STATUS: "34px", RUN_NOW: "100px", SAVE: "56px" } as const;
 
-/** An icon press's width, the ⋯'s and the Runs toggle's, as tall as it is wide. */
 const ICON_PRESS_WIDTH = "var(--ui-control-height)";
 
-/** What an automation's placeholder page says to a reader while the list is first read. */
 const READING_AUTOMATION = "Reading the automation…";
 
-/** What a new automation's page is called until it is made. */
 const NEW_AUTOMATION = "New automation";
 
-/** The place above the editor, which its toolbar's first crumb names and goes back to. */
 const AUTOMATIONS_PLACE = "Automations";
 
-/** What the title's field says while it holds no name. */
 const UNTITLED_AUTOMATION = "Untitled automation";
 
-/**
- * The page's title: the automation's tile beside its name, the page's one
- * `h1`, the name written where it is drawn (the title-sized field), so the
- * page names the automation once and the name is edited there. An
- * automation not yet made stands as New automation until it is named.
- */
 function EditorTitle({
   automation,
   name,
@@ -915,9 +787,7 @@ function EditorTitle({
   onName,
 }: {
   automation: AutomationSummary | undefined;
-  /** The name as it is written now, saved or not. */
   name: string;
-  /** The field's input, which its Escape lets go of the caret from. */
   nameField: RefObject<HTMLInputElement | null>;
   invalid: boolean;
   onName: (name: string) => void;
@@ -946,21 +816,12 @@ function EditorTitle({
   );
 }
 
-/** What the editor's ⋯ is called. */
 const ACTIONS_THING = "Automation";
 
-/** Run now, as an automation's row and its editor's ⋯ offer it, dimmed while one is out. */
 export function runNowAction(running: boolean, onRunNow: () => void): MenuAction {
   return { label: "Run now", icon: <PlayIcon />, disabled: running, onSelect: onRunNow };
 }
 
-/**
- * An automation's own acts, as its row and its editor's ⋯ offer them alike:
- * its Manager's page, first, where a phone's row names the Manager its runs
- * land on; Copy link, where the page hands down a workspace; Run now, where it can
- * run, and beside it Turn on or off on a phone's row; Take over, where its creator left and the reader may take it; and
- * Delete, red, which asks first, last and alone.
- */
 export function automationActionGroups({
   openManager,
   links,
@@ -969,14 +830,10 @@ export function automationActionGroups({
   takeOver,
   onDelete,
 }: {
-  /** Opens the page of the Manager its runs land on, where a phone's row names it inside its own press; none elsewhere. */
   openManager?: MenuAction | undefined;
-  /** Copy link and Open in new tab (`linkItems`); none where the page hands down no workspace. */
   links: readonly MenuAction[];
   runNow: MenuAction | undefined;
-  /** Turn on or Turn off, beside Run now, where a phone's row draws no switch; none elsewhere. */
   turn?: MenuAction | undefined;
-  /** Take over, offered an owner or an admin where the automation's creator left the workspace; none elsewhere. */
   takeOver?: MenuAction | undefined;
   onDelete: () => void;
 }): MenuAction[][] {
@@ -989,7 +846,6 @@ export function automationActionGroups({
   ].filter((group) => group.length > 0);
 }
 
-/** The editor's ⋯: the automation's own acts (`automationActionGroups`), under whatever a phone leads it with. */
 function AutomationActions({
   automation,
   onDelete,
@@ -998,15 +854,11 @@ function AutomationActions({
   lead,
   heading,
 }: {
-  /** The automation, whose link and Delete the menu offers, and Run now on a phone; none on a new automation's page, a phone's alone. */
   automation: AutomationSummary | undefined;
   onDelete: () => void;
-  /** Whether a Run now is out. */
   running: boolean;
   onRunNow: () => void;
-  /** Groups over the automation's own, as a phone's ⋯ leads with the toolbar's acts (`EditorToolbar`); none elsewhere. */
   lead?: readonly MenuAction[][];
-  /** Muted over the items: where the draft stands, on a phone. */
   heading?: ReactNode;
 }): React.JSX.Element {
   const menu = useMenu(true);
@@ -1017,7 +869,6 @@ function AutomationActions({
       ? []
       : automationActionGroups({
           links: linkItemsOf({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id }),
-          // Note that the desktop's toolbar stands Run now beside the ⋯, so only a phone's ⋯, the one given a lead, offers it.
           runNow: lead === undefined ? undefined : runNowAction(running, onRunNow),
           onDelete,
         });
@@ -1031,7 +882,6 @@ function AutomationActions({
           replayUnmasked
           menu={menu.drawn}
           heading={heading}
-          // Note that a phone's ⋯, the one given a lead, also stands in for ⌘F, read as the menu is drawn.
           groups={[...(lead === undefined ? [] : [...lead, ...phoneFindGroups()]), ...own].filter(
             (group) => group.length > 0,
           )}
@@ -1042,13 +892,6 @@ function AutomationActions({
   );
 }
 
-/**
- * The editor's toolbar: the crumb back to the list leading it, the
- * automation's name after it once the page's header has scrolled away
- * (`pickUp`), with the page's acts at its end. Its own
- * width, which a container query reads, folds its acts' words before they
- * crowd its crumbs.
- */
 function EditorToolbarFrame({
   pickUp,
   onBack,
@@ -1069,35 +912,24 @@ function EditorToolbarFrame({
   );
 }
 
-/** Where the draft stands, said beside its save, and gone where the toolbar folds its acts. */
 function EditorStatus({ children }: { children: ReactNode }): React.JSX.Element {
   return <span className="automation-editor-status whitespace-nowrap">{children}</span>;
 }
 
-/**
- * The toolbar's Runs: the Runs panel's toggle beside the setup, or in a
- * narrow room the way to the runs' own screen, which it names by `screen`.
- */
 interface RunsControl {
-  /** Whether the Runs panel stands beside the setup; a narrow room's setup never stands beside them. */
   readonly shown: boolean;
-  /** The id of the runs' own screen, in a narrow room alone. */
   readonly screen: string | undefined;
   readonly onPress: () => void;
 }
 
-/** Where a phone's way back from an automation's page leads, as its hint names it. */
 const AUTOMATIONS_PLACE_NAME = "automations";
 
-/** A phone's way back from an automation's page to the list, the glyph alone in its corner, which is the window's Back. */
 function AutomationsBack({ onBack }: { onBack: () => void }): React.JSX.Element {
   return <BackButton label={AUTOMATIONS_PLACE} place={AUTOMATIONS_PLACE_NAME} onBack={onBack} />;
 }
 
-/** What the toolbar's way to a narrow room's runs says. */
 const RUNS_LABEL = "Runs";
 
-/** The editor's toolbar: the crumbs back to the list, then where the draft stands, its save, its switch, and its ⋯ holding Copy link and Delete. */
 function EditorToolbar({
   automation,
   pickUp,
@@ -1114,21 +946,17 @@ function EditorToolbar({
   narrow,
 }: {
   automation: AutomationSummary | undefined;
-  /** The page's name as the bar picks it up from the header. */
   pickUp: ToolbarPickUp;
   dirty: boolean;
   saving: boolean;
-  /** Whether the last save was refused, read as its ring leaves: one that was not lands on a check. */
   saveRefused: boolean;
   onBack: () => void;
   onSave: () => void;
   onToggle: (enabled: boolean) => Promise<AutomationWriteAnswer>;
   onDelete: () => void;
-  /** Whether a Run now is out. */
   running: boolean;
   onRunNow: () => void;
   runs: RunsControl;
-  /** Whether the room is a phone's, whose tag is the experiment's glyph alone. */
   narrow: boolean;
 }): React.JSX.Element {
   const runsLabel = runs.shown ? "Hide runs" : "Show runs";
@@ -1143,8 +971,6 @@ function EditorToolbar({
           : "Saved";
 
   if (narrow) {
-    // A phone heads the page as it heads every page (`phone-head.tsx`): the way back to the list, the automation's
-    // name picked up from the page's header, and one ⋯ holding the toolbar's acts over the automation's own, where the draft stands its heading.
     const lead: MenuAction[][] = [
       [
         {
@@ -1226,7 +1052,6 @@ function EditorToolbar({
           />
         </>
       )}
-      {/* The Runs panel's toggle, the side panel's own button and chord at the window's top right; in a narrow room, the way to the runs' own screen. */}
       {runs.screen === undefined ? (
         <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
           <IconButton
@@ -1250,21 +1075,12 @@ function EditorToolbar({
   );
 }
 
-/** A list with a value in it or out of it, as a switch leaves it. */
 function toggled<Value>(list: readonly Value[], value: Value, on: boolean): readonly Value[] {
   return on
     ? [...list.filter((each) => each !== value), value]
     : list.filter((each) => each !== value);
 }
 
-/**
- * A GitHub trigger's settings, as rows of the Trigger card, a switch each
- * as Settings lists several: whose events fire it, the moments an update
- * fires on, whether drafts are skipped and forks heard, and whether
- * prereleases are heard, each shown only for the events it speaks to. A
- * check names no sender, so it shows none, and a merged pull request is
- * never a draft, so it shows no drafts switch.
- */
 function GitHubSettingsRows({
   event,
   settings,
@@ -1335,11 +1151,6 @@ function GitHubSettingsRows({
   );
 }
 
-/**
- * One filter's field: its values written comma-separated, read back into
- * the draft as they are typed. Note that the words typed stand in the row's
- * own state, so a comma still to be followed by a value is not taken away.
- */
 function FilterRow({
   label,
   detail,
@@ -1350,11 +1161,9 @@ function FilterRow({
   label: string;
   detail: string;
   values: readonly string[];
-  /** What stops a save in this filter, said under its row. */
   problem: string | undefined;
   onValues: (values: readonly string[]) => void;
 }): React.JSX.Element {
-  // The field's Escape lets go of the caret and keeps the press, as every field's here does.
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(() => values.join(", "));
 
@@ -1387,15 +1196,8 @@ function FilterRow({
   );
 }
 
-/** The parse the Sentry event picker reads its event back with. */
 const sentryEventOf = optionValue(SENTRY_EVENTS);
 
-/**
- * A Sentry trigger's rows, in the Trigger card: its event, the projects,
- * environments, and levels it keeps to. Where the workspace has no Sentry installed
- * a row saying so stands in their place, its button going to where it is
- * installed.
- */
 function SentryRows({
   draft,
   sentry,
@@ -1404,11 +1206,8 @@ function SentryRows({
   onDraft,
 }: {
   draft: AutomationDraft;
-  /** The workspace's Sentry, through whose installation its events arrive. */
   sentry: SentryOffer;
-  /** Whether the deployment holds no Sentry integration for this new choice of it (`sentryWithheld`). */
   withheld: boolean;
-  /** What stops a save, each said under the row of the field it is about. */
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
@@ -1423,7 +1222,6 @@ function SentryRows({
     );
   }
 
-  // Note that a read still out, or one that failed, installs nothing, so an existing trigger stays editable, a failed one saying so above its rows.
   if (sentry.read !== undefined && sentry.read.installations.length === 0) {
     return (
       <SettingsRow
@@ -1458,9 +1256,9 @@ function SentryRows({
   }
 
   const trigger = draft.integrationTrigger;
+  const filters = integrationFiltersOf(trigger);
 
-  const filter = (filters: IntegrationTriggerFilters) =>
-    onDraft(withIntegrationFilters(draft, filters));
+  const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
 
   return (
     <>
@@ -1492,19 +1290,15 @@ function SentryRows({
       <FilterRow
         label={SENTRY_WORDS.PROJECTS}
         detail={SENTRY_WORDS.PROJECTS_DETAIL}
-        values={trigger.filters?.project ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.project) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.project ?? []}
+        problem={filterAdmitted(filters.project) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(project) => filter({ project })}
       />
       <FilterRow
         label={SENTRY_WORDS.ENVIRONMENTS}
         detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={trigger.filters?.environment ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.environment ?? []}
+        problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(environment) => filter({ environment })}
       />
       <SettingsRow
@@ -1517,7 +1311,7 @@ function SentryRows({
               select={CHOICE_SELECT.MANY}
               look={CHOICE_LOOK.PILL}
               options={SENTRY_LEVELS}
-              value={trigger.filters?.level ?? []}
+              value={filters.level ?? []}
               onChange={(level) => filter({ level })}
             />
           </ReplayUnmask>
@@ -1527,11 +1321,117 @@ function SentryRows({
   );
 }
 
-/**
- * A webhook's secret, shown the one time the write that minted it answers:
- * read-only, with Copy and Done, and said never to be shown again. Note that
- * it is keyed by the secret, so a Copied said of one is never said of the next.
- */
+const slackEventOf = optionValue(SLACK_EVENTS);
+
+function SlackRows({
+  draft,
+  slackBot,
+  workspaceId,
+  canConnect,
+  unread,
+  problems,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  slackBot: boolean | undefined;
+  workspaceId: string | undefined;
+  canConnect: boolean;
+  unread: (() => void) | undefined;
+  problems: DraftProblems;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element {
+  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
+  const trigger = draft.integrationTrigger;
+  const channels = integrationFiltersOf(trigger).channel;
+  const refusal = install.error?.message;
+
+  const opening = useRef(false);
+
+  const connect = () => {
+    if (opening.current || workspaceId === undefined) return;
+    opening.current = true;
+    install.mutate(
+      { workspaceId },
+      {
+        onSettled: () => {
+          opening.current = false;
+        },
+      },
+    );
+  };
+
+  return (
+    <>
+      {unread === undefined ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>Slack</ReplayUnmask>}
+          below={() => (
+            <ReplayUnmask>
+              <ErrorState
+                onRetry={unread}
+                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ)}
+              >
+                {SLACK_UNREAD}
+              </ErrorState>
+            </ReplayUnmask>
+          )}
+        />
+      )}
+      {slackBot !== false ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
+          description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          error={
+            refusal === undefined
+              ? undefined
+              : {
+                  words: refusal,
+                  failure: failureShown({
+                    surface: FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
+                    cause: FAILURE_CONDITION.REFUSED,
+                    refused: true,
+                  }),
+                }
+          }
+        >
+          {() =>
+            canConnect ? (
+              <ReplayUnmask>
+                <Button
+                  variant={BUTTON_VARIANT.PRIMARY}
+                  busy={install.isPending}
+                  busyLabel="Opening Slack"
+                  disabled={workspaceId === undefined}
+                  onClick={connect}
+                >
+                  {SLACK_WORDS.CONNECT}
+                </Button>
+              </ReplayUnmask>
+            ) : null
+          }
+        </SettingsRow>
+      )}
+      <SelectRow
+        width={CHIP_WIDTH.MIN_FIELD}
+        label="Event"
+        labelReplayUnmasked
+        detail={SLACK_EVENTS.find((each) => each.value === trigger.event)?.detail}
+        value={trigger.event}
+        options={SLACK_EVENTS}
+        parse={slackEventOf}
+        onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
+      />
+      <FilterRow
+        label={SLACK_WORDS.CHANNELS}
+        detail={SLACK_WORDS.CHANNELS_DETAIL}
+        values={channels ?? []}
+        problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+        onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
+      />
+    </>
+  );
+}
+
 function ShownSecretRow({
   secret,
   onDone,
@@ -1551,14 +1451,6 @@ function ShownSecretRow({
   );
 }
 
-/**
- * A webhook's rows: its address to copy once it is saved as a webhook, and
- * its secret, shown once where the write that minted it just answered, and
- * New secret, which asks first, since the new one stops the one a sender
- * holds, and then shows the new one once. Note that a shown secret stands
- * in this page's state alone, never the window's app state, so it is gone
- * once Done is pressed or the page is left.
- */
 function WebhookRows({
   automation,
   writes,
@@ -1567,7 +1459,6 @@ function WebhookRows({
 }: {
   automation: AutomationSummary | undefined;
   writes: AutomationWrites;
-  /** The secret a write just minted for this page to show once, or none. */
   secret: string | undefined;
   onSecret: (secret: string | undefined) => void;
 }): React.JSX.Element {
@@ -1657,11 +1548,6 @@ function WebhookRows({
   );
 }
 
-/**
- * Choose a model, where the default could not be read: a chip naming no
- * model, whose menu is the agent box's model menu with nothing checked, so
- * nothing is chosen until a model is picked in it.
- */
 function ModelPicker({
   models,
   modelsFailed,
@@ -1669,9 +1555,7 @@ function ModelPicker({
   onChoose,
 }: {
   models: RunChoices["models"];
-  /** Whether the catalog could not be read, which the menu says with Retry. */
   modelsFailed: boolean;
-  /** Asks the host for the catalog again, as the menu's Retry asks. */
   readModels: () => void;
   onChoose: (choice: ModelChoice) => void;
 }): React.JSX.Element {
@@ -1726,7 +1610,6 @@ function ModelPicker({
   );
 }
 
-/** A new agent's model: the agent box's chip and menu at a form's look, on the account's default until one is chosen. */
 function ModelRow({
   draft,
   mine,
@@ -1734,15 +1617,12 @@ function ModelRow({
   onDraft,
 }: {
   draft: AutomationDraft;
-  /** Whether the reading account made it, so the catalog's marks of what its credentials lack are its runs' own. */
   mine: boolean;
   choices: RunChoices;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
   const shown = draft.choice ?? choices.defaultChoice;
 
-  // Note that a default that could not be read is said as unknown rather than drawn as some
-  // model it may not be, and a model can still be chosen, which the chip then names.
   const note =
     shown !== undefined
       ? undefined
@@ -1780,32 +1660,18 @@ function ModelRow({
   );
 }
 
-/** What the agent picker names the saved agent the task list holds no longer, such as one deleted. */
 const KEPT_AGENT_LABEL = RUNS_AGENT_WORDS.NO_LONGER_LISTED;
 
-/** What the agent row says where the workspace's agents could not be read, and where the search among them did not answer. */
 const AGENTS_UNREAD = readFailedWords("the workspace's agents");
 const AGENT_SEARCH_FAILED = readFailedWords("the search for agents");
 
-/** What the agent row says under its name. */
 const AGENT_DETAIL = "Each run is sent to it as a message, on its own model.";
 
-/** What the agent row names and says where no agent is chosen, so the first run starts one, and the menu's row that chooses none. */
 const FIRST_RUN_LABEL = RUNS_AGENT_WORDS.FIRST_RUN;
 const FIRST_RUN_ROW = "first-run";
 
 const FIRST_RUN_DETAIL = "Later runs are sent to it.";
 
-/**
- * The agent each run goes to, chosen from the workspace's agents on the
- * repository, each drawn as every agent menu draws it (`agentMenuRow`). The
- * menu lists the newest while nothing is typed and, once a word is, those
- * the service finds on the repository, so an agent past the newest is
- * found; the agent chosen from a search stays named after the list moves
- * on. The agent it goes to as saved is kept first in the menu where the
- * newest no longer hold it, named as the task list carries it, so another
- * pick can still be taken back.
- */
 function AgentRow({
   draft,
   savedAgentId,
@@ -1813,7 +1679,6 @@ function AgentRow({
   onDraft,
 }: {
   draft: AutomationDraft;
-  /** The agent its runs go to as saved, or none. */
   savedAgentId: string | null;
   choices: RunChoices;
   onDraft: (patch: Partial<AutomationDraft>) => void;
@@ -1832,9 +1697,7 @@ function AgentRow({
   const known = useKnownNames();
   const place = useAgentRowPlace();
   const savedAgent = useListedAgent(savedAgentId);
-  // Note that an agent the page was opened for, as a Manager's Settings opens it, is read by its id too, since none of the newest may be it.
   const draftedAgent = useListedAgent(draft.agentId);
-  // Note that the catalog this row read names the models, since the window's own may not hold it yet.
   const drawn = { ...place, models: models ?? place.models };
   const detail = draft.agentId === null ? FIRST_RUN_DETAIL : AGENT_DETAIL;
 
@@ -1863,8 +1726,6 @@ function AgentRow({
 
   const searched = found?.map((agent) => mentionableAgent(agent, known.tasks, drawn.models));
 
-  // Note that the newest are matched here too, because the service matches an agent by its
-  // title and its task, not by a name its row takes from its model.
   const matched = new Set(
     matchingRows(
       offered.map((agent) => agentMenuRow(agent, drawn)),
@@ -1885,7 +1746,6 @@ function AgentRow({
       ? savedAgentId
       : undefined;
 
-  // Note that the saved agent past the newest is found by its id among every agent the list carries.
   const keptAgent =
     kept === undefined || savedAgent === undefined
       ? undefined
@@ -1904,7 +1764,6 @@ function AgentRow({
 
   const chosenRow = chosen === undefined ? undefined : agentMenuRow(chosen, drawn);
 
-  // Note that a search lists only what it found, so choosing none and the kept agent stand in the menu while none is typed.
   const rows = [
     ...(words !== "" ? [] : [{ id: FIRST_RUN_ROW, label: FIRST_RUN_LABEL }]),
     ...(kept === undefined || words !== ""
@@ -1965,10 +1824,8 @@ function AgentRow({
   );
 }
 
-/** The parse the Runs land in picker reads its target back with. */
 const targetOf = optionValue(AUTOMATION_TARGETS);
 
-/** Where a run lands, under the repository it works in: a new agent each time, on a model, archived once it succeeds where asked, or the one agent chosen. */
 function RunsGroup({
   draft,
   mine,
@@ -1982,17 +1839,13 @@ function RunsGroup({
   onDraft,
 }: {
   draft: AutomationDraft;
-  /** Whether the reading account made it, whose connections its runs are handed. */
   mine: boolean;
-  /** Who made it, whose connections its runs are handed. */
   maker: Actor;
-  /** The agent its runs go to as saved, or none. */
   savedAgentId: string | null;
   workspace: Workspace | undefined;
   problems: DraftProblems;
   taskBacked: boolean;
   repositories: RepositoryChooser;
-  /** Whether its runs' results may be sent on Slack: the workspace's bot is connected, or it sends them already. */
   slackOffered: boolean;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
@@ -2004,7 +1857,6 @@ function RunsGroup({
     wantsAgents: sameAgent,
   });
 
-  // The other repositories as a save would send them: the one shown first left out.
   const also = draft.alsoRepositories.filter((repository) => repository !== draft.repository);
 
   return (
@@ -2036,7 +1888,6 @@ function RunsGroup({
               chooser={repositories}
               onChoose={(repository) => onDraft(withRepository(draft, repository))}
               onClear={
-                // A GitHub trigger is fired by its repository's events, so it never stands on none.
                 draft.triggerKind === AUTOMATION_TRIGGER.GITHUB
                   ? undefined
                   : () => onDraft(withRepository(draft, null))
@@ -2094,16 +1945,10 @@ function RunsGroup({
   );
 }
 
-/** The parse the Trigger picker reads its kind back with. */
-const triggerKindOf = optionValue(AUTOMATION_TRIGGERS);
+const triggerChoiceOf = optionValue(AUTOMATION_TRIGGERS);
 
-/** The parse the event picker reads its event back with. */
 const githubEventOf = optionValue(GITHUB_EVENTS);
 
-/**
- * The form, as Settings draws a page: its trigger, its task, where its runs
- * land, and, where the workspace is shared, its owner, each a group of rows.
- */
 function EditorForm({
   draft,
   automation,
@@ -2132,29 +1977,34 @@ function EditorForm({
   repositories: RepositoryChooser;
   shownSecret: string | undefined;
   onSecret: (secret: string | undefined) => void;
-  /** The agent its runs go to as saved, while the draft is still on the repository it was saved on; none otherwise. */
   savedAgentId: string | null;
-  /** The workspace's Sentry, whose trigger is offered only where this deployment holds the integration. */
   sentry: SentryOffer;
-  /** Whether the workspace's Slack bot is connected, which a run's result is sent by. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
   onDraft: (patch: Partial<AutomationDraft>) => void;
-  /** Hears what the schedule's date or time field holds that is no date or time, said as what to write, which a save is refused over. */
   onUnreadable: (words: string | undefined) => void;
-  /** Saves the automation as the toolbar's Save does, which ⌘ or Ctrl with Enter in the prompt asks for. */
   onSave: () => void;
 }): React.JSX.Element {
-  // Note that Sentry stays listed where the deployment holds no integration, unpickable and saying why, so it can be found.
+  const choice = draftTriggerChoice(draft);
+
+  const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
+    ...trigger,
+    icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
+  }));
+
   const triggers =
-    sentry.read?.configured === false && draft.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION
-      ? AUTOMATION_TRIGGERS.map((trigger) =>
-          trigger.value === AUTOMATION_TRIGGER.INTEGRATION
+    sentry.read?.configured === false &&
+    choice !== TRIGGER_CHOICE.SENTRY &&
+    !(
+      automation?.trigger.kind === AUTOMATION_TRIGGER.INTEGRATION &&
+      automation.trigger.provider === TRIGGER_PROVIDER.SENTRY
+    )
+      ? typeChoices.map((trigger) =>
+          trigger.value === TRIGGER_CHOICE.SENTRY
             ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
             : trigger,
         )
-      : AUTOMATION_TRIGGERS;
+      : typeChoices;
 
-  // The form is the area its reveals move, so the groups under a trigger's rows glide as they unroll.
   const workspaceName = workspace?.name ?? "Workspace";
   const mine = automation === undefined || automation.mine === true;
 
@@ -2190,17 +2040,17 @@ function EditorForm({
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
           labelReplayUnmasked
-          value={draft.triggerKind}
+          value={choice}
           options={triggers}
-          parse={triggerKindOf}
+          parse={triggerChoiceOf}
           error={
             draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
               ? undefined
               : inputProblem(problems[DRAFT_FIELD.SCHEDULE])
           }
-          onChange={(triggerKind) => onDraft({ triggerKind })}
+          onChange={(picked) => onDraft(withTriggerChoice(draft, picked))}
         />
-        <RevealChoice value={draft.triggerKind}>
+        <RevealChoice value={choice}>
           {(kind) =>
             kind === AUTOMATION_TRIGGER.SCHEDULE ? (
               <ScheduleRows
@@ -2227,7 +2077,17 @@ function EditorForm({
                   onSettings={(githubSettings) => onDraft({ githubSettings })}
                 />
               </>
-            ) : kind === AUTOMATION_TRIGGER.INTEGRATION ? (
+            ) : kind === TRIGGER_CHOICE.SLACK ? (
+              <SlackRows
+                draft={draft}
+                slackBot={slackBot}
+                workspaceId={workspace?.id}
+                canConnect={workspace !== undefined && managesWorkspace(workspace)}
+                unread={sentry.failed ? sentry.onRetry : undefined}
+                problems={problems}
+                onDraft={onDraft}
+              />
+            ) : kind === TRIGGER_CHOICE.SENTRY ? (
               <SentryRows
                 draft={draft}
                 sentry={sentry}
@@ -2261,7 +2121,6 @@ function EditorForm({
           onChange={(text) => onDraft({ prompt: text })}
           onSave={onSave}
         />
-        {/* What stops a save, said under the prompt once a save was pressed. */}
         {problems[DRAFT_FIELD.PROMPT] === undefined ? null : (
           <ErrorState failure={UNREPORTED.INPUT}>
             <ReplayUnmask>{problems[DRAFT_FIELD.PROMPT]}</ReplayUnmask>
@@ -2277,19 +2136,13 @@ function EditorForm({
         problems={problems}
         taskBacked={taskBacked}
         repositories={repositories}
-        // A saved delivery stays offered once the bot is gone, so it can still be turned off.
-        slackOffered={slackBot || automation?.slackDelivery === true}
+        slackOffered={slackBot === true || automation?.slackDelivery === true}
         onDraft={onDraft}
       />
     </AutomationForm>
   );
 }
 
-/**
- * An automation's page: its toolbar over its setup, with the Runs panel
- * `beside` it, and what stands apart from the setup after it, a narrow room's
- * runs screen and the page's questions.
- */
 function AutomationPageFrame({
   screenRef,
   layoutRef,
@@ -2302,11 +2155,8 @@ function AutomationPageFrame({
 }: {
   screenRef?: Ref<HTMLDivElement> | undefined;
   layoutRef?: RefObject<HTMLDivElement | null> | undefined;
-  /** Whether the setup's screen is hidden, as a narrow room hides it while its runs stand. */
   hidden?: boolean | undefined;
-  /** The setup's header: the page's one `h1`. */
   title: ReactNode;
-  /** The window's bar over the setup and what stands beside it, handed the name it picks up from the header once that has scrolled away. */
   toolbar: (pickUp: ToolbarPickUp) => ReactNode;
   setup: ReactNode;
   beside: ReactNode;
@@ -2330,12 +2180,10 @@ function AutomationPageFrame({
   );
 }
 
-/** The setup's column: the name over the form, a step apart. */
 function AutomationSetup({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="automation-editor flex flex-col gap-block-gap">{children}</div>;
 }
 
-/** The form, as Settings draws a page: each group's name over its card, the groups a section apart. */
 function AutomationForm({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="automation-form flex flex-col gap-page-section-gap [&_.settings-picker]:max-w-full">
@@ -2344,7 +2192,6 @@ function AutomationForm({ children }: { children: ReactNode }): React.JSX.Elemen
   );
 }
 
-/** The prompt's field while the automation is read: a block its rows tall. */
 function PromptSkeleton(): React.JSX.Element {
   return (
     <div
@@ -2356,12 +2203,6 @@ function PromptSkeleton(): React.JSX.Element {
   );
 }
 
-/**
- * The setup while the automation is read, as a scheduled one on a new agent
- * stands: its name's field, then each group under its heading,
- * Sharing where the workspace is shared, its rows' words and controls as
- * blocks, and the prompt's field, so the editor lands where they stood.
- */
 function EditorSkeleton({ offersOwner }: { offersOwner: boolean }): React.JSX.Element {
   return (
     <SkeletonRegion label={READING_AUTOMATION}>
@@ -2395,7 +2236,6 @@ function EditorSkeleton({ offersOwner }: { offersOwner: boolean }): React.JSX.El
   );
 }
 
-/** A saved automation's acts while it is read: where the draft stands, Run now, Save, its switch, its ⋯, and the Runs toggle. */
 function EditorActsSkeleton(): React.JSX.Element {
   return (
     <>
@@ -2413,21 +2253,12 @@ function EditorActsSkeleton(): React.JSX.Element {
   );
 }
 
-/**
- * One automation's page opened before the list is first read, from a link,
- * ⌘K, or a run's card, in the editor's own frame: its toolbar, the crumbs'
- * way back to the list ending in a block where the name will stand and its
- * acts as blocks, over the setup as blocks and the Runs panel reading, until
- * the list says what it holds. A narrow room stands the setup alone, as the
- * editor does.
- */
 export function AutomationPageSkeleton({
   room,
   offersOwner,
   onBack,
 }: {
   room: ShellRoom;
-  /** Whether the workspace is shared, where the setup opens on Sharing. */
   offersOwner: boolean;
   onBack: () => void;
 }): React.JSX.Element {
@@ -2443,7 +2274,6 @@ export function AutomationPageSkeleton({
       }
       toolbar={(pickUp) =>
         room === SHELL_ROOM.NARROW ? (
-          // A phone's page while it is read stands as it will be drawn: the way back alone, the name read in the page's header.
           <PhoneHead
             place="automation"
             start={<AutomationsBack onBack={onBack} />}
@@ -2475,10 +2305,8 @@ export function AutomationPageSkeleton({
   );
 }
 
-/** The setup's own scrolling column, which a run with nothing of its own to open hands the keyboard. */
 const SETUP_COLUMN = ".ui-detail-page-main";
 
-/** Why Save or Run now was last refused, under the name, while it stands. */
 function EditorRefusal({
   refusal,
   automationId,
@@ -2502,29 +2330,11 @@ function EditorRefusal({
   );
 }
 
-/** An automation's page's two screens in a narrow room: its setup, toolbar and all, and its runs. */
 const EDITOR_SCREENS: NarrowColumns = {
   list: ":scope > .automation-editor-screen",
   item: ":scope > .automation-runs-screen",
 };
 
-/**
- * One automation's page, or a new one's where none is given. A new one,
- * opened from a suggestion on the list, starts filled in from its preset,
- * and one opened for an agent, as a Manager's Settings opens it, starts
- * sending every run to that agent;
- * once made, it is handed to `onCreated`, which stands its own page where
- * this one stood. A deleted one is handed to `onDeleted`, which goes back
- * to the list.
- *
- * A narrow room, a phone's, or a page narrower than the split's line by its
- * own width (`column-split.ts`), has no room for the runs beside the setup,
- * so it stands the setup the whole width and the runs as a screen of their
- * own (`hiddenColumns`), reached by the toolbar's Runs and left by the way
- * back at their head, each a step of the window's history in a narrow room;
- * the focus goes with each swap (`useNarrowFocus`). The Runs panel's width
- * and fold are the split page's alone.
- */
 export function AutomationEditor({
   automation,
   preset,
@@ -2546,41 +2356,25 @@ export function AutomationEditor({
   slackBot,
 }: {
   automation: AutomationSummary | undefined;
-  /** The preset a new automation starts filled in from, as the list's suggestion it was opened from names it; none for a blank one. */
   preset?: AutomationPresetName | undefined;
-  /** The agent a new automation sends every run to, as a Manager's Settings opened it for that Manager; none for one that starts a new agent each run. */
   target?: string | undefined;
   workspace: Workspace | undefined;
-  /** Whether the workspace is shared, so an automation in it may be the workspace's rather than its maker's. */
   offersOwner: boolean;
   repositories: RepositoryChooser;
   writes: AutomationWrites;
   onBack: () => void;
   onCreated: (automationId: string) => void;
   onDeleted: (automationId: string) => void;
-  /** Opens a run's agent on its own page. */
   onOpenAgent: (agentId: string) => void;
-  /**
-   * The page as the window was last sent to it, by a link or a press: the
-   * run a link named, which its runs mark and bring into view, none where
-   * no link named one. Each sending is a new value, so a link opened again
-   * shows the runs again.
-   */
   linked?: { readonly runId?: string | undefined } | undefined;
-  /** The window's ask before leaving unsaved work, which this page stands while it holds some. */
   placeLeave: PlaceLeave;
-  /** The room the panel's stage gives, narrow where the runs are a screen of their own. */
   room: ShellRoom;
-  /** Whether one column stands the runs rather than the setup. */
   runsShown: boolean;
-  /** Stands the runs' screen, or the setup again, through the window's history. */
   onRuns: (shown: boolean) => void;
-  /** The workspace's Sentry: a Sentry trigger offers its install in place of its rows where none is installed. */
   sentry: SentryOffer;
-  /** Whether the workspace's Slack bot is connected, so a run's result may be sent on Slack. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
 }): React.JSX.Element {
-  const runs = useAutomationRuns(automation?.id);
+  const runs = useAutomationRuns(automation?.id, workspace?.id);
   const linkedRun = linked?.runId;
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -2588,8 +2382,6 @@ export function AutomationEditor({
     owner: AUTOMATION_SCOPE.PERSONAL,
   }));
 
-  // A new automation starts in the repository the workspace's plans were about lately, as a new plan does,
-  // filled in from the preset of the suggestion it was opened from, the workspace's own where it is shared.
   const [start] = useState(() => {
     if (automation !== undefined) return automationDraft(automation, defaults);
 
@@ -2598,7 +2390,6 @@ export function AutomationEditor({
       repository: repositories.recent[0] ?? null,
     };
 
-    // Note that an agent works in its own repository, which the page does not know, so one aimed at an agent starts in none.
     if (target !== undefined) {
       return { ...blank, repository: null, target: AUTOMATION_TARGET.SAME_AGENT, agentId: target };
     }
@@ -2608,30 +2399,22 @@ export function AutomationEditor({
 
   const [draft, setDraft] = useState(start);
   const [shownProblems, setShownProblems] = useState(false);
-  // Note that Save and Run now each hold their own stage, so one's refusal neither hides nor lets go of the other's.
   const saving = useAsyncAction(rejectionWords);
   const starting = useAsyncAction(rejectionWords);
-  // The webhook secret a write just minted, shown once on this page and gone when it is left.
   const [shownSecret, setShownSecret] = useState<string | undefined>(undefined);
   const taskBacked = automation !== undefined && automation.taskId !== null;
   const change = automation === undefined ? undefined : changeOf(draft, automation, defaults);
   const saved = automation === undefined ? undefined : automationDraft(automation, defaults);
-  // Note that a draft is unsaved wherever it differs from the automation, even where what differs
-  // cannot be written yet, so Save stands to say what is missing.
-  // Note that words the date's or time's field holds that are no date or time are unsaved work too, though no draft holds them.
   const [unreadable, setUnreadable] = useState<string | undefined>(undefined);
   const dirty = saved === undefined || !sameDraft(draft, saved) || unreadable !== undefined;
 
-  // Note that the saved agent is offered back only on the repository it was saved on, because an agent works in its own repository.
   const savedAgentId =
     saved !== undefined && saved.repository === draft.repository ? saved.agentId : null;
 
-  // Note that a new draft nothing was changed in is no work to lose, so a way out leaves it unasked.
   const written =
     automation === undefined ? unreadable !== undefined || !sameDraft(draft, start) : dirty;
 
   const narrow = room === SHELL_ROOM.NARROW;
-  // One column's runs stand as a screen of their own over the setup, and the setup the whole width.
   const split = useScreenSplit(room);
   const { single } = split;
   const runsAlone = single && runsShown;
@@ -2641,11 +2424,8 @@ export function AutomationEditor({
   const runsPanel = useRunsPanel();
   const toggleRuns = single ? () => onRuns(!runsShown) : runsPanel.onToggle;
   const editorLayout = useRef<HTMLDivElement>(null);
-  // The name's Escape lets go of the caret and keeps the press, as every field's here does.
   const nameField = useRef<HTMLInputElement>(null);
-  // ⌥⌘B shows and hides the Runs panel, as it does a plan's side panel.
   useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, toggleRuns);
-  // A link to a run shows the Runs panel it is listed in, once each time it is opened, so a fold after it stands.
   const showRuns = useRef(runsPanel.onShow);
   showRuns.current = runsPanel.onShow;
   useEffect(() => {
@@ -2653,7 +2433,6 @@ export function AutomationEditor({
   }, [linked]);
   const drafted = draftProblems(draft, repositoryHeld(automation), new Date(), saved);
 
-  // Note that a date or time its field cannot read stops a save as the schedule's own problem does, since the draft holds only what read before it.
   const problems: DraftProblems =
     unreadable !== undefined && drafted[DRAFT_FIELD.SCHEDULE] === undefined
       ? { ...drafted, [DRAFT_FIELD.SCHEDULE]: unreadable }
@@ -2665,23 +2444,18 @@ export function AutomationEditor({
     starting.clear();
   };
 
-  // What a landed write leaves the page: why it was refused, or nothing once it saved.
   const landed = (answer: AutomationWriteAnswer): string | undefined => {
     if ("failure" in answer) return AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure];
-    // Note that the draft is kept rather than replaced by the answer, so what was typed while the save was out stands, unsaved.
     setShownProblems(false);
 
-    // A save that leaves it no webhook lets go of any secret shown, since that secret no longer admits anything.
     if (answer.automation.trigger.kind !== AUTOMATION_TRIGGER.WEBHOOK) setShownSecret(undefined);
     else if (answer.webhookSecret !== undefined) setShownSecret(answer.webhookSecret);
 
-    // Note that the page it now stands as is this one, saved, so the move there passes the ask.
     if (automation === undefined) placeLeave.pass(() => onCreated(answer.automation.id));
 
     return undefined;
   };
 
-  // Note that a second ⌘Enter pressed while the write is out sends no second write, since the action holds one out at a time.
   const save = () => {
     if (saving.running) return;
 
@@ -2702,7 +2476,6 @@ export function AutomationEditor({
       (automation === undefined
         ? writes.create({
             ...createRequestOf(draft, workspace.id),
-            // Note that a new automation opened from a suggestion keeps its preset, so the list suggests it no more.
             ...(preset === undefined ? undefined : { preset }),
           })
         : writes.change({ automationId: automation.id, change: change ?? {} })
@@ -2720,9 +2493,6 @@ export function AutomationEditor({
     );
   };
 
-  // Note that any way out of the page, a crumb, a run's agent, the sidebar, ⌘K, history,
-  // or Settings, asks first while something written would be lost, and goes once Leave is pressed.
-  // Note that the dialog's stage alone says whether a leave is asked; the move it holds is kept beside it only for its answer to reach.
   const leavingBy = useRef<{ readonly leave: () => void; readonly stay: () => void } | undefined>(
     undefined,
   );
@@ -2743,7 +2513,6 @@ export function AutomationEditor({
     () => (written ? placeLeave.stand((leave, stay) => askLeave.current(leave, stay)) : undefined),
     [written, placeLeave],
   );
-  // The ask put away however it went, Cancel among them, keeps the window where it stands, as the move held waits to hear; once Leave went, staying is too late to hold anything.
   const leaveAsked = confirmAsked(leaving.stage);
   useEffect(() => {
     if (leaveAsked) return;
@@ -2761,9 +2530,6 @@ export function AutomationEditor({
     placeLeave.pass(() => onDeleted(automationId)),
   );
 
-  // A run with nothing of its own to open opens the setup, where whatever kept it from starting is mended:
-  // in one column it stands the setup again, as the runs' way back does; in two, where the setup already
-  // stands beside the runs, it hands the setup's column the keyboard, scrolled to its top.
   const openSetup = () => {
     const column = editorLayout.current?.querySelector<HTMLElement>(SETUP_COLUMN);
 
@@ -2780,6 +2546,7 @@ export function AutomationEditor({
     automationId: automation?.id,
     linkedRun,
     runs: runs.read,
+    onOlder: runs.loadOlder,
     onRetry: runs.reload,
     onOpenAgent,
     onOpenSetup: openSetup,
@@ -2802,7 +2569,6 @@ export function AutomationEditor({
       toolbar={(pickUp) => (
         <EditorToolbar
           automation={automation}
-          // Note that the bar is handed the written name, because the title is a field and a field's value is no words the page can read off its heading.
           pickUp={{
             ...pickUp,
             name:

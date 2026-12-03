@@ -45,7 +45,6 @@ import { voiceContract } from "./voice.js";
 import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
 import { workspaceInvitationsContract } from "./workspace-invitations.js";
-import { workspaceMachinesContract } from "./workspace-machines.js";
 import { workspaceSandboxSetupContract } from "./workspace-sandbox-setup.js";
 import { workspaceSandboxSizeContract } from "./workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
@@ -59,8 +58,6 @@ export { AGENT_START_STATUS } from "./agents.js";
 export { bodyCap, getBodyCap } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
-
-export { EVENTS_MAXIMUM_BODY_BYTES } from "./events.js";
 
 export { GITHUB_REPOSITORY_TREE_RECURSIVE } from "./github.js";
 
@@ -117,7 +114,6 @@ export type HostedContract = {
   workspaceEnvironment: typeof workspaceEnvironmentContract;
   workspaceSandboxSetup: typeof workspaceSandboxSetupContract;
   workspaceSandboxSize: typeof workspaceSandboxSizeContract;
-  workspaceMachines: typeof workspaceMachinesContract;
   workspaceGithub: typeof workspaceGithubContract;
   workspaceInvitations: typeof workspaceInvitationsContract;
   workspaceSentry: typeof workspaceSentryContract;
@@ -167,7 +163,6 @@ export const hostedContract: HostedContract = {
   workspaceEnvironment: workspaceEnvironmentContract,
   workspaceSandboxSetup: workspaceSandboxSetupContract,
   workspaceSandboxSize: workspaceSandboxSizeContract,
-  workspaceMachines: workspaceMachinesContract,
   workspaceGithub: workspaceGithubContract,
   workspaceInvitations: workspaceInvitationsContract,
   workspaceSentry: workspaceSentryContract,

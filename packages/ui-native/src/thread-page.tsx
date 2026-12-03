@@ -1,7 +1,9 @@
-// thread-page.tsx -- an Inbox thread: its path small in the bar, a menu of what it opens, its title as the page's heading, then each message flat, its writer's face or tile, name and time in SwiftUI and its words, pictures, videos, sound clips, and files in React Native views.
+// thread-page.tsx -- an Inbox thread: its path small in the bar, a menu of what it opens, its title as the page's heading, then each message flat, its writer's face or tile in a seat of its own, beside it the name and time in SwiftUI, and under them its words, pictures, videos, sound clips, and files in React Native views.
 
 import {
   Button,
+  Divider,
+  Group,
   HStack,
   Image,
   Spacer,
@@ -28,7 +30,10 @@ import {
   id,
   lineLimit,
   monospacedDigit,
+  onDisappear,
+  onGeometryChange,
   onScrollPhaseChange,
+  overlay,
   padding,
   scrollDismissesKeyboard,
   scrollPosition,
@@ -36,12 +41,14 @@ import {
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -61,7 +68,13 @@ import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
-import { LATEST_REACH, useDockSent, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import {
+  DockLatestProvider,
+  LATEST_REACH,
+  useDockSent,
+  useLandedBelow,
+  useOfferLatest,
+} from "./dock-latest.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -73,11 +86,19 @@ import {
   PictureSetProvider,
 } from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
-import { Markdown, type MarkdownVideo, type MarkdownWordPicture, Picture } from "./markdown.js";
+import {
+  MARKDOWN_LOOK,
+  Markdown,
+  type MarkdownVideo,
+  type MarkdownWordPicture,
+  Picture,
+} from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
+import { MESSAGE_SEAT } from "./message-row.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
+import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
 import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -106,23 +127,37 @@ const WRITER_HINT = "Opens their page";
 /** The writer's press, as a flow finds it, since a message after its run's head is a container heard by the same words. */
 const WRITER_ID = "thread-writer";
 
-/** Between a writer's face and their name. */
+/** Between a writer's name, their Pending tag, and the time beside it. */
 const WRITER_GAP = GLYPH_GAP.ROW;
 
 /** How many of a thread's newest messages its first frame draws at least, the runs before them a render later: more than most threads hold, so most open whole. */
 const FIRST_DRAWN = 10;
 
-/** Between one message and the next of the same run, closer than between runs, as Messages draws a speaker's bubbles. */
+/** Between one message and the next of the same run, closer than between runs (`SPACE.MESSAGE`), as Messages draws a speaker's bubbles. */
 const RUN_GAP = SPACE.TIGHT * 2;
 
-/** How far a message's words stand in from the page's edge: past the writer's face, under the name, where a row's words start. */
-const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
+/** How far a message's words stand in from the page's edge: past the writer's seat, under the name, as a Manager chat's message stands its words (`MessageRow`). */
+const WORDS_INSET = SPACE.EDGE + MESSAGE_SEAT;
+
+/** Between the pieces of a thread's page: its heading, each run of messages, and the rule counting the replies, as far apart as two writers' messages stand (`MessageRow`). */
+const PAGE_GAP = SPACE.MESSAGE;
 
 /** The id of the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`). */
 const THREAD_END = "thread-end";
 
+/** The id of the rule counting the replies under the thread's first message, a scroll target as each run is. */
+const THREAD_REPLIES = "thread-replies";
+
+/** The id of the line under the messages that says how many more replies stand elsewhere, a scroll target as each run is. */
+const THREAD_MORE = "thread-more";
+
+/** The id of the line under the thread's first message where its earlier messages stand, a scroll target as each run is. */
+const THREAD_OLDER = "thread-older";
+
+/** The press that asks the earlier messages again once their read failed, the panel's words. */
+const OLDER_RETRY = "Try again";
+
 const styles = StyleSheet.create({
-  words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE },
   body: { gap: SPACE.ROW },
   excerpt: { paddingHorizontal: SPACE.EDGE },
 });
@@ -137,9 +172,12 @@ const styles = StyleSheet.create({
  * `hostedContentConstraints`), so a message's every paragraph stood on one
  * line, the thread fit the screen, stood at its top, and jumped to its foot
  * once the width landed; SwiftUI's width overrides this one when it does.
+ * `inset` is what SwiftUI stands around the hosted views across the page,
+ * such as a message's seat and margins, so the first measure is already the
+ * column's and a paragraph that wraps there wraps in it too.
  */
-function useFirstMeasureBound() {
-  return { maxWidth: Math.min(useWindowDimensions().width, READING_WIDTH) };
+function useFirstMeasureBound(inset = 0) {
+  return { maxWidth: Math.min(useWindowDimensions().width, READING_WIDTH) - inset };
 }
 
 /** What a message's file is drawn as over its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
@@ -241,6 +279,20 @@ export type ThreadMessage = {
   readonly reminded?: MessageReminded | undefined;
 };
 
+/** The line under a thread's first message where messages older than those it draws stand, which asks for their page as the reader scrolls to it. */
+type ThreadOlderLine = {
+  /** What it says, such as "Earlier messages", or that they are being read, or why they could not be; none once every earlier message is read, when the line goes and the first message still stands alone, so the runs under it keep their heads. */
+  readonly words?: string | undefined;
+  /** Whether the last read of them failed, so the line stands as a problem with Try again rather than asking again as it shows. */
+  readonly failed: boolean;
+  /** The oldest message drawn before any earlier page was read, by its id, which always heads a run of its own, so a page laid above it never takes the run the reader is on; none where none is known. */
+  readonly from?: string | undefined;
+  /** Told on each draw while the system shows the line, which reads the next page where one is not out. */
+  readonly onShown: () => void;
+  /** Reads the page again once its read failed. */
+  readonly onRetry: () => void;
+};
+
 /** A line of what happened to a thread: who did it, what they did in the panel's words, when, and an agent's why for a withdrawn ask. */
 export type ThreadEvent = {
   readonly key: string;
@@ -268,6 +320,8 @@ type ThreadPageProps = {
   /** Whether the title is the words the thread stands on, such as a description's comment, quoted as the panel's thread quotes them: muted, regular, and cut to two lines, rather than a heading of its own. */
   readonly quoted?: boolean | undefined;
   readonly messages: readonly ThreadMessage[];
+  /** The thread's first message, by its id, and how many replies stand after it, which a rule under it counts ("3 replies"), as the panel's thread tab draws it; none where either is not known, such as while only a row's latest messages are read, when no rule stands. */
+  readonly replies?: { readonly root: string; readonly count: number } | undefined;
   /** What happened to the thread before every message read, such as a close on a thread nobody wrote on, drawn under its heading. */
   readonly opening?: readonly ThreadEvent[] | undefined;
   /** The task's repository, `owner/name`, whose GitHub pages are its files' chips. */
@@ -292,6 +346,8 @@ type ThreadPageProps = {
   readonly standing?: string | undefined;
   /** What the thread is on, drawn under its heading in React Native views, such as a review thread's lines (`DiffExcerpt`); none for a thread on nothing more than its title says. */
   readonly excerpt?: ReactNode | undefined;
+  /** The line under the thread's first message where its earlier messages stand, read as the reader scrolls to it; none where every message it holds is drawn. */
+  readonly older?: ThreadOlderLine | undefined;
   /** The replies the thread holds that were not read, which open where they are kept, said under its messages as the panel's card says them ("2 more replies on GitHub"); none where every one was read. */
   readonly more?: { readonly words: string; readonly onPress: () => void } | undefined;
   /** That the words a quoted title stands on were deleted since, said over it, led by the delete glyph, the title struck through under it, as the panel's thread says "Original content deleted" over its old quote; none while they stand. */
@@ -303,6 +359,67 @@ type ThreadPageProps = {
   /** What stands at the page's foot under its scroll, such as a split view's composer (`ComposerFoot`). */
   readonly foot?: ReactNode | undefined;
 };
+
+/**
+ * The line under a thread's first message where its earlier messages stand:
+ * their words muted, told to its page (`onStanding`) whether it stands in
+ * the window's view as it moves, or, once their read failed, the problem with Try again. Note
+ * that it is a scroll target of its own, as the rule counting the replies
+ * is.
+ */
+function OlderLine({
+  words,
+  failed,
+  onRetry,
+  onStanding,
+}: Pick<ThreadOlderLine, "failed" | "onRetry"> & {
+  readonly words: string;
+  readonly onStanding: (shown: boolean) => void;
+}) {
+  const colors = useColors();
+  const { height: viewport } = useWindowDimensions();
+
+  // Note that the line is told in view by its frame in the window, as a feed's card is, because the page's stack is not lazy, so SwiftUI shows every row of it at once, the line above the reader's view included.
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+      id(THREAD_OLDER),
+      onGeometryChange(({ y, height }) => onStanding(y + height > 0 && y < viewport)),
+      onDisappear(() => onStanding(false)),
+    ],
+    [onStanding, viewport],
+  );
+
+  return (
+    <Group modifiers={modifiers}>
+      {failed ? (
+        <HStack spacing={SPACE.ROW}>
+          <ProblemLine text={words} />
+          <Button onPress={onRetry} modifiers={[buttonStyle("plain")]}>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+                foregroundStyle(colors.TEXT),
+              ]}
+            >
+              {OLDER_RETRY}
+            </Text>
+          </Button>
+          <Spacer />
+        </HStack>
+      ) : (
+        <HStack>
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {words}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+    </Group>
+  );
+}
 
 /** A thread's heading under its bar: its path where it heads the page, its title in the page heading's style, semibold, or the words it stands on quoted in the row title's style, muted and cut to two lines, and how it ended under it in the row line's style, muted, once it is settled. */
 function ThreadHead({
@@ -429,7 +546,6 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
 /** What a sent answer's mark is heard as: it went ahead with what was asked, or held back. */
 const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
-/** A sent answer's stamp under its writer's name, where its words start: its mark and its words, in the row line's style. */
 /** The quiet line over a message the reader's reminder came due on: the clock, Reminder, and when it was for, in the muted ink, where its words start. */
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
@@ -440,21 +556,12 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   );
 }
 
-function AnswerStamp({
-  stamp,
-  inset = WORDS_INSET,
-}: {
-  readonly stamp: NonNullable<ThreadMessage["stamp"]>;
-  /** How far it stands in from its row's edge: where a thread's words start, or none in a row that sets its words in itself. */
-  readonly inset?: number | undefined;
-}) {
+/** A sent answer's stamp under its writer's name, where its words start: its mark and its words, in the row line's style. */
+function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["stamp"]> }) {
   const colors = useColors();
 
   return (
-    <HStack
-      spacing={GLYPH_GAP.COMPACT}
-      modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}
-    >
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
         {...glyphImage(stamp.ahead ? GLYPH.CHECK : GLYPH.UNDO)}
         size={MARK_SIZE.GLYPH - 2}
@@ -480,7 +587,7 @@ function AnswerStamp({
  * they did and when, in the muted ink, and an agent's why for a
  * withdrawn ask under it, where the messages' words start.
  */
-function EventLine({
+export function EventLine({
   event,
   now,
 }: {
@@ -503,12 +610,12 @@ function EventLine({
         accessibilityLabel(heard),
       ]}
     >
-      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+      <HStack spacing={GLYPH_GAP.MESSAGE} alignment="firstTextBaseline">
         <Image
           {...glyphImage(glyph)}
           size={MARK_SIZE.GLYPH - 2}
           color={colors.TEXT_MUTED}
-          modifiers={[frame({ width: MARK_SIZE.WRITER }), accessibilityHidden()]}
+          modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE }), accessibilityHidden()]}
         />
         {/* Note that the line is one text, never a nested one, since `@expo/ui`'s native text keeps a nested child's first words. */}
         <Text
@@ -523,7 +630,7 @@ function EventLine({
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
             foregroundStyle(colors.TEXT_MUTED),
-            padding({ leading: MARK_SIZE.WRITER + WRITER_GAP }),
+            padding({ leading: MESSAGE_SEAT }),
           ]}
         >
           {event.reason}
@@ -533,15 +640,48 @@ function EventLine({
   );
 }
 
+/**
+ * The rule under a thread's first message, counting the replies after it,
+ * as the panel's thread tab draws it: the count muted and semibold in the
+ * row line's style, centered between two hairlines across the page.
+ */
+function RepliesRule({ count }: { readonly count: number }) {
+  const colors = useColors();
+  const words = repliesWords(count);
+
+  // Note that each hairline is the system's divider in a stack of its own, since a divider standing in a row draws upright, and the two take the room either side alike, so the count stands centered.
+  const hairline = (
+    <VStack>
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+    </VStack>
+  );
+
+  return (
+    <HStack
+      spacing={SPACE.ROW}
+      modifiers={[
+        padding({ horizontal: SPACE.EDGE }),
+        accessibilityElement("ignore"),
+        accessibilityLabel(words),
+        id(THREAD_REPLIES),
+      ]}
+    >
+      {hairline}
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+          foregroundStyle(colors.TEXT_MUTED),
+        ]}
+      >
+        {words}
+      </Text>
+      {hairline}
+    </HStack>
+  );
+}
+
 /** The values an answer filled, one a line under its stamp, where the message's words start: each field's name muted, then what was put in it, as the panel's answered thread lists them; past an accessibility size the value stands under its name rather than beside it, so neither wraps to a narrow column, and each is heard as one element. */
-function AnswerValues({
-  values,
-  inset = WORDS_INSET,
-}: {
-  readonly values: NonNullable<ThreadMessage["values"]>;
-  /** How far it stands in from its row's edge, as the stamp over it does. */
-  readonly inset?: number | undefined;
-}) {
+function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["values"]> }) {
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
@@ -558,11 +698,7 @@ function AnswerValues({
   );
 
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE.TIGHT}
-      modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}
-    >
+    <VStack alignment="leading" spacing={SPACE.TIGHT}>
       {values.map(({ label: name, words }) =>
         stacked ? (
           <VStack
@@ -614,15 +750,13 @@ export type MessageParts = Pick<
  * The answer a reply carries, as the classic thread heads its words with it:
  * its stamp ("Done 3/3"), the ask's card with its picks checked, and the
  * values a form's answer filled, in SwiftUI; none where it answers nothing.
- * `inset` stands it where a thread's words start, or nowhere in a row that
- * sets its words in itself, such as a Manager's thread's.
+ * It stands where its row sets it, as a thread's message sets it in the
+ * column past its writer's seat.
  */
 export function MessageAnswer({
   message,
-  inset = 0,
 }: {
   readonly message: Pick<MessageParts, "stamp" | "answered" | "values">;
-  readonly inset?: number | undefined;
 }) {
   const { stamp, answered, values } = message;
 
@@ -630,13 +764,9 @@ export function MessageAnswer({
 
   return (
     <VStack alignment="leading" spacing={SPACE.TIGHT}>
-      {stamp === undefined ? null : <AnswerStamp stamp={stamp} inset={inset} />}
-      {answered === undefined ? null : (
-        <HStack modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}>
-          {answered}
-        </HStack>
-      )}
-      {values === undefined ? null : <AnswerValues values={values} inset={inset} />}
+      {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
+      {answered}
+      {values === undefined ? null : <AnswerValues values={values} />}
     </VStack>
   );
 }
@@ -644,7 +774,7 @@ export function MessageAnswer({
 /**
  * A message's files and words, in React Native views, as every thread draws
  * them: the files over its words, a run of pictures side by side, and its
- * words as Markdown, each picture its words name by its marker standing in
+ * words as Markdown at a conversation's leading (`MARKDOWN_LOOK.CONVERSATION`), each picture its words name by its marker standing in
  * them as its chip, all read under the message's own pictures where it
  * names them (`pictureScope`). `width` holds a chip to the widest the words
  * stand where the caller knows it, as a transcript's row does.
@@ -678,6 +808,7 @@ export function MessageBody({
       {message.words.trim() === "" ? null : (
         <MessageWords>
           <Markdown
+            look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
             repository={drawing.repository}
             githubWords={drawing.githubWords}
@@ -740,7 +871,17 @@ export type ThreadDrawing = Pick<
 /** How far a message's words stand in from the page's edge, where a fold or a rule under a message lines up with them. */
 export const THREAD_WORDS_INSET = WORDS_INSET;
 
-/** One message, flat on the page: the writer's face or tile, name in the row line's style, semibold, and time where it leads its run, and under them the files it carried, over its words, as the panel's thread and a transcript's sent line stand them, a picture its words name by its marker standing in them as its chip. */
+/**
+ * One message, flat on the page, as a Manager chat's message stands
+ * (`MessageRow`): where it leads its run, the writer's face or tile in a
+ * seat of its own at the page's edge, and beside it their name in the
+ * writer's style, bold, and the time, muted; under the name, in the column
+ * past the seat, the files it carried over its words, as the panel's thread
+ * and a transcript's sent line stand them, a picture its words name by its
+ * marker standing in them as its chip, then an ask's card it carries and
+ * the lines under it. A message after its run's head stands in the same
+ * column, its seat empty.
+ */
 export function MessageView({
   message,
   head,
@@ -760,14 +901,14 @@ export function MessageView({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const bound = useFirstMeasureBound();
+  const bound = useFirstMeasureBound(WORDS_INSET + SPACE.EDGE);
   const { writer } = message;
   const moment = now ?? Date.now();
 
   const name = (
     <Text
       modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
         foregroundStyle(colors.TEXT),
         lineLimit(large ? 3 : 1),
       ]}
@@ -793,31 +934,31 @@ export function MessageView({
       harness={writer.harness}
       face={writer.manager?.face}
       working={writer.manager?.working}
-      size={MARK_SIZE.WRITER}
+      size={MARK_SIZE.MESSAGE_FACE}
     />
   ) : (
-    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={MARK_SIZE.WRITER} />
+    <Avatar
+      name={writer.name}
+      id={writer.id}
+      picture={writer.picture}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
   );
 
   const pending = message.pending === true ? <PendingTag /> : null;
 
-  const writerLine = (
-    <>
-      {face}
-      {large ? (
-        <VStack alignment="leading" spacing={2}>
-          {name}
-          {pending}
-          {time}
-        </VStack>
-      ) : (
-        <>
-          {name}
-          {pending}
-          {time}
-        </>
-      )}
-    </>
+  const nameLine = large ? (
+    <VStack alignment="leading" spacing={2}>
+      {name}
+      {pending}
+      {time}
+    </VStack>
+  ) : (
+    <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+      {name}
+      {pending}
+      {time}
+    </HStack>
   );
 
   // Note that a pending comment is heard so between who wrote it and when, as it reads.
@@ -829,8 +970,39 @@ export function MessageView({
     accessibilityAddTraits(["isHeader"]),
   ];
 
-  // Note that the writer's face and name are one tap that opens their page where they have one, the system's plain button, which a scroll begun on it cancels and a long press leaves to the message's menu, as the panel's name opens theirs.
+  // Note that the face and the name each open the writer's page where they have one, the system's plain button, which a scroll begun on it cancels and a long press leaves to the message's menu, as the panel's name and face open theirs; the face is left unheard, since the name's heading says who it is.
+  const seat =
+    writer.onOpen === undefined ? (
+      <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
+    ) : (
+      <Button onPress={writer.onOpen} modifiers={[buttonStyle("plain"), accessibilityHidden()]}>
+        {face}
+      </Button>
+    );
+
+  const writerHead = (
+    <HStack>
+      {writer.onOpen === undefined ? (
+        <HStack modifiers={writerHeard}>{nameLine}</HStack>
+      ) : (
+        <Button
+          onPress={writer.onOpen}
+          modifiers={[
+            buttonStyle("plain"),
+            ...writerHeard,
+            accessibilityHint(WRITER_HINT),
+            accessibilityIdentifier(WRITER_ID),
+          ]}
+        >
+          {nameLine}
+        </Button>
+      )}
+      <Spacer />
+    </HStack>
+  );
+
   // Note that the writer's line is heard as one heading, who and when, so VoiceOver's Headings rotor steps from run to run, that a message after its run's head is a container labeled who and when, so VoiceOver says it on entering the message as Messages reads the sender on every bubble, while the message's lines, links and files stay elements of their own, and that past the accessibility sizes the time stands under the name rather than beside it, as Mail's and Settings' do, so a long name keeps its width, and that a long press on the message offers Copy message, a picture's, a recording's, or a file's own menu standing over it.
+  // Note that everything the message holds stands in the column past the seat, its ask's card and stamps with its words, so no line sets its own inset from the page's edge.
   return (
     <CopyWordsSwiftMenu words={message.words} groups={message.menu}>
       <VStack
@@ -855,78 +1027,66 @@ export function MessageView({
         ]}
       >
         {message.reminded === undefined ? null : <ReminderLine reminded={message.reminded} />}
-        {head ? (
-          <HStack modifiers={[padding({ horizontal: SPACE.EDGE })]}>
-            {writer.onOpen === undefined ? (
-              <HStack spacing={WRITER_GAP} modifiers={writerHeard}>
-                {writerLine}
+        <HStack
+          alignment="top"
+          spacing={GLYPH_GAP.MESSAGE}
+          modifiers={[padding({ leading: head ? SPACE.EDGE : WORDS_INSET, trailing: SPACE.EDGE })]}
+        >
+          {head ? seat : null}
+          <VStack
+            alignment="leading"
+            spacing={SPACE.TIGHT}
+            modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+          >
+            {head ? writerHead : null}
+            <MessageAnswer message={message} />
+            <HostedViews matchContents={{ vertical: true }}>
+              <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+                <MessageBody
+                  message={message}
+                  drawing={{
+                    repository,
+                    githubWords,
+                    onOpenLink,
+                    pictureSource,
+                    pictureSize,
+                    onRetryPicture,
+                    videoAt,
+                    linkStanding,
+                    now,
+                  }}
+                  style={bound}
+                />
+              </PictureOriginProvider>
+            </HostedViews>
+            {message.held}
+            {message.settled === undefined ? null : (
+              <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+            )}
+            {message.undelivered === undefined ? null : (
+              <HStack>
+                <UndeliveredMark line={message.undelivered} />
+                <Spacer />
               </HStack>
-            ) : (
-              <Button
-                onPress={writer.onOpen}
+            )}
+            {message.reactions === undefined || message.reactions.length === 0 ? null : (
+              <HStack>
+                <ReactionPills pills={message.reactions} />
+                <Spacer />
+              </HStack>
+            )}
+            {message.edited === true ? (
+              <Text
                 modifiers={[
-                  buttonStyle("plain"),
-                  ...writerHeard,
-                  accessibilityHint(WRITER_HINT),
-                  accessibilityIdentifier(WRITER_ID),
+                  font({ textStyle: TYPE_ROLE.TIME }),
+                  foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                <HStack spacing={WRITER_GAP}>{writerLine}</HStack>
-              </Button>
-            )}
-            <Spacer />
-          </HStack>
-        ) : null}
-        <MessageAnswer message={message} inset={WORDS_INSET} />
-        <HostedViews matchContents={{ vertical: true }}>
-          <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
-            <MessageBody
-              message={message}
-              drawing={{
-                repository,
-                githubWords,
-                onOpenLink,
-                pictureSource,
-                pictureSize,
-                onRetryPicture,
-                videoAt,
-                linkStanding,
-                now,
-              }}
-              style={[styles.words, bound]}
-            />
-          </PictureOriginProvider>
-        </HostedViews>
-        {message.held === undefined ? null : (
-          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-            {message.held}
-          </HStack>
-        )}
-        {message.settled === undefined ? null : (
-          <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-        )}
-        {message.undelivered === undefined ? null : (
-          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-            <UndeliveredMark line={message.undelivered} />
-            <Spacer />
-          </HStack>
-        )}
-        {message.reactions === undefined || message.reactions.length === 0 ? null : (
-          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-            <ReactionPills pills={message.reactions} />
-            <Spacer />
-          </HStack>
-        )}
-        {message.edited === true ? (
-          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-            <Text
-              modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-            >
-              {EDITED_WORDS}
-            </Text>
-            <Spacer />
-          </HStack>
-        ) : null}
+                {EDITED_WORDS}
+              </Text>
+            ) : null}
+          </VStack>
+        </HStack>
       </VStack>
     </CopyWordsSwiftMenu>
   );
@@ -945,7 +1105,7 @@ export function MessageView({
  * thread's document moves; the open ask's controls stand in the box under
  * it (`foot`, or the composer the screen docks), as the panel's box holds them.
  */
-export function ThreadPage(props: ThreadPageProps) {
+function ThreadPageBody(props: ThreadPageProps) {
   const {
     path,
     status,
@@ -955,8 +1115,10 @@ export function ThreadPage(props: ThreadPageProps) {
     title,
     quoted,
     messages,
+    replies,
     opening,
     excerpt,
+    older,
     more,
     acts = [],
     menu,
@@ -971,11 +1133,23 @@ export function ThreadPage(props: ThreadPageProps) {
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
   // Note that the room at the thread's foot is a view of its own, the last of the stack, rather than the stack's padding, so Jump to latest scrolls to it and the newest message stands clear of the bar.
-  const endRoom = Math.max(0, SPACE.PAGE + footRoom - SPACE.EDGE);
+  const endRoom = Math.max(0, SPACE.PAGE + footRoom - PAGE_GAP);
   const reduceMotion = useReduceMotion();
   const bound = useFirstMeasureBound();
 
-  const runs = useMemo(() => threadRuns(messages), [messages]);
+  // Note that the thread's first message stands alone where its earlier messages are read under it, as it does over the rule counting its replies.
+  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
+  const leads = older?.from;
+  const runs = useMemo(() => threadRuns(messages, root, leads), [messages, root, leads]);
+
+  // Whether the line where the earlier messages stand is in view, which asks their next page on each draw while it is, as the panel's line asks as it nears the view.
+  const [olderSeen, showOlder] = useState(false);
+  const olderShown = olderSeen && older?.words !== undefined;
+  const onOlderShown = older?.onShown;
+
+  useEffect(() => {
+    if (olderShown) onOlderShown?.();
+  });
 
   // Whether the reader stands scrolled back from the newest message, read where each scroll settles, and the place the page scrolls to by id.
   const [away, setAway] = useState(false);
@@ -1007,7 +1181,7 @@ export function ThreadPage(props: ThreadPageProps) {
     jumpToLatest();
   }, [sent, jumpToLatest]);
 
-  // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page in a split view's column has no dock and offers none.
+  // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page standing its own composer at its foot, as a split view's detail does, is that dock itself (`ThreadPage`).
   const offerLatest = useOfferLatest();
 
   useEffect(() => {
@@ -1039,11 +1213,12 @@ export function ThreadPage(props: ThreadPageProps) {
       <Toolbar>
         <VStack spacing={0}>
           <Scroll
-            bar={SCROLL_BAR.APART}
+            bar={SCROLL_BAR.FOLLOWS}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
-              defaultScrollAnchorForRole(away ? "top" : "bottom", "sizeChanges"),
+              // Note that while the earlier messages' line stands in view the foot holds instead, so a page laid above the messages the reader is on moves none of them, the line and the first message going up past the bar.
+              defaultScrollAnchorForRole(away && !olderShown ? "top" : "bottom", "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
               scrollPosition(position, { anchor: "bottom" }),
               settled,
@@ -1051,12 +1226,13 @@ export function ThreadPage(props: ThreadPageProps) {
           >
             <VStack
               alignment="leading"
-              spacing={SPACE.EDGE}
+              spacing={PAGE_GAP}
               modifiers={[
+                // Note that the stack itself is the scroll's target layout, its rows the targets, so the frames that center it wrap it rather than standing in as the layout.
+                scrollTargetLayout(),
                 // Note that a wide window centers the thread's column at the reading width, as Mail centers a message, rather than running its lines across the screen.
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
-                scrollTargetLayout(),
                 // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do; with Reduce Motion on it stands at once.
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
@@ -1076,21 +1252,46 @@ export function ThreadPage(props: ThreadPageProps) {
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
-              {/* Note that a run's messages stand under its first one's head, and a line of what happened after a message ends its run, so it stands between runs. */}
-              {shown.map((run) => (
-                <VStack key={run[0]?.id} alignment="leading" spacing={RUN_GAP}>
-                  {run.map((message, index) => (
-                    <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
-                      <MessageView message={message} head={index === 0} {...drawing} />
-                      {(message.after ?? []).map((event) => (
-                        <EventLine key={event.key} event={event} now={drawing.now} />
+              {/* Note that a run's messages stand under its first one's head, a line of what happened after a message ends its run, so it stands between runs, and the rule counting the replies stands under the thread's first message, which stands in a run of its own (`threadRuns`'s `alone`). */}
+              {/* Note that each run is a scroll target by its first message's id, and the rule by its own, as the foot's room is by its own, so the position the scroll reports names the run the reader stands at rather than holding the foot's id while they read back, which a later write of the foot's id would then never move; each stands in the page's own stack, whose children are the targets. */}
+              {shown.map((run) => {
+                const first = run[0];
+
+                if (first === undefined) return null;
+
+                return (
+                  <Fragment key={first.id}>
+                    <VStack alignment="leading" spacing={RUN_GAP} modifiers={[id(first.id)]}>
+                      {run.map((message, index) => (
+                        <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
+                          <MessageView message={message} head={index === 0} {...drawing} />
+                          {(message.after ?? []).map((event) => (
+                            <EventLine key={event.key} event={event} now={drawing.now} />
+                          ))}
+                        </VStack>
                       ))}
                     </VStack>
-                  ))}
-                </VStack>
-              ))}
+                    {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
+                      <RepliesRule count={replies.count} />
+                    ) : null}
+                    {older?.words !== undefined && first.id === root ? (
+                      <OlderLine
+                        words={older.words}
+                        failed={older.failed}
+                        onRetry={older.onRetry}
+                        onStanding={showOlder}
+                      />
+                    ) : null}
+                  </Fragment>
+                );
+              })}
               {more === undefined ? null : (
-                <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+                <HStack
+                  modifiers={[
+                    padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+                    id(THREAD_MORE),
+                  ]}
+                >
                   <Button
                     onPress={more.onPress}
                     modifiers={[buttonStyle("plain"), accessibilityAddTraits(["isLink"])]}
@@ -1123,5 +1324,23 @@ export function ThreadPage(props: ThreadPageProps) {
         </BarContent>
       </Toolbar>
     </PictureSetProvider>
+  );
+}
+
+/**
+ * A thread's page (`ThreadPageBody`). Note that one standing its own
+ * composer at its foot, as a split view's detail stands it, is a dock of its
+ * own (`DockLatestProvider`), since no screen's dock stands around it: it
+ * offers Jump to latest over that composer while the reader stands scrolled
+ * back, as a compact window's docked composer stands it, and hears that
+ * composer's send to bring the reader to the foot, where the reply lands.
+ */
+export function ThreadPage(props: ThreadPageProps) {
+  if (props.foot === undefined) return <ThreadPageBody {...props} />;
+
+  return (
+    <DockLatestProvider>
+      <ThreadPageBody {...props} />
+    </DockLatestProvider>
   );
 }

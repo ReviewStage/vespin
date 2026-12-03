@@ -9,6 +9,7 @@ import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics"
 import { layerNamedOnService } from "@repo/features/client-identity";
 import {
   PICTURE_SOURCE_FAILURE,
+  type PictureHeaderView,
   type PictureSourceParams,
   type PictureSourceView,
   picturePathOf,
@@ -33,77 +34,42 @@ import { AccountSource, AppIdentity, PlatformScreensInProcess } from "./effect/s
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 
-/** What a refused account step says, worded by the step alone. */
 const SIGN_IN_REFUSED = "the sign-in did not finish";
 const SIGN_OUT_REFUSED = "the sign-out did not finish";
 const DELETE_REFUSED = "the account was not deleted";
 const SUPPORT_ACCESS_REFUSED = "support access was not changed";
 
-/**
- * What the account reaches in the other concerns. The capability gate is the
- * genuine cycle: signing in starts the loops, and the loops read the gate, so
- * neither side can be the other's constructor argument.
- */
 interface AccountLinks {
-  /** The account gate's own pair: opening it arms every cadence a signed-in account may have, and closing it disarms them. */
   readonly startCapabilities: Effect.Effect<void>;
   readonly stopCapabilities: Effect.Effect<void>;
 }
 
 export interface AccountComposer extends Composer {
-  /** The account's declared asks, which a window's act port answers directly. */
   readonly acts: HostActTable<typeof ACCOUNT_ACTS>;
-  /** The account's session, as the shell's account source opened it. */
   readonly session: AccountSession;
   snapshot: () => AccountSnapshot;
   signedIn: () => boolean;
   capabilitiesActive: () => boolean;
-  /**
-   * The signed-in account's tokens. A run that sends nothing reads no token,
-   * so every call made under it refuses on its own before anything travels,
-   * which is what keeps a fixture or evidence run off the network.
-   */
   readonly token: AccountToken;
-  /** The signed-in account's bearer over `token`, as a hosted client's call carries it. */
   readonly credential: CallCredential;
-  /**
-   * The Mac's own Better Auth session, for the calls that write through
-   * Better Auth's organization endpoints. A run that sends nothing reads
-   * none, as it reads no token.
-   */
   readonly sessionCredential: CallCredential;
   sessionReplayState: Effect.Effect<SessionReplayState>;
-  /** What the signed-in account may open in the app, as last read for it; no admin for anyone else. */
   accessState: Effect.Effect<AppAccessSlice>;
-  /**
-   * Reads the signed-in account's access afresh, in a fiber of this
-   * concern's own so the gate that asks does not wait on the service; the
-   * answer reaches the windows as its own event.
-   */
   refreshAccess: Effect.Effect<void>;
-  /** Forgets the access read, and any read still out, as the gate closes; no admin until the next read. */
   forgetAccess: Effect.Effect<void>;
   link: (links: AccountLinks) => Effect.Effect<void>;
 }
 
-/** What a picture's source answers where the screens stand apart from the host. */
 const PICTURE_SOURCE_UNOFFERED = { failure: PICTURE_SOURCE_FAILURE.UNOFFERED } as const;
 
-/** What a picture's source answers while no account is signed in. */
 const PICTURE_SOURCE_SIGNED_OUT = { failure: PICTURE_SOURCE_FAILURE.SIGNED_OUT } as const;
+
+const PICTURE_SOURCE_UNRENEWED = { failure: PICTURE_SOURCE_FAILURE.UNRENEWED } as const;
 
 interface AccountDependencies {
   settings: SettingsComposer;
 }
 
-/**
- * The account concern, over the kernel it takes as a tag rather than as a
- * constructor argument. What the merge links late is a set-once `Deferred`
- * (`lateService`) rather than a holder of its own, so the link a concern
- * holds cannot depend on the order the merge folded it in. Every link is
- * read by awaiting it, so a caller that asks before the merge has linked
- * suspends rather than throwing.
- */
 export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(function* (
   dependencies: AccountDependencies,
 ): Effect.fn.Return<
@@ -117,12 +83,9 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   const identity = yield* AppIdentity;
   const { runMode, report } = kernel;
   const late = yield* lateService<AccountLinks>();
-  // Note that the account's header reaches a picture's source only where the screens run in this process, as the phone's do; a window apart from it is answered nothing.
   const screensInProcess = Option.isSome(yield* Effect.serviceOption(PlatformScreensInProcess));
   const serviceOrigin = withoutTrailingSlash(kernel.hostedServiceBaseUrl);
 
-  // The capability pair is awaited rather than read, because a link read
-  // at construction would be read before `link()` has run.
   const session = yield* source.open({
     store: settings.store,
     accountBaseUrl: kernel.accountBaseUrl,
@@ -134,26 +97,12 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
   });
 
-  /**
-   * The previous snapshot, read by the subscriber alone: `session.snapshot()`
-   * is always the session's own current answer, so every other reader in
-   * this file reads that directly rather than a mirror that would only
-   * catch up once the subscription's fiber had run.
-   */
   let previousAccount: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
 
-  /**
-   * What the account may open, held for the account it was read for: a
-   * sign-in reads it (`refreshAccess`, from the gate opening), a sign-out
-   * forgets it (`forgetAccess`, from the gate closing), and a change of
-   * account publishes it again, so another account, or nobody, is never told
-   * an admin's answer.
-   */
   const accessClient = new AccountAccessClient({
     serviceBaseUrl: kernel.hostedServiceBaseUrl,
     credential: session.credential,
     sessionCredential: session.sessionCredential,
-    // Note that it names this build as every other call to the service does (`client-identity.ts`), since it is built before the host's own client.
     httpClient: layerNamedOnService(
       { platform: identity.platform, version: identity.appVersion },
       kernel.hostedServiceBaseUrl,
@@ -172,14 +121,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
   const accessReads = yield* FiberSet.make();
 
-  /**
-   * What a session change means to the rest of the host, as the subscriber
-   * a fiber in this composer's own lifetime pumps from `session.changes`
-   * rather than a callback the session held and ran: never
-   * that a turn lands before the fiber that changed it moves on, which is
-   * the same eventual guarantee the two forks this replaces already gave
-   * `emitSessionReplay` and `settings.emitSettings()`.
-   */
+  const answeredPictures = new Map<string, string>();
+
   const onAccountChange = /* @__PURE__ */ Effect.fnUntraced(function* (
     next: AccountSnapshot,
   ): Effect.fn.Return<void> {
@@ -190,13 +133,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       previousAccount.status === ACCOUNT_STATUS.SIGNED_IN ? previousAccount.email : undefined;
 
     const nextAccountKey = signedIn ? next.email : undefined;
-    // Note that another person under a session that stays signed in, as a
-    // renewal whose identity read names someone else, is a departure and an
-    // arrival, never a swap under the gate, as a browser's cookie session
-    // reads one: the capabilities of whoever stood before stop before the
-    // next person is shown, so nothing they held, their transcripts among
-    // it, is drawn for the next.
-    // Note that a person is told by their id where both name one, and by their address otherwise, as the session manager tells them.
     const [previousId, nextId] = [signedInAccountId(previousAccount), signedInAccountId(next)];
 
     const anotherPerson =
@@ -208,16 +144,16 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
     previousAccount = next;
 
+    if (!signedIn) answeredPictures.clear();
+
     if (previousAccountKey !== nextAccountKey) settings.forgetAccountPreferenceHydration();
 
     if (anotherPerson) yield* Effect.flatMap(late.value, (links) => links.stopCapabilities);
 
-    // An account that stays signed in under a new address had its preferences dropped with the old one, and no sign-in reads them again; another person's are read as their capabilities start.
     if (wasSignedIn && signedIn && previousAccountKey !== nextAccountKey && !anotherPerson) {
       yield* settings.reconcileAccountPreferences();
     }
 
-    // A deletion stands recording down until the next sign-in, which starts it again.
     if (signedIn && !wasSignedIn) sessionReplayEndedByDeletion = false;
     kernel.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, carried(next));
     yield* access.accountChanged;
@@ -233,17 +169,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     return accountGateOpen(runMode, session.snapshot().status === ACCOUNT_STATUS.SIGNED_IN);
   }
 
-  /**
-   * Whether an account was deleted in this run, which stands recording down
-   * until the next sign-in or the next launch, as `PRIVACY.md` says; the
-   * client relays the answer to its renderers.
-   */
   let sessionReplayEndedByDeletion = false;
 
-  // The id is the session's own, so a source that keeps no account in the
-  // settings file (a browser's cookie session) still names who is recorded.
-  // The name and email ride with it, read off the same snapshot, so the
-  // person a recording is filed under is never named from another account.
   const sessionReplayState: Effect.Effect<SessionReplayState> = Effect.sync(() => {
     const account = session.snapshot();
     const permitted = runMode.sendsNetwork && !sessionReplayEndedByDeletion;
@@ -258,22 +185,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     };
   });
 
-  // Note that the answer is read from the session as it stands, with nothing
-  // to wait on, so no late answer can restart recording under the person
-  // who just left.
   const emitSessionReplay: Effect.Effect<void> = Effect.map(sessionReplayState, (replay) => {
     kernel.emit(GATEWAY_EVENT.SESSION_REPLAY_CHANGED, carried(replay));
   });
 
-  /**
-   * A step the account source could not carry, answered as the protocol's
-   * refusal rather than a defect: a browser's cookie session fails on any
-   * network blip or 5xx, and the desktop's on a consent that did not finish,
-   * which are ordinary outcomes the panel says in its own words, never bugs
-   * for Sentry. The refusal carries `sentence` alone, so nothing an answer
-   * held crosses the Gateway; the source's own detail goes to the host's
-   * log.
-   */
   const refusedAs =
     (sentence: string) =>
     <A>(step: Effect.Effect<A, Error>): Effect.Effect<A, RefusedRefusal> =>
@@ -286,13 +201,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         Effect.mapError(() => new RefusedRefusal({ message: sentence })),
       );
 
-  /**
-   * A sign-in that ended without landing, answered as the key the panel says
-   * it in rather than as a refusal, which the act port would replace with its
-   * own fixed sentence. The key is all that crosses: the source's own detail,
-   * which may name what a provider or a client answered, goes to the host's
-   * log alone.
-   */
   const signInAnswer = (step: Effect.Effect<AccountSnapshot, Error>) =>
     step.pipe(
       Effect.map((account) => ({ account })),
@@ -308,11 +216,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       ),
     );
 
-  /**
-   * The count of a sign-in's start, left before the step that may take the
-   * window away: a browser tab navigates to the provider, and a queued count
-   * would go with the page.
-   */
   const recordSignInStart: Effect.Effect<void> = Effect.suspend(() => {
     settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
       account_action: PRODUCT_ACCOUNT_ACTION.SIGN_IN_START,
@@ -321,13 +224,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     return settings.flushProductEvents;
   });
 
-  /**
-   * The counts of a sign-in that left the window and came back on this
-   * launch: its start, which the page it left queued with no account to send
-   * it under and lost as it went, and, where it landed, the sign-in itself,
-   * which no change in either run shows because this launch already starts
-   * signed in.
-   */
   const recordReturnFromSignIn = (launched: AccountSnapshot): void => {
     settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
       account_action: PRODUCT_ACCOUNT_ACTION.SIGN_IN_START,
@@ -338,29 +234,36 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     }
   };
 
-  /**
-   * Where the iOS app's image loader reads a picture: the service's address
-   * for it and the header the account's calls carry, renewed first where a
-   * read the service refused asks, so one refused read is tried once more
-   * under a new header. The header goes to the loader's source alone, never
-   * to a report. Note that the phone asks for a recording's MP4 copy, which
-   * the system's player plays, where the service keeps one; a picture is
-   * answered as it is.
-   */
   const pictureSource = (picture: PictureSourceParams): Effect.Effect<PictureSourceView> =>
     Effect.gen(function* () {
       const current = yield* resolvedCredential(session.credential);
+      const read = current.authorization ?? (() => Effect.succeed(undefined));
+      const uri = `${serviceOrigin}${picturePathOf(picture)}`;
+      const standing = yield* read();
+      const refused = picture.renew === true ? (answeredPictures.get(uri) ?? standing) : undefined;
 
-      if (picture.renew === true) yield* Effect.ignore(current.renew?.() ?? Effect.void);
-      const authorization = yield* current.authorization?.() ?? Effect.succeed(undefined);
+      if (refused !== undefined) yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      const authorization = refused === undefined ? standing : yield* read();
 
       if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
 
+      if (authorization === refused) return PICTURE_SOURCE_UNRENEWED;
+      answeredPictures.set(uri, authorization);
+
       return {
-        uri: `${serviceOrigin}${picturePathOf(picture)}`,
+        uri,
         headers: { authorization, accept: MP4_TYPE },
       };
     });
+
+  const pictureHeader: Effect.Effect<PictureHeaderView> = Effect.gen(function* () {
+    const current = yield* resolvedCredential(session.credential);
+    const authorization = yield* (current.authorization ?? (() => Effect.succeed(undefined)))();
+
+    if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+
+    return { origin: serviceOrigin, headers: { authorization, accept: MP4_TYPE } };
+  });
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () =>
@@ -370,7 +273,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   const acts: HostActTable<typeof ACCOUNT_ACTS> = {
     ACCOUNT_BEGIN_SIGN_IN: ({ provider }) =>
       Effect.andThen(recordSignInStart, signInAnswer(session.beginSignIn(provider))),
-    // Whether a session landed, and nothing of it: the account follows on its own event.
     ACCOUNT_SIGN_IN_AGAIN: ({ provider }) =>
       Effect.andThen(recordSignInStart, refusedAs(SIGN_IN_REFUSED)(session.signInAgain(provider))),
     ACCOUNT_CANCEL_SIGN_IN: () =>
@@ -385,9 +287,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
           account_action: PRODUCT_ACCOUNT_ACTION.SIGN_OUT,
         });
-        // The count of the action leaves before the action ends the account it is
-        // authenticated with; queued behind the sign-out it would wait for the
-        // next sign-in.
         yield* settings.flushProductEvents;
 
         return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut({ revokeRemote: true }));
@@ -403,7 +302,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         if (Result.isFailure(deleted)) {
           report(`${DELETE_REFUSED}: ${deleted.failure.message}`);
 
-          // Note that a session too old to delete under, and a deletion the Mac could not confirm, are refused in sentences of their own, since the act's own says only that it failed.
           if (deleted.failure instanceof DeletionSessionExpired) {
             return yield* new ActRefused({ sentence: ACCOUNT_DELETE_SESSION_EXPIRED_REFUSAL });
           }
@@ -416,23 +314,13 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         }
 
         const snapshot = deleted.success;
-        // Only a deletion that landed stands recording down for the run.
         sessionReplayEndedByDeletion = true;
-        // Forked as a daemon rather than a plain fork: the handler's own
-        // fiber ends the moment this returns, and a fork supervised by it
-        // would be interrupted with it, dropping the very reply that is
-        // supposed to stand recording down.
         yield* Effect.forkDetach(emitSessionReplay);
 
         return snapshot;
       }),
-    // Note that the access is read again before the answer, so a window that
-    // drew the grant from it finds the new one there once the press settles.
     ACCOUNT_SUPPORT_ACCESS: ({ grant }) =>
       Effect.gen(function* () {
-        // Note that the session is read again first, because a browser's cookie
-        // may name someone else since another tab signed in, and a grant for
-        // anyone but the person the window shows is refused.
         const pressedFor = signedInAccountId(session.snapshot());
         yield* session.confirmAccount?.() ?? Effect.void;
 
@@ -454,6 +342,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       }),
     ACCOUNT_PICTURE_SOURCE: (picture) =>
       screensInProcess ? pictureSource(picture) : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
+    ACCOUNT_PICTURE_HEADER: () =>
+      screensInProcess ? pictureHeader : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
   };
 
   return {
@@ -471,17 +361,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     refreshAccess: Effect.asVoid(FiberSet.run(accessReads, access.refresh)),
     forgetAccess: access.forget,
     link: (next) => Effect.asVoid(late.set(next)),
-    // The session holds no timer this host started beyond its own
-    // subscription: what a sign-in began is stopped by the capabilities it
-    // started, and the subscription is forked into this same scope, so
-    // closing it is the whole of the stop and there is nothing else to give
-    // back. It subscribes before the launch's read, so a change that lands
-    // while it reads (a refused call's re-read of a cookie session) is held
-    // for the subscriber rather than published to no one; the subscriber
-    // starts once the launch's account stands as the one it compares against.
-    // Note that a session a re-read settled on during the launch is then the
-    // launch's own account: the panel hears it, and, as for a launch that read
-    // it itself, no sign-in is counted, unless the launch is a sign-in's return.
     lifetime: Effect.gen(function* () {
       const changes = yield* session.changes;
       previousAccount = yield* session.initialize;

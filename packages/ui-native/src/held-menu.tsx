@@ -30,10 +30,11 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { NativeText as Text } from "./native-text.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
 
 /** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
@@ -42,6 +43,16 @@ const BOLD_TEXT_WEIGHT = 500;
 
 /** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
+
+/**
+ * How far a held message's card reaches past its words, so they stand inset
+ * on it when lifted, as a bubble's words stand in from its edge: across, into
+ * the gap beside its writer's face and the row's margin, but no further than
+ * a washed row's tint reaches past them (`MessageRow`'s reminded tint), so the
+ * card never stands out of the tint; and down, into the gap between its
+ * writer's line and its words, so at rest the card covers nothing drawn.
+ */
+const CARD_REACH = { ACROSS: SPACE.CHIP, WASHED: SPACE.TIGHT, DOWN: SPACE.TIGHT } as const;
 
 const styles = StyleSheet.create({
   // Note that the menu and its host span the width they stand in, since a host sized by its SwiftUI alone would stand no wider than nothing.
@@ -157,7 +168,8 @@ const LeadGroupsDoor = createContext<readonly LongPressGroup[]>([]);
  * Hands every picture, recording, and file under it the acts its long press
  * menu leads with, ahead of its own Copy, Save, and Share, as Messages leads
  * a photo's with Reply, such as a chat message's Reply in thread, and the
- * groups it ends with, such as a chat message's Add reaction, so a message
+ * groups it ends with, such as a chat message's reactions, whose quick row
+ * leads the menu all the same (`filledGroups`), so a message
  * of files alone offers what its words' menu would.
  */
 export function HeldLeadProvider({
@@ -305,17 +317,17 @@ export function useCopyWords(): ((words: string) => void) | undefined {
   return useContext(KeepingDoor)?.copyWords;
 }
 
-/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); none where nothing is kept yet. */
 /** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
 export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
 }
 
+/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); the lead alone where nothing is kept yet, such as a file whose bytes are not read, so it still opens its message's thread. */
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
 
-  if (kept === undefined) return [];
+  if (kept === undefined) return lead;
 
   const own =
     keeping === undefined
@@ -357,8 +369,9 @@ const MESSAGE_ACT_WORDS = {
  * A message's acts, in the panel's order and then iOS's own: Copy, Copy
  * link where the message has an address, then Select text and Share, as
  * Messages and ChatGPT offer them on a held message, with what the message
- * offers of its own after Copy link, such as the panel's Edit; none for a
- * message of no words, or where no app answers them.
+ * offers of its own after Copy link, such as the panel's Edit; for a
+ * message of no words, such as a picture sent alone, or where no app answers
+ * them, what it offers of its own alone, such as Reply in thread.
  */
 function useMessageActs(
   words: string,
@@ -368,7 +381,7 @@ function useMessageActs(
 ): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
 
-  if (keeping === undefined || words.trim() === "") return [];
+  if (keeping === undefined || words.trim() === "") return more;
 
   return [
     { label: COPY_MESSAGE, symbol: GLYPH.COPY, onPress: () => keeping.copyWords(words) },
@@ -422,14 +435,16 @@ export function MessageMenu({
   readonly link?: string | undefined;
   /** What it offers of its own after Copy link, in the panel's order, such as Edit. */
   readonly more?: readonly HeldAct[] | undefined;
-  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's Add reaction. */
+  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's reactions, whose quick row leads the menu (`filledGroups`). */
   readonly groups?: readonly LongPressGroup[] | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  // Note that words being selected in a recycled row are let go as its cell is handed another item, so the next item's words never open selected.
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -444,6 +459,7 @@ export function MessageMenu({
       groups={groups}
       title={at === undefined ? undefined : dayAndTimeText(at)}
       width={width}
+      ground={ground}
     >
       {children}
     </HeldMenu>
@@ -557,6 +573,35 @@ export function useKeeping(): Keeping | undefined {
   return useContext(KeepingDoor);
 }
 
+/** The washes the rows around a message lay over its page, bottom first, such as a reminded message's tint; none outside one. */
+const WashDoor = createContext<readonly string[]>([]);
+
+/** Lays `color` over the page under every message under it, as a reminded message's row is tinted or a feed card that needs the reader is washed, so a held message lifts on that color rather than cutting the page's out of it; nothing where it has none. */
+export function MessageWashProvider({
+  color,
+  children,
+}: {
+  readonly color: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const under = useContext(WashDoor);
+
+  return <WashDoor value={color === undefined ? under : [...under, color]}>{children}</WashDoor>;
+}
+
+/**
+ * What a held message lifts on: its page's own ground, then any wash its
+ * row lays over it (`MessageWashProvider`), so it shows nothing at rest and,
+ * lifted, stands as one card over the dimmed page rather than see-through
+ * over the words behind it.
+ */
+export function useMessageGround(): readonly string[] {
+  const ground = useColors().GROUND;
+  const washes = useContext(WashDoor);
+
+  return [ground, ...washes];
+}
+
 /** A held thing's act as the long press menu takes it: red where it takes something away for good. */
 function heldItem(act: HeldAct): RowAction {
   return {
@@ -576,6 +621,7 @@ export function HeldSwiftMenu({
   acts,
   title,
   groups = [],
+  ground,
   children,
 }: {
   readonly acts: readonly HeldAct[];
@@ -583,10 +629,12 @@ export function HeldSwiftMenu({
   readonly title?: string | undefined;
   /** Groups the menu holds after the held thing's own acts, each set apart by a divider, such as a comment's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
+  /** What it lifts on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for a thing that draws its own. */
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   return (
-    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title}>
+    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title} ground={ground}>
       {children}
     </LongPressMenu>
   );
@@ -608,31 +656,48 @@ export function HeldMenu({
   groups: own = [],
   title,
   width: known,
+  ground,
+  reaches = true,
   children,
 }: {
   readonly acts: readonly HeldAct[];
-  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's Add reaction; any its holder hands down (`HeldLeadProvider`) follow them. */
+  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's reactions, whose quick row leads the menu (`filledGroups`); any its holder hands down (`HeldLeadProvider`) follow them. */
   readonly groups?: readonly LongPressGroup[] | undefined;
   /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
   /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
   readonly width?: number | undefined;
+  /** What the views lift on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for views that draw their own, such as a picture. */
+  readonly ground?: readonly string[] | undefined;
+  /** Whether the ground reaches past the views (`CARD_REACH`), as it does round a message's words; not where they fill a card of their own to its edge, such as a folded card's head, whose border the reach would cover. */
+  readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
-  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as Add reaction.
+  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as its reactions, which lead it all the same.
   const groups = [...own, ...useContext(LeadGroupsDoor)];
   // Note that a width known up front bounds the views on their first layout, since one measured comes a frame later, and the views laid out unbounded in that frame stood one line wide past the screen, their host's height a step behind their words.
   const width = known ?? measured;
 
   if (acts.length === 0 && groups.length === 0) return children;
 
+  // Note that views lifted on a ground stand inset on it by its reach, taken back outside it so they stand where they stood, and a width measured there takes the reach back off; a ground of a wash over the page reaches only as far as the wash does.
+  const reach = ground !== undefined && reaches;
+  const across = !reach ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+
+  const down = reach ? CARD_REACH.DOWN : 0;
+
   return (
-    <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View
+      style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width - across * 2)}
+    >
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} groups={groups} title={title}>
+        <HeldSwiftMenu acts={acts} groups={groups} title={title} ground={ground}>
           <HostedViews matchContents={{ vertical: true }}>
-            <View style={width === undefined ? undefined : { width }}>{children}</View>
+            <View style={{ paddingHorizontal: across, paddingVertical: down }}>
+              <View style={width === undefined ? undefined : { width }}>{children}</View>
+            </View>
           </HostedViews>
         </HeldSwiftMenu>
       </InlineHost>
@@ -644,12 +709,15 @@ export function HeldMenu({
  * A card a message's words stand folded in, such as an automation's prompt,
  * whose long press offers Copy message, Copy link where it has an address,
  * and Share, as the panel's card offers Copy under it; no Select text, since
- * its words stand folded away from where the menu is held.
+ * its words stand folded away from where the menu is held. Its head lifts on
+ * the card's own fill, `surface`, so at rest it stands as the card does, and
+ * reaches no further than itself, inside the card's border.
  */
 export function CardMenu({
   words,
   link,
   width,
+  surface,
   children,
 }: {
   readonly words: string;
@@ -657,10 +725,17 @@ export function CardMenu({
   readonly link?: string | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
+  /** The fill of the card it stands in, such as `SURFACE`. */
+  readonly surface: string;
   readonly children: ReactElement;
 }) {
   return (
-    <HeldMenu acts={useMessageActs(words, link, [], undefined)} width={width}>
+    <HeldMenu
+      acts={useMessageActs(words, link, [], undefined)}
+      width={width}
+      ground={[surface]}
+      reaches={false}
+    >
       {children}
     </HeldMenu>
   );
@@ -677,8 +752,10 @@ export function CopyWordsMenu({
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  // Note that words being selected in a recycled row are let go as its cell is handed another item, so the next item's words never open selected.
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -688,7 +765,7 @@ export function CopyWordsMenu({
     );
 
   return (
-    <HeldMenu acts={acts} width={width}>
+    <HeldMenu acts={acts} width={width} ground={ground}>
       {children}
     </HeldMenu>
   );
@@ -707,7 +784,11 @@ export function CopyWordsSwiftMenu({
 }) {
   // Note that a message SwiftUI draws offers no Select text, since a SwiftUI line under a menu selects no span of its words in place.
   return (
-    <HeldSwiftMenu acts={useMessageActs(words, undefined, [], undefined)} groups={groups}>
+    <HeldSwiftMenu
+      acts={useMessageActs(words, undefined, [], undefined)}
+      groups={groups}
+      ground={useMessageGround()}
+    >
       {children}
     </HeldSwiftMenu>
   );

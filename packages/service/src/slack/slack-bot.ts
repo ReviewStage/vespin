@@ -26,7 +26,8 @@
  * they wrote in (`chat.postMessage` with `thread_ts`), reading the thread's
  * earlier messages (`conversations.replies`), one message there and the
  * thread it stands in (`conversations.replies` bounded to its timestamp),
- * and its link (`chat.getPermalink`). Settings lists the team's channels
+ * and its link (`chat.getPermalink`), and a channel's name
+ * (`conversations.info`). Settings lists the team's channels
  * (`conversations.list`), and an owner or admin puts the bot in a public one
  * (`conversations.join`) or takes it out of one (`conversations.leave`).
  *
@@ -98,6 +99,7 @@ const SLACK_METHOD = {
   CONVERSATIONS_HISTORY: "conversations.history",
   USERS_INFO: "users.info",
   CONVERSATIONS_LIST: "conversations.list",
+  CONVERSATIONS_INFO: "conversations.info",
   CONVERSATIONS_JOIN: "conversations.join",
   CONVERSATIONS_LEAVE: "conversations.leave",
   CONVERSATIONS_OPEN: "conversations.open",
@@ -279,6 +281,8 @@ export interface SlackWorkspaceBot {
   readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   /** The email Slack holds for the user; nothing where it holds none, or the read failed. */
   readonly userEmail: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  /** The channel's name, without its `#`; nothing where the read failed. */
+  readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   /** The team's public channels and the private ones the bot is in, archived ones left out, as far as Slack's first page holds them; nothing where the read failed. */
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   /** Puts the bot in a public channel; false where Slack refused. */
@@ -376,6 +380,9 @@ const ChannelsSchema = Schema.Struct({
     }),
   ),
 });
+
+/** `conversations.info`'s answer, as far as it is read. */
+const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.String }) });
 
 /** `files.getUploadURLExternal`'s answer, as far as it is read. */
 const UploadUrlSchema = Schema.Struct({ upload_url: Schema.String, file_id: Schema.String });
@@ -730,6 +737,7 @@ function slackWorkspaceBotOver(
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      channelName: () => Effect.succeedNone,
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
       leave: () => Effect.succeed(false),
@@ -894,6 +902,14 @@ function slackWorkspaceBotOver(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
         Effect.catch(swallowed<string>("read a member's email")),
+      ),
+    channelName: (channel) =>
+      api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
+        Effect.flatMap((answer) =>
+          readAnswer(SLACK_METHOD.CONVERSATIONS_INFO, ChannelInfoSchema)(answer),
+        ),
+        Effect.map((answer) => Option.some(answer.channel.name)),
+        Effect.catch(swallowed<string>("read a channel's name")),
       ),
     channels: api(SLACK_METHOD.CONVERSATIONS_LIST, {
       types: CHANNEL_TYPES,

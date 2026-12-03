@@ -35,6 +35,7 @@ import {
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
+import { chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import { CHAPTERS_SHOWN, chaptersShown } from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_WORDS,
@@ -52,6 +53,7 @@ import type { RepositoryPullRequestParams } from "@repo/features/pull-request-vi
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { workingTime } from "@repo/features/time-format";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -122,6 +124,7 @@ import {
   Tooltip,
   useMenu,
   useMinute,
+  useNearView,
   VisuallyHidden,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
@@ -146,7 +149,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   type ComponentProps,
   createContext,
@@ -173,7 +176,7 @@ import {
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
-import { failureShown, pictureUnread } from "../failure-report.js";
+import { failureShown, pictureUnread, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
   repositoryPullRequestChecksQuery,
@@ -181,6 +184,7 @@ import {
   repositoryPullRequestPartRetryMutation,
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
+  useHeld,
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
@@ -213,7 +217,6 @@ import {
   type AnnotationReply,
 } from "./annotation-card.js";
 import { threadPreview } from "./changes-model.js";
-import { chapterPaths, chapterViewed } from "./chapters-model.js";
 import { type ChaptersRead, useChaptersRead } from "./chapters-read.js";
 import { CommentTools } from "./comment-menu.js";
 import {
@@ -302,43 +305,12 @@ import {
 } from "./thread-reveal.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
+import { type ConversationOlder, useConversationOlder } from "./use-conversation-older.js";
 import { usePlaceStanding } from "./use-link-standing.js";
 import { linkPressOf, type OpenHere, OpenHereFirst, useOpenLink } from "./use-open-link.js";
 
-/**
- * agent-pull-request-tab.tsx -- one pull request's tab in the side panel, by its repository and number: the pull request as GitHub holds it, laid out as stage-cli's pull request page: a fixed header, then tabs for its conversation, its checks, its chapters, and its files.
- *
- * The overview is three parts the host holds while the tab shows
- * (`repositoryPullRequestQuery` and its siblings in `live-reads.ts`): the
- * pull request itself, its conversation, and its checks. The service reads
- * each from GitHub on the App's token, through the workspace of the task
- * holding the strip rather than anyone's own. Nothing here reads on a clock:
- * the host asks each part as the tab is shown, as a window comes forward,
- * and on Retry or Refresh, and all three again as the task list's line for
- * the pull request moves (its state, its checks, its place in the queue, or
- * its head, which a push moves). Each part lands on its own, stands as a
- * skeleton until then, and says so with its own Retry where its read
- * failed, the other parts standing. A tab drawn again draws the last
- * answers at once, and what the app already holds of the pull request draws
- * the pill, the title, and the Files changed count from the first frame.
- *
- * The title comes first in the header's markup, so a screen reader names it
- * before the pill drawn ahead of it. On a phone the header folds away over
- * the view as the view scrolls (`useHeaderFold`). Every name and word here
- * is the repository's, which the screen recording masks, and a diff's lines
- * are left out of it whole (`file-diff.tsx`).
- */
-
-/** Whether the Chapters view's module has landed, so its boundary's Reload knows a failed chunk from a failed draw. */
 let chaptersTabLanded = false;
 
-/**
- * The Chapters view, loaded as a chunk of its own the first time it is
- * shown rather than with the window, as Settings is, because the renderer
- * bundle is parsed at every window open and the view, its rail, and the
- * chapter logic are opened seldom. What stands while
- * the chunk loads is the view's own wait, for a frame.
- */
 const CHAPTERS_TAB = lazy(() =>
   import("./agent-chapters-tab.js").then((loaded) => {
     chaptersTabLanded = true;
@@ -347,16 +319,8 @@ const CHAPTERS_TAB = lazy(() =>
   }),
 );
 
-/** Whether the Chapters view's module has landed (`LazyBoundary`'s `loaded`). */
 const chaptersTabLoaded = (): boolean => chaptersTabLanded;
 
-/**
- * A view of the tab, filling the room under the header and the tabs, the
- * others kept drawn but hidden, so switching back draws what each last read.
- * Note that it hands the tab's band down as its scroller's own, so a
- * section's heading stands, and the scroller's scroll padding clears it, at
- * whatever height the band stands.
- */
 const VIEW_CLASS =
   "pull-request-view [--ui-scroll-band:var(--pull-request-band)] [&[hidden]]:hidden";
 
@@ -376,31 +340,25 @@ const PULL_REQUEST_WORDS = {
   NO_CHECKS: PULL_REQUEST_READ_WORDS.NO_CHECKS,
   NO_CONVERSATION: PULL_REQUEST_READ_WORDS.NO_CONVERSATION,
   NO_MATCHING: "No matching comments.",
+  READING_EARLIER: PULL_REQUEST_READ_WORDS.READING_EARLIER,
+  EARLIER_FAILED: PULL_REQUEST_READ_WORDS.EARLIER_FAILED,
+  earlierToRead: PULL_REQUEST_READ_WORDS.earlierToRead,
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
-  /** What the Conversation's button and its menu of filters are called, as the Tasks page's are. */
   VIEW_OPTIONS: "View options",
-  /** What the button says to a reader while a filter leaves something out. */
   FILTERED: "Filtered",
-  /** What the conversation says of the earlier entries a read left on GitHub, by how many. */
   earlier: PULL_REQUEST_READ_WORDS.earlierCount,
-  /** What a review thread says of the replies a read left on GitHub, by how many. */
   moreReplies: moreRepliesWords,
-  /** What a thread drawn on its line says of how many comments it holds. */
   commentCount: PULL_REQUEST_READ_WORDS.commentCount,
   RESOLVED: THREAD_STATE_WORDS.RESOLVED,
   OUTDATED: THREAD_STATE_WORDS.OUTDATED,
-  /** What a review thread's card is called, and who it is by. */
   THREAD: "Review thread",
   BY: "by",
-  /** What the header's lines say after those left to review. */
   LEFT: "left",
-  /** What the hint over the header's lines says of every line the pull request changes. */
   total: (additions: number, deletions: number) =>
     `+${formatCount(additions)} −${formatCount(deletions)} total`,
 } as const;
 
-/** The lines a review thread is on, as its head names them: where it stands now, else where it was made; none for a thread on the whole file. */
 function threadLines(
   thread: Pick<ReviewThread, "line" | "startLine" | "originalLine" | "originalStartLine">,
 ): string | undefined {
@@ -412,10 +370,8 @@ function threadLines(
   return start === null || start === line ? `line ${line}` : `lines ${start}–${line}`;
 }
 
-/** A read that threw rather than answered, drawn as any other failed read. */
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** Where one of the overview's reads stands, as its section draws it: on its way, failed, answering that there is no pull request, or landed. */
 const PART = {
   PENDING: "pending",
   FAILED: "failed",
@@ -429,7 +385,6 @@ type Part<A> =
   | { readonly kind: typeof PART.NONE }
   | { readonly kind: typeof PART.LANDED; readonly value: A };
 
-/** One of the overview's parts as the tab reads it: its answer, none before one lands; whether its read is out; and Try again, settling once it lands. */
 interface PartRead<A> {
   readonly answer:
     | { readonly pullRequest: A | null }
@@ -439,14 +394,8 @@ interface PartRead<A> {
   readonly ask: () => Promise<void>;
 }
 
-/**
- * One part as the host holds it, drawn as the tab reads it: its answer,
- * that it was not answered where the host's read failed before one landed,
- * and out while the host's first ask is, or a Try again or Refresh the tab
- * made, until it lands.
- */
 function usePartRead<Answer>(
-  held: UseQueryResult<Answer>,
+  held: HeldRead<Answer>,
   part: PullRequestPart,
   asked: RepositoryPullRequestParams | undefined,
 ) {
@@ -457,7 +406,6 @@ function usePartRead<Answer>(
     if (asked === undefined) return Promise.resolve();
     setAsking((count) => count + 1);
 
-    // Note that a Try again the port refuses settles as one that landed, since the read's own failure is what the tab draws.
     return retry({ part, ...asked })
       .then(
         () => undefined,
@@ -466,12 +414,12 @@ function usePartRead<Answer>(
       .finally(() => setAsking((count) => count - 1));
   }, [retry, part, asked]);
 
-  const answer = held.data ?? (held.isError ? UNANSWERED : undefined);
+  const answer =
+    heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: asking > 0 || held.isPending, ask };
+  return { answer, out: asking > 0 || held.standing === HELD_STANDING.NEVER, ask };
 }
 
-/** Where one read stands. Note that a failure gives way to the wait as soon as it is asked again, while a part drawn stands until its answer lands. */
 function partOf<A>(read: PartRead<A>): Part<A> {
   const { answer, out } = read;
 
@@ -484,17 +432,14 @@ function partOf<A>(read: PartRead<A>): Part<A> {
     : { kind: PART.LANDED, value: answer.pullRequest };
 }
 
-/** Whether a part's read ended with nothing to draw: it failed, or answered that there is no pull request. */
 function unread(part: Part<unknown>): boolean {
   return part.kind === PART.FAILED || part.kind === PART.NONE;
 }
 
-/** What a landed part holds; none while it is on its way or failed. */
 function landed<A>(part: Part<A>): A | undefined {
   return part.kind === PART.LANDED ? part.value : undefined;
 }
 
-/** The tone and glyph a deployment wears, as a check's: ready as passed, deploying as running, failed as failed, and no longer serving as skipped. */
 const DEPLOYMENT_TONE = {
   [DEPLOYMENT_STATE.READY]: CHECK_STATE.PASSED,
   [DEPLOYMENT_STATE.PENDING]: CHECK_STATE.PENDING,
@@ -502,7 +447,6 @@ const DEPLOYMENT_TONE = {
   [DEPLOYMENT_STATE.INACTIVE]: CHECK_STATE.SKIPPED,
 } as const satisfies Record<DeploymentState, CheckState>;
 
-/** Where a deployment stands, in the words its row says beside its environment. */
 const DEPLOYMENT_WORDS = {
   [DEPLOYMENT_STATE.READY]: "Deployed",
   [DEPLOYMENT_STATE.PENDING]: "Deploying",
@@ -510,7 +454,6 @@ const DEPLOYMENT_WORDS = {
   [DEPLOYMENT_STATE.INACTIVE]: "Inactive",
 } as const satisfies Record<DeploymentState, string>;
 
-/** The order the checks' counts are said in, by where each stands: what asks for a look first, as the service lists the checks themselves. */
 const CHECK_ORDER: readonly CheckState[] = [
   CHECK_STATE.FAILED,
   CHECK_STATE.PENDING,
@@ -518,14 +461,11 @@ const CHECK_ORDER: readonly CheckState[] = [
   CHECK_STATE.SKIPPED,
 ];
 
-/** The size, in CSS pixels, a check's avatar is drawn at (`AVATAR_SIZE.INLINE`), and the density GitHub is asked for it at. */
 const CHECK_AVATAR_PIXELS = 16;
 const CHECK_AVATAR_DENSITY = 2;
 
-/** The least a check must have run to say how long: a skipped or neutral check, or one canceled before it began, ran for none. */
 const RAN_AT_LEAST_MS = 1_000;
 
-/** How long a check ran, as a working count says it ("42s", "3m 5s", "1h 2m"); none for one still running, never timed, or that ran for no time. */
 function durationOf(check: PullRequestCheck): string | undefined {
   if (check.startedAt === null || check.completedAt === null) return undefined;
   const ran = check.completedAt - check.startedAt;
@@ -533,10 +473,8 @@ function durationOf(check: PullRequestCheck): string | undefined {
   return ran < RAN_AT_LEAST_MS ? undefined : workingTime(ran);
 }
 
-/** The keys the Pull request tab's ⋯ hands the side panel, which its Open on GitHub prints. */
 const PULL_REQUEST_TAB_KEYS: readonly KeyedCommand[] = [APP_COMMAND.OPEN_ON_GITHUB];
 
-/** The pull request's page on GitHub as its tab in the side panel acts on it, which ⇧⌘O opens from there alone. */
 function pullRequestTabSubject(url: string): ShortcutSubject {
   return placedSubject(
     shortcutSubject(SHORTCUT_SUBJECT.GITHUB_PAGE, url),
@@ -544,12 +482,6 @@ function pullRequestTabSubject(url: string): ShortcutSubject {
   );
 }
 
-/**
- * What the side panel's toolbar ⋯ offers on the pull request: its address
- * on GitHub copied, it opened on GitHub, which ⇧⌘O runs while the tab is
- * chosen and the panel holds the keys (`side-panel.tsx`), and the page read
- * again, dimmed while a read is out, which a refresh would only repeat.
- */
 function pullRequestActions(
   url: string,
   reading: boolean,
@@ -572,18 +504,8 @@ function pullRequestActions(
   ];
 }
 
-/** What the header draws of the pull request from the first frame: its mark's three, and its page. */
 type HeaderPullRequest = Pick<AgentPullRequest, "number" | "state" | "checks" | "url">;
 
-/**
- * The pull request the header's pill and the toolbar's ⋯ draw: what the agent published,
- * as last read for the plan, from the first frame, each of its words
- * replaced by the overview's own as its read lands, since that is the newest
- * and the page under the header says the same: where it stands by the pull request's read,
- * and its checks by theirs, the published checks standing only for the
- * pull request they were read on, else the merge read's word for them.
- * None while neither has been read.
- */
 function headerPullRequestOf(
   pullRequest: AgentOverviewPullRequest | undefined,
   checks: AgentOverviewChecks | undefined,
@@ -593,22 +515,13 @@ function headerPullRequestOf(
 
   if (held === undefined) return undefined;
   const { number, state, url } = held;
-  // Note that what was published says the checks of its own pull request only, never of a newer one the overview read.
   const heldChecks = published?.number === number ? published.checks : undefined;
-  // Note that the overview's merge read says its head's checks as one word too, so a pull request nothing published still shows them before its Checks tab is read.
   const merged = pullRequest?.merging?.checks;
   const summary = checks === undefined ? (heldChecks ?? merged) : checksSummaryOf(checks.checks);
 
   return { number, state, url, checks: summary ?? CHECK_SUMMARY.NONE };
 }
 
-/**
- * Where the header's pill says GitHub's merge queue holds the pull request:
- * as the overview's merge read says once it lands, and until then as what the
- * agent published says of that same pull request, place unknown, so the pill
- * says Queued from the first frame as the tab's own mark does. Unread where
- * neither says, which Close asks about as it may be queued.
- */
 function headerQueuedOf(
   pullRequest: AgentOverviewPullRequest | undefined,
   published: AgentPullRequest | undefined,
@@ -619,7 +532,6 @@ function headerQueuedOf(
   return published?.number === number && published.queued === true ? {} : undefined;
 }
 
-/** The App's square at a check's size: its picture once it loads, and its hard hat on the quiet tile until then and where there is none. */
 function CheckSquare({ name, src }: { name: string; src: string | undefined }): React.JSX.Element {
   return (
     <Avatar
@@ -634,7 +546,6 @@ function CheckSquare({ name, src }: { name: string; src: string | undefined }): 
   );
 }
 
-/** A check's avatar read through the service's image proxy, through the scope given, drawn once read and the App's hard hat until then or where it answered none. */
 function ProxiedCheckAvatar({
   pictures,
   name,
@@ -651,7 +562,6 @@ function ProxiedCheckAvatar({
   );
 }
 
-/** The picture of the App that runs a check, or of whoever posted it: one GitHub's avatar host serves drawn as it is, at its size, and any other through the service's image proxy. */
 function CheckAvatar({
   pictures,
   name,
@@ -673,7 +583,6 @@ function CheckAvatar({
   );
 }
 
-/** A check's or a deployment's lead: its glyph for where it stands, in that standing's tone, in a box of a glyph's size which a running one's ring fills, then its App's avatar where it has one. */
 function CheckLead({
   tone,
   pictures,
@@ -681,9 +590,7 @@ function CheckLead({
   avatarUrl,
 }: {
   tone: CheckState;
-  /** Whose reach the avatar is read through where GitHub's avatar host does not serve it. */
   pictures: GitHubPictureScope;
-  /** Who the avatar is of, the App or what it deploys, which its picture is named by. */
   name: string;
   avatarUrl: string | undefined;
 }): React.JSX.Element {
@@ -697,15 +604,6 @@ function CheckLead({
   );
 }
 
-/**
- * One check: its glyph for where it stands, its App's avatar, its name, its
- * App, and how long it ran, counting each second while it runs and is on
- * screen; a press opens its page where it has one. Note that a running
- * count stands only while the Checks tab is shown (`live`), because the
- * tab stays mounted behind `hidden`, and a count left reading the clock
- * there would tick for no one. A GitHub line's card draws its checks with
- * it too (`line-cards.tsx`), each saying how it ended where its App would be.
- */
 export function CheckRow({
   pictures,
   check,
@@ -715,7 +613,6 @@ export function CheckRow({
   pictures: GitHubPictureScope;
   check: PullRequestCheck;
   live: boolean;
-  /** What the row says under its name in place of its App: how a check a GitHub line names ended, since the line names no App. */
   says?: string | undefined;
 }): React.JSX.Element {
   const openLink = useOpenLink();
@@ -736,7 +633,6 @@ export function CheckRow({
       title={
         <>
           {check.name}
-          {/* Note that the glyph is the row's decoration, so its words are said here. */}
           <VisuallyHidden>, {CHECK_WORDS[check.state]}</VisuallyHidden>
         </>
       }
@@ -748,7 +644,6 @@ export function CheckRow({
   );
 }
 
-/** Every check, in the order the service ranks them, failures first, then those still running, then the rest, under a count of each standing. */
 function Checks({
   pictures,
   checks,
@@ -773,7 +668,6 @@ function Checks({
       ) : (
         <CheckList>
           {checks.map((check, at) => (
-            // Note that two checks may share a name across Apps, so a row is keyed by its place.
             <CheckRow key={`${at}`} pictures={pictures} check={check} live={live} />
           ))}
         </CheckList>
@@ -782,7 +676,6 @@ function Checks({
   );
 }
 
-/** The checks' list, which the checks and their placeholder rows both stand in, and a GitHub line's card its checks. */
 export function CheckList({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <List label="Check list" variant={LIST_VARIANT.CARD} density={LIST_DENSITY.DENSE}>
@@ -791,23 +684,19 @@ export function CheckList({ children }: { children: ReactNode }): React.JSX.Elem
   );
 }
 
-/** How wide each placeholder check's name and App stand, as shares of their lines. */
 const CHECK_SKELETON_ROWS = [
   { name: "55%", app: "30%" },
   { name: "45%", app: "24%" },
   { name: "50%", app: "28%" },
 ] as const;
 
-/** How wide a placeholder check's lead stands: its App's square avatar. */
 const CHECK_SKELETON_LEAD = "16px";
 
-/** How wide each placeholder entry's lines stand, its author's in the head then its words. */
 const ENTRY_SKELETON_LINES = [
   { by: "22%", words: ["85%", "60%"] },
   { by: "18%", words: ["70%"] },
 ] as const;
 
-/** Quiet blocks where a part's words will stand, one per width given, in the part's own type at the content inset, which `label` names to a reader. */
 function PartSkeleton({
   label,
   widths,
@@ -826,7 +715,6 @@ function PartSkeleton({
   );
 }
 
-/** The checks while they are read: rows in a check's own list and row, a block where its avatar, its name, and its App will stand. */
 function ChecksSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={PULL_REQUEST_WORDS.READING_CHECKS}>
@@ -844,7 +732,6 @@ function ChecksSkeleton(): React.JSX.Element {
   );
 }
 
-/** The conversation while it is read: entries in an entry's own card, its author's line over its words. */
 function ConversationSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={PULL_REQUEST_WORDS.READING_CONVERSATION}>
@@ -865,7 +752,6 @@ function ConversationSkeleton(): React.JSX.Element {
   );
 }
 
-/** The line under the title while the pull request is read, in the people line's own type and room. */
 function HeadSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={PULL_REQUEST_WORDS.READING}>
@@ -876,7 +762,6 @@ function HeadSkeleton(): React.JSX.Element {
   );
 }
 
-/** The title while neither the read nor the app holds it, in the title's own line. */
 function TitleSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={PULL_REQUEST_WORDS.READING}>
@@ -887,7 +772,6 @@ function TitleSkeleton(): React.JSX.Element {
   );
 }
 
-/** A part whose read failed: its sentence and its own Retry, where the part would have stood. */
 function PartFailure({
   line,
   surface,
@@ -895,9 +779,7 @@ function PartFailure({
   onRetry,
 }: {
   line: string;
-  /** Where the read failed, which its report names. */
   surface: FailureSurface;
-  /** The part as it stands: its failed answer, which its report carries with what failed beneath it, or no pull request where one was asked about. */
   part: Extract<Part<unknown>, { readonly kind: typeof PART.FAILED | typeof PART.NONE }>;
   onRetry: () => void;
 }): React.JSX.Element {
@@ -916,17 +798,14 @@ function PartFailure({
   );
 }
 
-/** The tab's opener for a link to one of its pull request's own comments on GitHub, which opens the comment in the tab (`pull-request-anchors.ts`); none outside the tab. */
 const AnchorsContext = createContext<OpenHere | undefined>(undefined);
 
-/** Words of the pull request's own, under which a link to one of its comments on GitHub opens the comment in the tab, and any other link as it would. */
 function Anchored({ children }: { children: ReactNode }): ReactNode {
   const open = useContext(AnchorsContext);
 
   return open === undefined ? children : <OpenHereFirst open={open}>{children}</OpenHereFirst>;
 }
 
-/** Words GitHub rendered, or, where it rendered none the read could carry, the words as markdown, drawn through the same steps (`GitHubWords`). */
 function EntryWords({
   entry,
   picture,
@@ -934,7 +813,6 @@ function EntryWords({
 }: {
   entry: Pick<ConversationEntry, "html" | "body" | "editable">;
   picture: GitHubPictureDrawer;
-  /** GitHub's id for what the words are on, which their task items are ticked by (`pull-request-task-ticks.tsx`); none where they cannot be. */
   subject?: string | undefined;
 }): React.JSX.Element | null {
   const { taskTick, note } = useTaskTicks(subject, entry.editable);
@@ -961,14 +839,12 @@ function EntryWords({
   );
 }
 
-/** How a thread drawn in the tab is taken to its other view, and the place a link to it names there; none for a thread GitHub named no id for. */
 interface ThreadJumps {
   readonly jump: (thread: ReviewThread, view: PullRequestThreadView) => void;
 }
 
 const ThreadJumpContext = createContext<ThreadJumps | undefined>(undefined);
 
-/** The door taking a thread to `view`, where the tab can find it there again; none for a thread with no id. */
 function useThreadJump(
   thread: ReviewThread,
   view: PullRequestThreadView,
@@ -980,19 +856,11 @@ function useThreadJump(
     : () => jumps.jump(thread, view);
 }
 
-/**
- * A thread's ⋯ at the end of its head: Copy GitHub link, its first
- * comment's page on GitHub, as a comment's ⋯ offers its own
- * (`GitHubEntryMenu`), since no app link names a thread of a pull request
- * by its repository; then, in Files changed, View in Conversation, where the
- * thread is found by its id; nothing where the thread offers neither.
- */
 function ThreadMenu({
   thread,
   there,
 }: {
   thread: ReviewThread;
-  /** The view its View in takes it to. */
   there: PullRequestThreadView;
 }): React.JSX.Element | null {
   const menu = useMenu(true);
@@ -1011,7 +879,6 @@ function ThreadMenu({
           ),
         ];
 
-  // Note that a Conversation thread's own path and lines already open it in Files changed, so only Files changed offers a View in.
   const views: MenuAction[] =
     jump === undefined || there === PULL_REQUEST_THREAD_VIEW.FILES
       ? []
@@ -1044,19 +911,10 @@ function ThreadMenu({
   );
 }
 
-/** What the ⋯ of a comment and a review are called. */
 const ENTRY_THING = { COMMENT: "Comment", REVIEW: "Review" } as const;
 
 type EntryThing = (typeof ENTRY_THING)[keyof typeof ENTRY_THING];
 
-/**
- * The ⋯ of a comment or a review: Copy GitHub link, its page's address on
- * GitHub, then Open on GitHub. The description wears none, because its
- * address is the pull request's own, which the tab's toolbar copies and
- * opens. Note that it offers no Copy link, because no app link names one
- * of them (`link-grammar.ts`'s `PULL_REQUEST_THREAD` names a review thread
- * alone), and a GitHub address is never called a link of ours.
- */
 function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): React.JSX.Element {
   const menu = useMenu(true);
   const copy = useCopyToast();
@@ -1088,18 +946,10 @@ function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): Re
   );
 }
 
-/** The states a review thread's head wears: resolved, outdated by a later push, and pending, the member's own not yet submitted. */
 function threadStates(thread: ReviewThread, pending: boolean): readonly string[] {
   return [...threadStateWords(thread), ...(pending ? [PENDING_WORDS.PENDING] : [])];
 }
 
-/**
- * The strip over a thread card whose place does not say where it is: its
- * file's path, cut in the middle so its file's name stands, and its lines,
- * which take the thread to them in Files changed where it can be found
- * there; the lines alone for a thread above a diff, whose file is the one
- * it stands in.
- */
 function ThreadWhere({
   path,
   lines,
@@ -1158,7 +1008,6 @@ function ThreadWhere({
   );
 }
 
-/** What a review thread's card heads it with: who wrote its first comment, when, the states it is in, and how many comments it holds. */
 function useThreadHead(thread: ReviewThread, now: number, pending: boolean) {
   const name = useNamer();
   const first = thread.comments[0];
@@ -1170,7 +1019,6 @@ function useThreadHead(thread: ReviewThread, now: number, pending: boolean) {
         ? PULL_REQUEST_WORDS.THREAD
         : `${PULL_REQUEST_WORDS.THREAD} ${PULL_REQUEST_WORDS.BY} ${actorName(writer)}`,
     face: writer === undefined ? null : <ActorMark actor={writer} size={ACTOR_SIZE.ROW} />,
-    // Note that the name is words alone, a bot's badge after it, because the head is the card's summary, which holds no control.
     name:
       writer === undefined ? null : (
         <span>
@@ -1186,16 +1034,6 @@ function useThreadHead(thread: ReviewThread, now: number, pending: boolean) {
   };
 }
 
-/**
- * One review thread in the Conversation, on the shared card
- * (`annotation-card.tsx`): its file and lines in the strip over its head,
- * which take it to them in Files changed; its head, folded closed while it
- * was resolved or a later push outdated it, until opened; then the lines it
- * is on, as Files changed draws a diff, its own lines lit
- * (`threadPreview`), and its comments, oldest first, with the replies a
- * read left on GitHub counted after them, Resolve at its head's end, and
- * its reply's box at its foot.
- */
 function ThreadCard({
   thread,
   now,
@@ -1205,14 +1043,12 @@ function ThreadCard({
   now: number;
   picture: GitHubPictureDrawer;
 }): React.JSX.Element {
-  // A preview is a hunk's end in a card, drawn unified with its lines tinted whole, as stage-cli draws one.
   const look = { ...useDiffLook(false), inlineDiff: INLINE_DIFF.NONE };
   const preview = threadPreview(thread);
   const pending = usePendingThread(thread);
   const head = useThreadHead(thread, now, pending);
   const landed = useLandedThread(thread, !thread.resolved && !thread.outdated);
 
-  // Note that a folded card opens for its ⋯'s Edit or Delete, so the field or the question it opens is in view.
   const start = usePendingActs(usePendingComment(thread.comments[0]?.url), () =>
     landed.onOpenChange(true),
   );
@@ -1267,13 +1103,6 @@ function ThreadCard({
   );
 }
 
-/**
- * One comment of a review thread on its card: the first one's words alone,
- * since the card's head names who and when; a reply's face, who and when
- * beside it, Pending where it is the member's own, then its words. Under
- * the words, the reactions it wears; one of the member's pending comments
- * with Edit and Delete there instead (`pending-comments.tsx`).
- */
 function ThreadComment({
   comment,
   now,
@@ -1284,13 +1113,10 @@ function ThreadComment({
   comment: ReviewThread["comments"][number];
   now: number;
   picture: GitHubPictureDrawer;
-  /** Whether it is the comment the card's head names. */
   first: boolean;
-  /** Its acts where it is the pending comment its thread starts, whose ⋯ the card's head wears. */
   start: PendingActs | undefined;
 }): React.JSX.Element {
   const draft = usePendingComment(comment.url);
-  // Note that a pending comment starting its thread wears its ⋯ at the card's head, which names it, so the card holds its acts; a reply holds its own.
   const own = usePendingActs(start === undefined ? draft : undefined);
   const acts = start ?? own;
   const writer = useNamer()(comment.by);
@@ -1321,7 +1147,6 @@ function ThreadComment({
   );
 }
 
-/** One of the member's pending comments as the Review panel lists it: its file and lines, then the comment, its ⋯ with it. */
 function PendingDraft({
   draft,
   now,
@@ -1354,7 +1179,6 @@ function PendingDraft({
   );
 }
 
-/** Words that say what a read left on GitHub, a link to the page that holds it, opened through the window's link-open act. */
 function OnGitHubLink({ href, children }: { href: string; children: string }): React.JSX.Element {
   const openLink = useOpenLink();
 
@@ -1365,7 +1189,6 @@ function OnGitHubLink({ href, children }: { href: string; children: string }): R
   );
 }
 
-/** A review thread's comments, oldest first, on its card, with the replies a read left on GitHub counted after them, wherever the thread is drawn. */
 function ThreadComments({
   thread,
   now,
@@ -1375,7 +1198,6 @@ function ThreadComments({
   thread: ReviewThread;
   now: number;
   picture: GitHubPictureDrawer;
-  /** The acts on the pending comment the thread starts, whose ⋯ stands at the card's head; none for a published thread. */
   start: PendingActs | undefined;
 }): React.JSX.Element {
   const last = thread.comments.at(-1);
@@ -1403,16 +1225,6 @@ function ThreadComments({
   );
 }
 
-/**
- * A review thread drawn on its line in Files changed, as GitHub's own diff
- * draws one, on the shared card (`annotation-card.tsx`): its head, folded
- * closed while it was resolved or a later push outdated it, until opened;
- * then its comments, and Reply and Resolve at its foot. Its line and the
- * lines it lights say where it is, so it names none; one above the diff,
- * whose line is gone, names the line it was made on in the strip over its
- * head. Minimize inline comments draws a line's threads as a chip instead
- * (`minimized-threads.tsx`).
- */
 function InlineThread({
   thread,
   place,
@@ -1420,17 +1232,14 @@ function InlineThread({
   picture,
 }: {
   thread: ReviewThread;
-  /** Under its line, or above the diff, where it names the lines it is on. */
   place: ThreadPlace;
   now: number;
   picture: GitHubPictureDrawer;
 }): React.JSX.Element {
-  // A thread the member's pending comment starts is theirs alone until they submit it, with no page to link or jump to.
   const pending = usePendingThread(thread);
   const head = useThreadHead(thread, now, pending);
   const landed = useLandedThread(thread, !thread.resolved && !thread.outdated);
 
-  // Note that a folded card opens for its ⋯'s Edit or Delete, so the field or the question it opens is in view.
   const start = usePendingActs(usePendingComment(thread.comments[0]?.url), () =>
     landed.onOpenChange(true),
   );
@@ -1476,23 +1285,18 @@ function InlineThread({
   );
 }
 
-/** How tall an entry is taken to be before it is drawn, in pixels: its head and a few lines of words. */
 const ENTRY_ESTIMATE_PX = 120;
 
-/** The room between two entries, in pixels: a control's gap (`--ui-control-gap`), as their placeholders stand apart (`EntryList`). */
 const ENTRY_GAP_PX = 8;
 
-/** Each entry's words as a find counts them before its card is drawn, kept by the entry. */
 const entryWordsFound = new WeakMap<ConversationEntry, string>();
 
-/** The text of words GitHub rendered, or the words as written where it rendered none. */
 function plainWords(words: Pick<ConversationEntry, "html" | "body">): string {
   if (words.html === null) return words.body;
 
   return renderingText(words.html);
 }
 
-/** The words an entry's card draws that a find counts before it is drawn: who wrote it, its words, and each thread's file and comments with who wrote them. */
 function entryWordsOf(entry: ConversationEntry, name: (person: GitHubPerson) => string): string {
   const kept = entryWordsFound.get(entry);
 
@@ -1509,7 +1313,6 @@ function entryWordsOf(entry: ConversationEntry, name: (person: GitHubPerson) => 
   return words;
 }
 
-/** The entry a landing's target stands in: the entry by its page, or the review holding the thread by its id. */
 function entryLandedOn(
   entries: readonly ConversationEntry[],
   target: string,
@@ -1519,12 +1322,6 @@ function entryLandedOn(
   );
 }
 
-/**
- * The conversation's entries, drawn only near the view of the scroller
- * they stand in (`VirtualRows`), read from the top as a page is; a landing
- * on an entry, or on a thread a review holds, brings its card in first, so
- * it is drawn to land on.
- */
 function EntryRun({
   entries,
   scroller,
@@ -1574,7 +1371,6 @@ function EntryRun({
   );
 }
 
-/** The conversation's list of entries' placeholders. */
 function EntryList({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Stack as={LAYOUT_ELEMENT.OL} gap={GAP.CONTROL} className="pull-request-conversation">
@@ -1601,14 +1397,12 @@ function EntryFrame({
   );
 }
 
-/** A skeleton entry's head, where who stands before the words are read. */
 function EntryHead({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <span className="flex min-w-0 items-center gap-control-gap text-foreground">{children}</span>
   );
 }
 
-/** One comment or review: who, where a review left them, when, and its ⋯; then their words, and the review threads a review started; standing where its run places it. */
 function EntryCard({
   entry,
   now,
@@ -1626,7 +1420,6 @@ function EntryCard({
   const { ref: measure, ...placed } = place;
   const { ref: land } = landed;
 
-  // Note that the card is both measured by its run and landed on, so its element is handed to each.
   const ref = useCallback(
     (element: HTMLElement | null) => {
       measure(element);
@@ -1639,7 +1432,6 @@ function EntryCard({
     <EntryFrame
       ref={ref}
       {...placed}
-      // Note that the entry takes the focus a link to it on GitHub brings, though no key reaches it.
       tabIndex={-1}
       {...landedMark(landed.ringed)}
       onAnimationEnd={landed.onAnimationEnd}
@@ -1667,7 +1459,6 @@ function EntryCard({
       {threads.length === 0 ? null : (
         <Stack as={LAYOUT_ELEMENT.OL} gap={GAP.ITEM} className="pull-request-threads">
           {threads.map((thread, at) => (
-            // Note that a thread is keyed by its first comment's page, which no other thread shares, or its place.
             <ThreadCard
               key={thread.comments[0]?.url ?? `${at}`}
               thread={thread}
@@ -1681,11 +1472,12 @@ function EntryCard({
   );
 }
 
-/** The overview's three reads, each as it stands, with the door that asks each again. */
 interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
+  /** The conversation's older page, read as the reader nears its top; none where it offers none, as with Instant surfaces off. */
+  readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
     readonly checks: () => void;
@@ -1693,7 +1485,6 @@ interface OverviewParts {
   };
 }
 
-/** Asks again the pull request's own read and each other part whose read failed beside it, which the failure under the title speaks for. */
 function askUnreadAgain(parts: OverviewParts): void {
   parts.ask.pullRequest();
 
@@ -1702,7 +1493,6 @@ function askUnreadAgain(parts: OverviewParts): void {
   if (unread(parts.checks)) parts.ask.checks();
 }
 
-/** The line under the title, in the people line's caption type: the branches, who opened it, its reviewers and labels. */
 function PeopleLine({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="changes-people pull-request-people flex flex-wrap items-center gap-x-field-gap gap-y-tight-gap border-b border-border px-list-inset py-row-inset text-caption text-muted-foreground">
@@ -1711,7 +1501,6 @@ function PeopleLine({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-/** What the line under the title draws of the pull request whichever read it comes from: its branches, who opened it, when it opened and merged, and its labels. */
 interface HeadFacts {
   readonly base: string;
   readonly head: string;
@@ -1722,7 +1511,6 @@ interface HeadFacts {
   readonly labels: readonly PullRequestLabel[];
 }
 
-/** The line's facts as the pull request's link standing holds them, the same read its chip's card draws; none before it names the branches. */
 function standingFactsOf(standing: LinkStanding | undefined): HeadFacts | undefined {
   const pullRequest = standing?.pullRequest;
   const branches = pullRequest?.branches;
@@ -1740,16 +1528,6 @@ function standingFactsOf(standing: LinkStanding | undefined): HeadFacts | undefi
   };
 }
 
-/**
- * Under the title, one line wrapping where it must: the branches and the
- * stack it stands in, who opened it and when, its reviewers, the pickers
- * and its labels. Note that until the pull request's own read lands, the
- * line draws what its link standing holds, the read its chip's card draws
- * from, without the reviewers and the pickers, since that read is one ask
- * the host may already hold while the tab's waits on the merge box's; a
- * skeleton where neither has landed, and the tab's failure with Retry,
- * which speaks for every part that failed beside it and asks each again.
- */
 function PullRequestHead({
   parts,
   standing,
@@ -1759,13 +1537,10 @@ function PullRequestHead({
   lines,
 }: {
   parts: OverviewParts;
-  /** The pull request's link standing, which the line draws until its own read lands. */
   standing: LinkStanding | undefined;
-  /** The lines the pull request changes, after its branches; none until any is held. */
   lines: LinesShown | undefined;
   now: number;
   writes: PullRequestWrites;
-  /** What the reviewer and label pickers read, the reviewers and labels with their choices drawn at once, and whether the pull request is being read again after a change. */
   editing: {
     readonly options: ReviewOptions;
     readonly picks: PullRequestPicks;
@@ -1840,7 +1615,6 @@ function PullRequestHead({
   );
 }
 
-/** The line's reviewers, where each stands, then the picker that edits them, once the pull request's own read has landed; nothing for one no review may be asked of that has no reviewers. */
 function HeadPeople({
   pullRequest,
   standings,
@@ -1874,7 +1648,6 @@ function HeadPeople({
   );
 }
 
-/** One deployment: its glyph for where it stands, its App's avatar, its environment and where it stands in words; a press opens the address it serves, where it names one. */
 function DeploymentRow({
   pictures,
   deployment,
@@ -1910,7 +1683,6 @@ function DeploymentRow({
   );
 }
 
-/** The head's deployments, such as its Vercel Previews, the newest of each environment first, each opening the address it serves; nothing where it has none. */
 function Deployments({
   pictures,
   deployments,
@@ -1931,7 +1703,6 @@ function Deployments({
   );
 }
 
-/** The head's deployments that serve an address now, the newest of each environment, as the header's Preview opens them. */
 function servingOf(
   checks: AgentOverviewChecks | undefined,
 ): readonly (PullRequestDeployment & { readonly url: string })[] {
@@ -1941,7 +1712,6 @@ function servingOf(
   );
 }
 
-/** The header's Preview as items of a phone's ⋯: each deployment serving an address, named for its environment as Preview's menu names it, Preview said under it. */
 function previewActions(
   checks: AgentOverviewChecks | undefined,
   openLink: (url: string) => void,
@@ -1954,11 +1724,6 @@ function previewActions(
   }));
 }
 
-/**
- * What a view of the tab hands its ⋯ (`useTabActions`), Files changed's bar
- * on a phone, and the view it was drawn for, which alone offers them while
- * it is the view shown.
- */
 interface HandedViewActions {
   readonly view: PullRequestView;
   readonly actions: TabActionGroups;
@@ -1969,11 +1734,6 @@ type UseViewActionsResult = {
   readonly handFor: (view: PullRequestView) => HandTabActions;
 };
 
-/**
- * The tab's own hands for what its views offer its ⋯, each view's heard
- * under that view, let go only by the view that handed it, so a hidden
- * view letting go takes nothing of the shown one's.
- */
 function useViewActions(): UseViewActionsResult {
   const [held, setHeld] = useState<HandedViewActions | undefined>(undefined);
 
@@ -1989,14 +1749,6 @@ function useViewActions(): UseViewActionsResult {
   return { held, handFor };
 }
 
-/**
- * The header's Preview, as stage-cli's header offers a pull request's
- * previews: one deployment serving an address opens at a press, and several
- * drop a menu naming each environment, from an outline chip ending in the
- * menu's chevron, as every press in the header that drops a menu does. Nothing stands until the checks land
- * or where nothing serves an address, so a head still deploying offers no
- * door that leads nowhere.
- */
 function PreviewControl({
   checks,
   shown,
@@ -2057,7 +1809,6 @@ function PreviewControl({
   );
 }
 
-/** The checks section as its read stands: every check once landed, its running counts moving while the tab is shown (`live`), a skeleton of rows while out, its failure with Retry, and nothing where the pull request's own read failed too, whose failure under the title speaks for it. */
 function ChecksPart({
   pictures,
   parts,
@@ -2096,7 +1847,6 @@ function ChecksPart({
   );
 }
 
-/** The description's words as GitHub rendered them, its task items ticked as a comment's are, by the pull request's own id (`subject`). */
 function DescriptionWords({
   html,
   picture,
@@ -2106,7 +1856,6 @@ function DescriptionWords({
   html: string;
   picture: GitHubPictureDrawer;
   subject: string | undefined;
-  /** Whether the member may edit the description, which ticking its task items does; unknown where the read did not say. */
   editable: boolean | undefined;
 }): React.JSX.Element {
   const { taskTick, note } = useTaskTicks(subject, editable);
@@ -2123,12 +1872,6 @@ function DescriptionWords({
   );
 }
 
-/**
- * A block of the description the editor keeps as written, its HTML say,
- * drawn as GitHub renders it (`GitHubWords`), so an HTML comment stands
- * hidden and a bot's buttons as their pictures while the description is
- * open; each picture read where GitHub's rendering reads it.
- */
 function DescriptionRawBlock({
   source,
   html,
@@ -2148,7 +1891,6 @@ function DescriptionRawBlock({
   return <GitHubWords source={{ markdown: source }} picture={rendered} />;
 }
 
-/** The description, as the pull request's read carries it, edited in place where the member may edit it (`./pull-request-description.tsx`), with the reactions it wears once the conversation's read, which carries them, lands; a skeleton while its read is out, and nothing where it failed, whose failure stands under the title. */
 function DescriptionPart({
   part,
   onRead,
@@ -2158,10 +1900,8 @@ function DescriptionPart({
   fold,
 }: {
   part: Part<AgentOverviewPullRequest>;
-  /** Asks the pull request's read again, as an edit of the description does once GitHub answered it. */
   onRead: ReadAgain;
   reactions: readonly ReactionGroup[] | undefined;
-  /** The GraphQL id a reaction is given to the description by, which the conversation's read names. */
   subject: string | undefined;
   picture: GitHubPictureDrawer;
   fold: SectionFold;
@@ -2186,7 +1926,6 @@ function DescriptionPart({
           widths={["90%", "75%", "82%", "40%"]}
         />
       ) : part.value.canEditDescription === true && part.value.body !== undefined ? (
-        // Note that it is keyed by its pull request, so words left in one pull request's editor are never another's.
         <PullRequestDescription
           key={part.value.number}
           pullRequest={part.value}
@@ -2209,7 +1948,53 @@ function DescriptionPart({
   );
 }
 
-/** The conversation as its read stands, under its heading and its filters: its entries once landed, as the filters leave them, the earlier ones counted first; a skeleton while out, its failure with Retry, and nothing where the pull request's own read failed too, whose failure under the title speaks for it. */
+/**
+ * The line over a conversation's entries saying how many earlier ones
+ * GitHub holds, which asks for the page of them as it nears the view, so
+ * they are laid over the entries drawn as the reader scrolls up to them;
+ * where its last ask failed, that failure with Try again. Note that the
+ * entries' run is anchored at its start, so the page laid between this line
+ * and the entry the reader is on moves no entry drawn.
+ */
+function ConversationOlderLine({
+  older,
+  earlier,
+}: {
+  older: ConversationOlder;
+  earlier: number;
+}): React.JSX.Element {
+  const [place, { near }] = useNearView();
+  const { load } = older;
+
+  useEffect(() => {
+    if (near) load();
+  }, [near, load]);
+
+  if (older.failed) {
+    return (
+      <div className="pull-request-failure px-row-inset">
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.PULL_REQUEST_CONVERSATION_READ)}
+          onRetry={older.retry}
+        >
+          {PULL_REQUEST_WORDS.EARLIER_FAILED}
+        </ErrorState>
+      </div>
+    );
+  }
+
+  return (
+    <p
+      ref={place}
+      className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground"
+    >
+      {older.loading
+        ? PULL_REQUEST_WORDS.READING_EARLIER
+        : PULL_REQUEST_WORDS.earlierToRead(earlier)}
+    </p>
+  );
+}
+
 function ConversationPart({
   parts,
   shown,
@@ -2223,17 +2008,12 @@ function ConversationPart({
   picture,
 }: {
   parts: OverviewParts;
-  /** The entries the filters leave, what was last brought into view among them. */
   shown: readonly ConversationEntry[];
-  /** The View options holding Hide resolved and Hide bots, at the end of the section's heading. */
   filterControls: ReactNode;
   fold: SectionFold;
-  /** The pull request's page, which the earlier entries left on GitHub open. */
   url: string | undefined;
-  /** The scroller the entries stand in. */
   scroller: RefObject<HTMLElement | null>;
   handle: RefObject<VirtualRowsHandle | null>;
-  /** The thread or entry to land on, once. */
   landing: ThreadLanding | undefined;
   now: number;
   picture: GitHubPictureDrawer;
@@ -2268,8 +2048,9 @@ function ConversationPart({
       fold={fold}
       end={filterControls}
     >
-      {/* The earlier entries a read left on GitHub are counted where they would stand, first. */}
-      {earlier === 0 || url === undefined ? null : (
+      {parts.older !== undefined ? (
+        <ConversationOlderLine older={parts.older} earlier={earlier} />
+      ) : earlier === 0 || url === undefined ? null : (
         <p className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground">
           <OnGitHubLink href={url}>{PULL_REQUEST_WORDS.earlier(earlier)}</OnGitHubLink>
         </p>
@@ -2298,7 +2079,6 @@ function ConversationPart({
   );
 }
 
-/** The fixed header's title and number, as the pull request's read says or, until it lands, as the app held them; a skeleton where neither has. */
 function HeaderTitle({
   title,
   writes,
@@ -2319,7 +2099,6 @@ function HeaderTitle({
   );
 }
 
-/** What the Chapters tab says of where they stand, beside its glyph, to a reader who cannot see it. */
 const CHAPTERS_TAB_WORDS = {
   GENERATING: "generating",
   FAILED: "failed",
@@ -2327,7 +2106,6 @@ const CHAPTERS_TAB_WORDS = {
   VIEWED: "viewed",
 } as const;
 
-/** How many of how many a tab counts viewed, "1/4 viewed", its word left out where the row folds. */
 function viewedCount(viewed: number, total: number): readonly CountPart[] {
   return [
     { text: `${formatCount(viewed)}/${formatCount(total)}` },
@@ -2335,31 +2113,17 @@ function viewedCount(viewed: number, total: number): readonly CountPart[] {
   ];
 }
 
-/** The glyphs the Chapters tab wears for being made, a failed generation, and new commits since, as the Checks tab's are kept: made once, never in a draw. New commits since wear the merge box's Behind (`merge-box.tsx`), a branch its base moved on from. */
 const CHAPTERS_TAB_GLYPHS = {
   GENERATING: <SpinnerRing size={SPINNER_SIZE.SMALL} />,
   FAILED: <XIcon />,
   STALE: <TriangleAlertIcon aria-hidden="true" />,
 } as const;
 
-/**
- * What the Chapters tab counts, as the Chapters view tells their state
- * (`chaptersShown`): the ring every wait turns while they are made, a cross
- * in the danger tone where the generation failed, and once ready their count,
- * in the attention tone under the merge box's Behind where new commits came
- * since, else how many are viewed of how many where any is; nothing while
- * there are none. Note that viewed is read from the files
- * and the marks Files changed reads, so it stands only once either view has
- * read them; before then the files' head is taken as the pull request's,
- * which is the head the view will read them at, and once read it is
- * theirs, as the view takes it.
- */
 function chaptersTabCount(
   chapters: ChaptersRead,
   changes: ChangesReads,
 ): readonly CountPart[] | undefined {
   const files = changes.pullRequest ?? undefined;
-  // Note that once the files are read their own head is the one the view judges by, even where they name none.
   const filesHead = files === undefined ? chapters.head : files.headSha;
 
   const state = chaptersShown(chapters.answer, chapters.generating, {
@@ -2391,7 +2155,6 @@ function chaptersTabCount(
   if (state.kind !== CHAPTERS_SHOWN.READY) return undefined;
   const total = state.chapters.length;
 
-  // Note that with neither the files nor the pull request's head read yet nothing says they are out of date, so they are counted as they stand.
   if (state.stale && (files !== undefined || chapters.head !== undefined)) {
     return [
       {
@@ -2417,24 +2180,11 @@ function chaptersTabCount(
   return viewedCount(viewed, total);
 }
 
-/** The lines the header counts: those left to review and, in its hint, the whole; or the whole alone. */
 interface LinesShown {
   readonly count: readonly CountPart[];
   readonly hint: string | undefined;
 }
 
-/**
- * The lines the header counts after the branches, as stage-cli counts them:
- * those left to review, the whole less every file the member marked viewed,
- * its whole in the hint, while some files are viewed and some are not; the
- * whole alone where none or all are, or where the changes and the marks, read
- * as Files changed is first opened, have not both landed. The whole is the
- * changes' own once they are read, so it and the files it is cut by describe
- * the same push; where the read stopped short of every file, it is what the
- * agent published, and files the read left out count as still to review.
- * Note that it reads the marks Files changed draws, so a box ticked there
- * counts at once, and one GitHub refuses counts again as it goes back.
- */
 function linesOf(
   published: AgentPullRequest | undefined,
   reads: ChangesReads,
@@ -2475,14 +2225,6 @@ function linesOf(
   };
 }
 
-/**
- * The files the Files changed tab counts, as the Chapters tab counts its
- * chapters: how many, then how many of them are viewed once any is, by the
- * marks Files changed draws, so a box ticked there counts at once. How many
- * is what the agent published until the changes are read, then theirs, but
- * where the read stopped short of every file, which leaves the published
- * count the whole unless the read already holds more.
- */
 function filesTabCount(
   published: AgentPullRequest | undefined,
   reads: ChangesReads,
@@ -2490,7 +2232,6 @@ function filesTabCount(
   const changes = reads.pullRequest;
   const marks = reads.viewedFiles.marks;
 
-  // Note that a read cut short counts at least the files it holds, since a push after publishing can outgrow what was published.
   const total =
     changes === null
       ? published?.changedFiles
@@ -2508,7 +2249,6 @@ function filesTabCount(
   return viewed === 0 ? [{ text: formatCount(total) }] : viewedCount(viewed, total);
 }
 
-/** The lines the pull request changes, at the end of the header's branch row: those left to review, the whole in the hint over them, or the whole alone (`linesOf`). */
 function HeaderLines({ lines }: { lines: LinesShown }): React.JSX.Element {
   const drawn = (
     <span className="pull-request-lines flex-none whitespace-nowrap text-muted-foreground">
@@ -2519,14 +2259,6 @@ function HeaderLines({ lines }: { lines: LinesShown }): React.JSX.Element {
   return lines.hint === undefined ? drawn : <Tooltip label={lines.hint}>{drawn}</Tooltip>;
 }
 
-/**
- * The four tabs under the header, each counting what the app has read of it
- * so far: the conversation once read; the checks by how they went from the
- * first frame, as the pill's mark says it, and by how many once read; the
- * chapters by where they stand from their read, as the checks are
- * (`chaptersTabCount`); and the files by how many, and how many are viewed
- * once some are (`filesTabCount`).
- */
 function tabsOf(
   parts: OverviewParts,
   published: AgentPullRequest | undefined,
@@ -2571,14 +2303,6 @@ function tabsOf(
   ];
 }
 
-/**
- * The Conversation's View options, as the Tasks page keeps its own
- * (`desktop/tasks-page-options.tsx`): one button at the end of the
- * Conversation's heading, marked while a filter leaves something out, whose
- * menu holds Hide resolved and Hide bots, as stage-cli orders them, as
- * switches, each counting what it leaves out once read and the menu standing
- * while they are turned.
- */
 function ConversationViewOptions({
   control,
   hidden,
@@ -2591,7 +2315,6 @@ function ConversationViewOptions({
   const filtered = filters.hideResolved || filters.hideBots;
   const count = (each: number | undefined) => (each === undefined ? undefined : formatCount(each));
 
-  // Note that each counts beside its label rather than at its end, because a phone's sheet prints no item's hint, a chord being a keyboard's.
   const items: MenuAction[] = [
     {
       label: PULL_REQUEST_WORDS.HIDE_RESOLVED,
@@ -2638,15 +2361,6 @@ function ConversationViewOptions({
   );
 }
 
-/**
- * The Conversation tab: the description, then the comments, reviews, and
- * threads, in one scroll, and, once the conversation is read, the box a new
- * comment is written in at its foot. Each of the two sections folds under
- * its heading, the choice kept for every pull request
- * (`conversation-filters.ts`), and its heading sticks to the scroller's top
- * while it is in view. A thread or an entry brought into view opens a folded
- * Conversation, so its card is drawn to land on.
- */
 function ConversationView({
   pictures,
   parts,
@@ -2659,13 +2373,9 @@ function ConversationView({
   pictures: GitHubPictureScope;
   parts: OverviewParts;
   url: string | undefined;
-  /** The comment box's words and its own change, held by the tab so the box may come and go. */
   comment: PullRequestComment;
-  /** What was last brought into view here, a thread by its id and an entry by its page, which stands whatever the filters say. */
   kept: ReadonlySet<string>;
-  /** The thread or entry to land on, once; none lands on none. */
   landing: ThreadLanding | undefined;
-  /** Whether the view is the one the tab shows, which alone a find over the tab searches. */
   shown: boolean;
 }): React.JSX.Element {
   const now = useMinute();
@@ -2682,7 +2392,6 @@ function ConversationView({
   const scroller = useRef<HTMLDivElement>(null);
   const entries = useRef<VirtualRowsHandle>(null);
   const name = useNamer();
-  // Note that the entries' words are read only while a find bar stands open over the tab.
   const finding = useFindOpen();
 
   const findRows = useMemo(
@@ -2701,7 +2410,6 @@ function ConversationView({
   const target = landing?.target;
   const conversationOpen = filters.conversationOpen;
 
-  // The landing that last opened a folded Conversation, by what it lands on and its ask, since a thread's and a comment's asks are counted apart; so each asks it once, however long the account's read takes to draw the choice, and the guard goes with the landing.
   const openedFor = useRef<{ readonly target: string; readonly ask: number } | undefined>(
     undefined,
   );
@@ -2721,7 +2429,6 @@ function ConversationView({
   }, [asked, target, conversationOpen, change]);
 
   return (
-    // Note that it is in the tab order, because it scrolls on its own, and a column of words holds nothing else a keyboard could reach to scroll it by.
     <ScrollArea
       ref={scroller}
       role="region"
@@ -2729,9 +2436,6 @@ function ConversationView({
       tabIndex={0}
       gutter={SCROLL_GUTTER.STABLE}
     >
-      {/* Its words at the measure, as far in from the sides as a `DetailPage` at a column's inset
-      stands them, so the Conversation and the Checks read alike. It is a reveal area, so the
-      Conversation glides as the Description folds over it. */}
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
         <DescriptionPart
           part={parts.pullRequest}
@@ -2772,32 +2476,22 @@ function ConversationView({
   );
 }
 
-/** Whether a read, one of the overview's or `useChangesReads`'s, has been asked yet. */
 function askedYet(read: { readonly answer: unknown; readonly out: boolean }): boolean {
   return read.answer !== undefined || read.out;
 }
 
-/** Every review thread a read's conversation holds, in its order; none before a read lands or where it failed. */
 function reviewThreadsOf(
   conversation: AgentOverviewConversation | undefined,
 ): readonly ReviewThread[] {
   return conversation?.conversation.flatMap((entry) => entry.threads ?? []) ?? [];
 }
 
-/** A review thread being brought into view in the tab: by its id, on the view it was asked on; counted, so each ask is its own. */
 interface ThreadJump {
   readonly threadId: string;
   readonly view: PullRequestThreadView;
   readonly ask: number;
 }
 
-/**
- * A card brought into sight in the Conversation's own scroller, never by
- * `scrollIntoView`, which would scroll every box around it (panel
- * AGENTS.md): centered in the room under the heading stuck at the scroller's
- * top, which the scroller's own scroll padding clears, and, where it is taller than that room, its top standing just
- * under them rather than behind the heading.
- */
 function centerCard(card: HTMLElement): void {
   const scroller = scrollerOf(card);
 
@@ -2811,16 +2505,6 @@ function centerCard(card: HTMLElement): void {
   scroller.scrollTop += Math.min(centered, at.top - top);
 }
 
-/**
- * The tab's door to its review threads by id, and the thread it is bringing
- * into view. A thread is taken to its other view by the tab itself, and a
- * link to it that an earlier version wrote under its agent, pressed
- * elsewhere, opens this tab on its view and leaves the ask here for it to
- * take (`useWindowThreadReveal`). Once the conversation is read, the
- * thread is found by its id, or said gone, and the ask let go. No link
- * names a thread of a pull request by its repository, so a thread's menu
- * offers no Copy link.
- */
 function useThreadJumps(input: {
   pullRequest: RepositoryPullRequestParams;
   shown: boolean;
@@ -2832,7 +2516,6 @@ function useThreadJumps(input: {
   const { workspaceId, number } = pullRequest;
   const toast = useToast();
   const [jump, setJump] = useState<ThreadJump | undefined>(undefined);
-  // The thread last brought into the Conversation, which stands through its filters while it is read.
   const [kept, setKept] = useState<string | undefined>(undefined);
   const asks = useRef(0);
 
@@ -2865,7 +2548,6 @@ function useThreadJumps(input: {
   };
 
   const target = jump === undefined ? undefined : threads.find((each) => each.id === jump.threadId);
-  // A thread the conversation read no longer holds is said gone; one a read that failed or is out stands for its Retry.
   const gone = jump !== undefined && conversation.kind === PART.LANDED && target === undefined;
   useEffect(() => {
     if (!gone) return;
@@ -2898,7 +2580,6 @@ function useThreadJumps(input: {
         }
       : undefined;
 
-  // Note that a thread whose file the changes no longer hold is shown in the Conversation instead, said so.
   const filesReveal: ChangesReveal | undefined =
     jump?.view === PULL_REQUEST_THREAD_VIEW.FILES && target !== undefined
       ? {
@@ -2932,21 +2613,12 @@ function useThreadJumps(input: {
   };
 }
 
-/** How the tab opens a link to one of its pull request's own comments on GitHub, the entry it is bringing into view, and the last it brought there. */
 interface ConversationAnchors {
   readonly open: OpenHere;
   readonly landing: ThreadLanding | undefined;
   readonly kept: string | undefined;
 }
 
-/**
- * A link on GitHub to one of the pull request's own comments, pressed in its
- * words, opens the comment in the Conversation rather than GitHub: a line
- * comment's thread through the route its own link takes (`jumps`), and a
- * comment on the pull request or a review brought into view in place; any
- * other link, and one to a comment the read did not reach, opens as it
- * would (`anchorIn`).
- */
 function useConversationAnchors(input: {
   pullRequestUrl: string | undefined;
   conversation: readonly ConversationEntry[] | undefined;
@@ -2959,7 +2631,6 @@ function useConversationAnchors(input: {
     undefined,
   );
 
-  // Note that the asks are counted apart from the one standing, which a landing lets go, so the same link pressed again is a new ask its card answers.
   const asks = useRef(0);
   const [kept, setKept] = useState<string | undefined>(undefined);
 
@@ -3000,36 +2671,12 @@ function useConversationAnchors(input: {
   return { open, landing, kept };
 }
 
-/**
- * One pull request's tab, laid out as stage-cli's pull request page:
- * a fixed header that stays put while what is under it scrolls (the pill
- * saying where it stands, its title and number, and, while it is open, the
- * merge control, in one row; then its branches, who opened it and
- * when, and its reviewers, in one line), then a row of tabs, Conversation,
- * Checks, Chapters, and Files changed (`AgentChangesTab`), each with its count, and
- * Review at its end, merged or closed too. Each tab stands once shown, the others hidden, so
- * switching draws what each last read rather than asking GitHub again. The
- * header's reads, the pull request, its conversation, whose reviews say
- * where each reviewer stands, and its checks, whose deployments its Preview
- * opens, and the chapters, whose state their tab wears, are asked as the tab
- * is shown; the files as their tab is first shown, and also as Chapters is,
- * whose diff draws them. Only a read saying there is no
- * pull request takes the header and the tabs away, and one saying the
- * workspace no longer reaches its repository stands in their place with
- * the press that mends it; a read that failed otherwise says so in its own
- * part, with its own Retry, the others standing. Files changed draws the
- * conversation's review threads on their lines. The tab names its pull
- * request by its repository and number alone and reads it through the
- * workspace of the task holding the strip (`pull-request-source.ts`), so
- * nothing it shows is any agent's.
- */
 export function PullRequestTab({
   control,
   pullRequest,
   taskId,
   ...props
 }: PullRequestTabProps): React.JSX.Element {
-  // Note that the task's own line names the tab before its pull request is read, where one of its agents opened it; it is drawn, never read by.
   const published = useMemo(
     () =>
       [...control.pullRequests.values()].find((each) => {
@@ -3052,38 +2699,20 @@ export function PullRequestTab({
 }
 
 interface PullRequestTabProps {
-  /** The pull request the tab shows, by its repository and number, read through the workspace of the task holding the strip. */
   pullRequest: RepositoryPullRequestParams;
-  /** The task holding the strip, whose workspace is given the repository where it no longer reaches it; none where no task holds it. */
   taskId: string | null;
-  /** The task's agents, whose listed pull request names the tab before its own read lands where one of them opened it. */
   control: AgentsControl;
-  /** Whether the panel is on screen, which is when the tab reads. */
   shown: boolean;
-  /** The plan's repository, whose files a gap between a diff's hunks is read from where the pull request is of it; none opens no gap. */
   repository: string | null;
-  /** Whether the tree beside File tabs and the files is open, and its toggle. */
   tree: TreeShown;
   view: PullRequestView;
   onView: (view: PullRequestView) => void;
-  /** Hears what the side panel's toolbar ⋯ offers while the tab is drawn (`useHandedTabActions`); none where no toolbar draws them. */
   onActions?: HandTabActions | undefined;
 }
 
-/**
- * The views' own scrollers, whose scroll alone folds the header: the
- * Checks' page, its body where a narrow page scrolls its columns as one and
- * its main column where a roomy one scrolls that alone, the Conversation's
- * scroller, and the diff list's.
- */
 const VIEW_SCROLLER =
   ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-area, .diff-list > .ui-scroll-area";
 
-/**
- * Whether `box` is the shown view's own scroller, drawn in the tab at
- * `root`: never a box nested in it, such as a comment's field or its
- * preview, nor one a popover portals out of the tab, nor a hidden view's.
- */
 function viewScroller(box: Element, root: Element): boolean {
   const view = box.closest(".pull-request-view");
 
@@ -3096,16 +2725,10 @@ function viewScroller(box: Element, root: Element): boolean {
   );
 }
 
-/** The shown view's own scroller in the tab at `root`, where one is drawn. */
 function shownScroller(root: Element): Element | undefined {
   return [...root.querySelectorAll(VIEW_SCROLLER)].find((box) => viewScroller(box, root));
 }
 
-/**
- * Whether the view's own scroller stands at its view's top, nothing over it
- * (a chapter's bar, a notice), so the room the header folds away from can
- * stand inside it and scroll away with what it holds.
- */
 function leadsView(box: Element): boolean {
   const view = box.closest(".pull-request-view");
 
@@ -3115,34 +2738,25 @@ function leadsView(box: Element): boolean {
   return box.getBoundingClientRect().top - view.getBoundingClientRect().top - inset < 1;
 }
 
-/** How a scroll the tab makes itself gets there: a glide, or at once where motion is held still (`--ui-scroll-glide`). */
 function glideOf(box: Element): ScrollBehavior {
   return getComputedStyle(box).getPropertyValue("--ui-scroll-glide").trim() === "auto"
     ? "instant"
     : "smooth";
 }
 
-/**
- * The properties the tab's root carries the fold in (tasks.css): the room
- * the header folds away, how far it has slid, and how far its one-line
- * title has faded in, from 0 to 1.
- */
 const FOLD_PROPERTY = {
   ROOM: "--pull-request-fold-room",
   SLID: "--pull-request-fold",
   TITLE: "--pull-request-fold-title",
 } as const;
 
-/** The room the header folds away, in CSS pixels, and whether the shown view's scroller leads its view (`leadsView`). */
 interface FoldExtent {
   readonly room: number;
   readonly lead: boolean;
 }
 
-/** The shape a header with nothing measured yet folds by: none. */
 const NO_FOLD: FoldExtent = { room: 0, lead: false };
 
-/** The shape the header folds by, the boxes it measures, and what the tab's root hears its views' scrolls by. */
 interface HeaderFold {
   readonly extent: FoldExtent;
   readonly root: React.RefObject<HTMLElement | null>;
@@ -3152,28 +2766,11 @@ interface HeaderFold {
   readonly onScrollEndCapture: (event: React.UIEvent<HTMLElement>) => void;
 }
 
-/**
- * A phone's header, folded away over the view as the shown view's own
- * scroller scrolls, as a phone's large title folds: it slides up by as far
- * as the view is scrolled, at the finger's own pace, until only its title's
- * one line is left (`CompactTitle`), and back as the view returns to its
- * top. The room it folds away is its height less that line's. Where the
- * view's scroller leads the view, that room stands at the top of what it
- * scrolls, so the header only ever uncovers what the view holds and never
- * moves it; where something stands over the scroller, a chapter's bar, the
- * view gives the room up as the header folds (tasks.css). A scroll left to
- * rest part-way glides on to whichever end is nearer, unless it rests at
- * the view's end. The slide is written straight to the tab's root, never
- * drawn through React, so a scroll redraws nothing; the shape is measured
- * as the header or the tab is resized, as the tab draws, and as a scroller
- * drawn since scrolls. Only a phone folds it: elsewhere the header stays put.
- */
 function useHeaderFold(phone: boolean): HeaderFold {
   const [extent, setExtent] = useState<FoldExtent>(NO_FOLD);
   const root = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
   const compact = useRef<HTMLDivElement>(null);
-  // The shown view's scroller as last measured, and the room the header folds away.
   const measured = useRef<Element | undefined>(undefined);
   const room = useRef(0);
 
@@ -3205,7 +2802,6 @@ function useHeaderFold(phone: boolean): HeaderFold {
 
   const measureNow = useRef(measure);
   measureNow.current = measure;
-  // Note that the tab is measured each time it draws, because a view's scroller stands only once its read lands.
   useLayoutEffect(() => measureNow.current());
   useEffect(() => {
     const tab = root.current;
@@ -3246,11 +2842,6 @@ function useHeaderFold(phone: boolean): HeaderFold {
   };
 }
 
-/**
- * The header's title on its one line, faded in over the header's foot as
- * the header folds away over it, so a folded header still names its pull
- * request. Note that it is hidden from a reader, who reads the title itself.
- */
 function CompactTitle({
   title,
   ref,
@@ -3273,7 +2864,6 @@ function CompactTitle({
   );
 }
 
-/** The Pull request tab, reading through its source (`PullRequestTab`). */
 function PullRequestTabBody({
   source,
   shown,
@@ -3287,8 +2877,6 @@ function PullRequestTabBody({
 }): React.JSX.Element {
   const id = useId();
 
-  // A phone names the chosen tab and draws the others by their glyphs and counts, so the four fit its row without scrolling; a tab pressed is named.
-  // A narrow panel folds the same way once their names stop fitting, the chosen tab's last, so the view standing open is named in words, not a bare count.
   const tabsFold =
     useContext(ShellRoomContext) === SHELL_ROOM.NARROW
       ? CHOICE_BAR_FOLD.OWN
@@ -3301,7 +2889,6 @@ function PullRequestTabBody({
 
   const { pullRequest } = source;
 
-  // Note that a gap between hunks is read from the plan's repository, so one is opened only where the pull request is of it.
   const repository =
     taskRepository !== null && ofRepository(pullRequest.repository, taskRepository)
       ? taskRepository
@@ -3312,29 +2899,28 @@ function PullRequestTabBody({
     [pullRequest.workspaceId, pullRequest.repository],
   );
 
-  // The header's parts are held only while the tab is shown.
   const asked = shown ? pullRequest : undefined;
 
   const pullRequestRead = usePartRead(
-    useQuery(repositoryPullRequestQuery(asked)),
+    useHeld(repositoryPullRequestQuery(asked)),
     PULL_REQUEST_PART.PULL_REQUEST,
     asked,
   );
 
   const conversationRead = usePartRead(
-    useQuery(repositoryPullRequestConversationQuery(asked)),
+    useHeld(repositoryPullRequestConversationQuery(asked)),
     PULL_REQUEST_PART.CONVERSATION,
     asked,
   );
 
   const checksRead = usePartRead(
-    useQuery(repositoryPullRequestChecksQuery(asked)),
+    useHeld(repositoryPullRequestChecksQuery(asked)),
     PULL_REQUEST_PART.CHECKS,
     asked,
   );
 
   const publishedRead = usePartRead(
-    useQuery(repositoryPullRequestPublishedQuery(asked)),
+    useHeld(repositoryPullRequestPublishedQuery(asked)),
     PULL_REQUEST_PART.PUBLISHED,
     asked,
   );
@@ -3345,8 +2931,6 @@ function PullRequestTabBody({
     conversation: conversationRead.ask,
   };
 
-  // Refresh reads again the header's parts, the checks among them, and what the agent published; the chapters are held live, so Refresh does not read them.
-  // It settles once the header's parts land, which a change waits on before its press lets go.
   const refresh = () => {
     const header = Promise.all([ask.pullRequest(), ask.conversation(), ask.checks()]);
     void publishedRead.ask();
@@ -3354,15 +2938,18 @@ function PullRequestTabBody({
     return header.then(() => undefined);
   };
 
+  const conversationPart = partOf(conversationRead);
+  const older = useConversationOlder(asked, landed(conversationPart));
+
   const parts: OverviewParts = {
     pullRequest: partOf(pullRequestRead),
     checks: partOf(checksRead),
-    conversation: partOf(conversationRead),
+    conversation: conversationPart,
+    older,
     ask,
   };
 
   const reading = pullRequestRead.out || checksRead.out || conversationRead.out;
-  // The pull request as the host last read it from GitHub, else as the task's agents listed it, which names the tab at once.
   const publishedPart = publishedRead.answer;
 
   const published =
@@ -3372,7 +2959,6 @@ function PullRequestTabBody({
 
   const held = headerPullRequestOf(landed(parts.pullRequest), landed(parts.checks), published);
 
-  // A workspace that no longer reaches the pull request's repository reads none of its parts, so it says so once, in their place, with the press that mends it.
   const unreachable =
     parts.pullRequest.kind === PART.FAILED &&
     parts.pullRequest.failed.failure === AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE
@@ -3383,23 +2969,18 @@ function PullRequestTabBody({
     unreachable !== undefined ||
     [parts.pullRequest, parts.checks, parts.conversation].some((part) => part.kind === PART.NONE);
 
-  // Note that the ⋯'s Refresh reads Files changed again too where its view was shown, because it is the one Refresh
-  // on the screen, Files changed's ⋯ offering none of its own; a write reads back without it.
   const refreshAllNow = useRef<() => void>(refresh);
   const url = none ? undefined : held?.url;
-  // The tab hands the side panel its Open on GitHub, whose ⇧⌘O the panel runs while the tab is chosen (`side-panel.tsx`).
   useShortcutTarget(
     url === undefined ? undefined : pullRequestTabSubject(url),
     PULL_REQUEST_TAB_KEYS,
   );
 
-  // Until the pull request's own read lands, its link standing, the read its chip's card draws, draws the line under the title.
   const standing = usePlaceStanding(
     source.place,
     shown && parts.pullRequest.kind === PART.PENDING ? url : undefined,
   );
 
-  // Note that the copy is read through a ref, because `useCopyToast` answers a new function every draw.
   const copy = useCopyToast();
   const copyNow = useRef(copy);
   copyNow.current = copy;
@@ -3419,8 +3000,6 @@ function PullRequestTabBody({
     [url, reading],
   );
 
-  // A phone draws no actions beside the title, so its ⋯ offers Preview after the pull request's own,
-  // and whatever the view shown hands up, Files changed's bar among them.
   const phone = usePhoneRoom();
   const openLink = useOpenLink();
   const viewActions = useViewActions();
@@ -3436,8 +3015,6 @@ function PullRequestTabBody({
         ].filter((group) => group.length > 0),
   );
 
-  // Files changed's reads, held here so its tab's count reads the same marks it draws, and the
-  // Chapters view draws the same files and marks; asked as either is first shown.
   const changes = useChangesReads(
     source,
     shown && !none && (view === PULL_REQUEST_VIEW.FILES || view === PULL_REQUEST_VIEW.CHAPTERS),
@@ -3449,12 +3026,10 @@ function PullRequestTabBody({
     if (askedYet(changes)) changes.ask();
   };
 
-  // The Chapters view's chunk is asked for only once the view is first shown.
   const [chaptersSeen, setChaptersSeen] = useState(false);
 
   if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
-  // Note that Files changed is read again as the pull request's head moves, as a push moves it, where it was read, because a diff is too large to hold on app state and nothing else asks it again.
   const head = overview?.merging?.headSha;
   const headSeen = useRef(head);
   const changesNow = useRef(changes);
@@ -3465,10 +3040,9 @@ function PullRequestTabBody({
 
     if (was === undefined || head === undefined || was === head) return;
 
-    if (askedYet(changesNow.current)) changesNow.current.ask();
+    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
   }, [head]);
 
-  // The chapters, held while the tab is shown once the pull request's own read has answered, naming the number it found, so their tab says where they stand before their view is opened.
   const chapters = useChaptersRead(
     source,
     shown && overview !== undefined,
@@ -3479,25 +3053,18 @@ function PullRequestTabBody({
   );
 
   const title = overview ?? published;
-  // Review stands at the end of the tabs once the pull request is held, whatever it stands as, because GitHub takes a review of one merged or closed too; where GitHub refuses one, as on a locked conversation, the panel says why in GitHub's words.
   const reviewable = held !== undefined;
   const now = useMinute();
-  // A change is read back as Refresh reads: the tab, and what the agent published, which the plan's own marks draw.
   const written = refresh;
   const writes = usePullRequestWrites(written);
   const review = usePullRequestWrites(written);
-  // The member's own pending review, read beside the conversation, which names what Review and a comment on lines offer.
   const pendingReview = landed(parts.conversation)?.pendingReview;
   const picture = usePictureDrawer(pictures);
   const comment = usePullRequestComment(written);
   const options = useReviewOptions(pullRequest);
   const picks = usePullRequestPicks(overview, writes);
-  // Note that Files changed is handed the same threads while the conversation
-  // and the minute stand, because a file a thread is on draws its notes anew
-  // for new ones.
   const conversation = landed(parts.conversation);
   const threadList = useMemo(() => reviewThreadsOf(conversation), [conversation]);
-  // The member's pending comments drawn among the threads on their lines, a reply in its thread's card.
   const drafts = pendingReview?.drafts;
 
   const pendingComments = useMemo<PendingComments>(
@@ -3542,7 +3109,6 @@ function PullRequestTabBody({
   const fold = useHeaderFold(phone);
   const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
 
-  // Every review thread the tab draws, in the Conversation or on its line, replies and resolves on this pull request.
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
@@ -3570,7 +3136,6 @@ function PullRequestTabBody({
               </EmptyState>
             ) : (
               <>
-                {/* The header is a stacking context of its own, raised over the rows after it, or the merge control's panel hung from it would pass under the tabs. */}
                 <header
                   ref={fold.header}
                   className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset"
@@ -3746,9 +3311,7 @@ function PullRequestTabBody({
     </ThreadWritesProvider>
   );
 
-  // The member's own pending comments, told apart wherever a comment is drawn (`pending-comments.tsx`).
   return <PendingCommentsProvider value={pendingComments}>{page}</PendingCommentsProvider>;
 }
 
-// The turn's Changes tab rides this chunk, which the side panel reads it from (`desktop/pages-on-demand.ts`).
 export { TurnChangesTab } from "./agent-changes-tab.js";

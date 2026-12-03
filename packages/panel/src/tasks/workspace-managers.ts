@@ -2,18 +2,19 @@
  * workspace-managers.ts -- the workspace's Managers, as the sidebar's Managers lists them: drawn from the window's live task list, newest started first.
  *
  * A Manager is an agent of kind `manager` on no task, which the live task
- * list carries beside the tasks' agents (`tasklessLiveParam`), so the list
+ * list carries beside the tasks' agents (`TASK_LIST_READ`), so the list
  * is the window's listed agents narrowed to the workspace's unarchived
  * Managers (`@repo/features/workspace-managers-model`, as the iOS app lists
  * them too), read as a live query of their own. It follows the live read, so a Manager made, renamed,
  * archived, or at work anywhere moves here as that read hears it, with no
  * read of its own to ask again. The ones the reader pinned stand under Pinned too
  * (`pinnedManagersOf`), each where its pin stands, as the same read
- * carries the reader's pins.
+ * carries the reader's pins. The reader's own Chief of Staff is never among
+ * them, and is found apart (`useChiefOfStaff`), heading the sidebar's places.
  */
 
-import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import { workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import { AGENT_KIND, type ListedAgent, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { chiefOfStaffOf, workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { Struct } from "effect";
@@ -68,6 +69,58 @@ export function useWorkspaceManagers(
   );
 
   return { managers };
+}
+
+/** The reader's Chief of Staff as the window holds it. */
+export interface ChiefOfStaff {
+  /** The Manager that serves the reader in the workspace; none while the live list carries no agents yet, or carries none that serves them. */
+  readonly agent: ListedAgent | undefined;
+  /** Whether the live list carries the workspace's agents, so a Chief of Staff it holds none of is not there rather than unread. */
+  readonly read: boolean;
+}
+
+/**
+ * The reader's own Chief of Staff in `workspaceId` while `listed` (the
+ * reader signed in) and the live task list carries its agents (`carried`):
+ * the Manager the sidebar heads its places with and the window opens on
+ * (`chiefOfStaffOf`). Note that the live query holds the workspace's
+ * Managers alone, as the Managers section's does, so no other agent's turn
+ * tells it anything.
+ */
+export function useChiefOfStaff(
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+  listed: boolean,
+  carried: boolean,
+): ChiefOfStaff {
+  const collections = useTaskListCollections();
+  const reads = listed && carried && workspaceId !== undefined && readerId !== undefined;
+
+  const { data: held } = useLiveQuery((q) =>
+    !reads
+      ? undefined
+      : q
+          .from({ agent: collections.agents })
+          .where(({ agent }) =>
+            and(
+              eq(agent.kind, AGENT_KIND.MANAGER),
+              isNull(agent.taskId),
+              eq(agent.workspaceId, workspaceId),
+              eq(agent.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+            ),
+          ),
+  );
+
+  return useMemo(
+    () => ({
+      agent:
+        held === undefined || workspaceId === undefined || readerId === undefined
+          ? undefined
+          : chiefOfStaffOf(held, workspaceId, readerId),
+      read: reads && held !== undefined,
+    }),
+    [held, workspaceId, readerId, reads],
+  );
 }
 
 /** What the window's agents control holds of the open task alone, which a Manager, on no task, acts through none of. */

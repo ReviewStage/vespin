@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { agentBootsOf } from "@repo/database/models/agent-boot-store";
-import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
+import { agentBootsOf, pauseQueueForStop } from "@repo/database/models/agent-boot-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -18,7 +17,6 @@ import type { TaskStandingAgent } from "@repo/database/models/task-store";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
@@ -46,6 +44,7 @@ import {
   summaryAccounts,
   summaryDevices,
 } from "./status.js";
+import { pendingChoiceOf } from "./switch-pending.js";
 
 /**
  * stop.ts -- the one Stop: the harness's cancel of a coding agent's turn under way, then the row's stamp.
@@ -113,7 +112,8 @@ export const standingsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return (conversationId) => ({
     turn: turns.get(conversationId),
-    runtime: runtimes.get(conversationId),
+    runtime: runtimes.get(conversationId)?.runtime,
+    pending: pendingChoiceOf(runtimes.get(conversationId)?.pendingSwitch),
     sandboxOpen: sandboxes.has(conversationId),
     boot: bootOf.get(conversationId),
     sandboxVcpus: vcpusOf.get(conversationId),
@@ -249,8 +249,9 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* hostedStoreOrUnavailable(cancelAgentWakeup(agent.id));
   // Every Stop, the developer's, a Continue's, another agent's, or a rewind's, pauses what is queued behind the
   // turn, so nothing more goes until Resume. Note that it pauses before the cancel goes out, because the turn's
-  // end may land before the harness answers it, and would hand on a queue not yet paused.
-  yield* hostedStoreOrUnavailable(pauseAgentQueue(agent.id, QUEUE_PAUSE.STOPPED));
+  // end may land before the harness answers it, and would hand on a queue not yet paused. A first launch handing
+  // its queue off ends there, as one still booting ends once its machine is up, rather than lapsing into a failure.
+  yield* hostedStoreOrUnavailable(pauseQueueForStop(agent.id, yield* DateTime.nowAsDate));
   // A turn past its deadline has nothing to stop, and is reaped first (`reconcile.ts`).
   yield* reconciledBeforeWrite(agent);
   const turn = (yield* standingsOf([agent.conversationId]))(agent.conversationId).turn;

@@ -3,7 +3,9 @@ import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { SettledPages } from "@repo/features/settled-paging";
 import { NO_REPOSITORY, repositoryLabel, repositoryParts } from "@repo/features/task-list-model";
 import {
+  MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
+  NO_MANAGER_WORDS,
   TASK_PRIORITY_WORDS,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
@@ -37,12 +39,13 @@ import {
   toggledFilter,
   valueCounts,
 } from "@repo/features/tasks-page-model";
-import { noMatchWords, TERM } from "@repo/features/words";
+import { noMatchWords, noneYetWords, TERM } from "@repo/features/words";
 import {
   CHIP_LOOK,
   Chip,
   ChipName,
   CornerDot,
+  EmptyState,
   IconButton,
   MENU_DETAIL,
   MENU_ITEM_MARK,
@@ -87,9 +90,11 @@ import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
+import { ManagerMark } from "../tasks/task-standing.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { actionSearchPanel } from "./action-search-menu.js";
 import { type MenuAsk, useAskedMenu } from "./phone-head.js";
+import type { GroupedManagers } from "./tasks-page-managers.js";
 import type { ChosenTasksStore } from "./tasks-selection.js";
 import { resetViewAction, ViewOptions } from "./view-options.js";
 
@@ -144,11 +149,24 @@ export interface TasksViewFrame {
 /** What the Filter is called, on its tooltip and its menu alike. */
 export const FILTER = "Filter";
 
+/** Where work starts now that a member makes no task themselves: the Chief of Staff, ⌘N's place. */
+const ASK_CHIEF_TO_START = "Ask your Chief of Staff to start work.";
+
+/** The Tasks page holding no task, its list and its board alike, under the glyph its view draws: that none stands yet, and who starts work. */
+export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
+  return (
+    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)} replayUnmasked>
+      {ASK_CHIEF_TO_START}
+    </EmptyState>
+  );
+}
+
 /** What each field is called, on its submenu and its chip. */
 const FIELD_WORDS = {
   [TASKS_FILTER_FIELD.STATUS]: "Status",
   [TASKS_FILTER_FIELD.PRIORITY]: "Priority",
   [TASKS_FILTER_FIELD.ASSIGNEE]: "Assignee",
+  [TASKS_FILTER_FIELD.MANAGER]: MANAGER_WORDS,
   [TASKS_FILTER_FIELD.CREATOR]: "Creator",
   [TASKS_FILTER_FIELD.FOLLOWER]: "Followed by",
   [TASKS_FILTER_FIELD.MADE_BY]: "Made by",
@@ -160,6 +178,7 @@ const FIELD_ICON = {
   [TASKS_FILTER_FIELD.STATUS]: <GLYPH.STATUS />,
   [TASKS_FILTER_FIELD.PRIORITY]: <SignalHighIcon />,
   [TASKS_FILTER_FIELD.ASSIGNEE]: <UserCheckIcon />,
+  [TASKS_FILTER_FIELD.MANAGER]: <GLYPH.MANAGER />,
   [TASKS_FILTER_FIELD.CREATOR]: <UserIcon />,
   [TASKS_FILTER_FIELD.FOLLOWER]: <GLYPH.SHOW />,
   [TASKS_FILTER_FIELD.MADE_BY]: <UserPenIcon />,
@@ -187,6 +206,7 @@ const GROUPING_ICON = {
   [TASKS_GROUPING.PRIORITY]: <SignalHighIcon />,
   [TASKS_GROUPING.REPOSITORY]: <GLYPH.REPOSITORY />,
   [TASKS_GROUPING.ASSIGNEE]: <UserCheckIcon />,
+  [TASKS_GROUPING.MANAGER]: <GLYPH.MANAGER />,
   [TASKS_GROUPING.CREATOR]: <UserIcon />,
   [TASKS_GROUPING.NONE]: <ListIcon />,
 } as const satisfies Record<TasksGrouping, React.JSX.Element>;
@@ -343,7 +363,9 @@ function peopleValues(
 /**
  * The values a field offers: every status and priority, in their order; for
  * an assignee or a creator, the reader, then each member, then anyone else a
- * task names, and nobody where a task names no one; and each repository a task
+ * task names, and nobody where a task names no one; for a Manager, each of
+ * the workspace's Managers, then any other a task is under, by face and
+ * name, then No Manager where a task is under none; and each repository a task
  * is on, by name, led by its owner's picture, then none. A value the filter
  * keeps is offered though no task holds it now.
  */
@@ -352,6 +374,7 @@ function fieldValues(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
+  managers: GroupedManagers,
   pictures: boolean,
 ): readonly FieldValue[] {
   const held = new Set<string | null>([
@@ -385,6 +408,33 @@ function fieldValues(
             ]
           : []),
       ];
+    case TASKS_FILTER_FIELD.MANAGER: {
+      const offered = managers.grouped.map((manager) => manager.agentId);
+
+      const others = [...held].filter((id): id is string => id !== null && !offered.includes(id));
+
+      return [
+        ...[...offered, ...others].map((agentId) => {
+          const manager = managers.named(agentId);
+
+          return {
+            value: agentId,
+            words: manager?.name ?? MANAGER_WORDS,
+            icon: <ManagerMark face={manager?.face} />,
+          };
+        }),
+        ...(held.has(null)
+          ? [
+              {
+                value: null,
+                words: NO_MANAGER_WORDS,
+                icon: <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />,
+              },
+            ]
+          : []),
+      ];
+    }
+
     case TASKS_FILTER_FIELD.CREATOR:
       return [
         ...peopleValues(held, reader, (id) => creatorFor(id, reader, tasks)),
@@ -455,9 +505,14 @@ const PERSON_GROUPINGS: readonly TasksGrouping[] = [
   TASKS_GROUPING.CREATOR,
 ];
 
-/** Whether a field's values name a person or a repository, which a screen recording keeps masked. */
+/** Whether a field's values name a person or a repository, which a screen recording keeps masked, and which a search panel lists. */
 function namesData(field: TasksFilterField): boolean {
   return PERSON_FIELDS.includes(field) || field === TASKS_FILTER_FIELD.REPOSITORY;
+}
+
+/** Whether a field's values are named by a member's words, a person's, a repository's, or a Manager's, which a screen recording keeps masked. */
+function masksValues(field: TasksFilterField): boolean {
+  return namesData(field) || field === TASKS_FILTER_FIELD.MANAGER;
 }
 
 /** The fields the Filter offers: Assignee and Creator only where the workspace is shared. */
@@ -477,13 +532,14 @@ function filterEntries(
   onFilter: (filter: TasksFilter) => void,
   shared: boolean,
   reader: ReturnType<typeof useMemberDirectory>,
+  managers: GroupedManagers,
   pictures: boolean,
 ): MenuEntry[][] {
   const fields: MenuEntry[] = offeredFields(shared).map((field) => {
     const kept = filterValues(filter, field);
     const head = { label: FIELD_WORDS[field], icon: FIELD_ICON[field] };
 
-    const values = fieldValues(field, tasks, filter, reader, pictures).map(
+    const values = fieldValues(field, tasks, filter, reader, managers, pictures).map(
       ({ value, words, label, icon, detail, card }): MenuAction => ({
         // Note that a value is keyed by itself, because two repositories, or two people, may be named alike.
         key: value ?? undefined,
@@ -495,7 +551,7 @@ function filterEntries(
         card,
         checked: kept.includes(value),
         stays: true,
-        replayMasked: value !== null && namesData(field),
+        replayMasked: value !== null && masksValues(field),
         onSelect: () => onFilter(toggledFilter(filter, field, value)),
       }),
     );
@@ -540,11 +596,14 @@ export function TasksFilterButton({
   shared,
   asked,
   pictures,
+  managers,
 }: {
   /** Whether the page is on screen, for the menu not to outlive it. */
   shown: boolean;
   /** The workspace's tasks, whose creators and repositories the menu offers. */
   tasks: readonly TaskSummary[];
+  /** The workspace's Managers, which Manager offers (`useGroupedManagers`). */
+  managers: GroupedManagers;
   filter: TasksFilter;
   onFilter: (filter: TasksFilter) => void;
   /** Whether the workspace is shared, which alone filters by assignee or creator. */
@@ -578,7 +637,7 @@ export function TasksFilterButton({
           label={FILTER}
           menu={menu.drawn}
           replayUnmasked
-          groups={filterEntries(tasks, filter, onFilter, shared, reader, pictures)}
+          groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
           onClose={menu.close}
         />
       )}
@@ -625,6 +684,7 @@ function filterLineEntries(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
+  managers: GroupedManagers,
 ): FilterLineEntry[] {
   const fields = filteredFields(filter);
 
@@ -633,13 +693,13 @@ function filterLineEntries(
   const chips = fields.map((field) => {
     const kept = filterValues(filter, field);
 
-    const values = fieldValues(field, tasks, filter, reader, false)
+    const values = fieldValues(field, tasks, filter, reader, managers, false)
       .filter((each) => kept.includes(each.value))
       .map((each) => ({
         value: each.value,
         words: each.words,
         // Note that a field's none, No assignee or No repository, is the app's own words.
-        masked: namesData(field) && each.value !== null,
+        masked: masksValues(field) && each.value !== null,
       }));
 
     return { key: field, values };
@@ -657,13 +717,20 @@ export function TasksFilterChips({
   tasks,
   filter,
   onFilter,
+  managers,
 }: {
   tasks: readonly TaskSummary[];
   filter: TasksFilter;
   onFilter: (filter: TasksFilter) => void;
+  /** The workspace's Managers, which a Manager's chip names (`useGroupedManagers`). */
+  managers: GroupedManagers;
 }): React.JSX.Element {
   const reader = useMemberDirectory();
-  const listed = useMemo(() => filterLineEntries(tasks, filter, reader), [tasks, filter, reader]);
+
+  const listed = useMemo(
+    () => filterLineEntries(tasks, filter, reader, managers),
+    [tasks, filter, reader, managers],
+  );
 
   return (
     <div
@@ -699,7 +766,8 @@ function groupsFixed(grouping: TasksGrouping): boolean {
   return (
     grouping === TASKS_GROUPING.STATUS ||
     grouping === TASKS_GROUPING.PRIORITY ||
-    grouping === TASKS_GROUPING.ASSIGNEE
+    grouping === TASKS_GROUPING.ASSIGNEE ||
+    grouping === TASKS_GROUPING.MANAGER
   );
 }
 

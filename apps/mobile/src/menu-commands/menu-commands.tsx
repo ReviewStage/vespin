@@ -30,6 +30,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
+  keptStatusWords,
   MARK_FAILED_NOTES,
   settleFailedNote,
   settleStopWords,
@@ -39,6 +40,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
+import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -288,6 +290,8 @@ const ASK = {
   NONE: "none",
   SIGN_OUT: "signOut",
   MARK_DONE: "markDone",
+  /** Mark Done over the task list the phone kept, before the service answered it this session (`keptStatusWords`). */
+  MARK_DONE_KEPT: "markDoneKept",
 } as const;
 
 type Ask = (typeof ASK)[keyof typeof ASK];
@@ -326,7 +330,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs);
+  // Note that an iPad's regular window stands the detail beside the list, whose Search result Back never pops to the empty detail under it (`tabStackFloor`).
+  const detailBeside = APP_SIDEBAR && regular;
+  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
   // Note that K and J step from the thread in front through what its screen draws, which stands its own steps (`useStandFrontSteps`), so the menu keeps no list or scope of its own.
   const steps = useFrontSteps();
@@ -346,7 +352,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   ];
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? subject.task?.id : undefined);
+  // Note that Mark Done's question holds the task it was asked over, so its answer settles that task even where the subject moved while it stood, as a refresh bringing a task of the same number does.
+  const [askedTaskId, setAskedTaskId] = useState<string>();
+
+  // Note that Mark Done asks first while the task list is the one the phone kept, as every status set does (`useStatusAsk`), since the task may have moved since.
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
+  });
+
+  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTaskId : undefined);
   // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
   const told = useRef<string>(undefined);
   useEffect(() => {
@@ -374,9 +389,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     void signOut();
   };
 
-  const markDone = (stopAgents?: true) => {
-    const taskId = subject.task?.id;
-
+  const markDone = (taskId: string | undefined, stopAgents?: true) => {
     if (taskId === undefined) return;
     const stopping = stopAgents === undefined ? undefined : { stopAgents };
     write(
@@ -442,7 +455,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         const liveRoot: NavigatorState | undefined = navigation.getRootState();
         const live = tabsInFront(liveRoot);
 
-        if (live !== undefined && tabStackBacks(live)) router.back();
+        if (live !== undefined && tabStackBacks(live, detailBeside)) router.back();
 
         return;
       }
@@ -458,8 +471,12 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.MARK_DONE:
         // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
         if (task !== undefined && (task.agents?.working ?? 0) > 0) {
+          setAskedTaskId(task.id);
           setAsking(ASK.MARK_DONE);
-        } else markDone();
+        } else if (task !== undefined && kept) {
+          setAskedTaskId(task.id);
+          setAsking(ASK.MARK_DONE_KEPT);
+        } else markDone(task?.id);
 
         return;
       case MENU_COMMAND.TOGGLE_READ:
@@ -553,6 +570,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   }, []);
 
   const done = settleStopWords(TASK_STATUS.DONE, working);
+  const doneKept = keptStatusWords(TASK_STATUS.DONE);
   const dismiss = () => setAsking(ASK.NONE);
 
   return (
@@ -576,7 +594,18 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         presented={asking === ASK.MARK_DONE}
         onAct={() => {
           dismiss();
-          markDone(true);
+          markDone(askedTaskId, true);
+        }}
+        onDismiss={dismiss}
+      />
+      <ConfirmAsk
+        title={doneKept.title}
+        message={doneKept.body}
+        act={doneKept.verb}
+        presented={asking === ASK.MARK_DONE_KEPT}
+        onAct={() => {
+          dismiss();
+          markDone(askedTaskId);
         }}
         onDismiss={dismiss}
       />

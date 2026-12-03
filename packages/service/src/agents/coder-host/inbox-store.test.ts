@@ -5,38 +5,24 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
-import {
-  createAutomation,
-  recordAutomationRun,
-  settleAutomationRun,
-} from "@repo/database/models/automation-store";
+import { createAutomation } from "@repo/database/models/automation-store";
 import { createTask, updateTask } from "@repo/database/models/task-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { organization, user } from "@repo/database/schemas/auth";
-import { automationRun } from "@repo/database/schemas/automation";
-import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
+import { user } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
-  leaveWorkspace,
+  openChiefOfStaff,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import {
-  ACCOUNT_INBOX_REPOSITORYLESS,
-  type AccountInboxTask,
-} from "@repo/features/account-inbox-wire";
+import { ACCOUNT_INBOX_REPOSITORYLESS } from "@repo/features/account-inbox-wire";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_RUN_REASON,
-  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
@@ -44,7 +30,6 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   ACCOUNT_INBOX_READ,
   accountInboxOfLiveRows,
-  FAILED_RUN_WINDOW_MILLIS,
   INBOX_ITEMS_READ,
   inboxOfLiveRows,
   TASK_INBOX_READ,
@@ -53,58 +38,44 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
-  INBOX_IMAGE_TYPE,
-  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
-  type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
   accountInboxTasks,
   accountWaitingItems,
   accountWaitingStamps,
-  acknowledgeInboxItem,
   agentInboxItemOfKey,
   agentInboxItems,
   answerInboxAsk,
   closeInboxItem,
-  closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
-  INBOX_MESSAGE_OUTCOME,
   INBOX_POST_REFUSAL,
   type InboxAgent,
   type InboxItemWritten,
   markInboxItemRead,
-  markInboxItemUnread,
-  markInboxRead,
   memberAgentInboxItems,
   postInboxMessage,
   postInboxThread,
   readInboxAttachment,
   readInboxItem,
   readInboxItemHome,
-  remindInboxItem,
-  replyInboxItem,
   taskInboxItems,
   withdrawInboxAnswer,
-  withdrawInboxClose,
-  withdrawInboxMessage,
 } from "../../inbox/inbox-store.js";
 import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { wokenOnHub } from "../../testing/sync-woken.js";
-import { TASKLESS_LIVE } from "../taskless-reads.js";
-import { accountInboxPast, agentInboxPast, taskInboxPast } from "./inbox-page.js";
+import { accountInboxPast } from "./inbox-page.js";
 
 /**
  * The developer's inbox as the store keeps it, through its public functions
@@ -166,13 +137,6 @@ const SETTINGS = {
   needsReply: false,
 } as const satisfies InboxThreadPost;
 
-/** A post that asks nothing: a notice, which waits on the developer's nod alone. */
-const NOTICE = {
-  key: "heads-up",
-  title: "Main is protected now",
-  body: "Pushes to `main` need a review from here on.",
-} as const satisfies InboxThreadPost;
-
 /** The agent's post written, the item it stands as. */
 const post = (agent: InboxAgent, write: InboxThreadPost = SETTINGS) =>
   Effect.map(postInboxThread(agent, write), Result.getOrThrow);
@@ -206,14 +170,6 @@ const answerDone = (
     ),
   );
 
-/** The member's messages on an item's thread, oldest first: the agent's left out. */
-const memberMessages = (item: Pick<InboxItem, "thread">) =>
-  (item.thread ?? []).filter((message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER);
-
-/** Messages as a reader who wrote none of them is handed them: none carrying the key it was sent under. */
-const unkeyed = (messages: readonly InboxMessage[] | undefined) =>
-  messages?.map(({ clientKey: _clientKey, ...message }) => message);
-
 /** The member's message on an item's thread that carries an answer. */
 const answeringOf = (item: Pick<InboxItem, "thread">) =>
   item.thread?.find((message) => message.answers !== undefined);
@@ -227,12 +183,6 @@ const attached = (
 
 const TRACE = new TextEncoder().encode("TypeError: invite is undefined\n");
 const SHOT = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-
-// A PNG whose header states it 3 pixels wide and 2 high.
-const SIZED_SHOT = Uint8Array.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3,
-  0, 0, 0, 2, 8, 6, 0, 0, 0,
-]);
 
 /** A workspace automation of the account's on a task of the workspace, which its runs start agents beside. */
 const openAutomation = (userId: string, workspaceId: string) =>
@@ -296,18 +246,13 @@ const runLive = <Row, Encoded>(statement: LiveStatement, schema: Schema.Codec<Ro
     return yield* Schema.decodeUnknownEffect(Schema.Array(schema))(rows);
   });
 
-/** What waits across the account as the desktop builds it from the live rows, at the instant the held read was read, for a build that reads items on no task or, by default, one that does not. */
-const liveAnswerOf = (
-  userId: string,
-  readAt: number,
-  taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE] = TASKLESS_LIVE.LEFT_OUT,
-) =>
+/** What waits across the account as the desktop builds it from the live rows, at the instant the held read was read. */
+const liveAnswerOf = (userId: string, readAt: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
       accountInboxRead.statements({
         userId,
         repositoryless: ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE,
-        taskless,
         outside: "",
         liveSince: String(readAt - TASK_LIVE_WINDOW_MILLIS),
         outsideCarried: "",
@@ -329,20 +274,16 @@ const liveAnswerOf = (
     );
   });
 
-/** The ids the account's items read carries as the desktop decodes its rows: those it stamps, and those it carries whole, read since the instants given, for a build that reads items on no task or one that does not. */
-const accountItemIdsOf = (
-  userId: string,
-  since: number,
-  settledSince: number,
-  taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE] = TASKLESS_LIVE.LEFT_OUT,
-) =>
+/** The ids the account's items read carries as the desktop decodes its rows: those it stamps, and those it carries whole, read since the instants given. */
+const accountItemIdsOf = (userId: string, since: number, settledSince: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
       inboxItemsRead.statements({
         userId,
         since: String(since),
+        threads: "",
         settledSince: String(settledSince),
-        taskless,
+        threadsPaged: "",
       }),
     );
 
@@ -423,41 +364,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "the account's items stamp every open item, the settled ones of the last week, an old notice nodded to this week among them, and those the reader set a reminder on, and carry whole only those changed since the reader's instant",
-    () =>
-      Effect.gen(function* () {
-        const { agent } = yield* openAgentIn;
-        yield* post(agent, { ...SETTINGS, key: "stale" });
-        assert.ok(Option.isSome(yield* closeInboxItem(agent, "stale", "Not needed after all")));
-        const reminded = yield* post(agent, { ...SETTINGS, key: "reminded" });
-        assert.ok(Option.isSome(yield* closeInboxItem(agent, "reminded", "Done another way")));
-        // The reminder is weighed on the database's clock, so it stands come due by the read.
-        yield* remindInboxItem(agent.userId, reminded.id, new Date("2001-01-01T09:00:00Z"));
-        const waiting = yield* post(agent, { ...SETTINGS, key: "waiting" });
-        const notice = yield* post(agent, { key: "merged", title: "Merged", body: "On main." });
-        yield* TestClock.adjust(Duration.days(8));
-        assert.ok(
-          Option.isSome(
-            yield* acknowledgeInboxItem(agent.userId, notice.id, notice.revision, randomUUID()),
-          ),
-        );
-        const lately = yield* post(agent, { ...SETTINGS, key: "lately" });
-        assert.ok(Option.isSome(yield* closeInboxItem(agent, "lately", "Done another way")));
-        const fresh = yield* post(agent, { ...SETTINGS, key: "fresh" });
-        const now = yield* Clock.currentTimeMillis;
-
-        assert.deepEqual(
-          yield* accountItemIdsOf(agent.userId, now, now - Duration.toMillis(Duration.days(7))),
-          {
-            stamps: [reminded.id, waiting.id, notice.id, lately.id, fresh.id].toSorted(),
-            items: [lately.id, fresh.id].toSorted(),
-          },
-        );
-      }),
-  );
-
-  it.effect(
-    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries only to a build that reads it",
+    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries it",
     () =>
       Effect.gen(function* () {
         const userId = yield* openUser;
@@ -496,23 +403,58 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.ok(Option.isNone(yield* readInboxItem(outsider, posted.id)));
         assert.ok(Option.isNone(yield* readInboxItemHome(outsider, posted.id)));
         assert.deepEqual(yield* memberAgentInboxItems(outsider, agent.agentId), []);
-        // A build before HOSTED_API_VERSION 6 fails its whole answer on a null task, so only a build that reads one is carried it.
-        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0), { stamps: [], items: [] });
-        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0, TASKLESS_LIVE.CARRIED), {
+        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0), {
           stamps: [posted.id],
           items: [posted.id],
         });
 
         // Note that what waits across the account, which the Dock and the tab's title count, waits on its starter as a task's thread does.
-        const waitingOf = (taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE]) =>
-          Effect.map(liveAnswerOf(userId, 0, taskless), ({ items }) =>
-            items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
-          );
+        const waiting = yield* liveAnswerOf(userId, 0);
 
-        assert.deepEqual(yield* waitingOf(TASKLESS_LIVE.LEFT_OUT), []);
-        assert.deepEqual(yield* waitingOf(TASKLESS_LIVE.CARRIED), [
-          { id: posted.id, taskId: null, waitsOn: userId },
-        ]);
+        assert.deepEqual(
+          waiting.items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
+          [{ id: posted.id, taskId: null, waitsOn: userId }],
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff posts a thread its member reads, counts, and answers, which a teammate does none of, and which may wait on no teammate",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openUser;
+        const teammate = yield* openUser;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* joinWorkspace(workspaceId, teammate);
+        const chief = yield* openChiefOfStaff(userId, workspaceId);
+        const agent: InboxAgent = { userId, taskId: null, agentId: chief.id };
+        const posted = yield* post(agent);
+
+        const seen = (reader: string) =>
+          Effect.gen(function* () {
+            return {
+              item: Option.isSome(yield* readInboxItem(reader, posted.id)),
+              agent: (yield* memberAgentInboxItems(reader, agent.agentId)).length,
+              account: (yield* accountItemIdsOf(reader, 0, 0)).items.length,
+            };
+          });
+
+        assert.deepEqual(
+          [yield* seen(userId), yield* seen(teammate)],
+          [
+            { item: true, agent: 1, account: 1 },
+            { item: false, agent: 0, account: 0 },
+          ],
+        );
+        assert.ok(Option.isNone(yield* answerDone(teammate, posted)));
+        assert.deepEqual(
+          yield* postInboxThread(agent, {
+            ...SETTINGS,
+            key: "for-teammate",
+            addresseeId: teammate,
+          }),
+          Result.fail(INBOX_POST_REFUSAL.ADDRESSEE_CANNOT_SEE),
+        );
       }),
   );
 
@@ -670,198 +612,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "the live statements of the account's read keep level with its held read through threads with asks, an ask answered or closed, a notice, a member's message, and failed runs in and out of the last week",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-10-21T12:00:00Z"));
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const decide = { type: INBOX_ASK.DECIDE, options: [{ label: "iad1" }, { label: "sfo1" }] };
-
-        const thread = (key: string, ask?: typeof decide) =>
-          Effect.map(
-            postInboxThread(agent, {
-              key,
-              title: `About ${key}`,
-              body: "Two regions are free.",
-              ask,
-            }),
-            Result.getOrThrow,
-          );
-
-        const asking = yield* thread("deploy-region", decide);
-        const notice = yield* thread("heads-up");
-        const answered = yield* thread("preview-region", decide);
-        const closed = yield* thread("staging-region", decide);
-        const askOf = (item: typeof answered) => item.thread?.[0]?.id ?? "";
-        assert.ok(
-          Option.isSome(
-            yield* answerInboxAsk(teammate, answered.id, {
-              answers: { ask: askOf(answered), reply: INBOX_REPLY.CHOSE, choices: ["sfo1"] },
-              text: "Closer to the team.",
-              clientKey: randomUUID(),
-            }),
-          ),
-        );
-        assert.ok(
-          Option.isSome(
-            yield* closeInboxItemAsMember(owner, closed.id, closed.revision, randomUUID()),
-          ),
-        );
-        yield* postInboxMessage(teammate, asking.id, {
-          text: "Which is cheaper?",
-          clientKey: randomUUID(),
-        });
-        // The agent writes on the thread again, asking nothing, under the asking item's key.
-        yield* thread("deploy-region");
-
-        // A run of each of two of the owner's automations failed: one now, one past the last week.
-        const failedRun = (name: string) =>
-          Effect.gen(function* () {
-            const made = Option.getOrThrow(
-              yield* createAutomation(owner, {
-                organizationId: workspaceId,
-                repositories: ["acme/relay"],
-                name,
-                trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
-                action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix one flaky test." },
-                guards: AUTOMATION_DEFAULT_GUARDS,
-                nextRunAt: null,
-                webhookSecretHash: null,
-              }),
-            );
-
-            const run = Option.getOrThrow(
-              yield* recordAutomationRun(made, {
-                dedupeKey: randomUUID(),
-                firing: { kind: AUTOMATION_FIRING.MANUAL },
-                firedAt: yield* DateTime.nowAsDate,
-              }),
-            );
-
-            yield* settleAutomationRun(run.id, {
-              status: AUTOMATION_RUN_STATUS.FAILED,
-              reason: AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE,
-            });
-
-            return run.id;
-          });
-
-        const recent = yield* failedRun("Nightly flaky-test sweep");
-        const old = yield* failedRun("Weekly dependency bump");
-        const now = yield* DateTime.nowAsDate;
-        yield* Database.use((db) =>
-          db
-            .update(automationRun)
-            .set({ settledAt: new Date(now.getTime() - FAILED_RUN_WINDOW_MILLIS - 60_000) })
-            .where(eq(automationRun.id, old)),
-        );
-
-        for (const reader of [owner, teammate]) {
-          const held = yield* accountInboxPast(reader, INBOX_CURSOR_START);
-          const live = yield* liveAnswerOf(reader, held.readAt);
-          assert.deepEqual({ ...live, cursor: held.cursor }, held);
-          assert.notEqual(live.cursor, "", "the live cursor is a digest");
-        }
-
-        const read = yield* accountInboxPast(owner, INBOX_CURSOR_START);
-        assert.deepEqual(
-          read.items.map((item) => item.id).toSorted(),
-          [asking.id, notice.id].toSorted(),
-          "the asking item and the notice wait; the answered and the closed do not",
-        );
-        assert.deepEqual(
-          read.tasks.map((task) => task.items),
-          [4],
-          "the task holds all four",
-        );
-        assert.deepEqual(
-          read.failedRuns?.map((run) => run.id),
-          [recent],
-          "the run past the last week is carried by neither",
-        );
-      }),
-  );
-
-  it.effect(
-    "an item names the member whose agent asks it and an answer the member who gave it, to every member, and an answer withdrawn or an item asked again names nobody",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openRunAgent;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const posted = yield* post(agent);
-        const { id } = posted;
-        const key = randomUUID();
-
-        const answered = Option.getOrThrow(yield* answerDone(teammate, posted, key));
-        assert.deepEqual(answered.answeredBy, { userId: teammate, name: "Test User" });
-        assert.equal(answered.startedBy?.userId, agent.userId, "the item names whose agent asks");
-
-        for (const reader of [agent.userId, teammate]) {
-          const read = Option.getOrThrow(yield* readInboxItem(reader, id)).item;
-          assert.equal(read.answeredBy?.userId, teammate);
-          assert.equal(read.startedBy?.userId, agent.userId);
-        }
-
-        const withdrawn = Option.getOrThrow(yield* withdrawInboxAnswer(teammate, id, key));
-        assert.equal(withdrawn.answeredBy, undefined);
-        assert.ok(Option.isSome(yield* answerDone(agent.userId, withdrawn)));
-        const askedAgain = yield* post(agent);
-        assert.equal(askedAgain.answeredBy, undefined);
-      }),
-  );
-
-  it.effect(
-    "a picture a message carries is read with the size its header states, in the item read and the live read alike, and any other file with none",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const posted = yield* post(agent);
-
-        const files = [
-          attached("trace.txt", AGENT_ATTACHMENT_TYPE.TEXT, TRACE),
-          attached("after.png", AGENT_ATTACHMENT_TYPE.PNG, SIZED_SHOT),
-        ];
-
-        const answered = Option.getOrThrow(
-          yield* answerDone(teammate, posted, randomUUID(), files),
-        );
-
-        const statements = Option.getOrThrow(
-          taskInboxRead.statements({ userId: teammate, id: agent.taskId ?? "" }),
-        );
-
-        const sql = yield* SqlClient.SqlClient;
-
-        const rows = yield* Effect.all({
-          items: sql.unsafe(statements.items.sql, [...statements.items.params]),
-          messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
-          files: sql.unsafe(statements.files.sql, [...statements.files.params]),
-        });
-
-        const live = inboxOfLiveRows(yield* Schema.decodeUnknownEffect(TASK_INBOX_READ.rows)(rows));
-
-        const sizesOf = (item: Pick<InboxItem, "thread"> | undefined) =>
-          (item === undefined ? undefined : answeringOf(item))?.files?.map(
-            ({ name, width, height }) => ({ name, width, height }),
-          );
-
-        const expected = [
-          { name: "trace.txt", width: undefined, height: undefined },
-          { name: "after.png", width: 3, height: 2 },
-        ];
-
-        assert.deepStrictEqual(sizesOf(answered), expected);
-        assert.deepStrictEqual(sizesOf(live.find((item) => item.id === posted.id)), expected);
-      }),
-  );
-
-  it.effect(
     "an answer's files are kept on the message that carries it in the order attached, named by name and type, and served as their bytes to every member and nobody else; an answer not taken keeps none",
     () =>
       Effect.gen(function* () {
@@ -920,142 +670,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "an answer's file is held to a message's bound for its type rather than a picture's",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-        const posted = yield* post(agent);
-        // Past the picture bound, inside a PDF's.
-        const spec = new Uint8Array(2_000_000).fill(0x25);
-
-        const answered = yield* answerDone(agent.userId, posted, randomUUID(), [
-          attached("spec.pdf", AGENT_ATTACHMENT_TYPE.PDF, spec),
-        ]);
-
-        const [file] = answeringOf(Option.getOrThrow(answered))?.files ?? [];
-        assert.ok(file);
-        const served = yield* readInboxAttachment(agent.userId, posted.id, file.attachmentId);
-        assert.equal(blobs.bytesOf(Option.getOrThrow(served).body).byteLength, spec.byteLength);
-      }),
-  );
-
-  it.effect(
-    "an answer taken back deletes the message that carried it with its files and keeps the agent's pictures, and a post that opens the item again leaves the message that answered with its files on the thread",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-
-        const posted = yield* Effect.map(
-          postInboxThread(
-            agent,
-            { ...SETTINGS, body: "Like this:\n\n![The branch rule](shots/rule.png)" },
-            [
-              {
-                path: "shots/rule.png",
-                name: "rule.png",
-                contentType: INBOX_IMAGE_TYPE.PNG,
-                bytes: SHOT,
-              },
-            ],
-          ),
-          Result.getOrThrow,
-        );
-
-        const { id } = posted;
-        const picture = posted.thread?.[0]?.files?.[0];
-        assert.ok(picture);
-        const files = [attached("trace.txt", AGENT_ATTACHMENT_TYPE.TEXT, TRACE)];
-
-        const fileOf = (item: Pick<InboxItem, "thread">) =>
-          answeringOf(item)?.files?.[0]?.attachmentId ?? "";
-
-        const key = randomUUID();
-        const first = Option.getOrThrow(yield* answerDone(agent.userId, posted, key, files));
-        const withdrawn = Option.getOrThrow(yield* withdrawInboxAnswer(agent.userId, id, key));
-        assert.equal(answeringOf(withdrawn), undefined);
-        assert.ok(Option.isNone(yield* readInboxAttachment(agent.userId, id, fileOf(first))));
-        assert.ok(
-          Option.isSome(yield* readInboxAttachment(agent.userId, id, picture.attachmentId)),
-          "taking an answer back keeps the agent's picture",
-        );
-
-        const second = Option.getOrThrow(
-          yield* answerDone(agent.userId, withdrawn, randomUUID(), files),
-        );
-
-        const askedAgain = yield* post(agent);
-        assert.equal(askedAgain.status, INBOX_STATUS.OPEN);
-        assert.deepEqual(
-          answeringOf(askedAgain)?.files?.map((file) => file.attachmentId),
-          [fileOf(second)],
-          "the message that answered keeps its files on the thread",
-        );
-        assert.ok(Option.isSome(yield* readInboxAttachment(agent.userId, id, fileOf(second))));
-      }),
-  );
-
-  it.effect(
-    "a plan moved to another workspace takes its agents and their items along, so deleting the workspace it left keeps them",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const posted = yield* post(agent);
-        const destination = yield* openWorkspace(agent.userId);
-
-        yield* updateTask(agent.userId, agent.taskId, { organizationId: destination });
-        yield* Database.use((db) =>
-          db.delete(organization).where(eq(organization.id, workspaceId)),
-        );
-
-        const agents = yield* Database.use((db) =>
-          db
-            .select({ organizationId: agentTable.organizationId })
-            .from(agentTable)
-            .where(eq(agentTable.id, agent.agentId)),
-        );
-
-        const items = yield* Database.use((db) =>
-          db
-            .select({ organizationId: inboxItem.organizationId })
-            .from(inboxItem)
-            .where(eq(inboxItem.id, posted.id)),
-        );
-
-        assert.deepEqual(agents, [{ organizationId: destination }]);
-        assert.deepEqual(items, [{ organizationId: destination }]);
-      }),
-  );
-
-  it.effect(
-    "an agent started on a plan, and the item it posts, belong to the plan's workspace, the agent working in its one repository",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const posted = yield* post(agent);
-
-        const [agentRow] = yield* Database.use((db) =>
-          db
-            .select({
-              organizationId: agentTable.organizationId,
-              repository: agentTable.repository,
-            })
-            .from(agentTable)
-            .where(eq(agentTable.id, agent.agentId)),
-        );
-
-        const [itemRow] = yield* Database.use((db) =>
-          db
-            .select({ organizationId: inboxItem.organizationId })
-            .from(inboxItem)
-            .where(eq(inboxItem.id, posted.id)),
-        );
-
-        assert.deepEqual(agentRow, { organizationId: workspaceId, repository: "acme/relay" });
-        assert.deepEqual(itemRow, { organizationId: workspaceId });
-      }),
-  );
-
-  it.effect(
     "an answer is taken only while the item is open, withdrawn only under its own key, and another account's finds nothing",
     () =>
       Effect.gen(function* () {
@@ -1075,59 +689,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           "a closed item takes no answer",
         );
         assert.deepEqual(yield* taskInboxItems(other, agent.taskId), []);
-      }),
-  );
-
-  it.effect(
-    "a member closes an open item without an answer only at the revision they saw, the item naming them and taking no answer since, a close withdrawn only under its own key, the agent withdrawing nothing a member's close withdrew already, and the agent's post under the key opens it again",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        const stranger = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const posted = yield* post(agent);
-        const { id } = posted;
-
-        assert.ok(Option.isNone(yield* closeInboxItemAsMember(stranger, id, 1, randomUUID())));
-        assert.ok(Option.isNone(yield* closeInboxItemAsMember(teammate, id, 2, randomUUID())));
-        const key = randomUUID();
-        const closed = Option.getOrUndefined(yield* closeInboxItemAsMember(teammate, id, 1, key));
-        assert.equal(closed?.status, INBOX_STATUS.CLOSED);
-        assert.deepEqual(closed?.closedBy, { userId: teammate, name: "Test User" });
-        assert.equal(closed?.closedReason, undefined);
-        assert.equal(
-          closed?.thread?.[0]?.ask?.withdrawnBy,
-          teammate,
-          "the ask names who closed it, which outlasts the item's own closer",
-        );
-        assert.equal(closed?.unread, false, "the member's own close leaves it read for them");
-        assert.ok(
-          Option.isNone(yield* answerDone(agent.userId, posted)),
-          "a closed item takes no answer",
-        );
-        assert.ok(Option.isNone(yield* closeInboxItemAsMember(agent.userId, id, 1, randomUUID())));
-
-        assert.ok(Option.isNone(yield* withdrawInboxClose(teammate, id, randomUUID())));
-        const reopened = Option.getOrUndefined(yield* withdrawInboxClose(teammate, id, key));
-        assert.equal(reopened?.status, INBOX_STATUS.OPEN);
-        assert.equal(reopened?.closedBy, undefined);
-        assert.equal(reopened?.thread?.[0]?.ask?.withdrawnBy, undefined);
-
-        const later = randomUUID();
-        assert.ok(Option.isSome(yield* closeInboxItemAsMember(teammate, id, 1, later)));
-        assert.ok(
-          Option.isNone(yield* closeInboxItem(agent, SETTINGS.key, "Did it myself.")),
-          "the agent withdraws no ask a member's close withdrew already",
-        );
-        assert.equal(
-          Option.getOrUndefined(yield* withdrawInboxClose(teammate, id, later))?.status,
-          INBOX_STATUS.OPEN,
-        );
-        yield* closeInboxItem(agent, SETTINGS.key, "Did it myself.");
-        const again = yield* post(agent, { ...SETTINGS, title: "Require two reviews" });
-        assert.equal(again.status, INBOX_STATUS.OPEN);
-        assert.equal(again.closedBy, undefined);
       }),
   );
 
@@ -1271,1140 +832,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.ok(Option.isNone(yield* answerDone(teammate, posted)));
       }),
   );
-
-  it.effect(
-    "a member's message, a teammate's as much as the starter's, stands on the thread of an open item and of an answered one, oldest first and naming its writer, leaves the status, the answer, and the revision as they stood, moves the item's last change and the plan read's cursor, and an outsider writes none",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        const outsider = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const open = yield* post(agent);
-        const settled = yield* post(agent, { ...SETTINGS, key: "settled" });
-        const answered = Option.getOrThrow(yield* answerDone(agent.userId, settled));
-        const before = yield* taskInboxPast(agent.userId, agent.taskId, INBOX_CURSOR_START);
-
-        const write = (userId: string, itemId: string, text: string) =>
-          Effect.gen(function* () {
-            yield* TestClock.adjust(Duration.seconds(1));
-
-            return yield* postInboxMessage(userId, itemId, { text, clientKey: randomUUID() });
-          });
-
-        assert.ok(Option.isNone(yield* write(outsider, open.id, "Not my workspace.")));
-        yield* write(agent.userId, open.id, "Is [@main](https://github.com/acme/relay) it?");
-        const onOpen = Option.getOrThrow(yield* write(teammate, open.id, "Main, yes."));
-
-        const onSettled = Option.getOrThrow(
-          yield* write(teammate, settled.id, "One more thing on this."),
-        );
-
-        assert.deepEqual(
-          [onOpen.outcome, onSettled.outcome],
-          [INBOX_MESSAGE_OUTCOME.WRITTEN, INBOX_MESSAGE_OUTCOME.WRITTEN],
-        );
-        assert.deepEqual(
-          memberMessages(onOpen.item).map((message) => [
-            message.author,
-            message.member?.userId,
-            message.text,
-          ]),
-          [
-            [
-              INBOX_MESSAGE_AUTHOR.MEMBER,
-              agent.userId,
-              "Is [@main](https://github.com/acme/relay) it?",
-            ],
-            [INBOX_MESSAGE_AUTHOR.MEMBER, teammate, "Main, yes."],
-          ],
-        );
-        assert.deepEqual(
-          [onOpen.item.status, onOpen.item.revision],
-          [INBOX_STATUS.OPEN, open.revision],
-        );
-        assert.deepEqual(
-          [
-            onSettled.item.status,
-            onSettled.item.revision,
-            answeringOf(onSettled.item),
-            onSettled.item.answeredBy,
-          ],
-          [
-            answered.status,
-            answered.revision,
-            answeringOf({ thread: unkeyed(answered.thread) ?? [] }),
-            answered.answeredBy,
-          ],
-        );
-        assert.ok(onSettled.item.updatedAt > answered.updatedAt, "the message moves the item");
-        assert.equal(onSettled.item.updatedAt, onSettled.item.thread?.at(-1)?.createdAt);
-        const byStarter = yield* readInboxItem(agent.userId, settled.id);
-        const byTeammate = yield* readInboxItem(teammate, settled.id);
-
-        const [starterThread, teammateThread] = [byStarter, byTeammate].map(
-          (read) => Option.getOrThrow(read).item.thread,
-        );
-
-        assert.deepEqual(teammateThread, onSettled.item.thread);
-        assert.deepEqual(unkeyed(starterThread), unkeyed(onSettled.item.thread));
-        // Note that the key a message was sent under is handed to its writer alone.
-        assert.deepEqual(
-          starterThread
-            ?.filter((message) => message.clientKey !== undefined)
-            .map((message) => message.member?.userId),
-          [agent.userId],
-        );
-        const after = yield* taskInboxPast(agent.userId, agent.taskId, INBOX_CURSOR_START);
-        assert.notEqual(after.cursor, before.cursor, "a holder of the cursor before hears it");
-        assert.deepEqual(yield* taskInboxItems(outsider, agent.taskId), []);
-      }),
-  );
-
-  it.effect(
-    "a message's files are kept in the order attached and served to every member, and stay with the thread when the agent posts the item again; a message sent again under its key is written once and moves nothing, other words under its key are refused as the key reused, and one withdrawn goes with its files",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-        const { id } = yield* post(agent);
-
-        const files = [
-          attached("trace.txt", AGENT_ATTACHMENT_TYPE.TEXT, TRACE),
-          attached("after.png", AGENT_ATTACHMENT_TYPE.PNG, SHOT),
-        ];
-
-        const key = randomUUID();
-        yield* TestClock.adjust(Duration.seconds(1));
-
-        const first = Option.getOrThrow(
-          yield* postInboxMessage(agent.userId, id, { text: "", clientKey: key, files }),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(1));
-
-        const again = Option.getOrThrow(
-          yield* postInboxMessage(agent.userId, id, { text: "", clientKey: key, files }),
-        );
-
-        const reused = Option.getOrThrow(
-          yield* postInboxMessage(agent.userId, id, {
-            text: "Other words.",
-            clientKey: key,
-            files,
-          }),
-        );
-
-        assert.deepEqual(
-          [first.outcome, again.outcome, reused.outcome],
-          [
-            INBOX_MESSAGE_OUTCOME.WRITTEN,
-            INBOX_MESSAGE_OUTCOME.REPEATED,
-            INBOX_MESSAGE_OUTCOME.KEY_REUSED,
-          ],
-        );
-        assert.deepEqual(again.item, first.item, "a repeat writes nothing and moves nothing");
-        assert.deepEqual(reused.item, first.item, "a key reused writes nothing either");
-        const [message] = memberMessages(first.item);
-        assert.deepEqual(
-          message?.files?.map((file) => [file.name, file.mediaType]),
-          [
-            ["trace.txt", AGENT_ATTACHMENT_TYPE.TEXT],
-            ["after.png", AGENT_ATTACHMENT_TYPE.PNG],
-          ],
-        );
-        const [trace] = message?.files ?? [];
-        assert.ok(trace);
-        const served = yield* readInboxAttachment(agent.userId, id, trace.attachmentId);
-        assert.deepEqual(new Uint8Array(blobs.bytesOf(Option.getOrThrow(served).body)), TRACE);
-
-        const askedAgain = yield* post(agent, { ...SETTINGS, title: "Require two reviews" });
-        // Note that the agent is handed no member's key.
-        assert.deepEqual(memberMessages(askedAgain), unkeyed(memberMessages(first.item)));
-        assert.ok(Option.isSome(yield* readInboxAttachment(agent.userId, id, trace.attachmentId)));
-
-        yield* withdrawInboxMessage(agent.userId, id, key);
-        assert.deepEqual(
-          memberMessages(Option.getOrThrow(yield* readInboxItem(agent.userId, id)).item),
-          [],
-        );
-        assert.ok(Option.isNone(yield* readInboxAttachment(agent.userId, id, trace.attachmentId)));
-      }),
-  );
-  it.effect(
-    "an item answered or closed is stamped settled at that instant, which a message on its thread leaves while moving the last change; one settled before the stamp was kept reads its last change as settled and keeps it through the first message; a post that opens it again clears it",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-        const posted = yield* post(agent);
-        yield* post(agent, { ...SETTINGS, key: "closing" });
-        const { id } = posted;
-        assert.equal(posted.settledAt, undefined, "an open item is not settled");
-
-        const say = (itemId: string) =>
-          Effect.gen(function* () {
-            yield* TestClock.adjust(Duration.seconds(1));
-
-            const said = yield* postInboxMessage(agent.userId, itemId, {
-              text: "Following up.",
-              clientKey: randomUUID(),
-            });
-
-            return Option.getOrThrow(said).item;
-          });
-
-        yield* TestClock.adjust(Duration.seconds(1));
-        const answered = Option.getOrThrow(yield* answerDone(agent.userId, posted));
-        const messaged = yield* say(id);
-        assert.equal(answered.settledAt, answered.updatedAt);
-        assert.equal(messaged.settledAt, answered.settledAt, "a message leaves when it settled");
-        assert.ok(messaged.updatedAt > answered.updatedAt, "and moves when it last changed");
-
-        const closed = Option.getOrThrow(yield* closeInboxItem(agent, "closing", "Not needed."));
-        assert.equal(closed.settledAt, yield* Clock.currentTimeMillis);
-        assert.ok(
-          closed.updatedAt < (closed.settledAt ?? 0),
-          "an agent's close leaves its last change",
-        );
-        // As an item settled before the stamp was kept stands.
-        yield* Database.use((db) =>
-          db.update(inboxItem).set({ settledAt: null }).where(eq(inboxItem.id, closed.id)),
-        );
-        const legacy = Option.getOrThrow(yield* readInboxItem(agent.userId, closed.id)).item;
-        assert.equal(legacy.settledAt, closed.updatedAt);
-        const first = yield* say(closed.id);
-        const second = yield* say(closed.id);
-        assert.deepEqual([first.settledAt, second.settledAt], [closed.updatedAt, closed.updatedAt]);
-
-        const reopened = yield* post(agent);
-        assert.equal(reopened.settledAt, undefined);
-        assert.equal(
-          (yield* say(id)).settledAt,
-          undefined,
-          "a message on an open item settles nothing",
-        );
-      }),
-  );
-});
-
-/** Whether the item is unread for the reader, as their read of it says. */
-it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox's held reads on Vespin Sync", (it) => {
-  it.effect(
-    "a task's, an agent's, and the account's held reads each answer an agent's post within a coalesce window of it",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const agent = yield* openAgent;
-          const taskId = agent.taskId ?? "";
-
-          const task = yield* taskInboxPast(agent.userId, taskId, INBOX_CURSOR_START);
-
-          const onTask = yield* wokenOnHub(
-            taskInboxPast(agent.userId, taskId, task.cursor),
-            post(agent, NOTICE),
-          );
-
-          const own = yield* agentInboxPast(agent.userId, agent.agentId, INBOX_CURSOR_START);
-
-          const onAgent = yield* wokenOnHub(
-            agentInboxPast(agent.userId, agent.agentId, own.cursor),
-            post(agent, SETTINGS),
-          );
-
-          const account = yield* accountInboxPast(agent.userId, INBOX_CURSOR_START);
-
-          const onAccount = yield* wokenOnHub(
-            accountInboxPast(agent.userId, account.cursor),
-            post(agent, { ...SETTINGS, key: "release-tag" }),
-          );
-
-          assert.deepEqual(
-            onTask.answered.items.map((item) => item.id),
-            [onTask.written.id],
-          );
-          assert.ok(onAgent.answered.items.some((item) => item.id === onAgent.written.id));
-          assert.ok(onAccount.answered.items.some((item) => item.id === onAccount.written.id));
-        }),
-      ),
-  );
-});
-
-const unreadFor = (reader: string, itemId: string) =>
-  Effect.map(readInboxItem(reader, itemId), (found) => Option.getOrThrow(found).item.unread);
-
-/** An agent's item posted under the key given. */
-const postedItem = (agent: InboxAgent, key: string) => post(agent, { ...SETTINGS, key });
-
-/** An agent's item posted under the key given, its id. */
-const postedId = (agent: InboxAgent, key: string) =>
-  Effect.map(postedItem(agent, key), (posted) => posted.id);
-
-it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's read state", (it) => {
-  it.effect(
-    "a new item is unread for every member until each reads it, and unread again for a reader once anything happens on it after their read but the agent withdrawing its ask",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const posted = yield* postedItem(agent, SETTINGS.key);
-        const { id } = posted;
-
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [true, true],
-        );
-        const listed = yield* taskInboxItems(teammate, agent.taskId ?? "");
-        assert.deepEqual(
-          listed.map((item) => [item.id, item.unread]),
-          [[id, true]],
-        );
-        const waiting = yield* accountWaitingItems(teammate);
-        assert.deepEqual(
-          waiting.map((entry) => [entry.id, entry.unread]),
-          [[id, true]],
-        );
-
-        // The read answers the transaction that wrote it, and one already standing writes none.
-        const read = yield* markInboxItemRead(agent.userId, id);
-        assert.match(read === false ? "" : (read.txid ?? ""), /^\d+$/u);
-        assert.deepEqual(
-          yield* markInboxItemRead(agent.userId, id),
-          {},
-          "reading it again is fine",
-        );
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [false, true],
-          "one member's read leaves another's unread",
-        );
-
-        // Each change after the read makes it unread again: the agent's reply, a teammate's answer, a post under its key.
-        const changes = [
-          replyInboxItem(agent, SETTINGS.key, "Still needed."),
-          answerDone(teammate, posted),
-          post(agent),
-        ];
-
-        for (const change of changes) {
-          yield* markInboxItemRead(agent.userId, id);
-          assert.equal(yield* unreadFor(agent.userId, id), false);
-          yield* TestClock.adjust(Duration.seconds(1));
-          yield* change;
-          assert.equal(yield* unreadFor(agent.userId, id), true);
-        }
-
-        // The agent withdrawing its ask asks nothing of the reader, so it leaves the item read.
-        yield* markInboxItemRead(agent.userId, id);
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* closeInboxItem(agent, SETTINGS.key, "Done another way.");
-        assert.equal(yield* unreadFor(agent.userId, id), false);
-      }),
-  );
-
-  it.effect(
-    "a member's own answer or message leaves the item read for them and unread for a teammate, as the write answers it and as later reads say",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const posted = yield* postedItem(agent, SETTINGS.key);
-        const { id } = posted;
-        yield* markInboxItemRead(agent.userId, id);
-        yield* TestClock.adjust(Duration.seconds(1));
-
-        const answered = Option.getOrThrow(yield* answerDone(teammate, posted));
-        assert.equal(answered.unread, false, "the answer comes back read for its answerer");
-        assert.deepEqual(
-          [yield* unreadFor(teammate, id), yield* unreadFor(agent.userId, id)],
-          [false, true],
-        );
-
-        yield* TestClock.adjust(Duration.seconds(1));
-
-        const messaged = Option.getOrThrow(
-          yield* postInboxMessage(agent.userId, id, { text: "Thanks.", clientKey: randomUUID() }),
-        );
-
-        assert.equal(messaged.item.unread, false, "the message comes back read for its writer");
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [false, true],
-        );
-      }),
-  );
-
-  it.effect(
-    "an item marked unread stays unread whatever changes until its member reads it again, and a teammate's marker never moves another's",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const outsider = yield* openUser;
-        yield* openWorkspace(outsider);
-        const id = yield* postedId(agent, SETTINGS.key);
-        yield* markInboxItemRead(agent.userId, id);
-        yield* markInboxItemRead(teammate, id);
-
-        const marked = yield* markInboxItemUnread(agent.userId, id);
-        assert.match(marked === false ? "" : (marked.txid ?? ""), /^\d+$/u);
-        assert.deepEqual(
-          yield* markInboxItemUnread(agent.userId, id),
-          {},
-          "marking it again is fine, and writes nothing to wait for",
-        );
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [true, false],
-        );
-
-        const markedOf = (reader: string) =>
-          Effect.map(
-            readInboxItem(reader, id),
-            (found) => Option.getOrThrow(found).item.markedUnread,
-          );
-
-        assert.deepEqual(
-          [yield* markedOf(agent.userId), yield* markedOf(teammate)],
-          [true, undefined],
-          "the read says whose mark it is, which Open reads on a closed thread",
-        );
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* postInboxMessage(agent.userId, id, { text: "Later.", clientKey: randomUUID() });
-        assert.equal(yield* unreadFor(teammate, id), true, "the message is news to the teammate");
-        yield* markInboxItemRead(teammate, id);
-        assert.equal(yield* unreadFor(teammate, id), false);
-        assert.equal(
-          yield* unreadFor(agent.userId, id),
-          false,
-          "the member's own message is a read of the item they marked unread",
-        );
-
-        yield* markInboxItemUnread(agent.userId, id);
-        yield* markInboxItemUnread(teammate, id);
-        yield* markInboxItemRead(teammate, id);
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [true, false],
-          "the teammate's read leaves the item marked unread for the member who marked it",
-        );
-        yield* markInboxItemRead(agent.userId, id);
-        assert.equal(yield* unreadFor(agent.userId, id), false);
-
-        assert.equal(yield* markInboxItemRead(outsider, id), false, "an outsider reaches no item");
-        assert.equal(yield* markInboxItemUnread(outsider, id), false);
-        assert.equal(yield* markInboxItemRead(agent.userId, randomUUID()), false);
-      }),
-  );
-
-  it.effect(
-    "a reminder is its member's alone and leaves whether the item is read as it stands: a read or a mark never ends it, a change ends it, and canceling it leaves none",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const outsider = yield* openUser;
-        yield* openWorkspace(outsider);
-        const id = yield* postedId(agent, SETTINGS.key);
-        const taskId = agent.taskId ?? "";
-
-        const reminderFor = (userId: string) =>
-          Effect.map(
-            taskInboxItems(userId, taskId),
-            (items) => items.find((item) => item.id === id)?.remindAt,
-          );
-
-        // The store's clock is the test's, while the reminder is weighed on the database's, so ahead is far off and due is long past.
-        const ahead = new Date("2999-01-01T09:00:00Z");
-        const due = new Date("2001-01-01T09:00:00Z");
-        assert.equal(yield* unreadFor(agent.userId, id), true);
-
-        const reminded = yield* remindInboxItem(agent.userId, id, ahead);
-        assert.match(reminded === false ? "" : (reminded.txid ?? ""), /^\d+$/u);
-        assert.equal(
-          reminded === false ? undefined : reminded.unread,
-          true,
-          "it answers the item unread",
-        );
-        assert.deepEqual(
-          [yield* reminderFor(agent.userId), yield* unreadFor(agent.userId, id)],
-          [ahead.getTime(), true],
-          "setting a reminder on an unread item leaves it unread",
-        );
-        assert.deepEqual(
-          [yield* reminderFor(teammate), yield* unreadFor(teammate, id)],
-          [undefined, true],
-          "a teammate's item has no reminder",
-        );
-        yield* markInboxItemRead(agent.userId, id);
-        yield* markInboxItemUnread(agent.userId, id);
-        yield* markInboxItemRead(agent.userId, id);
-        assert.deepEqual(
-          [yield* reminderFor(agent.userId), yield* unreadFor(agent.userId, id)],
-          [ahead.getTime(), false],
-          "reading it and marking it leave the reminder standing",
-        );
-
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* replyInboxItem(agent, SETTINGS.key, "Still needed.");
-        assert.equal(yield* reminderFor(agent.userId), undefined, "a change ends it");
-
-        yield* remindInboxItem(agent.userId, id, due);
-        assert.equal((yield* markInboxRead(agent.userId, undefined)).marked, 1);
-        assert.equal(
-          yield* reminderFor(agent.userId),
-          due.getTime(),
-          "a reminder come due stands as it came due, through marking every item read",
-        );
-
-        yield* remindInboxItem(agent.userId, id, ahead);
-        yield* remindInboxItem(agent.userId, id, null);
-        assert.equal(
-          yield* reminderFor(agent.userId),
-          undefined,
-          "canceling a reminder leaves none, rather than one come due now",
-        );
-        yield* markInboxItemRead(teammate, id);
-        yield* remindInboxItem(teammate, id, null);
-        assert.equal(yield* reminderFor(teammate), undefined, "canceling no reminder makes none");
-
-        assert.equal(
-          yield* remindInboxItem(outsider, id, ahead),
-          false,
-          "an outsider reaches no item",
-        );
-        assert.equal(yield* remindInboxItem(agent.userId, randomUUID(), ahead), false);
-      }),
-  );
-
-  it.effect(
-    "a cancel naming when the reminder it saw came due leaves one set again since, and cancels the one it saw",
-    () =>
-      Effect.gen(function* () {
-        const { agent } = yield* openAgentIn;
-        const id = yield* postedId(agent, SETTINGS.key);
-        const taskId = agent.taskId ?? "";
-
-        const reminder = Effect.map(
-          taskInboxItems(agent.userId, taskId),
-          (items) => items.find((item) => item.id === id)?.remindAt,
-        );
-
-        const seen = new Date("2001-01-01T09:00:00Z");
-        const setAgain = new Date("2999-01-01T09:00:00Z");
-
-        yield* remindInboxItem(agent.userId, id, setAgain);
-        yield* remindInboxItem(agent.userId, id, null, null, seen);
-        assert.equal(yield* reminder, setAgain.getTime(), "a reminder set again since stands");
-
-        yield* remindInboxItem(agent.userId, id, seen);
-        yield* remindInboxItem(agent.userId, id, null, null, seen);
-        assert.equal(yield* reminder, undefined, "the reminder it saw is canceled");
-      }),
-  );
-
-  it.effect(
-    "a reminder set on a message of the item's thread names it to its member alone, whom a teammate's own reminder leaves as it stands, a message of another item is refused, and setting it on the item as a whole names none",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const id = yield* postedId(agent, SETTINGS.key);
-        const other = yield* postedId(agent, "other");
-        const taskId = agent.taskId ?? "";
-        const ahead = new Date("2999-01-01T09:00:00Z");
-
-        const itemFor = (userId: string, itemId: string) =>
-          Effect.map(taskInboxItems(userId, taskId), (items) =>
-            items.find((item) => item.id === itemId),
-          );
-
-        const messageOf = (itemId: string) =>
-          Effect.map(itemFor(agent.userId, itemId), (item) => item?.thread?.[0]?.id ?? "");
-
-        const reminderOf = (userId: string) =>
-          Effect.map(itemFor(userId, id), (item) => [item?.remindAt, item?.remindMessageId]);
-
-        const message = yield* messageOf(id);
-        const otherMessage = yield* messageOf(other);
-
-        yield* remindInboxItem(agent.userId, id, ahead, message);
-        const onMessage = yield* reminderOf(agent.userId);
-        const teammates = yield* reminderOf(teammate);
-        const refused = yield* remindInboxItem(agent.userId, id, ahead, otherMessage);
-        const afterRefused = yield* reminderOf(agent.userId);
-        yield* remindInboxItem(teammate, id, ahead);
-        const afterTeammate = yield* reminderOf(agent.userId);
-
-        yield* remindInboxItem(agent.userId, id, ahead);
-
-        assert.deepEqual(
-          [
-            onMessage,
-            teammates,
-            refused,
-            afterRefused,
-            afterTeammate,
-            yield* reminderOf(agent.userId),
-          ],
-          [
-            [ahead.getTime(), message],
-            [undefined, undefined],
-            false,
-            [ahead.getTime(), message],
-            [ahead.getTime(), message],
-            [ahead.getTime(), undefined],
-          ],
-        );
-      }),
-  );
-
-  it.effect(
-    "marking every item read marks what the member's Inbox lists in the workspace named, settled items included, or in every workspace where none is, counts only what was unread, and leaves teammates' markers alone",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const elsewhere = yield* openRunAgent;
-        yield* joinWorkspace(elsewhere.workspaceId, agent.userId);
-        const open = yield* postedId(agent, "open");
-        const settledItem = yield* postedItem(agent, "settled");
-        const settled = settledItem.id;
-        assert.ok(Option.isSome(yield* answerDone(teammate, settledItem)));
-        const marked = yield* postedId(agent, "marked");
-        yield* markInboxItemRead(agent.userId, marked);
-        yield* markInboxItemUnread(agent.userId, marked);
-        const read = yield* postedId(agent, "read");
-        yield* markInboxItemRead(agent.userId, read);
-        const other = yield* postedId(elsewhere.agent, SETTINGS.key);
-
-        const all = yield* markInboxRead(agent.userId, workspaceId);
-        assert.equal(all.marked, 3);
-        assert.match(all.txid ?? "", /^\d+$/u, "one transaction marked them all");
-
-        for (const id of [open, settled, marked, read]) {
-          assert.equal(yield* unreadFor(agent.userId, id), false);
-        }
-
-        assert.equal(yield* unreadFor(agent.userId, other), true, "another workspace's is left");
-        assert.deepEqual(
-          [yield* unreadFor(teammate, open), yield* unreadFor(teammate, settled)],
-          [true, false],
-          "the teammate's markers stand as they were",
-        );
-        assert.deepEqual(
-          yield* markInboxRead(agent.userId, workspaceId),
-          { marked: 0 },
-          "nothing is left unread, so nothing was written to wait for",
-        );
-
-        assert.equal((yield* markInboxRead(agent.userId, undefined)).marked, 1);
-        assert.equal(yield* unreadFor(agent.userId, other), false);
-      }),
-  );
-
-  it.effect(
-    "a read never moves a member's marker back past a later change they read through, as their own write landing while a read waits leaves it",
-    () =>
-      Effect.gen(function* () {
-        const { agent } = yield* openAgentIn;
-        const id = yield* postedId(agent, SETTINGS.key);
-        // As the member's own answer leaves the marker when it lands while a read that selected the older change waits on its lock.
-        yield* markInboxItemRead(agent.userId, id);
-
-        const ahead = new Date(
-          (yield* DateTime.nowAsDate).getTime() + Duration.toMillis("5 seconds"),
-        );
-
-        yield* Database.use((db) =>
-          db.update(inboxItemRead).set({ readThrough: ahead }).where(eq(inboxItemRead.itemId, id)),
-        );
-
-        yield* markInboxItemRead(agent.userId, id);
-        assert.equal(
-          (yield* markInboxRead(agent.userId, undefined)).marked,
-          0,
-          "nothing moved, so nothing counts",
-        );
-        yield* markInboxItemUnread(agent.userId, id);
-        assert.equal((yield* markInboxRead(agent.userId, undefined)).marked, 1);
-
-        yield* TestClock.adjust(Duration.seconds(2));
-        yield* replyInboxItem(agent, SETTINGS.key, "Before the later change.");
-        assert.equal(
-          yield* unreadFor(agent.userId, id),
-          false,
-          "the marker still reads through the later change, so one before it is read",
-        );
-      }),
-  );
-
-  it.effect(
-    "an item that stood before unread was kept reads as read for every member until something happens on it",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const id = yield* postedId(agent, SETTINGS.key);
-        // As the migration that added the column stamped every item standing at the instant it ran.
-        yield* TestClock.adjust(Duration.seconds(1));
-        const released = yield* DateTime.nowAsDate;
-        yield* Database.use((db) =>
-          db.update(inboxItem).set({ readThrough: released }).where(eq(inboxItem.id, id)),
-        );
-
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [false, false],
-        );
-        assert.equal((yield* markInboxRead(agent.userId, undefined)).marked, 0);
-
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* replyInboxItem(agent, SETTINGS.key, "One more thing.");
-        assert.deepEqual(
-          [yield* unreadFor(agent.userId, id), yield* unreadFor(teammate, id)],
-          [true, true],
-        );
-        yield* markInboxItemRead(teammate, id);
-        assert.equal(yield* unreadFor(teammate, id), false);
-      }),
-  );
-
-  it.effect(
-    "a member's held reads move when their own marker moves, and a teammate's marker leaves them where they stand",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const taskId = agent.taskId ?? "";
-        const id = yield* postedId(agent, SETTINGS.key);
-        const task = yield* taskInboxPast(agent.userId, taskId, INBOX_CURSOR_START);
-        const account = yield* accountInboxPast(agent.userId, INBOX_CURSOR_START);
-        const theirs = yield* taskInboxPast(teammate, taskId, INBOX_CURSOR_START);
-
-        yield* markInboxItemRead(agent.userId, id);
-
-        // A held read past the old cursor answers at once, since the reader's own items moved.
-        const woken = yield* taskInboxPast(agent.userId, taskId, task.cursor);
-        assert.notEqual(woken.cursor, task.cursor);
-        assert.deepEqual(
-          woken.items.map((item) => item.unread),
-          [false],
-        );
-        const accountWoken = yield* accountInboxPast(agent.userId, account.cursor);
-        assert.notEqual(accountWoken.cursor, account.cursor);
-        assert.deepEqual(
-          accountWoken.items.map((entry) => entry.unread),
-          [false],
-        );
-        const unmoved = yield* taskInboxPast(teammate, taskId, INBOX_CURSOR_START);
-        assert.equal(unmoved.cursor, theirs.cursor, "the teammate's inbox stands where it stood");
-      }),
-  );
-
-  it.effect(
-    "each task the account's read lists counts the open items waiting on the reader, a question or a notice not yet opened, a settled task's among them, never a settled item read or not, alike live and held, and no one counts another's",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const taskId = agent.taskId ?? "";
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const stranger = yield* openUser;
-        yield* openWorkspace(stranger);
-
-        const agentOn = (userId: string, onTask: string) =>
-          Effect.gen(function* () {
-            const started = yield* createAgent(userId, {
-              taskId: onTask,
-              idempotencyKey: randomUUID(),
-              model: "anthropic/claude-opus-5.5",
-              effort: "high",
-              repository: "acme/relay",
-              descriptionSnapshot: null,
-              prompt: null,
-              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            });
-
-            assert.ok(Option.isSome(started));
-
-            return { userId, taskId: onTask, agentId: started.value.agent.id };
-          });
-
-        const teammates = yield* agentOn(teammate, taskId);
-        const shelved = yield* startTask(owner, { name: "Shelved work" });
-        const shelvedAgent = yield* agentOn(owner, shelved.id);
-
-        // The owner's open ask counts, and so does their open notice, not yet opened.
-        yield* postedId(agent, "ask");
-        yield* post(agent, { ...NOTICE, key: "notice" });
-        // An ask the owner followed up on before answering is its agent's turn, so it waits on nobody until the agent posts again.
-        const askedBack = yield* postedItem(agent, "asked-back");
-        yield* postInboxMessage(owner, askedBack.id, {
-          text: "Before I pick: what about owners?",
-          clientKey: randomUUID(),
-        });
-        // A thread they answered, which its agent writes on again, unread, and one they answered and read: neither waits on them now.
-        const followedItem = yield* postedItem(agent, "followed");
-        const followed = followedItem.id;
-
-        for (const item of [followedItem, yield* postedItem(agent, "seen")]) {
-          assert.ok(Option.isSome(yield* answerDone(owner, item)));
-        }
-
-        yield* TestClock.adjust(Duration.seconds(1));
-        assert.ok(Option.isSome(yield* replyInboxItem(agent, "followed", "One more thing.")));
-        // A teammate's agent asks on the same task, and the owner's agent asks on a task settled before.
-        yield* postedId(teammates, "theirs");
-        yield* updateTask(owner, shelved.id, { status: TASK_STATUS.DONE });
-        yield* postedId(shelvedAgent, "shelved");
-
-        const toDoOf = (answer: { readonly tasks: readonly AccountInboxTask[] }) =>
-          new Map(answer.tasks.map((plan) => [plan.taskId, plan.toDo]));
-
-        for (const reader of [owner, teammate, stranger]) {
-          const held = yield* accountInboxPast(reader, INBOX_CURSOR_START);
-          const live = yield* liveAnswerOf(reader, held.readAt);
-          assert.deepEqual({ ...live, cursor: held.cursor }, held);
-        }
-
-        const held = yield* accountInboxPast(owner, INBOX_CURSOR_START);
-        assert.deepEqual(
-          toDoOf(held),
-          new Map([
-            [taskId, 2],
-            [shelved.id, 1],
-          ]),
-          "the ask and the notice, not the ask followed up on nor the teammate's ask beside them; and the settled task's open ask",
-        );
-        assert.equal(
-          toDoOf(yield* accountInboxPast(teammate, INBOX_CURSOR_START)).get(taskId),
-          1,
-          "the teammate counts their own ask alone, never the owner's",
-        );
-        assert.deepEqual((yield* accountInboxPast(stranger, INBOX_CURSOR_START)).tasks, []);
-
-        // Reading the settled thread still wakes the held read, and moves no count.
-        yield* markInboxItemRead(owner, followed);
-        const read = yield* accountInboxPast(owner, held.cursor);
-        assert.notEqual(read.cursor, held.cursor);
-        assert.equal(toDoOf(read).get(taskId), 2);
-
-        // The agent's answer to the follow-up makes the ask the owner's again.
-        assert.ok(
-          Option.isSome(yield* replyInboxItem(agent, "asked-back", "Owners count as admins.")),
-        );
-        const answered = yield* accountInboxPast(owner, read.cursor);
-        assert.equal(toDoOf(answered).get(taskId), 3);
-        const live = yield* liveAnswerOf(owner, answered.readAt);
-        assert.deepEqual({ ...live, cursor: answered.cursor }, answered);
-      }),
-  );
-});
-
-it.layer(Layer.merge(getTestDB(), blobs.layer))("a member's writes on an item", (it) => {
-  it.effect(
-    "an answer and a close each answer the transaction they were taken in, which a follower of the inbox waits for, and one taken in another transaction than the last",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const answering = yield* postedItem(agent, "answered");
-        const closedId = yield* postedId(agent, "closed");
-
-        const answered = Option.getOrThrow(yield* answerDone(teammate, answering));
-
-        const closed = Option.getOrThrow(
-          yield* closeInboxItemAsMember(teammate, closedId, 1, randomUUID()),
-        );
-
-        assert.match(answered.txid ?? "", /^\d+$/u);
-        assert.match(closed.txid ?? "", /^\d+$/u);
-        assert.notEqual(answered.txid, closed.txid);
-        assert.ok(
-          Option.isNone(yield* closeInboxItemAsMember(teammate, closedId, 1, randomUUID())),
-          "a close that finds the item settled writes nothing, so nothing is waited for",
-        );
-      }),
-  );
-
-  it.effect(
-    "a nod settles an open notice at the revision shown, under its key, once, naming who gave it; a nod at a revision the agent moved on from, under a key a message holds, or on an item holding an ask open takes nothing, and one withdrawn leaves the notice waiting again",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const outsider = yield* openUser;
-        yield* openWorkspace(outsider);
-        const first = yield* post(agent, NOTICE);
-        // The agent posts the notice again, which moves its revision on.
-        const notice = yield* post(agent, NOTICE);
-        assert.notEqual(notice.revision, first.revision);
-        const asking = yield* post(agent);
-
-        const nod = (userId: string, item: InboxItem, key: string = randomUUID()) =>
-          acknowledgeInboxItem(userId, item.id, item.revision, key);
-
-        assert.ok(Option.isNone(yield* nod(teammate, first)), "a stale revision takes no nod");
-        assert.ok(Option.isNone(yield* nod(outsider, notice)), "an outsider reaches no item");
-        assert.ok(Option.isNone(yield* nod(teammate, asking)), "an open ask takes no nod");
-        const messageKey = randomUUID();
-        yield* postInboxMessage(teammate, notice.id, { text: "Noted.", clientKey: messageKey });
-        assert.ok(
-          Option.isNone(yield* nod(teammate, notice, messageKey)),
-          "a key a message holds names the message",
-        );
-        assert.deepEqual(
-          [notice, asking].map((item) => item.status),
-          [INBOX_STATUS.OPEN, INBOX_STATUS.OPEN],
-        );
-        assert.equal(
-          Option.getOrThrow(yield* readInboxItem(teammate, asking.id)).item.status,
-          INBOX_STATUS.OPEN,
-        );
-
-        const key = randomUUID();
-        const nodded = Option.getOrThrow(yield* nod(teammate, notice, key));
-        assert.equal(nodded.status, INBOX_STATUS.ANSWERED);
-        assert.deepEqual(nodded.answeredBy, { userId: teammate, name: "Test User" });
-        assert.equal(nodded.unread, false, "the member's own nod leaves it read for them");
-        assert.match(nodded.txid ?? "", /^\d+$/u);
-        assert.ok(Option.isNone(yield* nod(teammate, notice, key)), "the same nod is taken once");
-        assert.ok(Option.isNone(yield* nod(agent.userId, notice)), "a settled notice takes none");
-        const read = Option.getOrThrow(yield* readInboxItem(agent.userId, notice.id)).item;
-        assert.deepEqual(
-          [read.status, read.answeredBy?.userId, read.unread],
-          [INBOX_STATUS.ANSWERED, teammate, true],
-        );
-
-        const withdrawn = Option.getOrThrow(yield* withdrawInboxAnswer(teammate, notice.id, key));
-        assert.deepEqual([withdrawn.status, withdrawn.answeredBy], [INBOX_STATUS.OPEN, undefined]);
-        assert.equal(
-          Option.getOrUndefined(yield* nod(agent.userId, withdrawn))?.status,
-          INBOX_STATUS.ANSWERED,
-        );
-      }),
-  );
-});
-
-it.layer(Layer.merge(getTestDB(), blobs.layer))("who an inbox item waits on", (it) => {
-  /** A plan's inbox as the desktop builds it from the live rows. */
-  const liveTaskInbox = (readerId: string, taskId: string) =>
-    Effect.gen(function* () {
-      const statements = Option.getOrThrow(
-        taskInboxRead.statements({ userId: readerId, id: taskId }),
-      );
-
-      const sql = yield* SqlClient.SqlClient;
-
-      const rows = yield* Effect.all({
-        items: sql.unsafe(statements.items.sql, [...statements.items.params]),
-        messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
-        files: sql.unsafe(statements.files.sql, [...statements.files.params]),
-      });
-
-      return inboxOfLiveRows(yield* Schema.decodeUnknownEffect(TASK_INBOX_READ.rows)(rows));
-    });
-
-  it.effect(
-    "an item on a task waits on the task's assignee while a member, else on its agent's starter, and moves with the assignee, alike in a plan's read, the account's, its To do count, its cursor, and the live reads",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const taskId = agent.taskId ?? "";
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        yield* updateTask(owner, taskId, { assigneeId: null });
-        const itemId = yield* postedId(agent, "assigned");
-
-        const standing = Effect.gen(function* () {
-          const [item] = yield* taskInboxItems(teammate, taskId);
-          const account = yield* accountInboxPast(teammate, INBOX_CURSOR_START);
-
-          const toDoOf = (tasks: readonly AccountInboxTask[]) =>
-            tasks.find((each) => each.taskId === taskId)?.toDo;
-
-          assert.deepEqual(yield* liveTaskInbox(teammate, taskId), [item]);
-          const live = yield* liveAnswerOf(teammate, account.readAt);
-          assert.deepEqual({ ...live, cursor: account.cursor }, account);
-
-          return {
-            waitsOn: item?.waitsOn?.userId,
-            startedBy: item?.startedBy?.userId,
-            accountWaitsOn: account.items.find((each) => each.id === itemId)?.waitsOn,
-            toDo: {
-              owner: toDoOf(yield* accountInboxTasks(owner)),
-              teammate: toDoOf(account.tasks),
-            },
-            cursors: {
-              task: (yield* taskInboxPast(teammate, taskId, INBOX_CURSOR_START)).cursor,
-              account: account.cursor,
-            },
-          };
-        });
-
-        const unassigned = yield* standing;
-        yield* updateTask(owner, taskId, { assigneeId: teammate });
-        const toTeammate = yield* standing;
-        yield* updateTask(owner, taskId, { assigneeId: owner });
-        const toOwner = yield* standing;
-
-        assert.deepEqual(
-          [unassigned, toTeammate, toOwner].map(({ waitsOn, startedBy, accountWaitsOn, toDo }) => ({
-            waitsOn,
-            startedBy,
-            accountWaitsOn,
-            toDo,
-          })),
-          [
-            {
-              waitsOn: owner,
-              startedBy: owner,
-              accountWaitsOn: owner,
-              toDo: { owner: 1, teammate: 0 },
-            },
-            {
-              waitsOn: teammate,
-              startedBy: owner,
-              accountWaitsOn: teammate,
-              toDo: { owner: 0, teammate: 1 },
-            },
-            {
-              waitsOn: owner,
-              startedBy: owner,
-              accountWaitsOn: owner,
-              toDo: { owner: 1, teammate: 0 },
-            },
-          ],
-        );
-        assert.notEqual(toTeammate.cursors.task, unassigned.cursors.task);
-        assert.notEqual(toTeammate.cursors.account, unassigned.cursors.account);
-        assert.deepEqual(
-          (yield* accountWaitingStamps(teammate)).map((stamp) => stamp.waitsOn),
-          [owner],
-        );
-        yield* updateTask(owner, taskId, { assigneeId: teammate });
-        yield* leaveWorkspace(workspaceId, teammate);
-        const owners = yield* accountInboxPast(owner, INBOX_CURSOR_START);
-
-        const left = {
-          waitsOn: owners.items.find((each) => each.id === itemId)?.waitsOn,
-          toDo: owners.tasks.find((each) => each.taskId === taskId)?.toDo,
-        };
-
-        assert.deepEqual(left, { waitsOn: owner, toDo: 1 }, "an assignee who left hands it back");
-      }),
-  );
-
-  it.effect(
-    "a settled item still unread is counted in the account's read of whoever its task is assigned to, else of its agent's starter, as it is once the assignee left",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const taskId = agent.taskId ?? "";
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        yield* updateTask(owner, taskId, { assigneeId: null });
-        const settled = yield* postedItem(agent, "settled");
-        const itemId = settled.id;
-        // The owner's answer leaves it read for them and unread for the teammate.
-        assert.ok(Option.isSome(yield* answerDone(owner, settled)));
-
-        const counted = (readerId: string) =>
-          Effect.map(accountWaitingStamps(readerId), (stamps) =>
-            stamps.some((stamp) => stamp.id === itemId),
-          );
-
-        const unassigned = yield* counted(teammate);
-        yield* updateTask(owner, taskId, { assigneeId: teammate });
-        const assigned = yield* counted(teammate);
-        yield* updateTask(owner, taskId, { assigneeId: owner });
-        const reassigned = yield* counted(teammate);
-        // Written on again by its agent, so it is unread for the owner too.
-        yield* TestClock.adjust(Duration.seconds(1));
-        assert.ok(Option.isSome(yield* replyInboxItem(agent, "settled", "One more thing.")));
-        yield* updateTask(owner, taskId, { assigneeId: teammate });
-        const notTheOwners = yield* counted(owner);
-        yield* leaveWorkspace(workspaceId, teammate);
-        const leftToTheOwner = yield* counted(owner);
-
-        assert.deepEqual([unassigned, assigned, reassigned], [false, true, false]);
-        assert.deepEqual([notTheOwners, leftToTheOwner], [false, true]);
-      }),
-  );
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => {
-  it.effect(
-    "a thread addressed to a member waits on them over the task's assignee, in its read and the account's stamps, and on the assignee again once a post names nobody, its first ask still naming whom it was addressed to",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        yield* updateTask(owner, agent.taskId ?? "", { assigneeId: owner });
-
-        const standing = Effect.gen(function* () {
-          const [item] = yield* taskInboxItems(teammate, agent.taskId ?? "");
-          const stamps = yield* accountWaitingStamps(teammate);
-
-          return {
-            waitsOn: item?.waitsOn?.userId,
-            teammateStamp: stamps.find((stamp) => stamp.id === item?.id)?.waitsOn,
-          };
-        });
-
-        yield* post(agent, { ...SETTINGS, addresseeId: teammate });
-        const addressed = yield* standing;
-        const after = yield* post(agent, SETTINGS);
-        const unaddressed = yield* standing;
-
-        const addressedOf = (status: string) =>
-          after.thread?.find((message) => message.ask?.status === status)?.addressedTo?.userId;
-
-        assert.deepEqual(
-          [addressedOf(INBOX_ASK_STATUS.REPLACED), addressedOf(INBOX_ASK_STATUS.OPEN)],
-          [teammate, undefined],
-        );
-        assert.deepEqual(addressed, { waitsOn: teammate, teammateStamp: teammate });
-        assert.deepEqual(unaddressed, { waitsOn: owner, teammateStamp: owner });
-      }),
-  );
-
-  it.effect(
-    "a thread addressed to a member who left waits on whoever its task falls back to, in its read and the owner's To do",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const owner = agent.userId;
-        const taskId = agent.taskId ?? "";
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const addressed = yield* post(agent, { ...SETTINGS, addresseeId: teammate });
-        yield* leaveWorkspace(workspaceId, teammate);
-        const owners = yield* accountInboxPast(owner, INBOX_CURSOR_START);
-
-        const left = {
-          waitsOn: owners.items.find((each) => each.id === addressed.id)?.waitsOn,
-          toDo: owners.tasks.find((each) => each.taskId === taskId)?.toDo,
-        };
-
-        assert.deepEqual(left, { waitsOn: owner, toDo: 1 });
-      }),
-  );
-
   it.effect(
     "a follow-up on an open ask readdresses it where it names a member, and a post addressed outside its workspace is refused",
     () =>

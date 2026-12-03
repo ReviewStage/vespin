@@ -12,11 +12,10 @@
  * the native module too, so a token iOS hands while the app is woken in the
  * background goes from Swift before the host is up; an activity ended or dismissed on the phone is told too, with
  * its own token, so the service clears that token alone and push-to-starts
- * a fresh activity next time, and a sign-out ends it on the phone. A Stop
- * pressed on an agent's row is sent from Swift, in the app's process
- * (`StopAgentIntent`), never through here. A fixture run, which no push reaches, starts an
+ * a fresh activity next time, and a sign-out ends it on the phone. A fixture run, which no push reaches, starts an
  * activity of the fixture's content state where its launch asks for one
- * (`-liveActivity true`, as `maestro/live-activity.yaml` launches), so a
+ * (`-liveActivity true`, as `maestro/live-activity.yaml` launches, or
+ * `-liveActivity one`, as `maestro/live-activity-one.yaml` does), so a
  * flow can shoot the Dynamic Island and the Lock Screen, and ends any
  * activity otherwise, so none outlasts its flow.
  */
@@ -26,12 +25,18 @@ import {
   type LiveActivityContentState,
   liveActivityContentStateSchema,
 } from "@repo/features/live-activity-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
-import { LAUNCH_LIVE_ACTIVITY, launchLiveActivity } from "../host/launch-arguments.js";
+import {
+  LAUNCH_LIVE_ACTIVITY,
+  type LaunchLiveActivity,
+  launchLiveActivity,
+} from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 
@@ -41,30 +46,75 @@ const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000
 /** The fixture's activity once none works, as the service's end leaves it: none running, none listed, and the working fixture's one ask still waiting, so both of the header's labels stand where they stood. */
 const FIXTURE_DONE_STATE: LiveActivityContentState = { running: 0, waiting: 1, agents: [] };
 
-/** The fixture's activity: three agents working and one ask waiting, the newest turn first, as of `now`. */
+/** The fixture's three agents, the newest turn first, each in a harness of its own so the shots draw each kind of tile, as of `now`. */
+function fixtureAgents(now: number): LiveActivityContentState["agents"] {
+  return [
+    {
+      id: "fixture-live-activity-invites",
+      title: "Resend expired invites",
+      startedAt: now - FIXTURE_TURN_AGES.INVITES,
+      harness: MODEL_PROVIDER.ANTHROPIC,
+    },
+    {
+      id: "fixture-live-activity-refresh",
+      title: "Fix the token refresh",
+      startedAt: now - FIXTURE_TURN_AGES.REFRESH,
+      harness: MODEL_PROVIDER.OPENAI,
+    },
+    {
+      id: "fixture-live-activity-activities",
+      title: "Add Live Activities",
+      startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+      harness: MODEL_PROVIDER.CURSOR,
+    },
+  ];
+}
+
+/**
+ * The fixture's activity: four agents working and one ask waiting, under
+ * the inbox fixture's Managers in their faces, one wearing an emoji in its
+ * place, and the newest agent under none in a row of its own.
+ */
 function fixtureContentState(now: number): LiveActivityContentState {
+  const agents = fixtureAgents(now);
+
   return {
-    running: 3,
+    running: 4,
     waiting: 1,
-    agents: [
+    agents,
+    managers: [
       {
-        id: "fixture-live-activity-invites",
-        title: "Resend expired invites",
-        startedAt: now - FIXTURE_TURN_AGES.INVITES,
+        id: "fixture-live-activity-release-manager",
+        name: "Release manager",
+        face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
+        working: 2,
       },
       {
-        id: "fixture-live-activity-refresh",
-        title: "Fix the token refresh",
-        startedAt: now - FIXTURE_TURN_AGES.REFRESH,
-      },
-      {
-        id: "fixture-live-activity-activities",
-        title: "Add Live Activities",
-        startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+        id: "fixture-live-activity-triage-manager",
+        name: "Triage manager",
+        face: {
+          character: MANAGER_FACE_CHARACTER.GHOST,
+          color: MANAGER_FACE_COLOR.PURPLE,
+          emoji: "🧭",
+        },
+        working: 1,
       },
     ],
+    unmanaged: agents.slice(0, 1),
   };
 }
+
+/** The fixture's activity with its newest agent alone working, under no Manager, and no ask waiting, as of `now`, so the header stands without its asks, the compact island with its count, and the row as a member with no Managers sees it. */
+function fixtureOneState(now: number): LiveActivityContentState {
+  return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
+}
+
+/** The fixture's activity each `-liveActivity` asks for, as of `now`. */
+const FIXTURE_STATES: Record<LaunchLiveActivity, (now: number) => LiveActivityContentState> = {
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: fixtureContentState,
+  [LAUNCH_LIVE_ACTIVITY.ONE]: fixtureOneState,
+  [LAUNCH_LIVE_ACTIVITY.DONE]: () => FIXTURE_DONE_STATE,
+};
 
 /** Logs what the service did not take of a token or an end; the next launch tells it again. */
 function logRefusal(answer: { readonly failure: string } | { readonly done: true }): void {
@@ -221,7 +271,7 @@ export function useLiveActivity(signedIn: boolean): void {
   // Whether an account was signed in at the last render, so a sign-out is told from a launch still reading the account.
   const wasSignedIn = useRef(false);
   useEffect(() => {
-    // Note that a sign-out ends the activity on the phone, so none of the account's agents stay on the Lock Screen with a Stop nothing answers, and forgets the phone, so Swift sends no token for the account signed out of.
+    // Note that a sign-out ends the activity on the phone, so none of the account's agents stay on the Lock Screen after it, and forgets the phone, so Swift sends no token for the account signed out of.
     if (wasSignedIn.current && !signedIn) {
       liveActivityModule.keepPhone(null);
       liveActivityModule
@@ -236,15 +286,14 @@ export function useLiveActivity(signedIn: boolean): void {
 
     const asked = launchLiveActivity();
 
-    const state =
-      asked === LAUNCH_LIVE_ACTIVITY.DONE ? FIXTURE_DONE_STATE : fixtureContentState(Date.now());
-
     // Note that the state is encoded through the service's own Schema, so the widget decodes the bytes a push would carry.
     const started =
       asked === undefined
         ? liveActivityModule.endAll()
         : liveActivityModule.startFixture(
-            JSON.stringify(Schema.encodeSync(liveActivityContentStateSchema)(state)),
+            JSON.stringify(
+              Schema.encodeSync(liveActivityContentStateSchema)(FIXTURE_STATES[asked](Date.now())),
+            ),
           );
 
     started.catch((cause: unknown) =>

@@ -5,46 +5,16 @@ import { Duration, Effect, Option, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { Reporter } from "../effect/seams.js";
 
-/**
- * host-lock.ts -- the one daemon a state root runs: a lock its daemon holds for as long as its scope stands, which a second daemon on the same state root finds held and leaves alone.
- *
- * Node has no `flock`, so the lock is a Unix socket the daemon listens on,
- * which the kernel stops answering the moment its process ends, however it
- * ends. Each daemon listens on a socket of its own, under a name apart, and
- * takes the lock by linking it under the lock's one name (`LOCK_NAME`), which
- * a link makes only where none stands. A name that stands is another
- * daemon's while its socket answers a connect, and is left by one that died
- * while it does not, so it is removed and taken. Two daemons that both found
- * the same one dead may each remove what the other just linked, so a daemon
- * reads the name again once `SETTLE` has passed and holds the lock only
- * where it still names its own socket; one that lost it finds the winner's
- * answering and leaves.
- *
- * Closing the scope removes the name while the socket still answers, so no
- * daemon starting meanwhile takes it for a dead one's, then closes the
- * socket, which removes its own file; the sockets of daemons that died are
- * removed by the next one to take the lock. A state root the lock cannot be made
- * in, as one whose path is longer than a socket's may be, is said, and the
- * daemon runs without it, since a daemon that never starts is the worse
- * failure.
- */
-
-/** The lock's one name in the state root, which the daemon holding it has linked to its own socket. */
 const LOCK_NAME = "daemon.lock";
 
-/** How long after it linked its socket a daemon reads the lock's name again, well past the moment between another's finding a dead lock and its link. */
 const SETTLE = Duration.millis(250);
 
-/** A daemon's own socket's name in the state root, made apart from every other daemon's. */
 const SOCKET_NAME = /^daemon-[0-9a-f]+\.sock$/u;
 
-/** How many times a daemon tries to take a lock it found left by a dead one, before it takes it as another's. */
 const TRIES = 3;
 
-/** How taking the lock went: taken, held by another daemon, or not made at all, the daemon running without it. */
 export const HOST_LOCK = { TAKEN: "taken", HELD: "held", UNLOCKED: "unlocked" } as const;
 
-/** Whether a daemon's socket answers at the path given: false where nothing listens there, or nothing stands. */
 const answers = (path: string) =>
   Effect.callback<boolean>((resume) => {
     const socket = net.connect(path);
@@ -58,14 +28,12 @@ const answers = (path: string) =>
     });
   });
 
-/** A socket listened on at the path given for as long as the scope stands, each connect to it closed at once; none where it could not be. */
 const listening = (path: string) =>
   Effect.acquireRelease(
     Effect.callback<Option.Option<net.Server>>((resume) => {
       const server = net.createServer((socket) => socket.destroy());
       server.once("error", () => resume(Effect.succeed(Option.none())));
       server.listen(path, () => {
-        // Note that the socket holds the process open no longer than the daemon does.
         server.unref();
         resume(Effect.succeed(Option.some(server)));
       });
@@ -78,11 +46,6 @@ const listening = (path: string) =>
       }),
   );
 
-/**
- * The state root's lock taken for as long as the scope stands, or why not:
- * held by another daemon, which this one leaves alone, or not made, said,
- * with the daemon running without it.
- */
 export const hostLockTaken = Effect.fnUntraced(function* (stateRoot: string) {
   const { report } = yield* Reporter;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -129,7 +92,6 @@ export const hostLockTaken = Effect.fnUntraced(function* (stateRoot: string) {
     yield* Effect.sleep(SETTLE);
 
     if ((yield* inode(lock)) === ownInode) {
-      // Note that the name is removed before the socket closes, and only while it is still this daemon's.
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
           if ((yield* inode(lock)) === ownInode) {
@@ -138,7 +100,6 @@ export const hostLockTaken = Effect.fnUntraced(function* (stateRoot: string) {
         }),
       );
 
-      // Note that the sockets of daemons that died are removed once the lock is this daemon's, a starting one's own answering and kept.
       for (const name of yield* Effect.orElseSucceed(
         fileSystem.readDirectory(stateRoot),
         () => [],

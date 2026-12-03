@@ -12,10 +12,12 @@
  * write, is dropped. A key let go stays among those let go lately, drawn at
  * once by a window holding it again, which asks it again; nothing else asks
  * a key no window holds. A read that keeps its last answer across a launch
- * (`kept`) lays it before any window holds the key (`seed`), so the first
- * window draws it at once while it is asked, and the ask's answer replaces it.
+ * (`kept`, as every held read may, `heldSlice`) lays it as a window holds
+ * the key where nothing stands, so the window draws it at once while it is
+ * asked, and the ask's answer replaces it.
  */
 
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   Deferred,
   type Duration,
@@ -24,11 +26,13 @@ import {
   MutableHashMap,
   Option,
   Queue,
+  Result,
   Schedule,
   type Scope,
   Stream,
 } from "effect";
 import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
+import type { HeldKeeping } from "./held-kept.js";
 import {
   type HeldAnswers,
   type HeldRows,
@@ -59,8 +63,14 @@ export interface HeldFetch<Key, Rows> {
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   /** Lays `rows` as `key`'s answer where its read is followed, as a write whose own answer is the whole read does; nothing where it is not. */
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
-  /** Lays what `key` last answered as kept across a launch (`kept`), where it holds nothing yet, as the account gate opening asks; nothing where none was kept. */
-  readonly seed: (key: Key) => Effect.Effect<void>;
+  /** The rows `key` holds now, kept or answered; none where it holds none. */
+  readonly rowsOf: (key: Key) => Rows | undefined;
+  /** Lays `step` over `key`'s rows as a page read apart from its fetch, such as an older page a window asked for (`heldSlice`'s `paged`); false, and nothing laid, where `step` answers none. Note that an ask out as it lands is not dropped, so a fetch that lays its answer over the rows standing as it lands (`landing`) keeps both. */
+  readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
+  /** Lets go of everything `key` holds, its kept copy on disk among it, as a delete asks (`heldSlice`'s `forget`), dropping an ask out for it; where a window still holds it and `refusal` says why, it stands refused for good (`HeldAnswers.refused`), so the window draws that rather than reading on with nothing to read. */
+  readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
+  /** Lets go of the service's last answer at `key`, so nothing is kept of it until the service answers again (`heldSlice`'s `unserve`). */
+  readonly unserve: (key: Key) => void;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -70,6 +80,13 @@ export interface HeldFetch<Key, Rows> {
 /** Answers each Try again in `waiting`, its ask having landed or never coming. */
 const landed = (waiting: readonly Deferred.Deferred<void>[]) =>
   Effect.forEach(waiting, (each) => Deferred.succeed(each, undefined), { discard: true });
+
+/** A fetch's ask that answered no rows, failing with what failed beneath it where the call said (`heldFetch`'s `fetch`), and none where it did not. */
+export function unfetched(
+  cause: FailureFacts | undefined,
+): Effect.Effect<Option.Option<never>, FailureFacts> {
+  return cause === undefined ? Effect.succeed(Option.none()) : Effect.fail(cause);
+}
 
 /**
  * A read the windows hold by key, fetched of the service as `fetch` asks it
@@ -85,15 +102,32 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly gate: () => boolean;
   /** The windows coming forward, on each of which every key a window holds is asked again. */
   readonly focus: WindowFocus;
-  /** One ask of `key`'s read, given what it holds now: what it answered, or none where it was refused or not answered. */
+  /**
+   * One ask of `key`'s read, given what it holds now: what it answered, or
+   * none where it was refused or not answered; failing with the facts of
+   * what failed beneath an ask the service did not answer, which a window
+   * that draws the read failed reports.
+   */
   readonly fetch: (
     key: Key,
     held: AppHostReads[Slice] | undefined,
-  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>>;
+  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>, FailureFacts>;
+  /** How an answer is laid over the rows `key` holds as it lands, rather than over those it held as it was asked, so a page laid meanwhile (`paged`) stands; none where it does not join them, which leaves them as they stand. Every answer stands as it came where it is not given. */
+  readonly landing?: (
+    key: Key,
+    answer: AppHostReads[Slice],
+    held: AppHostReads[Slice] | undefined,
+  ) => AppHostReads[Slice] | undefined;
   /** How often a key a window holds is asked again besides; never where it is not given. */
   readonly every?: Duration.Input;
-  /** What `key` last answered as kept across a launch, which `seed` lays; none keeps nothing. */
-  readonly kept?: ((key: Key) => Effect.Effect<Option.Option<AppHostReads[Slice]>>) | undefined;
+  /** What the read keeps of its answers across a launch, or that it keeps nothing past the session, and why (`heldSlice`'s `kept`). */
+  readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
+  /** Whether an answer says the read was refused for good, which lets go of the device's kept copy at once (`heldSlice`'s `denied`); none says none does. */
+  readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
+  /** Whether a kept copy whose ask failed says so beside its rows (`heldSlice`'s `keptFails`); none leaves it standing as it is. */
+  readonly keptFails?: boolean | undefined;
+  /** Whether what failed beneath an ask says it was refused for good, a thing deleted or no longer reached, which lets go of what the key held, its kept copy among it, at once (`HeldAnswers.refused`); none says none does. */
+  readonly refuses?: ((cause: FailureFacts) => boolean) | undefined;
   readonly tell: (slice: AppState[Slice]) => void;
 }): Effect.Effect<HeldFetch<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
@@ -140,13 +174,25 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
             loop.overtaken = false;
 
             return Effect.gen(function* () {
-              const rows = yield* options.fetch(key, answers.rows());
+              const fetched = yield* Effect.result(options.fetch(key, answers.rows()));
               loop.asking = false;
+              const asked = Result.getOrElse(fetched, () => Option.none<AppHostReads[Slice]>());
+              const { landing } = options;
+
+              // Note that the answer is laid over the rows as they stand now, in the same step that lays it, so nothing laid while it was out is lost.
+              const rows =
+                landing === undefined
+                  ? asked
+                  : Option.flatMap(asked, (answer) =>
+                      Option.fromUndefinedOr(landing(key, answer, answers.rows())),
+                    );
 
               // Note that an answer asked before a write that answered the read whole is older than what that write laid.
               if (loop.overtaken) loop.overtaken = false;
               else if (Option.isSome(rows)) answers.answered(rows.value);
-              else answers.unanswered();
+              else if (Result.isFailure(fetched) && options.refuses?.(fetched.failure) === true) {
+                answers.refused(fetched.failure);
+              } else answers.unanswered(Result.isFailure(fetched) ? fetched.failure : undefined);
             }).pipe(Effect.ensuring(landed(landing)));
           });
 
@@ -170,6 +216,9 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       gate: options.gate,
       follow,
       tell: options.tell,
+      kept: options.kept,
+      denied: options.denied,
+      keptFails: options.keptFails,
     });
 
     /** The keys a window holds that `named` picks. */
@@ -221,14 +270,28 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
 
           if (loop.asking) loop.overtaken = true;
         }),
-      // Note that what was kept is laid only where nothing stands, so an answer or a write's laid meanwhile is never drawn over.
-      seed: (key) =>
-        Effect.gen(function* () {
-          if (options.kept === undefined || slice.rowsOf(key) !== undefined) return;
-          const kept = yield* options.kept(key);
+      rowsOf: slice.rowsOf,
+      paged: slice.paged,
+      // Note that an ask out as the key is forgotten, asked before a delete, is dropped as it lands, so it never draws what was deleted again; and that a window still holding the key, whose follow asks nothing more until a cause comes, is told it was refused for good where the caller says why, so it settles rather than reading on.
+      forget: (key, refusal) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
 
-          if (Option.isSome(kept) && slice.rowsOf(key) === undefined) slice.lay(key, kept.value);
-        }),
+            if (loop?.asking === true) loop.overtaken = true;
+          }),
+          Effect.andThen(
+            slice.forget(key),
+            Effect.sync(() => {
+              const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
+
+              if (refusal !== undefined && loop !== undefined && slice.held(key)) {
+                loop.answers.refused(refusal);
+              }
+            }),
+          ),
+        ),
+      unserve: slice.unserve,
       open: slice.open,
       end: slice.end,
     };
