@@ -83,6 +83,8 @@ interface Holding {
   window: SettledWindow | undefined;
   readonly agents: Map<string, SettledAgent>;
   unverified: readonly SettledTask[];
+  /** The tasks a read again that did not finish drew, which no window holds, said of as a later page reaches past them. */
+  apart: readonly SettledTask[];
 }
 
 interface SettledPagesKeep {
@@ -153,7 +155,7 @@ export function settledPagesKeep(
     const held = holdings.get(workspaceId);
 
     if (held !== undefined) return held;
-    const fresh: Holding = { window: undefined, agents: new Map(), unverified: [] };
+    const fresh: Holding = { window: undefined, agents: new Map(), unverified: [], apart: [] };
     holdings.set(workspaceId, fresh);
 
     return fresh;
@@ -176,11 +178,13 @@ export function settledPagesKeep(
     gone: (taskIds: readonly string[]) => Effect.Effect<void>,
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
-      if (held.window === undefined || held.unverified.length === 0) return Effect.void;
-      const said = reconciled(held.unverified, held.window, finishedAt);
-      held.unverified = said.unverified;
+      if (held.window === undefined) return Effect.void;
+      const unverified = reconciled(held.unverified, held.window, finishedAt);
+      const apart = reconciled(held.apart, held.window, finishedAt);
+      held.unverified = unverified.unverified;
+      held.apart = apart.unverified;
 
-      return gone(said.gone);
+      return gone([...unverified.gone, ...apart.gone]);
     });
 
   // Note that only a holding still the session's is kept, so a page answering after the list was drawn anew keeps nothing.
@@ -265,20 +269,34 @@ export function settledPagesKeep(
         return answerOf(landed.next);
       }
 
+      let landedRows: readonly SettledTask[] = [];
+
       const span = yield* spanReadAgain(
         stood,
-        rowsJoined(stood.rows, held.unverified),
+        rowsJoined(rowsJoined(stood.rows, held.unverified), held.apart),
         (at) =>
-          Effect.map(read(at), (landed) => (landed === undefined ? undefined : pageOf(landed))),
+          Effect.map(read(at), (landed) => {
+            if (landed === undefined) return undefined;
+            landedRows = rowsJoined(landed.rows.tasks, landedRows);
+
+            return pageOf(landed);
+          }),
         finishedAt,
       );
 
-      if (span === undefined || holdings.get(workspaceId) !== held)
+      // Note that what a read again that did not finish drew stands apart from the window, said of by the next.
+      if (span === undefined || holdings.get(workspaceId) !== held) {
+        if (holdings.get(workspaceId) === held) held.apart = rowsJoined(landedRows, held.apart);
+
         return { failed: true } as const;
+      }
+
       // Note that a task the span did not reach stays drawn but unverified, said of as the list pages down to it, or by the next span.
       const unverified = new Set(held.unverified.map((task) => task.id));
+      const apart = new Set(held.apart.map((task) => task.id));
       yield* io.gone(span.gone);
       held.unverified = span.unverified.filter((task) => unverified.has(task.id));
+      held.apart = span.unverified.filter((task) => apart.has(task.id));
       held.window = span.window;
       yield* keepNow(workspaceId, held);
 

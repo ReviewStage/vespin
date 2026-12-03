@@ -177,6 +177,8 @@ interface Holding {
   window: OlderWindow | undefined;
   holders: Holders;
   unverified: readonly PlacedInboxItem[];
+  /** The items a read again that did not finish drew, which no window holds, said of as a later page reaches past them. */
+  apart: readonly PlacedInboxItem[];
 }
 
 /** An account's older pages held and kept, none held until All reads one. */
@@ -256,6 +258,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
           window: undefined,
           holders: { tasks: [], agents: [] },
           unverified: [],
+          apart: [],
         };
       }
 
@@ -267,11 +270,13 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         if (landed === undefined) return UNANSWERED;
         held.window = withPageRead(held.window, before, pageOf(landed)) ?? held.window;
 
-        // Note that a page below says of each item a launch before drew that it reaches past.
-        if (held.window !== undefined && held.unverified.length > 0) {
-          const said = reconciled(held.unverified, held.window, movedAt);
-          held.unverified = said.unverified;
-          older.gone(said.gone);
+        // Note that a page below says of each item drawn apart from the window that it reaches past.
+        if (held.window !== undefined) {
+          const unverified = reconciled(held.unverified, held.window, movedAt);
+          const apart = reconciled(held.apart, held.window, movedAt);
+          held.unverified = unverified.unverified;
+          held.apart = apart.unverified;
+          older.gone([...unverified.gone, ...apart.gone]);
         }
 
         older.took(landed.items, held.unverified.length > 0);
@@ -296,21 +301,34 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         return landed.next === undefined ? {} : { next: landed.next };
       }
 
+      let landedRows: readonly PlacedInboxItem[] = [];
+
       const span = yield* spanReadAgain(
         stood,
-        rowsJoined(stood.rows, held.unverified),
+        rowsJoined(rowsJoined(stood.rows, held.unverified), held.apart),
         (at) =>
-          Effect.map(readInto(held, read, at), (landed) =>
-            landed === undefined ? undefined : pageOf(landed),
-          ),
+          Effect.map(readInto(held, read, at), (landed) => {
+            if (landed === undefined) return undefined;
+            landedRows = rowsJoined(landed.items, landedRows);
+
+            return pageOf(landed);
+          }),
         movedAt,
       );
 
-      if (span === undefined || holding !== held) return UNANSWERED;
+      // Note that what a read again that did not finish drew stands apart from the window, said of by the next.
+      if (span === undefined || holding !== held) {
+        if (holding === held) held.apart = rowsJoined(landedRows, held.apart);
+
+        return UNANSWERED;
+      }
+
       // Note that an item the span did not reach stays drawn but unverified, said of as All pages down to it.
       const unverified = new Set(held.unverified.map((item) => item.id));
+      const apart = new Set(held.apart.map((item) => item.id));
       older.gone(span.gone);
       held.unverified = span.unverified.filter((item) => unverified.has(item.id));
+      held.apart = span.unverified.filter((item) => apart.has(item.id));
       older.took(span.window.rows, held.unverified.length > 0);
       held.window = span.window;
       yield* keepNow(held);
