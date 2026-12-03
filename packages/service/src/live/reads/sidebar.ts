@@ -20,10 +20,10 @@
 
 import { queryBuilder } from "@repo/database/core/query";
 import {
-  agentVisibleTo,
-  taskReachableBy,
-  workspaceReachableBy,
-} from "@repo/database/models/workspace-store";
+  entryReadableBy,
+  SECTION_ENTRY_KIND,
+  sectionReadableBy,
+} from "@repo/database/models/task-section-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { task } from "@repo/database/schemas/task";
@@ -45,7 +45,7 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
 export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
@@ -76,15 +76,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
         instants: { createdAt: taskSection.createdAt },
       },
       (selection) =>
-        queryBuilder
-          .select(selection)
-          .from(taskSection)
-          .where(
-            and(
-              eq(taskSection.userId, userId),
-              workspaceReachableBy(userId, taskSection.organizationId),
-            ),
-          ),
+        queryBuilder.select(selection).from(taskSection).where(sectionReadableBy(userId)),
     ),
     entries: liveRowsStatement(
       SIDEBAR_READ.parts.entries,
@@ -103,13 +95,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
           .from(taskSectionEntry)
           .innerJoin(taskSection, eq(taskSection.id, taskSectionEntry.sectionId))
           .innerJoin(task, eq(task.id, taskSectionEntry.taskId))
-          .where(
-            and(
-              eq(taskSectionEntry.userId, userId),
-              eq(task.organizationId, taskSection.organizationId),
-              taskReachableBy(userId),
-            ),
-          ),
+          .where(entryReadableBy(SECTION_ENTRY_KIND.TASK, userId)),
     ),
     agentEntries: liveRowsStatement(
       SIDEBAR_READ.parts.agentEntries,
@@ -128,13 +114,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
           .from(agentSectionEntry)
           .innerJoin(taskSection, eq(taskSection.id, agentSectionEntry.sectionId))
           .innerJoin(agentTable, eq(agentTable.id, agentSectionEntry.agentId))
-          .where(
-            and(
-              eq(agentSectionEntry.userId, userId),
-              eq(agentTable.organizationId, taskSection.organizationId),
-              agentVisibleTo(userId),
-            ),
-          ),
+          .where(entryReadableBy(SECTION_ENTRY_KIND.AGENT, userId)),
     ),
     pins: liveRowsStatement(
       SIDEBAR_READ.parts.pins,
