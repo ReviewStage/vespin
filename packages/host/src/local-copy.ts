@@ -53,7 +53,7 @@ import type {
   QueuedEntry,
   RowsStore,
 } from "@repo/sync";
-import { Context, Effect, Exit, Result, Scope, Stream } from "effect";
+import { Context, Effect, Exit, Option, Result, Schema, Scope, Stream } from "effect";
 import type { HeldKeptStore } from "./held-kept.js";
 import { type HeardWords, heardWords, type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import type { KeptCollections, LocalDatabaseFailed } from "./local-database.js";
@@ -172,6 +172,31 @@ function reported(
 }
 
 /**
+ * A refused message's client key, the one it was sent under, which stays as
+ * long as it stands however its refusal moves: at its top for an agent's
+ * (`agent-queue-writes.ts`), under `managerChat` for a Manager chat's
+ * (`manager-chat-follow.ts`); none for one of another shape.
+ */
+const decodeRefusedKey = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ clientKey: Schema.String }),
+    Schema.Struct({ managerChat: Schema.Struct({ clientKey: Schema.String }) }),
+  ]),
+);
+
+/** `entries` by their client keys, in order, each without one left out. */
+function refusedByKey(entries: readonly unknown[]): Map<string, unknown> {
+  return new Map(
+    entries.flatMap((entry) =>
+      Option.match(decodeRefusedKey(entry), {
+        onNone: () => [],
+        onSome: (key) => [["clientKey" in key ? key.clientKey : key.managerChat.clientKey, entry]],
+      }),
+    ),
+  );
+}
+
+/**
  * `queues` keeping nothing new while `on` says not, as a browser tab's are
  * while Instant surfaces runs as an experiment: a write that may wait, and a
  * message the service refused, are then held in memory alone, as they were
@@ -179,12 +204,13 @@ function reported(
  * message let go, leave the store whether or not it is on, so one kept
  * while it was on is never laid back once it is gone, and that what an open
  * lays back is read before any workspace is drawn, so it is what was kept
- * while it was on. A refused message is told by its JSON, which reads back
- * as it was kept, since its writer encodes it by one schema.
+ * while it was on. While it is off, a refused message still standing keeps
+ * what the store holds of it, told by its client key, since its refusal may
+ * move under the same key.
  */
 function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): LocalQueues {
-  /** The refused messages the store holds, by their JSON, as they were last read or kept. */
-  let refusedStored = new Set<string>();
+  /** The refused messages the store holds, by their client keys, as they were last read or kept. */
+  let refusedStored = new Map<string, unknown>();
 
   return {
     outbox: {
@@ -195,17 +221,19 @@ function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): Lo
     refused: {
       keep: (entries) =>
         Effect.suspend(() => {
+          const now = refusedByKey(entries);
+
           const kept = on()
             ? entries
-            : entries.filter((entry) => refusedStored.has(JSON.stringify(entry)));
+            : [...refusedStored].flatMap(([key, entry]) => (now.has(key) ? [entry] : []));
 
-          refusedStored = new Set(kept.map((entry) => JSON.stringify(entry)));
+          refusedStored = refusedByKey(kept);
 
           return refused.keep(kept);
         }),
       kept: Effect.tap(refused.kept, (entries) =>
         Effect.sync(() => {
-          refusedStored = new Set(entries.map((entry) => JSON.stringify(entry)));
+          refusedStored = refusedByKey(entries);
         }),
       ),
     },

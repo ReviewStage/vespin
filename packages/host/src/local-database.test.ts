@@ -134,15 +134,25 @@ it.effect(
 );
 
 it.effect(
-  "keeps no new waiting write or refused message behind a gate while it is shut, and lets one it kept go whether or not it is open",
+  "keeps no new waiting write or refused message behind a gate while it is shut, keeps a kept one as its refusal moves, and lets one it kept go whether or not it is open",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const backend = yield* sqliteBackend(yield* temporaryDirectoryScoped());
         const asked = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
         const later = { ...asked, key: "key-2" };
-        const failed = { agentId: "agent-1", text: "Ship it" };
-        const failedAgain = { agentId: "agent-1", text: "Ship it now" };
+        const unanswered = { failure: "unanswered" };
+        const failed = { agentId: "agent-1", clientKey: "client-1", refused: unanswered };
+        const failedAgain = { ...failed, clientKey: "client-2" };
+
+        const chatSent = {
+          managerChat: { agentId: "manager-1", clientKey: "client-3", refused: unanswered },
+        };
+
+        const chatRefused = {
+          managerChat: { ...chatSent.managerChat, refused: { failure: "agent-not-ready" } },
+        };
+
         let open = false;
 
         /** The account's store opened for one launch, holding `refusedNow` as the refused messages: the waiting writes and refused messages it lays back, and its outbox. */
@@ -176,22 +186,22 @@ it.effect(
           }),
         );
 
-        // Kept while open: one refused message.
-        yield* Effect.scoped(launched([failed]));
+        // Kept while open: an agent message and a Manager chat message, both refused.
+        yield* Effect.scoped(launched([failed, chatSent]));
         open = false;
 
-        // Shut: a second refused message is held in memory alone, and the kept write stands down.
+        // Shut: the Manager chat message's refusal moves, a second agent message is refused, the first is let go, and the kept write stands down.
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { waiting, laidBack, outbox } = yield* launched([failed, failedAgain]);
+            const { waiting, laidBack, outbox } = yield* launched([chatRefused, failedAgain]);
             assert.deepEqual(waiting, [later]);
-            assert.deepEqual(laidBack, [failed]);
+            assert.deepEqual(laidBack, [failed, chatSent]);
             yield* outbox.removed(later);
           }),
         );
 
-        // Shut: the message refused while shut was never kept, and the one kept before is let go.
-        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [failed]);
+        // Shut: the Manager chat message is kept as it was, and the message refused while shut never was.
+        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [chatSent]);
 
         const last = yield* Effect.scoped(launched([]));
         assert.deepEqual(last.waiting, []);
