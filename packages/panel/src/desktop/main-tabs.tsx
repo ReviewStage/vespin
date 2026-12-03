@@ -531,10 +531,11 @@ function MainTabsRow({ children }: { children: React.ReactNode }): React.JSX.Ele
   return <div className="main-tabs @container flex items-center gap-list-gap">{children}</div>;
 }
 
-export const DETAILS_WORDS = { HINT: "Task details", PLACE: "agents" } as const;
+export const DETAILS_WORDS = { HINT: "Task details", PLACE: "task details" } as const;
 
 export function TaskTopbar({
   task,
+  back,
   details,
   descriptionMenu,
   rename,
@@ -548,6 +549,8 @@ export function TaskTopbar({
   detail?: React.ReactNode;
   tag?: React.ReactNode;
   task: Pick<TaskSummary, "id" | "name" | "status"> | undefined;
+  /** The way back to the task's details, before its name, while one of its agents is shown. */
+  back?: React.ReactNode;
   details: { readonly shown: boolean; readonly onToggle: () => void } | undefined;
   descriptionMenu: DocumentMenu | undefined;
   rename?: Pick<InlineRename, "editing" | "asked" | "end"> | undefined;
@@ -566,7 +569,7 @@ export function TaskTopbar({
   return (
     <>
       <Toolbar
-        lead={details === undefined ? look?.icon : undefined}
+        lead={back ?? (details === undefined ? look?.icon : undefined)}
         title={renaming ? (rename.asked ?? task.name) : task?.name}
         titleEdit={
           renaming
