@@ -7,6 +7,10 @@ import {
   workspaceMonthTopAgents,
   workspaceMonthTotals,
 } from "@repo/database/models/usage-charges";
+import {
+  workspaceMonthAgentsStarted,
+  workspaceMonthMergedPullRequests,
+} from "@repo/database/models/workspace-activity";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import {
   type WorkspaceTokenTotal,
@@ -14,6 +18,7 @@ import {
 } from "@repo/database/models/workspace-token-usage";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import type {
+  BillingActivityAnswer,
   BillingBreakdownAnswer,
   BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
@@ -282,6 +287,92 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   return {
     month: read,
     rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
+  };
+});
+
+/** A month's counts of work, growing as rows are added onto them. */
+interface ActivityCounts {
+  agentsStarted: number;
+  pullRequestsMerged: number;
+}
+
+/** The counts kept under the key, begun at none. */
+function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityCounts {
+  const held = totals.get(key) ?? { agentsStarted: 0, pullRequestsMerged: 0 };
+  totals.set(key, held);
+
+  return held;
+}
+
+/**
+ * A UTC month's work, this month where none is named: the coding agents
+ * started and the pull requests merged, by member, by repository, and in
+ * all; an owner or admin reads every member's, and any other member their
+ * own alone. A repository is told apart by its name in any case, as GitHub
+ * names it, so an agent's spelling and a pull request's land on one row;
+ * a pull request counts once in all and once under its repository, though
+ * agents of two members are linked to it.
+ */
+export const billingActivity = Effect.fn("web/billingActivity")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const start = utcMonthStart(read);
+
+  const started = yield* hostedStoreOrUnavailable(
+    workspaceMonthAgentsStarted(workspace.id, start, member),
+  );
+
+  const merged = yield* hostedStoreOrUnavailable(
+    workspaceMonthMergedPullRequests(workspace.id, start, member),
+  );
+
+  const byMember = new Map<string, ActivityCounts>();
+  const byRepository = new Map<string | null, ActivityCounts>();
+  // The first spelling each repository was met in, keyed by its name in lower case.
+  const spelled = new Map<string, string>();
+
+  const repositoryKey = (repository: string | null) => {
+    if (repository === null) return null;
+    const key = repository.toLowerCase();
+
+    if (!spelled.has(key)) spelled.set(key, repository);
+
+    return key;
+  };
+
+  for (const row of started) {
+    countsUnder(byMember, row.userId).agentsStarted += row.agents;
+    countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
+  }
+
+  const counted = new Map<string, Set<number>>();
+
+  for (const row of merged) {
+    countsUnder(byMember, row.userId).pullRequestsMerged += 1;
+    const key = repositoryKey(row.repository) ?? "";
+    const numbers = counted.get(key) ?? new Set<number>();
+
+    if (numbers.has(row.number)) continue;
+    numbers.add(row.number);
+    counted.set(key, numbers);
+    countsUnder(byRepository, key).pullRequestsMerged += 1;
+  }
+
+  return {
+    month: read,
+    agentsStarted: started.reduce((sum, row) => sum + row.agents, 0),
+    pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
+    members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
+    repositories: [...byRepository].map(([key, counts]) => ({
+      repository: key === null ? null : (spelled.get(key) ?? key),
+      ...counts,
+    })),
   };
 });
 

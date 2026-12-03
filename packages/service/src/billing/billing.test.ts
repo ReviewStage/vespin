@@ -8,6 +8,7 @@ import {
   recordMetronomeCustomer,
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -15,18 +16,22 @@ import {
   joinWorkspace,
   openAgentConversation,
   openAgentOnOwnTask,
+  openedPullRequest,
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { inArray } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import {
+  billingActivity,
   billingBreakdown,
   billingDailyUsage,
   billingMemberUsage,
@@ -417,6 +422,68 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         assert.deepEqual(
           own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
           [[member, 1_000, 100, 1]],
+        );
+      }),
+  );
+
+  it.effect(
+    "answers a month's work, a pull request two members' agents share counted once in all, and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-03T00:00:00Z"));
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+        const owners = yield* openAgentOnOwnTask(owner, acme);
+        const members = yield* openAgentOnOwnTask(member, acme);
+        const db = yield* Database;
+
+        // Both agents started in December, whatever day the test runs on.
+        yield* db
+          .update(agentTable)
+          .set({ createdAt: new Date("2026-12-01T00:00:00Z") })
+          .where(inArray(agentTable.id, [owners, members]));
+
+        const merged = {
+          number: 7,
+          title: "Expire stale invitations",
+          url: "https://github.com/acme/api/pull/7",
+          state: PULL_REQUEST_STATE.MERGED,
+          checks: CHECK_SUMMARY.NONE,
+          additions: 1,
+          deletions: 1,
+          changedFiles: 1,
+          mergedAt: Date.parse("2026-12-02T00:00:00Z"),
+        };
+
+        yield* openedPullRequest(owner, owners, merged);
+        yield* openedPullRequest(member, members, merged);
+
+        const all = yield* billingActivity(owner, acme, undefined);
+
+        assert.deepEqual(
+          {
+            agentsStarted: all.agentsStarted,
+            pullRequestsMerged: all.pullRequestsMerged,
+            members: new Map(all.members.map((row) => [row.userId, row.pullRequestsMerged])),
+            repositories: all.repositories,
+          },
+          {
+            agentsStarted: 2,
+            pullRequestsMerged: 1,
+            members: new Map([
+              [owner, 1],
+              [member, 1],
+            ]),
+            repositories: [{ repository: "acme/api", agentsStarted: 2, pullRequestsMerged: 1 }],
+          },
+        );
+
+        const own = yield* billingActivity(member, acme, "2026-12");
+
+        assert.deepEqual(
+          own.members.map((row) => [row.userId, row.agentsStarted, row.pullRequestsMerged]),
+          [[member, 1, 1]],
         );
       }),
   );
