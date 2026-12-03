@@ -3085,11 +3085,10 @@ function useRowDrawing(
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 
-/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it. */
-interface OpenedRow {
-  readonly key: string;
-  readonly at: number;
-}
+/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it; or a row a reveal brought into view, held at the reveal's own place (`REVEAL_POSITION`) for its height as it is laid out then. */
+type OpenedRow =
+  | { readonly key: string; readonly at: number }
+  | { readonly key: string; readonly revealed: true };
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
 export type TranscriptReveal =
@@ -3237,7 +3236,7 @@ export function AgentTranscript({
   useEffect(() => {
     itemsNow.current = items;
   }, [items]);
-  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
+  // The row the reader last opened or closed, or a reveal last brought into view, held where they pressed it or the reveal lands it until they move the list themselves or it is moved for them (a send, Jump to latest, another reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
@@ -3388,18 +3387,30 @@ export function AgentTranscript({
     releaseGone();
   }, [items, releaseGone]);
 
+  // Where a revealed row stands below the list's top, as FlashList's `viewPosition` places it, from its height as it is laid out now, since the height the reveal was aimed with may still have been an estimate; none while it is not laid out.
+  const revealedAt = useCallback((key: string) => {
+    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
+    const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
+    const windowHeight = list.current?.getWindowSize().height;
+
+    return height === undefined || windowHeight === undefined
+      ? undefined
+      : (windowHeight - height) * REVEAL_POSITION;
+  }, []);
+
   const holdOpened = useCallback(() => {
     const held = opened.current;
     const top = held === undefined ? undefined : rowTop(held.key);
+    const at = held === undefined ? undefined : "at" in held ? held.at : revealedAt(held.key);
 
-    if (held === undefined || top === undefined) {
+    if (held === undefined || top === undefined || at === undefined) {
       releaseGone();
 
       return;
     }
 
-    list.current?.scrollToOffset({ offset: top - held.at, animated: false });
-  }, [rowTop, releaseGone]);
+    list.current?.scrollToOffset({ offset: top - at, animated: false });
+  }, [rowTop, revealedAt, releaseGone]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
@@ -3474,8 +3485,8 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
-    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
-    opened.current = undefined;
+    // Note that the reveal takes the list over from a row the reader opened before, and holds the row it brings into view where its scroll lands it, as a row the reader opens is held (`holdOpened`): the rows over it not yet measured stand at FlashList's estimate as the scroll is aimed, and one far taller than that, as a long brief just above a link's message, grew as it was drawn and pushed the row out of the tree below it.
+    opened.current = { key: itemKey(row), revealed: true };
     anchored.current = false;
 
     if ("callId" in reveal) {
