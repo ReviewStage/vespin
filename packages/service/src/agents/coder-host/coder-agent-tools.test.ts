@@ -1793,6 +1793,19 @@ test("create_task makes a task in the caller's workspace for the member the agen
     1,
     "a taskless agent's start naming no task starts nothing",
   );
+
+  // On a turn Alice opened, the task the agent makes is hers.
+  await database.run(openRunningTurn(caller, [{ member: alice }]));
+
+  const asked = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "call-alices",
+  );
+
+  assert.ok(isRecord(asked.task) && isWireString(asked.task.id), JSON.stringify(asked));
+  const alices = Option.getOrThrow(await database.run(readTask(alice, asked.task.id)));
+  assert.equal(alices.ownerId, alice);
 });
 
 test("an agent whose starter has left the workspace makes no task in it", async () => {

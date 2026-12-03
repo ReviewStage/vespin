@@ -3242,7 +3242,7 @@ export function runListTasks(
       }
 
       const ownTask = callerTask(caller);
-      const userId = callerUserId(caller);
+      const userId = yield* askingMember(caller);
       const listed = yield* listTasks(userId);
       const reach = answerReachOf(callerAgent(caller));
 
@@ -3260,7 +3260,7 @@ export function runListTasks(
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
 
-      const kept = yield* listTaskSections(yield* askingMember(caller));
+      const kept = yield* listTaskSections(userId);
       const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
       const shelved = new Set(sections.map((section) => section.id));
 
