@@ -146,7 +146,7 @@ interface FileTreeBodyProps {
   marks?: readonly FileMark[] | undefined;
   search?: { readonly query: string; readonly onQuery: (query: string) => void } | undefined;
   listFolder: ReadFolder;
-  /** Lists the tree's folders from what the host keeps of them and follows each as it lands, in place of `listFolder`, where Instant surfaces keeps them; none lists each once. */
+  /** Lists the tree's folders from what the host keeps of them and follows each as it lands, in place of `listFolder`; none lists each once. */
   followFolders?: FollowFolders | undefined;
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
@@ -184,7 +184,6 @@ function FileTreeBody({
   const everything = useRef<readonly FolderEntry[] | undefined>(undefined);
   const latest = useRef({ listFolder, followFolders, onOpen, onViewed, file, query, only, marks });
   latest.current = { listFolder, followFolders, onOpen, onViewed, file, query, only, marks };
-  // Note that the tree is mounted again where Instant surfaces turns on or off under it, as its workspace's choice lands after a launch, so its folders are read the way the gate says from the first.
   const following = followFolders !== undefined;
 
   useEffect(() => {

@@ -1,15 +1,12 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, a missing binding answered as a typed failure, a held read kept behind a gate drawn only once it opens, and a waiting write kept behind a gate only while it is open.
+// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Exit, Layer, Path, Stream } from "effect";
+import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { HELD_KEPT_CHARACTERS_EACH, heldKeptDrawnWhen, localHeldKept } from "./held-kept.js";
-import { localCopy } from "./local-copy.js";
 import { openLocalDatabase } from "./local-database.js";
-import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -105,107 +102,4 @@ it.effect("never opens another account's database", () =>
     const climbed = yield* Effect.exit(Effect.scoped(openLocalDatabase(root, "../account-1")));
     assert.ok(Exit.isFailure(climbed));
   }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect(
-  "draws none of a held read kept behind a gate while it is shut, keeping what it is handed, and its answer once it opens",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const root = yield* temporaryDirectoryScoped();
-        const name = { read: "managerThreads", version: 1, key: "user-dana" };
-        let open = false;
-
-        const store = heldKeptDrawnWhen(
-          localHeldKept(yield* openLocalDatabase(root, ACCOUNT)),
-          () => open,
-        );
-
-        yield* store.kept(name, '{"threads":[]}', {
-          entries: 1,
-          characters: HELD_KEPT_CHARACTERS_EACH,
-        });
-        assert.equal(yield* store.loaded(name), undefined);
-
-        open = true;
-        assert.equal(yield* store.loaded(name), '{"threads":[]}');
-      }),
-    ).pipe(Effect.provide(platform)),
-);
-
-it.effect(
-  "keeps no new waiting write or refused message behind a gate while it is shut, keeps a kept one as its refusal moves, and lets one it kept go whether or not it is open",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* sqliteBackend(yield* temporaryDirectoryScoped());
-        const asked = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
-        const later = { ...asked, key: "key-2" };
-        const unanswered = { failure: "unanswered" };
-        const failed = { agentId: "agent-1", clientKey: "client-1", refused: unanswered };
-        const failedAgain = { ...failed, clientKey: "client-2" };
-
-        const chatSent = {
-          managerChat: { agentId: "manager-1", clientKey: "client-3", refused: unanswered },
-        };
-
-        const chatRefused = {
-          managerChat: { ...chatSent.managerChat, refused: { failure: "agent-not-ready" } },
-        };
-
-        let open = false;
-
-        /** The account's store opened for one launch, holding `refusedNow` as the refused messages: the waiting writes and refused messages it lays back, and its outbox. */
-        const launched = (refusedNow: readonly unknown[]) =>
-          Effect.gen(function* () {
-            const local = yield* localCopy(backend, () => open);
-            let laidBack: readonly unknown[] = [];
-
-            const waiting = yield* local.open(ACCOUNT, {
-              kept: () => refusedNow,
-              moves: Stream.empty,
-              restored: (_account, kept) =>
-                Effect.sync(() => {
-                  laidBack = kept;
-                }),
-            });
-
-            const outbox = local.store.outbox;
-
-            if (outbox === undefined) return yield* Effect.die("the store keeps no outbox");
-
-            return { waiting, laidBack, outbox };
-          });
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const { outbox } = yield* launched([]);
-            yield* outbox.added(asked);
-            open = true;
-            yield* outbox.added(later);
-          }),
-        );
-
-        // Kept while open: an agent message and a Manager chat message, both refused.
-        yield* Effect.scoped(launched([failed, chatSent]));
-        open = false;
-
-        // Shut: the Manager chat message's refusal moves, a second agent message is refused, the first is let go, and the kept write stands down.
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const { waiting, laidBack, outbox } = yield* launched([chatRefused, failedAgain]);
-            assert.deepEqual(waiting, [later]);
-            assert.deepEqual(laidBack, [failed, chatSent]);
-            yield* outbox.removed(later);
-          }),
-        );
-
-        // Shut: the Manager chat message is kept as its refusal now stands, and the message refused while shut never was.
-        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [chatRefused]);
-
-        const last = yield* Effect.scoped(launched([]));
-        assert.deepEqual(last.waiting, []);
-        assert.deepEqual(last.laidBack, []);
-      }),
-    ).pipe(Effect.provide(platform)),
 );

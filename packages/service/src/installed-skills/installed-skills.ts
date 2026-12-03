@@ -26,7 +26,8 @@ import {
 } from "@repo/features/installed-skill-wire";
 import type { SkillForm } from "@repo/features/skill-form";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
+import type { WorkspaceRole } from "@repo/features/workspace-wire";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -51,11 +52,6 @@ import {
   madeFromPaste,
   previewOfPaste,
 } from "./skill-paste-install.js";
-
-const MANAGING_ROLES: ReadonlySet<WorkspaceRole> = new Set([
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-]);
 
 interface MemberWorkspace {
   readonly id: string;
@@ -119,7 +115,7 @@ function managedBy(userId: string, workspace: MemberWorkspace, skill: InstalledS
 
   return (
     skill.organizationId === workspace.id &&
-    (skill.installedByUserId === userId || MANAGING_ROLES.has(workspace.role))
+    (skill.installedByUserId === userId || managesAs(workspace.role))
   );
 }
 

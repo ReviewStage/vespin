@@ -32,18 +32,21 @@ import {
 } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { billingStatusQuery, useBillingUsage, useHeldBilling } from "../billing.js";
+import { dollarsOf, useBillingUsage, useHeldBilling } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageActivitySections } from "./usage-activity.js";
+import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
+import { UsageTokensSections } from "./usage-tokens.js";
 
 /**
  * billing-page.tsx -- Settings › Billing: this month's usage against the included allowance, where billing is set up and managed, and a month of usage by day and by member, for a workspace's owners and admins; a member's own month for any other member.
@@ -100,15 +103,6 @@ const SETUP_POLL_MS = 5_000;
 
 /** How long the status is read after Checkout opens before the page gives up waiting, in milliseconds. */
 const SETUP_POLL_LIMIT_MS = 120_000;
-
-const MICRO_USD_PER_USD = 1_000_000;
-
-/** Micro-dollars as dollars and cents, as an invoice would say them. */
-function dollarsOf(microUsd: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    microUsd / MICRO_USD_PER_USD,
-  );
-}
 
 /** The total of every kind's usage this month, in micro-dollars. */
 function usageTotal(status: BillingStatusAnswer): number {
@@ -334,6 +328,24 @@ function UsageMonthSections({
           total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)}
         />
       )}
+      <UsageBreakdownSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageTokensSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageActivitySections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
     </>
   );
 }
@@ -375,16 +387,11 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
-  stale,
-  instant,
   onSetupOpened,
 }: {
   workspace: Workspace;
+  /** The status the host holds, which may be a launch's kept copy or one whose latest read failed unsaid, so a press always reads it afresh. */
   status: BillingStatusAnswer;
-  /** Whether the latest read of the status failed, so `status` may no longer say whether billing is set up. */
-  stale: boolean;
-  /** Whether the host holds the status (Instant surfaces), which may be a launch's kept copy or one whose latest read failed unsaid, so a press always reads it afresh. */
-  instant: boolean;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -393,7 +400,6 @@ function StatusSection({
   const { mutate: readHeldAgain } = useMutation(workspaceBillingRetryMutation());
   // Note that a second press while the browser is being sent is taken as none.
   const opening = useAsyncAction(rejectionWords);
-  const queryClient = useQueryClient();
   const workspaceId = workspace.id;
 
   // Note that billing set up and in good standing says nothing beside its Manage billing button.
@@ -409,14 +415,10 @@ function StatusSection({
   const press = () =>
     void opening
       .run(async () => {
-        // Note that the read is fetched on the pressed workspace's own key, never through the page's observer, which may have moved to another workspace by the time it answers; under Instant surfaces it is asked of the host for that workspace, and the read the host holds is asked again to draw it.
-        const current = instant
-          ? await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId }).finally(() =>
-              readHeldAgain({ workspaceId }),
-            )
-          : stale
-            ? await queryClient.fetchQuery({ ...billingStatusQuery(workspaceId), staleTime: 0 })
-            : status;
+        // Note that the read is asked of the host for the pressed workspace, never through the page's observer, which may have moved to another workspace by the time it answers, and the read the host holds is asked again to draw it.
+        const current = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId }).finally(
+          () => readHeldAgain({ workspaceId }),
+        );
 
         setupSent = !current.setUp;
         await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
@@ -481,8 +483,8 @@ function ManagedBillingPage({
   // Note that setup is recorded by Stripe's webhook, which may land after the member returns, so once Checkout has opened the page reads the status every few seconds until it shows setup.
   const [waitingSince, setWaitingSince] = useState<number | undefined>(undefined);
 
-  // Under Instant surfaces the host holds the status, kept across a launch and read again as the window comes forward, so it draws at once.
-  const { instant, held } = useHeldBilling(workspace.id);
+  // The host holds the status, kept across a launch and read again as the window comes forward, so it draws at once.
+  const held = useHeldBilling(workspace.id);
 
   const { mutate: readHeldAgain, mutateAsync: readHeldAgainNow } = useMutation(
     workspaceBillingRetryMutation(),
@@ -494,32 +496,26 @@ function ManagedBillingPage({
       ? SETUP_POLL_MS
       : false;
 
-  const billing = useQuery({
-    ...billingStatusQuery(workspace.id),
-    enabled: !instant,
-    refetchInterval: (query) => awaitingSetup(query.state.data?.setUp),
-  });
-
   const heldStatus = heldValue(held);
 
   // Note that the page opening asks the held read again, since the door that shows Billing may already hold it, so the usage drawn at once is read afresh beside it.
   useEffect(() => {
-    if (instant) readHeldAgain({ workspaceId: workspace.id });
-  }, [instant, workspace.id, readHeldAgain]);
+    readHeldAgain({ workspaceId: workspace.id });
+  }, [workspace.id, readHeldAgain]);
 
-  // Note that this query answers nothing the page draws: under Instant surfaces its schedule asks the host's held read again while setup is awaited, which the page draws through `useHeld`.
+  // Note that this query answers nothing the page draws: its schedule asks the host's held read again while setup is awaited, which the page draws through `useHeld`.
   useQuery({
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_SETUP_AWAITED, workspace.id],
     queryFn: () => readHeldAgainNow({ workspaceId: workspace.id }).then(() => null),
-    enabled: instant && waitingSince !== undefined,
+    enabled: waitingSince !== undefined,
     refetchInterval: () => awaitingSetup(heldStatus?.setUp),
     notifyOnChangeProps: [],
   });
 
-  const status = instant ? heldStatus : billing.data;
+  const status = heldStatus;
 
   // Note that a failed refetch (the read on regained focus) keeps the billing already drawn, so the failure stands only where nothing was ever read.
-  const failed = instant ? held.standing === HELD_STANDING.NEVER_FAILED : billing.isError;
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   if (status === undefined && failed) {
     return (
@@ -527,10 +523,8 @@ function ManagedBillingPage({
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-          error={instant ? held : billing.error}
-          onRetry={() =>
-            instant ? readHeldAgain({ workspaceId: workspace.id }) : void billing.refetch()
-          }
+          error={held}
+          onRetry={() => readHeldAgain({ workspaceId: workspace.id })}
         />
       </SettingsSection>
     );
@@ -546,8 +540,6 @@ function ManagedBillingPage({
       <StatusSection
         workspace={workspace}
         status={status}
-        stale={billing.isError}
-        instant={instant}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
       <UsageMonthSections workspace={workspace} readerId={readerId} />

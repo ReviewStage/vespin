@@ -151,7 +151,7 @@ const EDIT_DESCRIPTION_INPUT = Schema.Struct({
 
 /** The tool as a coding agent is offered it: its name, its words, and the notetaker's own input schema with the pictures beside it. */
 export const EDIT_DESCRIPTION_TOOL = {
-  name: "edit_description",
+  name: AGENT_TOOL.EDIT_DESCRIPTION,
   description:
     "Take notes on the description of a task of your workspace, your own or another, which " +
     `${AGENT_TOOL.READ_TASK} reads first, as its notetaker does: add a point under a heading, or replace ` +

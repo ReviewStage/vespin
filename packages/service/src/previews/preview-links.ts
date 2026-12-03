@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
-import { Duration, Option, Redacted, Schema } from "effect";
+import { Duration, Option, Schema } from "effect";
+import { signToken, verifyToken } from "../auth/signed-token.js";
 import type { PageSandbox } from "../pages/page-links.js";
 
 export const PREVIEW_LINK = {
@@ -51,19 +51,6 @@ export interface PreviewMember {
 const PreviewClaimsJson = Schema.fromJsonString(
   Schema.Struct({ userId: Schema.String, agentId: Schema.String, until: Schema.Number }),
 );
-
-function signatureOf(key: Redacted.Redacted, purpose: PreviewTokenPurpose, claims: string) {
-  return createHmac("sha256", Redacted.value(key))
-    .update(`${purpose}.${claims}`)
-    .digest("base64url");
-}
-
-function sameText(offered: string, held: string): boolean {
-  const left = Buffer.from(offered);
-  const right = Buffer.from(held);
-
-  return left.length === right.length && timingSafeEqual(left, right);
-}
 
 export function previewLabel(name: PreviewName): string {
   return name.kind === PREVIEW_NAME_KIND.TASK
@@ -130,11 +117,11 @@ function mintToken(
 ): string {
   const until = now + Duration.toMillis(lifetime);
 
-  const claims = Buffer.from(Schema.encodeSync(PreviewClaimsJson)({ ...member, until })).toString(
-    "base64url",
+  return signToken(
+    sandbox.key,
+    purpose,
+    Schema.encodeSync(PreviewClaimsJson)({ ...member, until }),
   );
-
-  return `${claims}.${signatureOf(sandbox.key, purpose, claims)}`;
 }
 
 function readToken(
@@ -143,15 +130,11 @@ function readToken(
   token: string,
   now: number,
 ): PreviewMember | undefined {
-  const [claims, signature, ...rest] = token.split(".");
+  const claims = verifyToken(sandbox.key, purpose, token);
 
-  if (claims === undefined || signature === undefined || rest.length > 0) return undefined;
+  if (claims === undefined) return undefined;
 
-  if (!sameText(signature, signatureOf(sandbox.key, purpose, claims))) return undefined;
-
-  const read = Schema.decodeUnknownOption(PreviewClaimsJson)(
-    Buffer.from(claims, "base64url").toString("utf8"),
-  );
+  const read = Schema.decodeUnknownOption(PreviewClaimsJson)(claims);
 
   if (Option.isNone(read) || now >= read.value.until) return undefined;
 

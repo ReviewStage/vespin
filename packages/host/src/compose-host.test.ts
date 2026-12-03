@@ -9,7 +9,6 @@ import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { EXPERIMENT } from "@repo/settings";
 import type { KeptName } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
@@ -254,20 +253,13 @@ describe("the account's local database", () => {
 
   const TOOLS = { tools: [{ name: "list_issues", description: "Lists the team's issues." }] };
 
-  const INSTANT_ON = {
-    workspaceId: "workspace-acme",
-    experiment: EXPERIMENT.INSTANT_SURFACES,
-    on: true,
-    changedById: null,
-    changedByName: null,
-    changedAt: 0,
-  };
+  const ACME_ID = "workspace-acme";
 
-  /** The service with Instant surfaces on in Acme, Linear's tools answered on the first launch and unanswered on the next. */
-  const instantService = (tools: boolean) =>
+  /** The service, Linear's tools answered on the first launch and unanswered on the next. */
+  const toolsService = (tools: boolean) =>
     recordingHttpClient((request) => {
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
-        return polled({ ...WORKSPACES.queries, experiments: { rows: [INSTANT_ON] } });
+        return polled(WORKSPACES.queries);
       }
 
       if (request.pathname.endsWith(`/${INTEGRATION_PROVIDER.LINEAR}/tools`) && tools) {
@@ -278,8 +270,7 @@ describe("the account's local database", () => {
     });
 
   /**
-   * A browser tab's store, its held reads drawn behind Instant surfaces, over
-   * the SQLite database; where `workspacesLaid` is given, the gate's read of
+   * A browser tab's store over the SQLite database; where `workspacesLaid` is given, the gate's read of
    * the kept workspaces says it was `reached` and waits until they are `laid`.
    */
   const tabBackend = (
@@ -293,7 +284,6 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        heldDrawnBehindExperiment: true,
         open: (accountId: string) =>
           Effect.map(backend.open(accountId), (opened) => ({
             ...opened,
@@ -374,7 +364,7 @@ describe("the account's local database", () => {
       // The first launch keeps the tools it read once the workspaces stand, as the window lets them go.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const service = instantService(true);
+          const service = toolsService(true);
           const first = yield* tab(stateRoot, hostStandingLayer, service);
 
           yield* settled(() =>
@@ -405,7 +395,7 @@ describe("the account's local database", () => {
           const next = yield* tab(
             stateRoot,
             hostStandingBesideOpeningLayer,
-            instantService(false),
+            toolsService(false),
             workspacesLaid,
           );
 
@@ -425,17 +415,17 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  const ACME_TASK = { ...INVITES, workspaceId: INSTANT_ON.workspaceId };
-  const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: INSTANT_ON.workspaceId };
+  const ACME_TASK = { ...INVITES, workspaceId: ACME_ID };
+  const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: ACME_ID };
   const MACHINES = { machines: [] };
 
-  /** The service with Instant surfaces on in Acme, its task and agent listed, and the agent's tools answered on the first launch and nothing answered on the next. */
+  /** The service with its task and agent listed in Acme, and the agent's tools answered on the first launch and nothing answered on the next. */
   const listedService = (answers: boolean) =>
     recordingHttpClient((request) => {
       if (!answers) return new Response(null, { status: 503 });
 
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
-        return polled({ ...WORKSPACES.queries, experiments: { rows: [INSTANT_ON] } });
+        return polled(WORKSPACES.queries);
       }
 
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {

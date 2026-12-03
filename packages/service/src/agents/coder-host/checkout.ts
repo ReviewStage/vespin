@@ -99,11 +99,11 @@ import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
  * the App does not reach its repository, and its pull request is opened on
  * that token alone. Whether a trailer is written is read from the choice
  * as each session starts, so a change takes from the agent's next session,
- * while who authors stays as it was settled. The
- * identity is set here, as the checkout opens, and never by the model,
- * whose instructions say so; a device's checkout is the Mac's to make, so
- * its launch line carries the same identity, read the same way
- * (`agentCommitIdentity`), for the Mac to set by the same step.
+ * while who authors stays as it was settled. The identity is set by the
+ * machine, as the checkout opens, and never by the model, whose
+ * instructions say so; when it is set is one rule, read and set as the
+ * checkout is made and kept by the checkout for its life
+ * (`launchCheckoutRead`), which each machine applies.
  *
  * The agent publishes through `git` and `gh` of its own, so what it
  * published is read off the checkout rather than guessed: the branch
@@ -689,17 +689,61 @@ export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPla
   };
 });
 
+/** What a launch reads of GitHub for a checkout its machine may make: who its commits are by, and the name of the repository's default branch, which a checkout with no start branch is made at. */
+export interface LaunchCheckoutRead {
+  readonly identity: CheckoutIdentity;
+  readonly defaultBranch: string;
+}
+
 /**
- * Who the agent's commits are by, read as a cloud checkout's finish reads it
- * (`agentCheckoutPlan`), for a checkout this service sets no identity in
- * itself: a device's, which its launch line carries it to
- * (`machine/device-machine.ts`).
+ * The one rule for when a checkout's commit identity is set, which every
+ * machine applies and none decides for itself: it is read and set as the
+ * checkout is made, and the checkout keeps it in its own git config for its
+ * life (`@repo/features/checkout-identity`), so neither a developer whose
+ * push lapsed since nor GitHub out of reach changes a checkout that stands.
+ * A cloud checkout is made as its sandbox opens (`finishCheckoutWith`), and
+ * a relaunch sets it again only where it finds the checkout holding none
+ * (`machine/sandbox-machine.ts`'s `ownCheckoutRestored`). A device's
+ * checkout is made by its Mac at a launch the service cannot tell from a
+ * later one, so each launch line carries what is read here, read as a
+ * cloud checkout's finish reads it (`agentCheckoutPlan`), and the Mac sets
+ * the identity only where the agent's worktree holds none. Where GitHub
+ * could not be read, a Mac that keeps its checkout's identity
+ * (`DEVICE_CAPABILITY.KEEPS_IDENTITY`) is handed nothing, and refuses only a
+ * worktree that holds none; an older one sets what it is handed at every
+ * launch, so its launch is refused with the read, as it always was.
  */
-export const agentCommitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(function* (
+export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutRead")(function* (
   target: ConversationTarget,
   agent: WithRepository<Agent>,
-): Effect.fn.Return<CheckoutIdentity, CheckoutRefused | StoreFailure, CheckoutServices> {
-  return yield* identityOn(target, agent, yield* agentRepositoryToken(target, agent));
+  keepsIdentity: boolean,
+): Effect.fn.Return<
+  LaunchCheckoutRead | undefined,
+  CheckoutRefused | StoreFailure,
+  CheckoutServices
+> {
+  const read = Effect.flatMap(agentRepositoryToken(target, agent), (minted) =>
+    Effect.map(identityOn(target, agent, minted), (identity) => ({
+      identity,
+      defaultBranch: minted.defaultBranch,
+    })),
+  );
+
+  if (!keepsIdentity) return yield* read;
+
+  return yield* read.pipe(
+    Effect.catchIf(
+      (failure) =>
+        failure instanceof CheckoutRefused && failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE,
+      () =>
+        Effect.as(
+          Effect.logWarning(
+            `GitHub could not be read for conversation ${target.conversationId}'s commit identity; its Mac keeps its checkout's own`,
+          ),
+          undefined,
+        ),
+    ),
+  );
 });
 
 /**

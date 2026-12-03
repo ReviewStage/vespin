@@ -1,6 +1,6 @@
+import { agentAtWork } from "@repo/features/agent-status";
 import { agentStateWords } from "@repo/features/glyph-state";
 import { cardTitle } from "@repo/features/plain-words";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
@@ -70,7 +70,7 @@ export function WorkerScreen() {
   );
 
   const status = transcript?.word?.status ?? standing?.status;
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id, call);
   const openLink = useOpenLink(shown?.workspaceId);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS } from "@repo/agent-runner/protocol";
 import { isRecord, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Predicate, Schema } from "effect";
@@ -12,15 +13,13 @@ import { TOOL_GATE, type ToolGate } from "./gates.js";
  * listed a variant gives it. agy checks each listed tool's input schema
  * against JSON Schema's metaschema with Go's RE2, which has no lookaround,
  * back-reference, or atomic group, and refuses every tool of the turn over
- * one pattern that uses one. agy declares the tools marked to load always
- * eagerly, within a budget of about 20,000 tokens, past which it drops tools
- * outright (google-antigravity/antigravity-cli#1530). The budget here is the
- * eager set's size agy 1.5.21 was seen declaring whole, measured as the
- * characters of each tool's name, description, and schema.
+ * one pattern that uses one. agy spends one budget on the name of every tool
+ * it lists and on each tool it declares upfront, and deletes upfront tools
+ * past it whole (`AGY_TOOL_BUDGET_CHARS`), so the tools it declares upfront
+ * (`AGY_EAGER_TOOL`), our own tools' names, and the integrations' allowance
+ * (`AGY_INTEGRATION_NAME_CHARS`) must fit it together, measured as the
+ * characters of each upfront tool's name, description, and schema.
  */
-
-/** The eager set's characters agy 1.5.21 was seen declaring whole: every always-loaded tool, at 55,724. */
-const EAGER_BUDGET_CHARS = 56_000;
 
 /** Pattern syntax RE2 refuses: lookaround, back-references, and atomic groups. */
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
@@ -45,8 +44,12 @@ interface ListedTool {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: UnparsedWireValue;
-  readonly alwaysLoad: boolean;
 }
+
+const AGY_EAGER: readonly string[] = Object.values(AGY_EAGER_TOOL);
+
+/** The budget agy 1.5.21 was seen spending on every tool name it lists and each tool it declares upfront: 55,724 characters of upfront tools alone were declared whole. */
+const AGY_TOOL_BUDGET_CHARS = 56_000;
 
 const readWire = Schema.decodeUnknownSync(WireValueSchema);
 
@@ -56,12 +59,11 @@ function listedToolsOf(
   open: ReadonlySet<ToolGate>,
 ): readonly ListedTool[] {
   return [...TOOL_CATALOG.values()].map((tool) => {
-    const alwaysLoad = tool.alwaysLoad === true;
     const spec = tool.variant?.(experiments, open);
     const description = spec?.description ?? tool.description;
     const emitted = spec === undefined ? tool.inputSchema : emitJsonSchema(spec.inputSchema);
 
-    return { name: tool.name, description, inputSchema: readWire(emitted), alwaysLoad };
+    return { name: tool.name, description, inputSchema: readWire(emitted) };
   });
 }
 
@@ -90,26 +92,34 @@ function sizeOf(listed: ListedTool): number {
 }
 
 describe("every workspace tool as Gemini's harness takes it", () => {
-  it("holds no pattern RE2 refuses, and loads its always-loaded tools within agy's eager budget", () => {
+  it("holds no pattern RE2 refuses, and fits what agy declares upfront and lists within its budget", () => {
     const refused = STANDINGS.flat().flatMap((listed) =>
       patternsOf(listed.inputSchema)
         .filter((pattern) => NOT_RE2.test(pattern))
         .map((pattern) => `${listed.name}: ${pattern}`),
     );
 
-    // Note that every always-loaded tool counts in each standing, gated or not, so the size is never under what one lists.
-    const eagerChars = Math.max(
-      ...STANDINGS.map((tools) =>
-        tools
-          .filter((listed) => listed.alwaysLoad)
-          .reduce((sum, listed) => sum + sizeOf(listed), 0),
+    // Note that each standing spends its upfront tools whole, its own tools' names, and the integrations' allowance.
+    const spentChars = Math.max(
+      ...STANDINGS.map(
+        (tools) =>
+          tools
+            .filter((listed) => AGY_EAGER.includes(listed.name))
+            .reduce((sum, listed) => sum + sizeOf(listed), 0) +
+          tools.reduce((sum, listed) => sum + listed.name.length + 1, 0) +
+          AGY_INTEGRATION_NAME_CHARS,
       ),
     );
 
     assert.deepEqual(refused, []);
+    assert.deepEqual(
+      AGY_EAGER.filter((name) => !new Set<string>(TOOL_CATALOG.keys()).has(name)),
+      [],
+      "every tool agy declares upfront is one of ours",
+    );
     assert.ok(
-      eagerChars <= EAGER_BUDGET_CHARS,
-      `the always-loaded tools take ${eagerChars} characters, past agy's eager budget of ${EAGER_BUDGET_CHARS}`,
+      spentChars <= AGY_TOOL_BUDGET_CHARS,
+      `agy is handed ${spentChars} characters, past its budget of ${AGY_TOOL_BUDGET_CHARS}`,
     );
   });
 });

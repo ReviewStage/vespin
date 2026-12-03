@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -27,7 +27,9 @@ import {
   type ListedTasksView,
   listedApart,
   TASK_CALL_FAILURE,
+  TASKS_READ,
   type TaskListParts,
+  type TasksView,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -872,9 +874,11 @@ export function stageFixture(
     ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
     : switched;
 
+  const reading = TASKS_READ_HELD.get(state);
+
   const listed = stagedTasks(
     held,
-    state.taskList(),
+    reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
@@ -892,7 +896,7 @@ export function stageFixture(
       ),
       DESCRIPTION_DIAGRAM.has(state),
     ),
-    tasks: listed.tasks,
+    tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
@@ -908,10 +912,10 @@ export function stageFixture(
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(unified) : unified;
 
   // Note that an empty Tasks list keeps the agents the list carries, so the Chief of Staff and the Managers still stand.
-  const landed = landedTasksList(listed.lists, landedRows);
+  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
   const lists = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
   stagedLists.add(lists);
-  state.update(stagedPatch(held, staged), lists);
+  state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
 
 export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
@@ -1000,6 +1004,103 @@ function landedRunsAppState(
 
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+/**
+ * Home's first read of its tasks held (`holdTasksRead`): while `reading`, the
+ * list the window is handed holds the Managers alone, its tasks kept here
+ * (`lists`) until the read lands, and the view says it reads.
+ */
+interface TasksReadHold {
+  readonly reading: boolean;
+  readonly lists?: TaskListParts;
+}
+
+const TASKS_READ_HELD = new WeakMap<object, TasksReadHold>();
+
+/** How many unread Managers the held read stands in Unread, a screenful more than the list's top, so a reader scrolls them while the tasks read. */
+const HELD_READ_MANAGERS = 14;
+
+const HELD_READ_MANAGER = 3;
+
+const MINUTE = 60_000;
+
+/** The tasks view while the held read reads, with nothing answered yet, and once it lands. */
+function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksView {
+  if (hold === undefined) return view;
+
+  if (!hold.reading) return { ...view, listStatus: TASKS_READ.READY, listAnswered: true };
+  const { listAnswered: _answered, ...reading } = view;
+
+  return { ...reading, listStatus: TASKS_READ.READING };
+}
+
+/** The list with `HELD_READ_MANAGERS` unread Managers beside the workspace's own, copied from its Release manager, wherever a read is held. */
+function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined): TaskListParts {
+  const agents = lists.taskAgents;
+
+  const model = agents?.find(
+    (agent) =>
+      agent.kind === AGENT_KIND.MANAGER &&
+      agent.taskId === null &&
+      agent.workspaceId === FIXTURE_IDS.WORKSPACE &&
+      agent.saidAt !== undefined,
+  );
+
+  if (hold === undefined || agents === undefined || model === undefined) return lists;
+
+  const ids = Array.from({ length: HELD_READ_MANAGERS }, (_, n) =>
+    landedRowId(HELD_READ_MANAGER, n),
+  );
+
+  if (ids.every((id) => agents.some((agent) => agent.id === id))) return lists;
+  const said = model.saidAt ?? model.createdAt;
+
+  const added = ids.map((id, n) => ({
+    ...model,
+    id,
+    title: `Unread manager ${String(n + 1)}`,
+    saidAt: said - (n + 1) * MINUTE,
+    readThrough: said - (HELD_READ_MANAGERS + 1) * MINUTE,
+  }));
+
+  return { ...lists, taskAgents: [...agents, ...added] };
+}
+
+/** The list the window is handed: its Managers alone while the read is held, its tasks kept for the landing. */
+function heldTasksList(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  lists: TaskListParts,
+  hold: TasksReadHold | undefined,
+): TaskListParts {
+  if (hold === undefined || !hold.reading) {
+    if (hold !== undefined) TASKS_READ_HELD.set(state, { reading: false });
+
+    return lists;
+  }
+
+  TASKS_READ_HELD.set(state, { reading: true, lists });
+  const managers = (lists.taskAgents ?? []).filter((agent) => agent.taskId === null);
+
+  return { tasks: [], taskAgents: managers };
+}
+
+/** Holds Home's first read of its tasks from the launch on, until `landTasksRead`. */
+export function holdTasksRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  TASKS_READ_HELD.set(state, { reading: true });
+}
+
+/** Lands the held read: the tasks kept while it read, and the view read. */
+export function landTasksRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  const hold = TASKS_READ_HELD.get(state);
+
+  if (hold === undefined || !hold.reading) return;
+  TASKS_READ_HELD.set(state, { ...hold, reading: false });
   stageFixture(state);
 }
 

@@ -50,7 +50,7 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
 } from "./agent-tools.js";
-import { answerReachOf, answers } from "./answer-reach.js";
+import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
@@ -152,7 +152,15 @@ export function runReadTask(
       const { task, ownerId, githubAccess, text, saved, brief } = stored.value;
       const reach = answerReachOf(callerAgent(call.caller));
 
-      if (!answers(reach, { id: task.id, githubAccess, ownerId, repository: task.repository })) {
+      const reached = {
+        kind: REACHED_ROW.TASK,
+        id: task.id,
+        githubAccess,
+        ownerId,
+        repository: task.repository,
+      };
+
+      if (!answers(reach, reached)) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 

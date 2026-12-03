@@ -1,15 +1,14 @@
 /**
  * use-conversation-older.ts -- the page of a pull request's conversation older than the entries a Pull request tab draws, asked for as the reader nears the conversation's top.
  *
- * Under Instant surfaces the host holds a conversation in pages, each entry
+ * The host holds a conversation in pages, each entry
  * by its id, and lays an older page below the entries drawn, so none of them
  * moves (`PULL_REQUESTS_CONVERSATION_OLDER`). It is asked below the oldest
  * entry drawn while GitHub holds earlier ones (`conversationOlderBefore`),
  * once for each entry it is asked below while the entries begin there: a
  * page that landed stands asked until the entries it was laid below move,
  * a failed one is asked again on Try again alone, and one the host laid
- * nothing of, as where nothing pageable stands below or the experiment went
- * off, offers none, so the tab links the earlier entries on GitHub as with
+ * nothing of, as where nothing pageable stands below, offers none, so the tab links the earlier entries on GitHub as with
  * entries that carry no ids. Note that an ask is let go as the entry the
  * entries begin at moves, so a whole newest page that brings the same first
  * entry back asks its older page anew.

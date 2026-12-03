@@ -49,7 +49,7 @@ import {
 } from "@repo/database/sync/tables";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { and, eq, not, or, type SQL, sql } from "drizzle-orm";
-import { formerOf } from "../../accounts/workspace-members.js";
+import { formerOf, MEMBER_COLUMNS } from "../../accounts/workspace-members.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
@@ -94,14 +94,7 @@ function peopleStatements(
       WORKSPACE_MEMBERS_READ.parts.members,
       {
         ordered: false,
-        columns: {
-          id: member.id,
-          userId: user.id,
-          name: user.name,
-          email: user.email,
-          role: member.role,
-          image: user.image,
-        },
+        columns: MEMBER_COLUMNS,
       },
       (selection) =>
         queryBuilder

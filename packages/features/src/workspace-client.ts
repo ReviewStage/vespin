@@ -10,10 +10,13 @@ import {
   jsonOf,
 } from "./account-call.js";
 import type {
+  BillingActivityAnswer,
+  BillingBreakdownAnswer,
   BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
   BillingMonthRequest,
   BillingStatusAnswer,
+  BillingTokensAnswer,
 } from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import type {
@@ -691,6 +694,39 @@ export class HostedWorkspaceClient {
       month === undefined ? { workspaceId } : { workspaceId, month };
 
     return resultOf(hostedCall(this.#hosted.billing.daily, request), (answer) => answer);
+  }
+
+  /** A UTC month's usage by repository and its most costly agents, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingBreakdown(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingBreakdownAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.breakdown, request), (answer) => answer);
+  }
+
+  /** A UTC month's tokens by member and model, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingTokens(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingTokensAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.tokens, request), (answer) => answer);
+  }
+
+  /** A UTC month's coding agents started and pull requests merged, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingActivity(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
   }
 
   /** The address of Stripe's Checkout page where the workspace's billing is set up. */

@@ -83,6 +83,7 @@ import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } fr
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
+import { onLandTasksRead } from "./land-tasks-read-link.js";
 
 const LANDED_THREAD_EVERY = "8 seconds";
 
@@ -155,6 +156,7 @@ export interface MobileHostOptions {
   readonly fixtureLandManagerChat?: boolean | undefined;
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
+  readonly fixtureHoldTasksRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
   readonly fixtureRefusesWrites?: boolean | undefined;
@@ -320,7 +322,12 @@ const servedActPort = (
 const stagedFixture = (
   fixtureHost: Pick<
     typeof FixtureHost,
-    "stageFixture" | "landThread" | "landManagerMessage" | "landRows"
+    | "stageFixture"
+    | "landThread"
+    | "landManagerMessage"
+    | "landRows"
+    | "holdTasksRead"
+    | "landTasksRead"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
@@ -334,6 +341,7 @@ const stagedFixture = (
   dueReminder: boolean,
   longLists: boolean,
   landRows: boolean,
+  holdTasksRead: boolean,
   descriptionDiagram: boolean,
   suggestion: boolean,
   pullRequestChips: boolean,
@@ -344,6 +352,8 @@ const stagedFixture = (
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
+
+      if (holdTasksRead) fixtureHost.holdTasksRead(state);
       stageFixture(
         state,
         updateNeeded,
@@ -390,6 +400,14 @@ const stagedFixture = (
             Effect.delay(LANDED_ROWS_EVERY),
             Effect.repeat({ times: LANDED_ROWS - 1 }),
           ),
+        );
+      }
+
+      // Note that the held read lands as the flow's link asks (`land-tasks-read-link.ts`), never on a clock, so a slow runner's launch never lands it before the reader scrolled.
+      if (holdTasksRead) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
+          (stop) => Effect.sync(stop),
         );
       }
     }),
@@ -560,6 +578,7 @@ export function composeMobile(
               options.fixtureDueReminder === true,
               options.fixtureLongLists === true,
               options.fixtureLandRows === true,
+              options.fixtureHoldTasksRead === true,
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,

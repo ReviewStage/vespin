@@ -99,6 +99,7 @@
     "./task-list-live": "./src/task-list-live.js",
     "./task-record-live": "./src/task-record-live.js",
     "./task-pages-live": "./src/task-pages-live.js",
+    "./checkout-branch": "./src/checkout-branch.js",
     "./checkout-identity": "./src/checkout-identity.js",
     "./checkout-restore": "./src/checkout-restore.js",
     "./cli-exit": "./src/cli-exit.js",
@@ -460,7 +461,7 @@
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
     "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

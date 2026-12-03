@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
+import { isGithubRepositoryName } from "@repo/wire";
 import { Result, Schema } from "effect";
 import { describe, it } from "vitest";
-import {
-  githubRepositoryFullNameSchema,
-  isGithubRepositoryName,
-  LINK_DESTINATION,
-  readLink,
-} from "./link-grammar.js";
+import { githubRepositoryFullNameSchema, LINK_DESTINATION, readLink } from "./link-grammar.js";
 
 /** A repository's full name, `owner/name`, as GitHub allows it; a name of `.` or `..` is none. */
 

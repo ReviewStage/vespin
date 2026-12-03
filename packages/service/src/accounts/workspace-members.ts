@@ -6,19 +6,23 @@ import { automation } from "@repo/database/schemas/automation";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task } from "@repo/database/schemas/task";
-import { pinnedPictureUrl } from "@repo/features/account-picture";
+import { pictureOf } from "@repo/features/account-picture";
 import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
-import type { FormerMember, WorkspaceMember, WorkspaceRole } from "@repo/features/workspace-wire";
-import { roleOf, WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { ROLE_ORDER, roleOf } from "@repo/features/workspace-wire";
 import { and, asc, eq, inArray, isNotNull, notInArray, or, type SQL } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
-const ROLE_ORDER: readonly WorkspaceRole[] = [
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-  WORKSPACE_ROLE.MEMBER,
-];
+/** The columns of a member row, the one list the held read and the live read select. */
+export const MEMBER_COLUMNS = {
+  id: member.id,
+  userId: user.id,
+  name: user.name,
+  email: user.email,
+  role: member.role,
+  image: user.image,
+} as const;
 
 const findMembers = SqlSchema.findAll({
   Request: Schema.String,
@@ -32,13 +36,7 @@ const findMembers = SqlSchema.findAll({
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({
-          userId: user.id,
-          name: user.name,
-          email: user.email,
-          role: member.role,
-          image: user.image,
-        })
+        .select(MEMBER_COLUMNS)
         .from(member)
         .innerJoin(user, eq(user.id, member.userId))
         .where(eq(member.organizationId, organizationId))
@@ -137,12 +135,13 @@ export function listMembers(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceMember[]> {
   return Effect.map(findMembers(organizationId), (rows) => {
-    const members = rows.map(({ image, ...row }): WorkspaceMember => {
-      const listed = { ...row, role: roleOf(row.role) };
-      const pictureUrl = pinnedPictureUrl(image);
-
-      return pictureUrl === undefined ? listed : { ...listed, pictureUrl };
-    });
+    const members = rows.map(
+      ({ image, ...row }): WorkspaceMember => ({
+        ...row,
+        role: roleOf(row.role),
+        ...pictureOf(image),
+      }),
+    );
 
     return ROLE_ORDER.flatMap((role) => members.filter((one) => one.role === role));
   });
@@ -152,10 +151,6 @@ export function listFormerMembers(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly FormerMember[]> {
   return Effect.map(findFormer(organizationId), (rows) =>
-    rows.map(({ image, ...row }): FormerMember => {
-      const pictureUrl = pinnedPictureUrl(image);
-
-      return pictureUrl === undefined ? row : { ...row, pictureUrl };
-    }),
+    rows.map(({ image, ...row }): FormerMember => ({ ...row, ...pictureOf(image) })),
   );
 }

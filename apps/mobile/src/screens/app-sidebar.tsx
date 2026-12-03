@@ -39,7 +39,13 @@ import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
-import { stepSidebarAside, useListStands } from "../split-columns.js";
+import {
+  SIDEBAR_STEP,
+  type SidebarStep,
+  stepSidebarAside,
+  useListStands,
+  useShowSidebarAct,
+} from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
 import { tabGroupOf, useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -60,6 +66,20 @@ const SIDEBAR_PLACE = {
 } as const;
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
+
+function sidebarStep(id: string, feedOn: boolean): SidebarStep {
+  switch (id) {
+    case SIDEBAR_PLACE.SEARCH:
+    case SIDEBAR_PLACE.DMS:
+    case SIDEBAR_PLACE.TASKS:
+    case SIDEBAR_PLACE.AUTOMATIONS:
+      return SIDEBAR_STEP.LIST;
+    case SIDEBAR_PLACE.INBOX:
+      return feedOn ? SIDEBAR_STEP.LIST_ASIDE : SIDEBAR_STEP.LIST;
+    default:
+      return SIDEBAR_STEP.PAGE;
+  }
+}
 
 const PLACE_WORDS = {
   [SIDEBAR_PLACE.CALL]: IOS_PLACE_WORDS.CALL,
@@ -128,7 +148,7 @@ export function AppSidebarPane() {
   const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    stepSidebarAside(!(id === SIDEBAR_PLACE.INBOX && feedOn));
+    stepSidebarAside(sidebarStep(id, feedOn));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
@@ -276,8 +296,11 @@ export function NewTaskFloats({
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
   const listStands = useListStands();
+  const showSidebar = useShowSidebarAct();
 
-  return { ...bar, lead: APP_SIDEBAR && listStands ? [] : [compose] };
+  if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
+
+  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
 }
 
 export function useSplitBuild(): number {

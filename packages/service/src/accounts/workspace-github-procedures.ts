@@ -1,7 +1,8 @@
 import { workspaceOf } from "@repo/database/models/workspace-store";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
-import { createConnectIntent, GITHUB_CONNECT_ROLES } from "../github/github-installations.js";
+import { createConnectIntent } from "../github/github-installations.js";
 import { logGitHubReadFailure } from "../github/github-refusal.js";
 import {
   HOSTED_REFUSAL,
@@ -27,7 +28,7 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
 
       if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      if (!GITHUB_CONNECT_ROLES.has(workspace.value.role)) {
+      if (!managesWorkspace(workspace.value)) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
       }
 

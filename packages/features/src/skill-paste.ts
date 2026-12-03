@@ -10,6 +10,7 @@
  * install from.
  */
 
+import { isGithubHost, isGithubRepositoryName } from "@repo/wire";
 import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { INSTALLED_SKILL_MAIN_FILE } from "./installed-skill-wire.js";
 
@@ -29,12 +30,8 @@ export type SkillPaste =
   | { readonly kind: typeof SKILL_PASTE_KIND.TEXT; readonly markdown: string }
   | { readonly kind: typeof SKILL_PASTE_KIND.UNSUPPORTED };
 
-/** GitHub's own rules for an account's and a repository's name. */
-const OWNER = /^[A-Za-z0-9-]+$/u;
-const REPO = /^[A-Za-z0-9._-]+$/u;
-
-/** A github.com link, its path captured without any query or fragment after it. */
-const GITHUB_LINK = /^https?:\/\/(?:www\.)?github\.com\/([^?#]*)/u;
+/** A web link, its host and its path captured, the path without any query or fragment after it. */
+const WEB_LINK = /^https?:\/\/([^/?#]+)\/([^?#]*)/u;
 
 /** The words that open a `skills add` line's skill names. */
 const SKILL_FLAGS: ReadonlySet<string> = new Set(["--skill", "-s"]);
@@ -46,14 +43,21 @@ function folderOf(segments: readonly string[]): string {
   return folder.join("/");
 }
 
+/** The path of a link to GitHub, or nothing where the word is none. */
+function githubLinkPath(word: string): string | undefined {
+  const link = WEB_LINK.exec(word);
+
+  return link !== null && isGithubHost(link[1] ?? "") ? link[2] : undefined;
+}
+
 /** The repository, ref, and folder a word names, or nothing where it names no GitHub repository. */
 function sourceOf(word: string): Omit<SkillPasteSource, "kind" | "skills"> | undefined {
-  const link = GITHUB_LINK.exec(word);
-  const [owner = "", repo = "", ...rest] = (link?.[1] ?? word).split("/").filter(Boolean);
+  const link = githubLinkPath(word);
+  const [owner = "", repo = "", ...rest] = (link ?? word).split("/").filter(Boolean);
 
-  if (!OWNER.test(owner) || !REPO.test(repo)) return undefined;
+  if (!isGithubRepositoryName(`${owner}/${repo}`)) return undefined;
 
-  if (link === null || rest.length === 0) return { owner, repo, path: folderOf(rest) };
+  if (link === undefined || rest.length === 0) return { owner, repo, path: folderOf(rest) };
   const [kind, ref, ...path] = rest;
 
   if ((kind !== "tree" && kind !== "blob") || ref === undefined) return undefined;

@@ -49,6 +49,8 @@ export interface LocalAgentOptions {
   readonly harness?: LocalHarness;
   /** Whether its host is a build from before it works in every repository on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`), which every host registers now. */
   readonly hostPredatesOwnSignIn?: boolean;
+  /** Whether its host keeps the commit identity its checkout was made with (`DEVICE_CAPABILITY.KEEPS_IDENTITY`), which hosts from before register none of. */
+  readonly keepsIdentity?: boolean;
 }
 
 /**
@@ -68,8 +70,10 @@ export const openLocalAgent = (options: LocalAgentOptions = {}) =>
       name: "Studio",
       ...DEVICE_LAYOUT,
       ...harness.device,
-      capabilities:
-        options.hostPredatesOwnSignIn === true ? [] : [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+      capabilities: [
+        ...(options.hostPredatesOwnSignIn === true ? [] : [DEVICE_CAPABILITY.GITHUB_SIGN_IN]),
+        ...(options.keepsIdentity === true ? [DEVICE_CAPABILITY.KEEPS_IDENTITY] : []),
+      ],
     });
     const { installation } = options;
     const reached = installation?.repositories[0];

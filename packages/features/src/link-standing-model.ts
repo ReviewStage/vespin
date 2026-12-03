@@ -1,3 +1,4 @@
+import { repositoryParts } from "@repo/wire";
 import { type GitHubPerson, PULL_REQUEST_STATE, type PullRequestState } from "./agent-wire.js";
 import { isBotLogin } from "./github-login.js";
 import type {
@@ -8,7 +9,6 @@ import type {
 } from "./github-repositories-wire.js";
 import { issueAddressOf, pullRequestAddressOf } from "./link-grammar.js";
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "./pull-request-model.js";
-import { repositoryParts } from "./task-list-model.js";
 
 export interface LinkStanding {
   readonly key: string;
@@ -119,7 +119,7 @@ export function githubPageAsked(address: string): GitHubPageAsked | undefined {
 
 /** A GitHub page's key as its chip and card name it, its repository's name and its number: `relay#128`. */
 export function githubPageKey(asked: Pick<GitHubPageAsked, "repository" | "number">): string {
-  return `${repositoryParts(asked.repository).name}#${asked.number}`;
+  return `${repositoryParts(asked.repository).repo}#${asked.number}`;
 }
 
 export function linkStandingOf(

@@ -23,7 +23,7 @@
  * the pull request moved (`REPOSITORY_PULL_REQUEST_MOVED_READ`), which every
  * delivery about it, its reviews, its comments, its review threads, or its
  * checks moves, whoever opened it. Its first four parts are asked again
- * together as that moves, but under Instant surfaces, where the follow says
+ * together as that moves, but where the follow says
  * its checks alone moved since it was last heard (`overviewMovedAt` stood
  * still at the same head), all but its conversation, since the pull request
  * and the published line carry the checks' summary and the merge state they
@@ -36,12 +36,10 @@
  * and Try again alone. A follow the
  * service refused for good, a workspace the reader is no member of, stops,
  * and its parts are asked again on focus and Try again alone. The pull
- * request, its checks, its conversation, and its changed files (read under
- * Instant surfaces alone) keep their last answer on the
- * account's disk across a launch (`keptParts`, `held-kept.ts`), so a tab
- * opened after one draws them at once while they are asked again; under
- * Instant surfaces in its workspace, so do its published line, its pickers'
- * options, and its viewed marks, each mark that did not move standing as
+ * request, its checks, its conversation, its changed files, its published
+ * line, its pickers' options, and its viewed marks keep their last answer
+ * on the account's disk across a launch (`keptParts`, `held-kept.ts`), so a
+ * tab opened after one draws them at once while they are asked again, each mark that did not move standing as
  * held as a live answer lands, and an agent's published pull request, by
  * the workspace of its task.
  */
@@ -105,13 +103,12 @@ import {
 import { type AppHeldById, type AppRepositoryPullRequestParts, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import {
-  gatedKept,
   HELD_KEPT_CHARACTERS_EACH,
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
+  keptWhile,
   NOT_STORED,
-  turningOf,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -177,10 +174,10 @@ export interface AgentPullRequestsDependencies {
   readonly listings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   /** How the slice is told, whole, each time any agent's read moves. */
   readonly tell: (held: AppHeldById<AgentPullRequestAnswerView>) => void;
-  /** What each agent's read keeps across a launch (`keptAgentPublished`), only where `instantOf` says so; none keeps nothing. */
+  /** What each agent's read keeps across a launch (`keptAgentPublished`); none keeps nothing. */
   readonly kept?: HeldKept<string, AgentPullRequestAnswerView> | undefined;
-  /** Whether Instant surfaces is on in the workspace of `agentId`'s task, which its read is kept behind, and under which a refusal of the agent takes the place of what it held; off where none is handed. */
-  readonly instantOf?: ((agentId: string) => boolean) | undefined;
+  /** Whether the account still reaches an agent, whose read is kept on disk only while it does. */
+  readonly reachesAgent: (agentId: string) => boolean;
 }
 
 /** The reads the windows hold, by what names them, and what the host does for them. */
@@ -200,14 +197,13 @@ export interface RepositoryPullRequestParts
   extends PullRequestParts<RepositoryPullRequestPartParams> {
   /**
    * Reads the page of a pull request's conversation older than the entry
-   * `before` names, under Instant surfaces in its workspace, and lays it
-   * below the entries held; `landed` false where nothing was laid, as where
-   * they no longer begin at `before`, or the experiment is off.
+   * `before` names, and lays it below the entries held; `landed` false
+   * where nothing was laid, as where they no longer begin at `before`.
    */
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
-  /** Asks a pull request's viewed marks again as GitHub took a mark the member changed, under Instant surfaces in its workspace, so what is kept of them across a launch is the mark as changed; answers once that read has landed. */
+  /** Asks a pull request's viewed marks again as GitHub took a mark the member changed, so what is kept of them across a launch is the mark as changed; answers once that read has landed. */
   readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
 }
 
@@ -252,8 +248,8 @@ export interface RepositoryPullRequestPartsDependencies {
   };
   /** The pull requests refused this session, and where their parts are kept (`pullRequestRefusals`); none stands its own, keeping nothing. */
   readonly refusals?: PullRequestRefusals | undefined;
-  /** Whether Instant surfaces is on in the workspace named, which asks again only what a move of its checks moved; off where none is handed. */
-  readonly instantIn?: ((workspaceId: string) => boolean) | undefined;
+  /** Whether the account still reaches a workspace, whose pull requests' published line, review options, and viewed marks are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
   /** How each part's slice is told, whole, each time any of its keys moves. */
   readonly tell: {
     readonly [Slice in keyof AppRepositoryPullRequestParts]: (
@@ -367,7 +363,7 @@ function checksByKey(checks: readonly Check[]): Map<string | null, Map<string, C
 }
 
 /**
- * What the checks hold after an ask under Instant surfaces: as
+ * What the checks hold after an ask: as
  * `deniedOrKeptOver` lays it, but merged by each check's app and name over
  * those held, so a check that did not move stands as the one held and only
  * those that moved are new; the answer whole where either side names two
@@ -492,7 +488,6 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
             kept: (name, json, bound) =>
               refused.has(name.key) ? Effect.void : store.kept(name, json, bound),
             forgotten: store.forgotten,
-            ...turningOf(store),
           },
     refuse: (key) =>
       Effect.suspend(() => {
@@ -550,7 +545,6 @@ function keptPart<View extends object>(
     loaded: kept.loaded,
     keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
     forget: kept.forget,
-    ...turningOf(kept),
   };
 }
 
@@ -660,7 +654,6 @@ export function keptAgentPublished(
     loaded: kept.loaded,
     keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
     forget: kept.forget,
-    ...turningOf(kept),
   };
 }
 
@@ -677,8 +670,8 @@ function viewedDenied(answer: RepositoryPullRequestViewedAnswerView): boolean {
 }
 
 /**
- * What the viewed marks hold after an ask under Instant surfaces: every
- * answer, a failure among them, as without it, but each file's mark that
+ * What the viewed marks hold after an ask: every answer, a failure among
+ * them, but each file's mark that
  * stands as held, by its path and state, is the one held, so a live answer
  * leaves the marks that did not move as they were drawn.
  */
@@ -803,10 +796,12 @@ export function agentPullRequests(
     const { gate, focus, ask, tell } = dependencies;
     /** Each held agent's pull request's address, as its read last answered it. */
     const urls = new Map<string, string>();
-    const instantOf = (agentId: string) => dependencies.instantOf?.(agentId) === true;
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
-      kept: dependencies.kept === undefined ? NOT_STORED : gatedKept(dependencies.kept, instantOf),
+      kept:
+        dependencies.kept === undefined
+          ? NOT_STORED
+          : keptWhile(dependencies.kept, dependencies.reachesAgent),
       // Note that an agent the reader may no longer read lets go of its kept copy, so a launch never draws what it published.
       denied: agentDenied,
       empty: NO_KEYS_HELD,
@@ -819,16 +814,12 @@ export function agentPullRequests(
             urls.set(agentId, answer.pullRequest.url);
           }
 
-          // Note that under Instant surfaces a refusal of the agent takes the place of what it held, kept copy among it, as a pull request's refusal does.
-          return instantOf(agentId) && agentDenied(answer)
-            ? Option.some(answer)
-            : keptOver(answer, held);
+          // Note that a refusal of the agent takes the place of what it held, kept copy among it, as a pull request's refusal does.
+          return agentDenied(answer) ? Option.some(answer) : keptOver(answer, held);
         }),
-      // Note that under Instant surfaces a failure to answer is weighed again against what stands as it lands, so a kept copy laid while it was out, as Instant surfaces turns on, stands rather than the failure; a refusal of the agent still takes its place.
-      landing: (agentId, answer, held) =>
-        instantOf(agentId) && !agentDenied(answer)
-          ? Option.getOrUndefined(keptOver(answer, held))
-          : answer,
+      // Note that a failure to answer is weighed again against what stands as it lands, so a kept copy laid while it was out stands rather than the failure; a refusal of the agent still takes its place.
+      landing: (_agentId, answer, held) =>
+        agentDenied(answer) ? answer : Option.getOrUndefined(keptOver(answer, held)),
       tell,
     });
 
@@ -879,14 +870,15 @@ export function repositoryPullRequestParts(
   return Effect.gen(function* () {
     const { gate, focus, ask, tell } = dependencies;
     const refusals = dependencies.refusals ?? pullRequestRefusals();
-    const instantIn = (workspaceId: string) => dependencies.instantIn?.(workspaceId) === true;
     const kept = refusals.store === undefined ? undefined : keptParts(refusals.store);
 
-    /** A part kept only where Instant surfaces is on in its pull request's workspace (`gatedKept`), so with it off the part waits on the service as before. */
-    const keptInstant = <Rows>(part: HeldKept<RepositoryPullRequestKey, Rows> | undefined) =>
+    /** A part kept only while the account reaches its pull request's workspace (`keptWhile`). */
+    const keptReached = <Rows>(part: HeldKept<RepositoryPullRequestKey, Rows> | undefined) =>
       part === undefined
         ? NOT_STORED
-        : gatedKept(part, (key: RepositoryPullRequestKey) => instantIn(key.workspaceId));
+        : keptWhile(part, (key: RepositoryPullRequestKey) =>
+            dependencies.reachesWorkspace(key.workspaceId),
+          );
 
     // Note that a pull request first refused, whichever part, follow, or the chapters heard it, asks every part a window holds again, so what each draws stands as the refusal; `fetches` is read as one lands, once every part stands.
     // Note that each part lets go of the service's last answer too, as its kept copy was let go, so an ask still out as a Try again lets go of the refusal, and a window let go before it lands, keeps nothing read before it.
@@ -933,11 +925,9 @@ export function repositoryPullRequestParts(
     let moves = 0;
 
     /**
-     * One ask of the conversation: under Instant surfaces its newest page,
-     * past the cursor the entries held were read to where they name one,
-     * asked again whole where what it answered past it does not join them
-     * (`conversationJoins`); else its newest entries up to the bound, as
-     * every build before paging asks. Note that an ask settles what a move
+     * One ask of the conversation: its newest page, past the cursor the
+     * entries held were read to where they name one, asked again whole where
+     * what it answered past it does not join them (`conversationJoins`). Note that an ask settles what a move
      * owed of the conversation where it answered, unless another move asked
      * it again while it was out.
      */
@@ -953,13 +943,9 @@ export function repositoryPullRequestParts(
 
         const newest = { page: CONVERSATION_PAGE.NEWEST };
 
-        const asked = !instantIn(key.workspaceId)
-          ? ask.conversation(key)
-          : Effect.flatMap(ask.conversation(key, { ...newest, cursor }), (answer) =>
-              conversationJoins(answer, held)
-                ? Effect.succeed(answer)
-                : ask.conversation(key, newest),
-            );
+        const asked = Effect.flatMap(ask.conversation(key, { ...newest, cursor }), (answer) =>
+          conversationJoins(answer, held) ? Effect.succeed(answer) : ask.conversation(key, newest),
+        );
 
         return Effect.tap(asked, (answer) =>
           Effect.sync(() => {
@@ -1060,11 +1046,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        askedOver(ask.checks, instantIn(key.workspaceId) ? checksMergedOver : deniedOrKeptOver)(
-          key,
-          held,
-        ),
+      fetch: (key, held) => askedOver(ask.checks, checksMergedOver)(key, held),
       denied: isDenied,
       kept: kept?.checks ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
@@ -1079,9 +1061,9 @@ export function repositoryPullRequestParts(
       gate,
       focus,
       fetch: askedOver(askConversation),
-      // Note that under Instant surfaces the answer is joined onto the entries standing as it lands, so an older page laid while it was out stands (`conversationOlder`).
+      // Note that the answer is joined onto the entries standing as it lands, so an older page laid while it was out stands (`conversationOlder`).
       landing: (key, answer, held) => {
-        if (!instantIn(key.workspaceId) || "failure" in answer) return answer;
+        if ("failure" in answer) return answer;
         const run = Option.getOrUndefined(MutableHashMap.get(conversationRuns, key));
         const joined = conversationJoined(answer, held, run);
 
@@ -1107,7 +1089,7 @@ export function repositoryPullRequestParts(
       focus,
       fetch: askedOver(ask.published),
       denied: isDenied,
-      kept: keptInstant(kept?.published),
+      kept: keptReached(kept?.published),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED],
     });
 
@@ -1121,7 +1103,7 @@ export function repositoryPullRequestParts(
       focus,
       fetch: askedOver(ask.reviewOptions),
       denied: isDenied,
-      kept: keptInstant(kept?.reviewOptions),
+      kept: keptReached(kept?.reviewOptions),
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
@@ -1133,29 +1115,25 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      // Note that the viewed marks hold every answer, a failure among them, since marks a later read could not confirm are not drawn; under Instant surfaces those that did not move stand as held.
+      // Note that the viewed marks hold every answer, a failure among them, since marks a later read could not confirm are not drawn; those that did not move stand as held.
       fetch: (key, held) =>
         Effect.suspend(() => {
           const rewritten = MutableHashSet.has(viewedRewritten, key);
           MutableHashSet.remove(viewedRewritten, key);
 
           // Note that the read a mark GitHub took asks keeps the marks held where it fails, as one timing out, but for a refusal, so a toggle never hides the other files' marks.
-          const over = !instantIn(key.workspaceId)
-            ? (answer: RepositoryPullRequestViewedAnswerView) => Option.some(answer)
-            : rewritten
-              ? (
-                  answer: RepositoryPullRequestViewedAnswerView,
-                  was: RepositoryPullRequestViewedAnswerView | undefined,
-                ) =>
-                  "failure" in answer
-                    ? deniedOrKeptOver(answer, was)
-                    : viewedMergedOver(answer, was)
-              : viewedMergedOver;
+          const over = rewritten
+            ? (
+                answer: RepositoryPullRequestViewedAnswerView,
+                was: RepositoryPullRequestViewedAnswerView | undefined,
+              ) =>
+                "failure" in answer ? deniedOrKeptOver(answer, was) : viewedMergedOver(answer, was)
+            : viewedMergedOver;
 
           return askedOver(ask.viewed, over)(key, held);
         }),
       denied: viewedDenied,
-      kept: keptInstant(kept?.viewed),
+      kept: keptReached(kept?.viewed),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
     });
 
@@ -1179,7 +1157,7 @@ export function repositoryPullRequestParts(
       published,
     ];
 
-    /** The parts a move of its checks alone asks again under Instant surfaces: all but the conversation, since the pull request and the published line carry the checks' summary and the merge state they move. */
+    /** The parts a move of its checks alone asks again: all but the conversation, since the pull request and the published line carry the checks' summary and the merge state they move. */
     const checksMoving: readonly PartFetchOf<RepositoryPullRequestKey>[] = [
       pullRequest,
       checks,
@@ -1224,8 +1202,7 @@ export function repositoryPullRequestParts(
             last = now;
             const owed = MutableHashMap.has(conversationOwed, key);
 
-            const asking =
-              checksAlone && instantIn(key.workspaceId) && !owed ? checksMoving : moving;
+            const asking = checksAlone && !owed ? checksMoving : moving;
 
             const heard =
               now === null || now.headSha === null ? Effect.void : headHeard(key, now.headSha);
@@ -1283,7 +1260,7 @@ export function repositoryPullRequestParts(
      * an ask of its newest page out meanwhile is not dropped, and lays its
      * answer over this page as it lands. Nothing is laid where the pull
      * request was refused while it was out, as every part's answer is laid
-     * then (`askedOver`), or where Instant surfaces went off meanwhile. Note
+     * then (`askedOver`). Note
      * that a page read empty is read below an entry the service no longer
      * reads, as one deleted, or below the oldest it pages, the rest it
      * counts being review threads past what it reads: where its count of
@@ -1299,8 +1276,6 @@ export function repositoryPullRequestParts(
       Effect.suspend(() => {
         const key = repositoryKeyOf(params);
 
-        if (!instantIn(key.workspaceId)) return Effect.succeed({ landed: false });
-
         return Effect.flatMap(
           ask.conversation(key, { page: CONVERSATION_PAGE.OLDER, cursor: before }),
           (answer): Effect.Effect<RepositoryConversationOlderAnswer> => {
@@ -1309,8 +1284,6 @@ export function repositoryPullRequestParts(
             if (refusals.refused(key)) return Effect.succeed(REFUSED);
 
             if ("failure" in answer) return Effect.succeed({ failure: answer.failure });
-
-            if (!instantIn(key.workspaceId)) return Effect.succeed({ landed: false });
             const read = answer.pullRequest;
 
             if (read !== null && read.conversation.length === 0) {
@@ -1356,8 +1329,6 @@ export function repositoryPullRequestParts(
       viewedWritten: (params) =>
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);
-
-          if (!instantIn(key.workspaceId)) return Effect.void;
           MutableHashSet.add(viewedRewritten, key);
 
           // Note that it answers once that read has landed, so a caller awaiting the change, as the phone does, reads the marks it laid and asks no second read of its own.

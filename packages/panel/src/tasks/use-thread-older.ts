@@ -1,10 +1,9 @@
 /**
- * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, held by the host and read a page at a time as the reader nears the earliest drawn, under Instant surfaces.
+ * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, held by the host and read a page at a time as the reader nears the earliest drawn.
  *
  * The account's items carry a thread's newest `MAX_MESSAGES_READ` messages,
- * its first, and its open ask. Behind Instant surfaces in the thread's
- * workspace a thread carrying more than its newest run holds its earlier
- * pages in the host (`inboxThreadOlderQuery`, `@repo/host`'s
+ * its first, and its open ask. A thread carrying more than its newest run,
+ * in a workspace the window knows, holds its earlier pages in the host (`inboxThreadOlderQuery`, `@repo/host`'s
  * `inbox-thread-older.ts`), which keeps them across a launch, so a thread
  * opened again draws them at once. A page is asked through the host
  * (`AGENTS_INBOX_THREAD_OLDER`) below the oldest message drawn, and laid on
@@ -37,19 +36,17 @@ import {
   inboxThreadSlidesWith,
 } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { inboxThreadOlderQuery, useHeld } from "../live-reads.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /** The older messages of a thread as it draws them, and its ask of the next page. */
 export interface ThreadOlder {
   /** The messages read older than those the thread carries, oldest first. */
   readonly messages: readonly InboxMessage[];
-  /** Asks the next page; none where nothing older stands to read, or the experiment is off. */
+  /** Asks the next page; none where nothing older stands to read, or no workspace is known. */
   readonly load: (() => void) | undefined;
   /** Asks the page again once its ask failed, as Try again does. */
   readonly retry: () => void;
@@ -66,14 +63,14 @@ interface Seen {
 
 const NONE: readonly InboxMessage[] = [];
 
-/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, held and read where Instant surfaces is on in its workspace, `workspaceId`. */
+/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, held and read in its workspace, `workspaceId`, where one is known. */
 export function useThreadOlder(
   itemId: string | undefined,
   workspaceId: string | undefined,
   thread: readonly InboxMessage[],
 ): ThreadOlder {
-  const on = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const held = useHeld(inboxThreadOlderQuery(on ? workspaceId : undefined, itemId));
+  const on = workspaceId !== undefined;
+  const held = useHeld(inboxThreadOlderQuery(workspaceId, itemId));
   const pages = "value" in held ? held.value : undefined;
   const [asked, setAsked] = useState<InboxOlderAsk | undefined>(undefined);
   // The ask out, read by a press in the same tick as another, before the state that holds it is drawn.

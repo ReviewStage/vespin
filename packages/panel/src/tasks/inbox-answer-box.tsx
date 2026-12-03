@@ -109,7 +109,7 @@ interface AnswerBoxProps {
   threadReply?: boolean | undefined;
 }
 
-/** Where a start stands behind Instant surfaces: its item's workspace, and the task whose Inbox it is started in, none for the account's own. */
+/** Where a start drawn at once stands: its item's workspace, and the task whose Inbox it is started in, none for the account's own. */
 export interface InstantStartIn {
   readonly workspaceId: string;
   readonly taskId: string | null;
@@ -119,13 +119,13 @@ export interface NewThreadStart {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly clientKey: string;
-  /** Where the item it is started from stands, where Instant surfaces is on in its workspace, so the host draws it beside that item while it goes and keeps it across a relaunch: the workspace, and the task whose Inbox holds it. */
+  /** Where the item it is started from stands, where its workspace is known, so the host draws it beside that item while it goes and keeps it across a relaunch: the workspace, and the task whose Inbox holds it. */
   readonly instantIn?: InstantStartIn | undefined;
 }
 
 export interface AnswerNewThread {
   readonly agent: ReactNode;
-  /** Whether the start stands at once as Sending on the thread, so the box takes the next words while it goes (`EXPERIMENT.INSTANT_SURFACES`). */
+  /** Whether the start stands at once as Sending on the thread, so the box takes the next words while it goes (`NewThreadStart.instantIn`). */
   readonly instant: boolean;
   readonly onStart: (start: NewThreadStart) => Promise<string | undefined>;
 }

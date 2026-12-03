@@ -9,6 +9,7 @@
  * own draw, or has taken it back.
  */
 
+import { pinStampsAfter } from "./pin-order.js";
 import { markedAs, type ReadMark } from "./read-mark.js";
 import type { TaskPriority, TaskSummary } from "./task-wire.js";
 
@@ -54,10 +55,19 @@ function withWrite(task: TaskSummary, write: TaskHeldWrite): TaskSummary {
     }
 
     case TASK_HELD.PIN: {
-      if (write.pinned) return { ...task, pinnedAt: task.pinnedAt ?? write.at };
+      const { pinnedAt, pinPosition } = pinStampsAfter(
+        { pinnedAt: task.pinnedAt ?? null, pinPosition: task.pinPosition ?? null },
+        write,
+        write.at,
+      );
+
       const { pinnedAt: _pinned, pinPosition: _place, ...unpinned } = task;
 
-      return unpinned;
+      return {
+        ...unpinned,
+        ...(pinnedAt === null ? undefined : { pinnedAt }),
+        ...(pinPosition === null ? undefined : { pinPosition }),
+      };
     }
 
     case TASK_HELD.READ:

@@ -1,5 +1,5 @@
 /**
- * pending-skills.ts -- a new skill still on its way behind Instant surfaces, in the panel: the form closes on Create, and the skill stands in Settings › Skills as Saving… until the list carries the skill the service made, which takes its slot (`@repo/features/pending-skills-model`).
+ * pending-skills.ts -- a new skill still on its way, in the panel: the form closes on Create, and the skill stands in Settings › Skills as Saving… until the list carries the skill the service made, which takes its slot (`@repo/features/pending-skills-model`).
  *
  * Note that what stands is held in this window's memory alone, its name and
  * description, and never written to disk, and is drawn for the account that

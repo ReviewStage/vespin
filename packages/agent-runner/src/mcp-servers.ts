@@ -3,10 +3,9 @@ import {
   type CodexConfig,
   type CursorConfig,
   type GeminiConfig,
+  MCP_SERVER,
   RUNNER_ENV,
 } from "./protocol.js";
-
-export const MCP_SERVER = "team";
 
 /** How long agy, or any harness, lets one call of our servers run. */
 export const MCP_TOOL_TIMEOUT_SECONDS = 800;

@@ -1,7 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { SettledPages } from "@repo/features/settled-paging";
-import { NO_REPOSITORY, repositoryLabel, repositoryParts } from "@repo/features/task-list-model";
+import { NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
 import {
   MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
@@ -83,6 +83,7 @@ import {
 } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
+import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
@@ -461,7 +462,7 @@ function fieldValues(
           .filter((repository): repository is string => repository !== null)
           .sort(
             (a, b) =>
-              repositoryParts(a).name.localeCompare(repositoryParts(b).name) || a.localeCompare(b),
+              repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
           )
           .map((repository) => ({
             value: repository,
@@ -470,8 +471,8 @@ function fieldValues(
               repository,
               [...held].map((each) => ({ repository: each })),
             ),
-            label: repositoryParts(repository).name,
-            detail: repositoryParts(repository).owner,
+            label: repositoryParts(repository).repo,
+            detail: repositoryParts(repository).owner || undefined,
             icon: <RepositoryPicture repository={repository} pictures={pictures} />,
           })),
         ...(held.has(null)

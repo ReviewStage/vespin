@@ -1,8 +1,11 @@
 import {
+  billingActivityAnswerSchema,
+  billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
   billingMonthRequestSchema,
   billingStatusAnswerSchema,
+  billingTokensAnswerSchema,
 } from "@repo/features/billing-wire";
 import {
   githubRepositoriesAnswerSchema,
@@ -334,6 +337,27 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
   }),
+  WORKSPACE_BILLING_BREAKDOWN: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingBreakdownAnswerSchema,
+    refusal: "Could not read that workspace's usage by repository on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_TOKENS: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingTokensAnswerSchema,
+    refusal: "Could not read that workspace's tokens on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_ACTIVITY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingActivityAnswerSchema,
+    refusal: "Could not read that workspace's work this month on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
   WORKSPACE_BILLING_SETUP: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -361,7 +385,7 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
-/** A member's machines as their person page holds them: the workspace, whose Instant surfaces gates keeping them, and the member. */
+/** A member's machines as their person page holds them: the workspace and the member. */
 const personMachinesFollowSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   userId: EffectSchema.NonEmptyString,

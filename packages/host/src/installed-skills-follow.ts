@@ -51,7 +51,7 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * every held read whose scope they are in shows, each standing until those
  * reads carry it.
  *
- * Under Instant surfaces a form's save is drawn over its skill at once: the
+ * A form's save is drawn over its skill at once: the
  * name, description, and invocation the service will read off its
  * `SKILL.md` (`skillUpdated`), standing until the reads carry it, and taken
  * back on a refusal. Only the skill's list fields are drawn, never its

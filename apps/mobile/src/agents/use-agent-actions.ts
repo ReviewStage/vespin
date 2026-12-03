@@ -6,13 +6,13 @@ import {
   RENAME_FAILED,
   UNARCHIVE_FAILED,
 } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   MANAGER_FACE_FAILED,
   type ManagerFace,
   sameManagerFace,
 } from "@repo/features/manager-face";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import {
   archiveStopWords,
   deleteAgentWords,
@@ -67,7 +67,7 @@ export function useArchiveAsk(agentId: string): ArchiveAsk {
   const heldWorks = (asked: string): boolean | undefined => {
     const held = marks.agent(asked);
 
-    return held === undefined ? undefined : agentStillWriting(held.status);
+    return held === undefined ? undefined : agentAtWork(held.status);
   };
 
   useFocusEffect(
@@ -80,7 +80,7 @@ export function useArchiveAsk(agentId: string): ArchiveAsk {
   );
 
   const works = (asked: string): Promise<boolean> =>
-    readAgent(asked).then((fresh) => fresh === undefined || agentStillWriting(fresh.status));
+    readAgent(asked).then((fresh) => fresh === undefined || agentAtWork(fresh.status));
 
   const read = (asked: string): Promise<boolean | undefined> => {
     latest.current += 1;

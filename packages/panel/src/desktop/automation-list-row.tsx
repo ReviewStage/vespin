@@ -29,7 +29,8 @@ import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { takesOverAutomation } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ConfirmDialog,
@@ -214,8 +215,6 @@ function useRunNow(automationId: string): UseRunNowResult {
   return { running: runAutomation.isPending, run };
 }
 
-const TAKING_ROLES: ReadonlySet<string> = new Set([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]);
-
 function useTakeOver(
   automation: AutomationSummary,
   workspace: Workspace | undefined,
@@ -229,7 +228,7 @@ function useTakeOver(
 
   const left = maker.kind === ACTOR_KIND.SOMEONE && maker.reason === SOMEONE_REASON.FORMER;
 
-  if (!left || workspace === undefined || !TAKING_ROLES.has(workspace.role)) return undefined;
+  if (!takesOverAutomation(left, workspace)) return undefined;
 
   return {
     label: AUTOMATION_TAKE_OVER_WORDS.ACT,
@@ -506,9 +505,9 @@ export function AutomationListRow({
   /** Hears an automation once its deletion is taken, as a page standing on it leaves. */
   onDeleted?: ((automationId: string) => void) | undefined;
 }): React.JSX.Element {
-  const { automation, workspace } = row;
+  const { automation } = row;
   const change = useAutomationChange();
-  const deletion = useAutomationDeletion(automation.id, workspace?.id, onDeleted);
+  const deletion = useAutomationDeletion(automation.id, onDeleted);
 
   const writes: AutomationRowWrites = {
     onToggle: (enabled) => change({ automationId: automation.id, change: { enabled } }),

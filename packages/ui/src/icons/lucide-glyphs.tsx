@@ -300,6 +300,9 @@ export const ScreenRecordingIcon = lucideGlyph(ScreenShare, "settings-icon");
 /** A pointer pressing: agents using a machine's apps, as computer use does. */
 export const ComputerUseIcon = lucideGlyph(MousePointerClick, "settings-icon");
 
+/** The worker's hard hat at a settings row's size: whether a machine runs agents of its own, beside its commands and computer use. */
+export const RunAgentsIcon = lucideGlyph(HardHat, "settings-icon");
+
 /** A person standing, macOS's own mark for Accessibility: whether macOS lets the app click and type in other apps. */
 export const AccessibilityIcon = lucideGlyph(PersonStanding, "settings-icon");
 

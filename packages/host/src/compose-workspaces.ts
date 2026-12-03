@@ -81,10 +81,8 @@ import {
 } from "@repo/features/workspace-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
-  EXPERIMENT,
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
-  experimentOn,
   experimentScope,
   isExperiment,
 } from "@repo/settings";
@@ -117,19 +115,18 @@ import {
   type AppWorkspacePhotos,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
 import {
-  type ExperimentOn,
-  gatedKept,
   type HeldKeeping,
   type HeldKeptStore,
   keptHeld,
+  keptWhile,
   NOT_STORED,
+  type Reaches,
 } from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -234,6 +231,9 @@ export interface WorkspacesClient {
     | "billingStatus"
     | "billingMembers"
     | "billingDaily"
+    | "billingBreakdown"
+    | "billingTokens"
+    | "billingActivity"
     | "billingSetup"
     | "billingPortal"
     | "changeRole"
@@ -259,6 +259,8 @@ export interface TasksForWorkspaces {
   /** The App repository checks drawn over the tasks' repository lists, which a workspace's check or uncheck writes through. */
   appRepositoryWritten: AppRepositoryWrites;
   openTaskLeaving: () => OpenTaskLeaving;
+  /** What the account still reaches, which a workspace's kept copies are drawn and written for. */
+  reaches: Reaches;
 }
 
 export interface WorkspacesDependencies {
@@ -274,14 +276,10 @@ export interface WorkspacesDependencies {
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
   modelsMoved: Effect.Effect<void>;
-  /** Told after the workspaces are drawn, by the follow's answer or by a write such as an experiment set in Settings, so a read gated on an experiment reads the gate again, as the kept Inbox counts do. */
-  workspacesDrawn?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
   /** Where the account keeps the workspaces' Settings reads across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in a workspace, behind which its Settings reads are kept; none keeps none of them. */
-  instant?: ExperimentOn | undefined;
 }
 
 export interface WorkspacesComposer extends Composer {
@@ -321,14 +319,6 @@ function workspaceRefused(
       ...(sentence === undefined ? undefined : { sentence }),
       ...(cause === undefined ? undefined : { cause }),
     }),
-  );
-}
-
-/** Whether the workspace draws its writes at once, as its Instant surfaces experiment asks; each waits on the service where not. */
-function instantIn(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
-  return experimentOn(
-    workspaceExperimentChoices(dependencies.tasks.view().workspaces, workspaceId),
-    EXPERIMENT.INSTANT_SURFACES,
   );
 }
 
@@ -383,10 +373,10 @@ const KEPT_WORKSPACES = 16;
 
 /**
  * One of a workspace's Settings reads kept in `store` under `read`, by the
- * workspace, behind Instant surfaces in that workspace (`gatedKept`).
+ * workspace.
  */
 function keptWorkspaceRead<Rows, Kept>(
-  dependencies: Pick<WorkspacesDependencies, "held" | "instant">,
+  dependencies: Pick<WorkspacesDependencies, "held" | "tasks">,
   read: string,
   schema: Schema.Codec<Kept, unknown>,
   keptOf: (rows: Rows) => Kept,
@@ -394,10 +384,10 @@ function keptWorkspaceRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return gatedKept(
-    store === undefined
-      ? NOT_STORED
-      : keptHeld(store, {
+  return store === undefined
+    ? NOT_STORED
+    : keptWhile(
+        keptHeld(store, {
           read,
           version: 1,
           entries: KEPT_WORKSPACES,
@@ -406,8 +396,8 @@ function keptWorkspaceRead<Rows, Kept>(
           keptOf,
           rowsOf,
         }),
-    (workspaceId) => dependencies.instant?.(workspaceId) === true,
-  );
+        (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+      );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
@@ -463,8 +453,7 @@ const keptPhotoSchema = Schema.Struct({ version: Schema.String, url: Schema.Stri
 
 /**
  * Each listed workspace's photo, fetched as its version moves and told on
- * its slice. Where Instant surfaces is on in the workspace, the photo last
- * fetched is kept on the account's disk by the workspace (`keptWorkspaceRead`),
+ * its slice. The photo last fetched is kept on the account's disk by the workspace (`keptWorkspaceRead`),
  * and one kept at the version the list names is laid at once on a launch in
  * place of the fetch, since a version names one photo; any other version is
  * fetched as before.
@@ -693,14 +682,9 @@ function workspaceList(reach: WorkspacesReach) {
         workspaceRows({
           pool: dependencies.pool,
           draw: (workspaces) =>
-            Effect.all(
-              [
-                Effect.sync(() => tasks.draw({ workspaces })),
-                dependencies.workspacesDrawn ?? Effect.void,
-                photos.photosListed,
-              ],
-              { discard: true },
-            ),
+            Effect.all([Effect.sync(() => tasks.draw({ workspaces })), photos.photosListed], {
+              discard: true,
+            }),
         }),
       );
 
@@ -754,7 +738,6 @@ function workspacePeople(reach: WorkspacesReach) {
         ),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_MEMBERS_FOLLOW),
       pool: dependencies.pool,
-      instant: (workspaceId) => dependencies.instant?.(workspaceId) === true,
     });
 
     const invitationsReads = yield* workspaceInvitationsReads({
@@ -874,20 +857,12 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       fetch: (workspaceId) =>
         gate()
           ? Effect.flatMap(served(client.workspaces.slackBot(workspaceId)), (read) => {
-              if (!read.ok) {
-                return dependencies.instant?.(workspaceId) === true
-                  ? Effect.fail(slackRefused(read.failure, read.cause))
-                  : Effect.succeed(Option.none());
-              }
+              if (!read.ok) return Effect.fail(slackRefused(read.failure, read.cause));
 
               if (read.answer.team === undefined) return Effect.succeed(Option.some([]));
 
-              // Note that the service answers the team without its channels to a member no longer its owner or admin, which under Instant surfaces lets the kept copy go as a refusal does, rather than standing as a Slack outage would.
-              if (
-                read.answer.channels === undefined &&
-                dependencies.instant?.(workspaceId) === true &&
-                notManaged(dependencies, workspaceId)
-              ) {
+              // Note that the service answers the team without its channels to a member no longer its owner or admin, which lets the kept copy go as a refusal does, rather than standing as a Slack outage would.
+              if (read.answer.channels === undefined && notManaged(dependencies, workspaceId)) {
                 return Effect.fail(slackRefused(WORKSPACE_CALL_FAILURE.NOT_PERMITTED, undefined));
               }
 
@@ -903,6 +878,7 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     });
 
     const integrations = yield* heldWorkspaceIntegrations({
+      reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
       seal: (workspaceId, userId, poll, after) =>
         gate()
           ? Effect.map(
@@ -932,7 +908,6 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
       held: dependencies.held,
-      instant: dependencies.instant,
     });
 
     return { slackChannels, integrations };
@@ -1319,22 +1294,7 @@ function workspacePeopleActs(
     WORKSPACE_MEMBER_ROLE: declaredWrite(dependencies.pool, memberRoleChanged, {
       answered: workspaceAnswered("members"),
     }),
-    WORKSPACE_INVITE: (invite) =>
-      Effect.suspend(() =>
-        instantIn(dependencies, invite.workspaceId)
-          ? invitedAtOnce(invite)
-          : Effect.gen(function* () {
-              const { workspaceId, email, role } = invite;
-
-              if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-              const made = yield* served(client.workspaces.invite(workspaceId, email, role));
-
-              if (!made.ok) return yield* workspaceRefused(made.failure);
-              yield* invitationsReads.made(workspaceId, made.answer);
-
-              return made.answer;
-            }),
-      ),
+    WORKSPACE_INVITE: invitedAtOnce,
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),
@@ -1535,13 +1495,14 @@ function workspaceAsked<Answer>(
   });
 }
 
-/** Each workspace's environment variables the windows hold, followed and kept behind Instant surfaces. */
+/** Each workspace's environment variables the windows hold, followed and kept. */
 function workspaceEnvironment(reach: WorkspacesReach) {
   const { dependencies, gate } = reach;
   const { kernel, client } = dependencies;
 
   return workspaceEnvironmentReads({
     gate,
+    reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
     seal: (workspaceId) =>
       workspaceSeal(reach, (userId, poll, after) =>
         client.workspaces.liveRead(
@@ -1553,7 +1514,6 @@ function workspaceEnvironment(reach: WorkspacesReach) {
     tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_ENVIRONMENT_FOLLOW),
     pool: dependencies.pool,
     held: dependencies.held,
-    instant: dependencies.instant,
   });
 }
 
@@ -1572,10 +1532,9 @@ function environmentAnswered(
 }
 
 /**
- * The environment's acts. Behind Instant surfaces in the workspace, a save
- * and a delete are pool writes drawn over its followed variables at once
- * and taken back on a refusal (`workspaceEnvironmentReads`); otherwise each
- * waits on the service as it always did.
+ * The environment's acts: a save and a delete are pool writes drawn over
+ * its followed variables at once and taken back on a refusal
+ * (`workspaceEnvironmentReads`).
  */
 function workspaceEnvironmentActs(
   reach: WorkspacesReach,
@@ -1589,7 +1548,6 @@ function workspaceEnvironmentActs(
 > {
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
-  const instant = (workspaceId: string) => dependencies.instant?.(workspaceId) === true;
 
   const sent = (
     call: Effect.Effect<
@@ -1630,18 +1588,8 @@ function workspaceEnvironmentActs(
       workspaceAsked(reach, client.workspaces.environment(workspaceId)),
     WORKSPACE_ENVIRONMENT_PUT: ({ workspaceId, name, value }) =>
       workspaceAsked(reach, client.workspaces.putVariable(workspaceId, name, value)),
-    WORKSPACE_ENVIRONMENT_SAVE: (request) =>
-      Effect.suspend(() =>
-        instant(request.workspaceId)
-          ? savedAtOnce(request)
-          : workspaceAsked(reach, client.workspaces.saveVariables(request)),
-      ),
-    WORKSPACE_ENVIRONMENT_DELETE: (asked) =>
-      Effect.suspend(() =>
-        instant(asked.workspaceId)
-          ? deletedAtOnce(asked)
-          : workspaceAsked(reach, client.workspaces.deleteVariable(asked.workspaceId, asked.name)),
-      ),
+    WORKSPACE_ENVIRONMENT_SAVE: savedAtOnce,
+    WORKSPACE_ENVIRONMENT_DELETE: deletedAtOnce,
   };
 }
 
@@ -1660,21 +1608,20 @@ function workspaceMachinesActs(
 const PERSON_MACHINES_EVERY = Duration.seconds(30);
 
 /**
- * Each member's machines a person page holds under Instant surfaces, by the
- * workspace and the member: asked as a window holds them and every half
- * minute while one does, on the read the page asked before, so they are
- * shown to no one it would not show them to; and kept across a launch by
- * the account reading them, behind the experiment in their workspace.
+ * Each member's machines a person page holds, by the workspace and the
+ * member: asked as a window holds them and every half minute while one
+ * does, on the read the page asked before, so they are shown to no one it
+ * would not show them to; and kept across a launch by the account reading
+ * them.
  */
 function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client } = dependencies;
 
   return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
-    kept: keptPersonMachines({
-      store: dependencies.held,
-      instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
-      readerId: dependencies.accountId,
-    }),
+    kept: keptWhile(
+      keptPersonMachines({ store: dependencies.held, readerId: dependencies.accountId }),
+      (key) => dependencies.tasks.reaches.workspace(key.workspaceId),
+    ),
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, userId }) => [workspaceId, userId],
     gate,
@@ -1699,12 +1646,11 @@ const BILLING_DENIED: ReadonlySet<string> = new Set([
 const KEPT_BILLING = 16;
 
 /**
- * Each workspace's billing that Settings › Billing or its door holds under
- * Instant surfaces, by the workspace: asked as a window holds it and again
- * on every focus, since a member returns from Stripe's page to the window,
- * on the read the page asked before; and kept across a launch under the
- * account reading it and the workspace, behind the experiment in that
- * workspace. Note that what is kept is the status and the month's usage
+ * Each workspace's billing that Settings › Billing or its door holds, by
+ * the workspace: asked as a window holds it and again on every focus, since
+ * a member returns from Stripe's page to the window, on the read the page
+ * asked before; and kept across a launch under the account reading it and
+ * the workspace. Note that what is kept is the status and the month's usage
  * alone, which carry no credential: Stripe's pages are opened by their own
  * acts, whose addresses are never held.
  */
@@ -1712,20 +1658,21 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
-    kept: gatedKept(
+    kept:
       store === undefined
         ? NOT_STORED
-        : keptHeld(store, {
-            read: "workspace-billing",
-            version: 1,
-            entries: KEPT_BILLING,
-            keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-            schema: billingStatusAnswerSchema,
-            keptOf: (status: BillingStatusAnswer) => status,
-            rowsOf: (status): BillingStatusAnswer => status,
-          }),
-      (workspaceId) => dependencies.instant?.(workspaceId) === true,
-    ),
+        : keptWhile(
+            keptHeld(store, {
+              read: "workspace-billing",
+              version: 1,
+              entries: KEPT_BILLING,
+              keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+              schema: billingStatusAnswerSchema,
+              keptOf: (status: BillingStatusAnswer) => status,
+              rowsOf: (status): BillingStatusAnswer => status,
+            }),
+            (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+          ),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
@@ -1771,10 +1718,9 @@ function usageSeen(
 
 /**
  * Each workspace's usage this month by day and member that Settings ›
- * Billing holds under Instant surfaces, by the workspace: asked as a window
- * holds it and again on every focus, as the status beside it is, and kept
- * across a launch under the account reading it and the workspace, behind
- * the experiment in that workspace. Note that a copy is kept and laid back
+ * Billing holds, by the workspace: asked as a window holds it and again on
+ * every focus, as the status beside it is, and kept across a launch under
+ * the account reading it and the workspace. Note that a copy is kept and laid back
  * only as the reader may see it now (`usageSeen`), so a reader no longer an
  * owner or admin never sees the days of others kept while they were; and a
  * refusal that they may no longer read it lets it go at once. Another month
@@ -1814,7 +1760,7 @@ function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) 
         };
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
-    kept: gatedKept(seen, (workspaceId) => dependencies.instant?.(workspaceId) === true),
+    kept: keptWhile(seen, (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
@@ -1898,9 +1844,7 @@ function sandboxAnswered<Answer>(
 }
 
 /**
- * The sandbox setup's and size's reads and writes: each write drawn at once
- * where the workspace has Instant surfaces on (`instantIn`), and sent and
- * answered as it always was where not.
+ * The sandbox setup's and size's reads and writes: each write drawn at once.
  */
 function workspaceSandboxActs(
   reach: WorkspacesReach,
@@ -1917,43 +1861,21 @@ function workspaceSandboxActs(
   const { dependencies } = reach;
   const { client } = dependencies;
 
-  /** `atOnce` where the workspace `input` names draws its writes at once, `waited` where not. */
-  const instantOr =
-    <Input extends { readonly workspaceId: string }, Answer>(
-      atOnce: (input: Input) => Effect.Effect<WorkspaceCallResult<Answer>>,
-      waited: (input: Input) => Effect.Effect<Answer, ActRefused>,
-    ) =>
+  /** `atOnce`, its answer read as the act answers. */
+  const atOnce =
+    <Input, Answer>(write: (input: Input) => Effect.Effect<WorkspaceCallResult<Answer>>) =>
     (input: Input): Effect.Effect<Answer, ActRefused> =>
-      Effect.suspend(() =>
-        instantIn(dependencies, input.workspaceId)
-          ? Effect.flatMap(atOnce(input), sandboxAnswered)
-          : waited(input),
-      );
+      Effect.flatMap(write(input), sandboxAnswered);
 
   return {
     WORKSPACE_SANDBOX_SETUP_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSetup(workspaceId)),
-    WORKSPACE_INSTALL_SCRIPT_PUT: instantOr(sandbox.installScript, ({ workspaceId, script }) =>
-      workspaceAsked(reach, client.workspaces.putInstallScript(workspaceId, script)),
-    ),
-    WORKSPACE_REPOSITORY_SETUP_PUT: instantOr(
-      sandbox.repositorySetup,
-      ({ workspaceId, repository, script }) =>
-        workspaceAsked(
-          reach,
-          client.workspaces.putRepositorySetup(workspaceId, repository, script),
-        ),
-    ),
-    WORKSPACE_RUN_ACTIONS_PUT: instantOr(
-      sandbox.runActions,
-      ({ workspaceId, repository, actions }) =>
-        workspaceAsked(reach, client.workspaces.putRunActions(workspaceId, repository, actions)),
-    ),
+    WORKSPACE_INSTALL_SCRIPT_PUT: atOnce(sandbox.installScript),
+    WORKSPACE_REPOSITORY_SETUP_PUT: atOnce(sandbox.repositorySetup),
+    WORKSPACE_RUN_ACTIONS_PUT: atOnce(sandbox.runActions),
     WORKSPACE_SANDBOX_SIZE_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSize(workspaceId)),
-    WORKSPACE_SANDBOX_SIZE_PUT: instantOr(sandbox.chosenSize, ({ workspaceId, vcpus }) =>
-      workspaceAsked(reach, client.workspaces.putSandboxSize(workspaceId, vcpus)),
-    ),
+    WORKSPACE_SANDBOX_SIZE_PUT: atOnce(sandbox.chosenSize),
   };
 }
 
@@ -1964,6 +1886,9 @@ function workspaceBillingActs(
   | "WORKSPACE_BILLING_STATUS"
   | "WORKSPACE_BILLING_MEMBERS"
   | "WORKSPACE_BILLING_DAILY"
+  | "WORKSPACE_BILLING_BREAKDOWN"
+  | "WORKSPACE_BILLING_TOKENS"
+  | "WORKSPACE_BILLING_ACTIVITY"
   | "WORKSPACE_BILLING_SETUP"
   | "WORKSPACE_BILLING_PORTAL"
 > {
@@ -1976,6 +1901,12 @@ function workspaceBillingActs(
       workspaceAsked(reach, client.workspaces.billingMembers(workspaceId)),
     WORKSPACE_BILLING_DAILY: ({ workspaceId, month }) =>
       workspaceAsked(reach, client.workspaces.billingDaily(workspaceId, month)),
+    WORKSPACE_BILLING_BREAKDOWN: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingBreakdown(workspaceId, month)),
+    WORKSPACE_BILLING_TOKENS: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingTokens(workspaceId, month)),
+    WORKSPACE_BILLING_ACTIVITY: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingActivity(workspaceId, month)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>

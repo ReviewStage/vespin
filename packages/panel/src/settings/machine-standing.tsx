@@ -1,11 +1,16 @@
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { DEVICE_PLATFORM_NAME, devicePlatformOf } from "@repo/features/device-platform";
-import { type HostStanding, MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
+import {
+  type HostStanding,
+  MACHINE_SETTINGS_WORDS,
+  MACHINE_STANDING_WORDS,
+} from "@repo/features/machines-settings-words";
 import {
   ComputerUseIcon,
   GAP,
   Inline,
+  RunAgentsIcon,
   SETTINGS_ROW_STATE,
   SettingsFacts,
   SettingsRowMark,
@@ -19,7 +24,7 @@ import { DeviceGlyph, DeviceStandingGlyph } from "../tasks/runs-on.js";
  *
  * Online and offline are the dot on the glyph alone, as the composer's
  * Runs on menu says them, its words on a rest and to a reader, so the line
- * under the name says what the machine is and what it lets agents do, each a
+ * under the name says what the machine is, whether it can run agents, and what it lets agents do, each a
  * fact of its own, led by its glyph where it has one, apart by room rather
  * than dots (`SettingsFacts`). A machine setting up or failed says so in
  * words first, the second tinted, since each asks something of the member;
@@ -79,10 +84,13 @@ export function MachineMark({
 export function MachineStandingLine({
   standing,
   platform,
+  runsAgents = false,
   facts,
 }: {
   standing: HostStanding | undefined;
   platform: DevicePlatform | undefined;
+  /** Whether its host stands, so a start may pick it to run an agent. */
+  runsAgents?: boolean | undefined;
   facts?: MachineAgentFacts | undefined;
 }): React.JSX.Element {
   const said = standing === DEVICE_STANDING.SETTING_UP || standing === DEVICE_STANDING.FAILED;
@@ -95,6 +103,9 @@ export function MachineStandingLine({
         </SettingsRowStateLine>
       ) : null}
       <span>{DEVICE_PLATFORM_NAME[devicePlatformOf({ platform })]}</span>
+      {runsAgents ? (
+        <GlyphFact glyph={<RunAgentsIcon />}>{MACHINE_SETTINGS_WORDS.RUNS_AGENTS}</GlyphFact>
+      ) : null}
       {facts === undefined ? null : (
         <GlyphFact glyph={<TerminalIcon />}>{facts.commands}</GlyphFact>
       )}

@@ -14,7 +14,6 @@ import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -101,7 +100,6 @@ import {
   VersionView,
   versionDiffOf,
 } from "../tasks/version-view.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { backPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -334,7 +332,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the versions…">
+    <SkeletonRegion label={readingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -352,7 +350,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the sections it changed…">
+    <SkeletonRegion label={readingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />
@@ -371,19 +369,16 @@ class OlderVersionsUnread extends Error {
 
 /**
  * The row below the versions read that reads the page older than them: on
- * its press, or, where `onScroll` says so, as the reader scrolls it near,
- * once for each page, a page that failed read again on Try again. Note
+ * its press, or as the reader scrolls it near, once for each page, a page that failed read again on Try again. Note
  * that the page lands below the rows drawn, so nothing the reader sees
  * moves as it does.
  */
 function EarlierRow({
   before,
   onRead,
-  onScroll,
 }: {
   before: number;
   onRead: () => Promise<boolean>;
-  onScroll: boolean;
 }): React.JSX.Element {
   const older = useMutation({
     mutationFn: async () => {
@@ -401,8 +396,8 @@ function EarlierRow({
   };
 
   useEffect(() => {
-    if (onScroll && near && asked) older.mutate();
-  }, [onScroll, near, asked, older.mutate]);
+    if (near && asked) older.mutate();
+  }, [near, asked, older.mutate]);
 
   return (
     <div
@@ -689,7 +684,6 @@ export function DesktopVersionHistory({
   });
 
   const { opened } = versions.spot ?? {};
-  const pagesOnScroll = useWorkspaceExperiment(subject.workspace?.id, EXPERIMENT.INSTANT_SURFACES);
   const edge = useListEdge(sidebar);
   const people = useQuery(workspaceMembersQuery(subject.workspace?.id)).data;
   const copy = useCopyToast();
@@ -917,7 +911,6 @@ export function DesktopVersionHistory({
                       key={list.earlier}
                       before={list.earlier}
                       onRead={versions.onLoadEarlier}
-                      onScroll={pagesOnScroll}
                     />
                   ) : null}
                 </div>

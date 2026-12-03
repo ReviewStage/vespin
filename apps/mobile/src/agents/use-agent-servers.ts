@@ -5,7 +5,7 @@ import {
   switchedServers,
 } from "@repo/features/agent-servers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
+import { type FollowedAgent, selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -26,10 +26,11 @@ export interface AgentServers {
   readonly toggle: (connection: string, on: boolean) => void;
 }
 
-export function useAgentServers(agentId: string): AgentServers {
+export function useAgentServers(agentId: string, shown?: FollowedAgent | undefined): AgentServers {
   const acts = useHostActs();
   const send = useWrite();
-  const agent = useFollowedAgent(agentId);
+  const followed = useFollowedAgent(agentId);
+  const agent = followed ?? shown;
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
   const answer = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;

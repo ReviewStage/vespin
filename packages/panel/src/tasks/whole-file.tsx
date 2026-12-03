@@ -1,6 +1,13 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
-import { ERROR_STATE_PLACEMENT, ErrorState, Fill, ScrollArea, SpinnerRegion } from "@repo/ui";
+import {
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  Fill,
+  ScrollArea,
+  Skeleton,
+  SkeletonRegion,
+} from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -69,6 +76,24 @@ const NOTE_KEY_ATTRIBUTE = "data-whole-file-note";
 
 /** What stands in the file's place where the diff bundle failed to load. */
 const FILE_LOAD_FAILED = "The file could not be shown.";
+
+/**
+ * How wide each line of code stands while a file is read or drawn, as
+ * shares of the line: ragged, as code's lines are, and one blank, as a
+ * file's paragraphs are parted.
+ */
+export const CODE_LINE_WIDTHS = [
+  "38%",
+  "62%",
+  "54%",
+  "71%",
+  "0%",
+  "28%",
+  "66%",
+  "47%",
+  "58%",
+  "22%",
+];
 
 /** No matches. */
 const NO_TALLY: FindTally = { count: 0, at: -1 };
@@ -293,6 +318,36 @@ function useWholeFileFind(
   return find.paint;
 }
 
+/** Lines of code on their way, one block to each of `widths`, in the code's type at its inset. */
+export function CodeLinesSkeleton({
+  widths = CODE_LINE_WIDTHS,
+}: {
+  widths?: readonly string[] | undefined;
+}): React.JSX.Element {
+  return (
+    <div className="code-lines-skeleton">
+      {widths.map((width, at) => (
+        <Skeleton key={at} width={width} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A whole file's lines while its text is read (`label`), or while Pierre
+ * draws text already in hand. Note that it waits the settle delay either
+ * way, because a kept file loads from the device a moment after the tab
+ * opens, while its read still stands never answered, and Pierre most often
+ * draws at once: neither may flash it.
+ */
+export function WholeFileSkeleton({ label }: { label: string }): React.JSX.Element {
+  return (
+    <SkeletonRegion label={label} delay>
+      <CodeLinesSkeleton />
+    </SkeletonRegion>
+  );
+}
+
 /**
  * A whole file drawn by the diff bundle in the place it fills, scrolling
  * there: `text` named `name`, read at `revision`, `lit` lit, each of `notes`
@@ -428,8 +483,8 @@ export function WholeFile({
     <Fill className="whole-file relative">
       <ScrollArea ref={host}>{null}</ScrollArea>
       {!drawn ? (
-        <div className="absolute inset-0 flex">
-          <SpinnerRegion delay label={readingWords("the file")} />
+        <div className="absolute inset-0">
+          <WholeFileSkeleton label={readingWords("the file")} />
         </div>
       ) : null}
       {notes.map((note) => createPortal(note.content, elementFor(note.key), note.key))}

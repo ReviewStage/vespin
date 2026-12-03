@@ -11,10 +11,9 @@ import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { createStore, useSelector } from "@tanstack/react-store";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { useInstantWorkspaceWrites } from "../settings/instant-writes.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 
@@ -192,17 +191,13 @@ export function useTaskLooks(
   // Note that a look is quiet on a failure, since no person pressed for it, and
   // its calls alone are held, so a look going out and landing draws nothing: the window's shell and its sidebar hold.
   const { mutateAsync: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
-  // Note that a refusal, which the host has already taken back over the row, is said only where Instant surfaces is on in the marked task's own workspace, as it last stood for that task, so a look answered after the plan moved to another task still asks its own; it is read through a ref so the look's identity, which the effects below follow, never moves with it.
-  const instantHere = useInstantWorkspaceWrites(task?.workspaceId);
-  const sayRefused = useRef(new Map<string, boolean>());
 
-  if (task !== undefined) sayRefused.current.set(task.id, instantHere);
-
+  // Note that a refusal, which the host has already taken back over the row, is said in a toast.
   const lookAtTask = useCallback(
     (taskId: string, readMark: ReadMark) => {
       markTaskRead({ taskId, readMark }).then(
         (marked) => {
-          if (marked || sayRefused.current.get(taskId) !== true) return;
+          if (marked) return;
           showToast({
             replayUnmasked: true,
             words: LOOK_REFUSED,

@@ -228,8 +228,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/cloud-environment",
-        "apps/mobile/src/app/(app)/variable-value/",
-        "apps/mobile/src/cloud-environment-query.ts"
+        "apps/mobile/src/app/(app)/variable-value/"
       ],
       "flows": ["settings-cloud-environment"]
     },
@@ -371,7 +370,7 @@
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read"]
     },
     {
       "paths": [
@@ -576,6 +575,16 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/Document"],
+      "flows": [
+        "description-edit",
+        "description-media",
+        "description-blank",
+        "description-scroll",
+        "pill-field"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
         "apps/mobile/src/use-mention-pills.ts",
@@ -733,7 +742,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
     },
     {
       "paths": ["patches/@expo__ui@"],

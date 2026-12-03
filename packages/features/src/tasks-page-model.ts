@@ -1,4 +1,5 @@
-import { repositoryParts, TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
+import { repositoryParts } from "@repo/wire";
+import { TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -10,6 +11,7 @@ import {
   type TaskPriority,
   type TaskStatus,
   type TaskSummary,
+  taskFinishedAt,
 } from "./task-wire.js";
 import { noMatchWords, TERM } from "./words.js";
 
@@ -546,11 +548,6 @@ export function valueCounts(
   return counts;
 }
 
-/** When a settled task was finished: as the service kept it, else its last save, for one from a service before it kept that. */
-function finishedAt(task: TaskSummary): number {
-  return task.completedAt ?? task.updatedAt;
-}
-
 /** Whether a settled task finished at `at` falls within the window, as of `now`. */
 function inWindow(completed: CompletedWindow, at: number, now: number): boolean {
   switch (completed) {
@@ -585,7 +582,7 @@ export function standsCompleted(
   completed: CompletedWindow,
   now: number,
 ): boolean {
-  return !isTaskSettled(statusOf(task)) || inWindow(completed, finishedAt(task), now);
+  return !isTaskSettled(statusOf(task)) || inWindow(completed, taskFinishedAt(task), now);
 }
 
 /** Whether a group may hold settled tasks: any group but one of a status still open. */
@@ -633,7 +630,7 @@ function standingTasks(
     if (
       !isTaskSettled(status) ||
       namedByFilter(filter, status) ||
-      inWindow(display.completed, finishedAt(task), now)
+      inWindow(display.completed, taskFinishedAt(task), now)
     ) {
       standing.push(task);
     } else if (display.completed !== COMPLETED_WINDOW.NONE) {
@@ -792,7 +789,7 @@ function groupingRule(grouping: TasksGrouping, context: GroupingContext): Groupi
         compare: (a, b) =>
           a === null || b === null
             ? Number(a === null) - Number(b === null)
-            : repositoryParts(a).name.localeCompare(repositoryParts(b).name) || a.localeCompare(b),
+            : repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
       };
     case TASKS_GROUPING.ASSIGNEE: {
       const kept = filterValues(filter, TASKS_FILTER_FIELD.ASSIGNEE);

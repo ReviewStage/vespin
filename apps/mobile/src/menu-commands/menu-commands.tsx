@@ -1,6 +1,6 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
-import { offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -27,7 +27,6 @@ import {
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { READ_MARK } from "@repo/features/read-mark";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
@@ -65,6 +64,7 @@ import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
+import { showPlaceList } from "../split-columns.js";
 import { useAgentRow, useAgentWindow, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -282,8 +282,7 @@ function useWorkingAgents(taskId: string | undefined): number {
   );
 
   // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
-  return onTask.filter((agent) => agent.taskId === taskId && agentStillWriting(agent.status))
-    .length;
+  return onTask.filter((agent) => agent.taskId === taskId && agentAtWork(agent.status)).length;
 }
 
 /** The question a command asks before it acts. */
@@ -447,7 +446,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.TASKS:
         return router.navigate("/tasks");
       case MENU_COMMAND.SEARCH:
-        // Note that Search is opened asking for its field's focus, since the system activates it only as its tab is tapped.
+        // Note that Search is opened asking for its field's focus, since the system activates it only as its tab is tapped, and on an upright iPad with its list brought over the page, since the field stands in the list (`showPlaceList`).
+        showPlaceList();
+
         return router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } });
       case MENU_COMMAND.SIDEBAR:
         return sidebar.toggle();
