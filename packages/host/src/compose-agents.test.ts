@@ -1648,7 +1648,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a viewed mark GitHub took asks the marks again, so the mark kept across a launch is the one changed",
+  "under Instant surfaces a viewed mark GitHub took answers once the marks were read again, so the mark drawn and kept across a launch is the one changed",
   () =>
     Effect.gen(function* () {
       let state: FileViewedState = FILE_VIEWED_STATE.VIEWED;
@@ -1680,7 +1680,6 @@ it.effect(
             ...RELAY_PULL_REQUEST,
             request: { action: PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED, path: "src/relay.ts" },
           });
-          yield* settled;
 
           return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
             WORKSPACE_ID
@@ -1700,6 +1699,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       let reads = 0;
+
       const marks = {
         outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
         files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],

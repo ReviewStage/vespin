@@ -206,7 +206,7 @@ export interface RepositoryPullRequestParts
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
-  /** Asks a pull request's viewed marks again as GitHub took a mark the member changed, under Instant surfaces in its workspace, so what is kept of them across a launch is the mark as changed. */
+  /** Asks a pull request's viewed marks again as GitHub took a mark the member changed, under Instant surfaces in its workspace, so what is kept of them across a launch is the mark as changed; answers once that read has landed. */
   readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
 }
 
@@ -1351,7 +1351,8 @@ export function repositoryPullRequestParts(
           if (!instantIn(key.workspaceId)) return Effect.void;
           MutableHashSet.add(viewedRewritten, key);
 
-          return viewed.wake((other) => Equal.equals(other, key));
+          // Note that it answers once that read has landed, so a caller awaiting the change, as the phone does, reads the marks it laid and asks no second read of its own.
+          return viewed.retry(key);
         }),
       hold: (params) =>
         Effect.andThen(
