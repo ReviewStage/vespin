@@ -57,8 +57,6 @@ export interface DescriptionCommentReadsDependencies {
     after?: string,
     sync?: string,
   ) => Effect.Effect<SealedRead<CommentPart> | LiveFailure>;
-  /** Whether a follow of the task's comments started now reads by sync id, each answer past the last only what moved (Instant surfaces in its workspace); read whole each time it moves otherwise. */
-  readonly bySync?: (taskId: string) => boolean;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
@@ -233,11 +231,10 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
 
         const attempt = Effect.gen(function* () {
           // Note that a follow by sync id starts whole each time, so it keeps no sync id past the rows it holds, and its rows are held only while it stands.
-          const bySync = dependencies.bySync?.(subject.taskId) === true;
           let held: HeldCommentRows | undefined;
           /** Whether the last answer stood by sync id; one that did not, as a service from before the read answered by sync id does, is polled past its digest. */
           let synced = false;
-          const first = yield* seal(false, undefined, bySync ? "" : undefined);
+          const first = yield* seal(false, undefined, "");
 
           if ("failure" in first) {
             if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
@@ -252,7 +249,6 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
             standing: SyncStanding | undefined,
             read: SealedRead<CommentPart>,
           ): CommentLiveRows => {
-            if (!bySync) return rows;
             const past = standing?.past !== undefined;
             synced = standing !== undefined;
             held =
@@ -266,8 +262,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
           yield* followTakingRows(
             {
               // Note that a poll past an answer that stood by sync id names no digest, since a delta's digests are of what moved alone, and one past any other names it, so a service that answers no sync id holds it as before.
-              poll: (after, _cursor, sync) =>
-                seal(true, synced ? undefined : after, bySync ? sync : undefined),
+              poll: (after, _cursor, sync) => seal(true, synced ? undefined : after, sync),
               onTxWait: (handed) => {
                 wait = handed;
               },

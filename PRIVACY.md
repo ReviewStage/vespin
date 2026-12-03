@@ -155,7 +155,9 @@ for your account, encrypted, and we keep the connection's state and a display
 name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
-out, goes to the agent's model and into its transcript. Where you connect more
+out, goes to the agent's model and into its transcript. You can also connect
+your own MCP server. We store its address, keep its credentials encrypted, and
+handle its data like any other integration's. Where you connect more
 than one account at a service, a call your agent makes keeps the display name
 of the account it ran on (which can be an email address), and anyone who can
 open the task sees it beside the call. If your workspace
@@ -575,9 +577,8 @@ delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens.
-For the workspaces that turned on Instant surfaces, it also keeps their older
-threads your Inbox's All showed past those, as far as about 192 KB allows in
-all, and their Done and Canceled tasks Tasks showed past what its list holds, as
+It also keeps the older threads your Inbox's All showed past those, as far as
+about 192 KB allows in all, and the Done and Canceled tasks Tasks showed past what its list holds, as
 far as about 192 KB allows for each of up to 8 workspaces, with the tasks and
 agents they stand on, so they draw at once too; it lets go of one Vespin no
 longer answers when it reads them again. It
@@ -585,8 +586,7 @@ also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
 and tools an agent ran and what they answered among them, and the Inbox threads
 a Manager asked on those messages, with their messages' words and the names of
-their files; for the agents of a workspace that turned on Instant surfaces,
-also each of those transcripts' older messages you scrolled back to, as far as
+their files; also each of those transcripts' older messages you scrolled back to, as far as
 about 256 KB allows, the agent's status, queue, usage, and cost as it last
 showed them, and the transcripts of the workers you opened most recently, up
 to 20, the same way; up to 40 agents you
@@ -628,7 +628,7 @@ Protection, and deletes it when you sign out. In it the app also keeps, on the
 Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
 description, state, checks, chapters, and conversation (its newest comments,
 reviews, and review threads, with who wrote them) as GitHub last answered
-them, and, where its workspace turned on Instant surfaces, its changed files
+them, and its changed files
 and their diffs, unless together they come to more than about 256 KB, so one
 opens at once; it lets go of a pull request's copy as soon as
 GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
@@ -651,13 +651,11 @@ changed. It keeps there too what the Mac app keeps of the pages you opened
 most recently (the Manager chats and agent transcripts, tasks' descriptions
 and comments, automation runs, your settings, what Settings last showed, and
 the older Inbox threads and settled tasks you scrolled to, up to the same
-counts), and draws them when a page loads only while the
-Instant surfaces experiment is on in one of your workspaces. It is in your browser's
+counts), and draws them when a page loads. It is in your browser's
 storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
-While the Instant surfaces experiment is on in one of your workspaces, the
-changes you make offline and your messages to agents that were not delivered
+The changes you make offline and your messages to agents that were not delivered
 are kept there too, by the one tab of the account that writes that copy, so
 they outlast a reload of that tab: a change is sent once we answer, and a
 message shows as not sent again. Each is deleted once it is sent or you let
@@ -915,8 +913,11 @@ can also act directly in the app:
 
 The web app uses a session cookie to keep you signed in. vespin.dev uses
 PostHog to count page views, clicks (by what was clicked and where, never the
-words on it), and sign-in steps, and to record its pages, except the sign-in
-pages; recordings mask what you type into fields. Before anything leaves your
+words on it), sign-in steps, and which way into Vespin you choose after
+joining a workspace, and to record its pages, except the sign-in and
+invitation pages; recordings mask what you type into fields. On those pages
+it keeps only the page's address without its query, so never which
+invitation, workspace, or email address it was. Before anything leaves your
 browser, the site removes sign-in codes, tokens, and similar values from every
 address. It collects nothing else, regardless of our PostHog project's
 settings: no errors, console output, network requests, timings, heatmaps,

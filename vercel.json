@@ -172,6 +172,14 @@
           "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/integrations/$1"
         },
         {
+          "src": "/api/account/custom-mcp-servers/begin",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
+        },
+        {
+          "src": "/api/account/custom-mcp-servers/connected",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/connected"
+        },
+        {
           "src": "/api/account/integrations/connected",
           "dest": "/api/default.js?route=account/integrations/connected"
         },
@@ -442,7 +450,7 @@
           "src": "/page-in-mac-app(?:\\.html)?",
           "dest": "/page-in-mac-app.html",
           "headers": {
-            "Content-Security-Policy": "default-src 'none'; style-src 'sha256-T8LCl/OB0jEsLle1y3r4VpAUju2q/bJyH99iBqhrZi8='; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+            "Content-Security-Policy": "default-src 'none'; style-src 'sha256-XM44hrgq6tM0TBXj7XUf0VAEXNbRJxS/V4sxpRFK3UQ='; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
             "X-Frame-Options": "SAMEORIGIN",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",

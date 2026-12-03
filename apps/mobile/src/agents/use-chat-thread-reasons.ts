@@ -3,6 +3,7 @@ import { managerThreadReason, type ThreadReason } from "@repo/features/inbox-fee
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatView } from "@repo/features/manager-chat-view";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ export function useChatThreadReasons(
   const reach = useMemo((): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId }), [agentId]);
   const { groups } = useInboxGroupsRead(undefined, reach);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const { page } = useManagerThreads(view !== undefined);
+  const { page, standing } = useManagerThreads(view !== undefined);
   const now = useMinute();
 
   return useMemo(() => {
@@ -43,21 +44,40 @@ export function useChatThreadReasons(
 
     const reasons = new Map<string, ThreadReason>();
 
-    for (const root of roots) {
-      const messages = [root, ...(view.threads.get(root) ?? []).map((line) => line.message.id)];
+    // Note that where the chat is read by its own messages, a root's summary names the replies an ask stands on, which no page of the chat holds.
+    const asked = new Map(
+      view.top.flatMap((line) =>
+        line.message.thread === undefined ? [] : [[line.message.id, line.message.thread.asked]],
+      ),
+    );
 
-      const asks = messages.flatMap((id) => {
+    for (const root of roots) {
+      const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      // Note that the reader's live threads hold the replies asks stand on as they are now, which a row's summary read before them names none of, so they join a summarized row's as its count's do (`fresherThreadSummary`).
+      const fresh =
+        asked.has(root) && standing === HELD_STANDING.LIVE
+          ? [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])]
+          : [];
+
+      const messages = [
+        root,
+        ...(view.threads.get(root) ?? []).map((line) => line.message.id),
+        ...(asked.get(root) ?? []),
+        ...fresh.map(({ id }) => id),
+      ];
+
+      const asks = [...new Set(messages)].flatMap((id) => {
         const item = byMessage.get(id);
 
         return item === undefined ? [] : [item];
       });
 
-      const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
       const reason = managerThreadReason(thread, asks, readerId, now);
 
       if (reason !== undefined) reasons.set(root, reason);
     }
 
     return reasons;
-  }, [view, groups, agentId, page, readerId, now]);
+  }, [view, groups, agentId, page, standing, readerId, now]);
 }

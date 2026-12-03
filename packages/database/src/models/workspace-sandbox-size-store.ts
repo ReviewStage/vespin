@@ -1,12 +1,3 @@
-/**
- * workspace-sandbox-size-store.ts -- a workspace's sandbox size: read it, one workspace's or several at once, and set the vCPUs its owners and admins chose.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * workspace, so no workspace reads or writes another's size; who may call
- * each is the caller's to check. A workspace with no row reads as
- * `SANDBOX_SIZE.VCPUS`.
- */
-
 import { SANDBOX_SIZE, SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -50,7 +41,6 @@ const upsertVcpus = SqlSchema.void({
     ),
 });
 
-/** The vCPUs the workspace's agents' sandboxes open with, the default where it chose none. */
 export function readWorkspaceSandboxVcpus(organizationId: string): SizeEffect<SandboxVcpus> {
   return Effect.map(
     findVcpus(organizationId),
@@ -58,7 +48,6 @@ export function readWorkspaceSandboxVcpus(organizationId: string): SizeEffect<Sa
   );
 }
 
-/** Each of the workspaces' vCPUs, by workspace, the default for one that chose none. */
 export function workspaceSandboxVcpusOf(
   organizationIds: readonly string[],
 ): SizeEffect<(organizationId: string) => SandboxVcpus> {
@@ -71,7 +60,6 @@ export function workspaceSandboxVcpusOf(
   });
 }
 
-/** The vCPUs the workspace's owners and admins chose, set. */
 export function setWorkspaceSandboxVcpus(
   organizationId: string,
   vcpus: SandboxVcpus,

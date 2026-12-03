@@ -1,4 +1,4 @@
-import { TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { TURN_OPEN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { BOOT_PHASE, type BootPhase, bootHolds } from "./agent-boot.js";
 import { AGENT_STATUS, type AgentStatus, type AgentTurn, turnStatusOfWord } from "./agent-wire.js";
 
@@ -29,6 +29,65 @@ function bootSpeaks(boot: BootPhase | null | undefined): boolean {
 
 export interface StatusStanding extends StatusStart {
   readonly now: number;
+}
+
+export interface TurnStanding {
+  readonly status: AgentStatus;
+  readonly stoppable?: false | undefined;
+}
+
+/** Whether an agent is at work: starting, or running a turn, so it may still write and can be stopped. */
+export function agentAtWork(status: AgentStatus): boolean {
+  return status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING;
+}
+
+/**
+ * Whether an agent is at work past its boot: a turn queued or running, which
+ * is watching whatever its boot's hand-off still says, or starting with no
+ * boot holding its lines. Note that one whose first launch still boots is not,
+ * because its queue holds what it is sent until the machine is up.
+ */
+export function agentAtWorkPastBoot(
+  status: AgentStatus,
+  boot: BootPhase | null | undefined,
+): boolean {
+  return status === AGENT_STATUS.RUNNING || (status === AGENT_STATUS.STARTING && !bootHolds(boot));
+}
+
+// Note that a booting agent has no turn to stop or steer yet, and one whose
+// stop was asked has a turn that is ending, so neither offers Stop or steers.
+export function turnUnderWay(agent: TurnStanding): boolean {
+  return agent.status === AGENT_STATUS.RUNNING && agent.stoppable !== false;
+}
+
+export function offersStop(agent: TurnStanding): boolean {
+  return turnUnderWay(agent);
+}
+
+export interface BootStanding {
+  readonly status: AgentStatus;
+  readonly turnId: string | null;
+  /** The boot as the transcript's last page said it. */
+  readonly boot: BootPhase | null | undefined;
+  /** Whether a transcript page was read (or failed), so `boot` speaks. */
+  readonly read: boolean;
+}
+
+// Note that before a page is read, a starting agent with no turn yet is taken
+// as booting, since its page would say so.
+export function firstBootUnread(agent: BootStanding): boolean {
+  return !agent.read && agent.status === AGENT_STATUS.STARTING && agent.turnId === null;
+}
+
+export function agentBooting(agent: BootStanding): boolean {
+  return firstBootUnread(agent) || bootHolds(agent.boot);
+}
+
+// Note that a queued message steered goes into the turn under way or as the
+// next, so it may go whenever the agent is not booting, as the service refuses
+// it only while the boot holds (`queue-change.ts`).
+export function queuedMayGoNow(agent: BootStanding): boolean {
+  return !agentBooting(agent);
 }
 
 export function turnStoppable(turn: StatusTurn | undefined): boolean {
@@ -86,10 +145,7 @@ export function statusClockEdge(
   return end !== undefined && standing.now < end ? end : undefined;
 }
 
-const OPEN_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set([
-  TURN_STATUS.QUEUED,
-  TURN_STATUS.RUNNING,
-]);
+const OPEN_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set(TURN_OPEN);
 
 export function turnOpen(turn: Pick<AgentTurn, "status">): boolean {
   return OPEN_TURN_STATUSES.has(turn.status);

@@ -1,14 +1,3 @@
-/**
- * fixture-steered-agent.ts -- the Inbox fixture's agent the lines steered in beside its turns reach: a teammate's thread line, the reader's answer and comment, a teammate's Slack message, a wakeup it set, and a carry-on after a cut-off turn, so its page draws each under the head the panel draws.
- *
- * The Inbox fixture stages it on the invitations task, answering its page
- * and laying its transcript where the host holds one
- * (`LIVE_READ.TRANSCRIPT`), but lists it in no task's agents, so every list
- * the fixture stages counts as it did. Each line carries the metadata the
- * service writes beside it, so a transcript draws the member's words rather
- * than the instructions the agent read. Every word here is invented.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_SENDER,
@@ -30,16 +19,12 @@ import { FIXTURE_IDS, FIXTURE_PAGE } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
-/** The agent's id, which a fixture run opens its page by (`-agent <id>`). */
 export const FIXTURE_STEERED_AGENT_ID = "9d3b6f21-4c8a-4e7d-b1f5-3a6c9e2d8b40";
 
-/** The agent's title, as its page names it in the bar and its wakeup's line names its sender. */
 const TITLE = "Sign the invite email";
 
-/** The teammate whose lines reach the agent, one of the fixture's workspace members. */
 const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
-/** The Inbox fixture's threads its thread lines are on, by the ids, keys and titles `fixture-inbox.ts` gives them (`fixtureId(3)`, `fixtureId(5)`), which this file cannot import, since that one imports it. */
 const THREAD = {
   LIMITS: {
     id: "81e2a425-6d9f-4ab7-92df-000000000003",
@@ -53,25 +38,20 @@ const THREAD = {
   },
 } as const;
 
-/** The comment thread the reader's comment line hands over. */
 const COMMENT_THREAD = "fixture-steered-comment";
 
-/** What the agent was asked to do on its wakeup. */
 const WAKEUP_PROMPT = "Check the preview deploy and send a test invite.";
 
-/** A member's own words on each line, as the service keeps them beside what the agent read. */
 const WORDS = {
   LIMITS: "Ten pending invites per member is plenty; owners can lift it.",
   COMMENT: "Nine expired is more than I expected. Is the seven-day window too short?",
   SLACK: "Can the invite email say who sent it? Ours read like spam.",
 } as const;
 
-/** What the service sends the agent after a turn its runner stopped answering in (`carry-on.ts`). */
 const CARRY_ON_PROMPT = `From ${PRODUCT_NAME}: your previous turn was interrupted before it ended: your run stopped answering before the turn ended. Nothing was sent to you meanwhile. Whatever that turn had under way may be half done: check the state of your work first, your files, your branch, and any command or background task it had running, then carry on from where it stopped. If it had finished, say so and end your turn.`;
 
 type Sender = NonNullable<AgentTranscriptMessage["sentBy"]>;
 
-/** A line steered into the agent, `at` milliseconds into the run: the words the agent read, the metadata the service wrote beside them, and who sent it. */
 function steered(
   id: string,
   at: number,
@@ -89,7 +69,6 @@ function steered(
   };
 }
 
-/** One of the agent's turns, `from` to `to` milliseconds into the run, holding `parts`. */
 function turn(id: string, from: number, to: number, parts: readonly WireRecord[]) {
   return {
     id,
@@ -100,21 +79,10 @@ function turn(id: string, from: number, to: number, parts: readonly WireRecord[]
   } satisfies AgentTranscriptMessage;
 }
 
-/** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, finished. */
 export function fixtureSteeredAgent(base: AgentSummary): AgentSummary {
   return { ...base, id: FIXTURE_STEERED_AGENT_ID, title: TITLE, status: AGENT_STATUS.COMPLETED };
 }
 
-/**
- * The agent's transcript, its instants counted from `startedAt`: `reader`'s
- * ask and the agent's answer; a teammate writing in a thread
- * (`inbox-procedures.ts`), the reader answering another, the reader's
- * comment on the task's page (`comment-ask.ts`), and a teammate's message
- * to the Slack bot (`slack-agent-starts.ts`); a turn that books a wakeup,
- * the wakeup coming back as the agent's own line (`agent-wakeups.ts`), a
- * turn its runner stopped answering in, the carry-on line the service sent
- * after it (`carry-on.ts`), and the turn that carried on.
- */
 export function fixtureSteeredTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },

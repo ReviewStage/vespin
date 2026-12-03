@@ -7,6 +7,7 @@ import {
   sectionAnchors,
 } from "@repo/features/mention-link";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TASK_ITEM_ANYWHERE, TASK_ITEM_OPENING } from "@repo/features/task-item-box";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,
@@ -15,6 +16,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
+import { countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
@@ -313,7 +315,7 @@ function DescriptionByline({
 }
 
 function changedLine(count: number, named: boolean): string {
-  const sections = `${count} ${count === 1 ? "section" : "sections"}`;
+  const sections = countWords(count, TERM.SECTION);
 
   return `Changed since you last looked · ${sections}${named ? " by " : ""}`;
 }
@@ -533,10 +535,8 @@ const NO_EDIT: DescriptionEditSend = () =>
 
 const NO_DRAFT = (_name: string | undefined): void => undefined;
 
-const TASK_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ \txX])\]/u;
-
 function taskItemAt(text: string, at: number): { box: number; line: string } | undefined {
-  const item = TASK_ITEM.exec(text.slice(at));
+  const item = TASK_ITEM_OPENING.exec(text.slice(at));
 
   if (item === null) return undefined;
   const box = at + item[0].length - 2;
@@ -611,8 +611,6 @@ function DescriptionTaskBox({
 }
 
 const DESCRIPTION_NOT_SAVED = "The description could not be saved.";
-
-const TASK_ITEM_ANYWHERE = /(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ \txX]\]/u;
 
 const NO_SECTION_EDITS: readonly DescriptionSectionEdit[] = [];
 

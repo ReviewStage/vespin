@@ -23,7 +23,7 @@ import {
   type ApprovalStatus,
   agentPendingApprovalSchema,
 } from "@repo/features/agent-approval-wire";
-import { CommandPrefixSchema, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { CommandPrefixSchema, cutText, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { Effect, Option, Predicate, Schema } from "effect";
 
 const ANSWER_OF_DECISION = {
@@ -68,12 +68,12 @@ function wellFormed(text: string): string {
   return text.replace(LONE_SURROGATE, "\uFFFD");
 }
 
-function cutText(text: string, max: number): string {
-  return wellFormed(text.length > max ? `${text.slice(0, max - 1)}…` : text);
+function cutWellFormed(text: string, max: number): string {
+  return wellFormed(cutText(text, max));
 }
 
 function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
-  if (Predicate.isString(value)) return cutText(value, APPROVAL_INPUT.TEXT_MAX);
+  if (Predicate.isString(value)) return cutWellFormed(value, APPROVAL_INPUT.TEXT_MAX);
 
   if (!Predicate.isObjectOrArray(value)) {
     // SAFETY: a call's input arrives as JSON, so what is no string and no record or list is a JSON scalar, which `readInput` checks.
@@ -140,12 +140,12 @@ export function landApprovalEvent(
         requestId: ask.requestId,
         toolUseId: wellFormed(ask.toolUseId),
         subagentId: ask.agentId === undefined ? null : wellFormed(ask.agentId),
-        toolName: cutText(ask.toolName, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
-        title: cutText(ask.title, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+        toolName: cutWellFormed(ask.toolName, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+        title: cutWellFormed(ask.title, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
         description:
           ask.description === undefined
             ? null
-            : cutText(ask.description, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+            : cutWellFormed(ask.description, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
         input: keptApprovalInput(ask.input),
         commandPrefix: Option.getOrNull(readPrefix(ask.commandPrefix)),
         at,

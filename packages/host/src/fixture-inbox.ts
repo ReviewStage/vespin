@@ -65,7 +65,10 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  GitHubRepositoryPullRequestAnswer,
+} from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
@@ -231,7 +234,11 @@ import {
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
-import { fixtureLongManagerChat, fixtureLongManagerTranscript } from "./fixture-long-manager.js";
+import {
+  fixtureGapManagerChat,
+  fixtureLongManagerChat,
+  fixtureLongManagerTranscript,
+} from "./fixture-long-manager.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -298,6 +305,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -1579,6 +1587,18 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
+/** What GitHub answers of the invitations pull request's page, its branches and who opened it among it, as the workspace's GitHub App would, so a chip naming it says all of it. */
+const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
+  pullRequest: {
+    ...INVITES_PULL_REQUEST,
+    author: "ada",
+    changedFiles: 14,
+    openedAt: LANDED - 3 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-by-email",
+  },
+};
+
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -2549,6 +2569,13 @@ const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
 
 const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
 
+const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
+
+const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
+  RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
+]);
+
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
 const FALLBACKS_AGENT = fixtureFallbacksAgent(
@@ -2852,8 +2879,7 @@ function stagedTranscripts(
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
-        rows:
-          profile === RUN_PROFILE.INBOX_MANAGER_LONG ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+        rows: LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
       },
     },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
@@ -2983,6 +3009,30 @@ export function olderPageAnswer(
   if (!STAGED_PROFILES.has(profile) || params.agentId !== AGENT.INVITES) return undefined;
 
   return asks >= OLDER_LANDS_ON ? { landed: true } : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+}
+
+export function managerGapAppState(state: AppStateSnapshot, read: boolean): AppStateSnapshot {
+  if (!read || state.run.profile !== RUN_PROFILE.INBOX_MANAGER_GAP) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT];
+
+  if (held[AGENT.MANAGER]?.rows === LONG_MANAGER_CHAT) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...held, [AGENT.MANAGER]: { rows: LONG_MANAGER_CHAT } },
+  };
+}
+
+export function managerGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly before: number },
+): AgentTranscriptOlderAnswer | undefined {
+  const gap = GAP_MANAGER_CHAT.gaps?.[0];
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_GAP || params.agentId !== AGENT.MANAGER)
+    return undefined;
+
+  return gap?.above === params.before ? { landed: true } : undefined;
 }
 
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
@@ -3276,9 +3326,11 @@ export function inboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {
         rows:
-          state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-            ? LONG_MANAGER_CHAT
-            : reactedManagerChat(),
+          state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
+            ? GAP_MANAGER_CHAT
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+              ? LONG_MANAGER_CHAT
+              : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
@@ -3355,6 +3407,60 @@ function feedItemsChanged(
       rows: {
         [INBOX_SCOPE_KIND.TASK]: changed(rows[INBOX_SCOPE_KIND.TASK]),
         ...(rows.agents === undefined ? undefined : { agents: changed(rows.agents) }),
+      },
+    },
+  };
+}
+
+/**
+ * The invite recording thread's message each of whose lines leads with a
+ * pull request's chip: one the thread's agent opened, whose checks its
+ * task's row holds and whose lines, opener and branches GitHub's answer
+ * (`INVITES_LINK_STANDING`) holds, and one the app holds nothing of, whose
+ * title its link was written with.
+ */
+const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
+  118,
+  23 * MINUTE + MINUTE / 2,
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is up for your review.",
+    "",
+    "[@relay#131 Let an owner resend an expired invite](https://github.com/ada/relay/pull/131) follows it once it merges.",
+  ].join("\n"),
+);
+
+/** The invite recording thread's message the pull requests' chips message stands before. */
+const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
+
+/**
+ * The pull requests' chips message laid into the invite recording thread
+ * before its last message, and GitHub's answer for #128, where `on`, as a
+ * launch with `-pullRequestChips true` asks for `pull-request-chip.yaml`,
+ * so no other flow's thread, feed card, or description holds either.
+ */
+export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  if (!on) return state;
+
+  const laid = feedItemsChanged(state, (item) => {
+    const thread = item.thread ?? [];
+    const at = thread.findIndex((message) => message.id === BEFORE_PULL_REQUEST_CHIPS);
+
+    if (at < 0 || thread.some((message) => message.id === PULL_REQUEST_CHIPS_MESSAGE.id))
+      return item;
+
+    return {
+      ...item,
+      thread: [...thread.slice(0, at), PULL_REQUEST_CHIPS_MESSAGE, ...thread.slice(at)],
+    };
+  });
+
+  return {
+    ...laid,
+    [LIVE_READ.LINK_STANDINGS]: {
+      ...laid[LIVE_READ.LINK_STANDINGS],
+      [FIXTURE_IDS.WORKSPACE]: {
+        ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
+        [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
       },
     },
   };

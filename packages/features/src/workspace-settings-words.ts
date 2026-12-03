@@ -2,7 +2,19 @@
  * workspace-settings-words.ts -- what Settings › Workspace says about its members, its invitations, and leaving, on the desktop, the web, and the iOS app alike.
  */
 
+import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
+
+/**
+ * What making a workspace says wherever it is made or offered, setup's team
+ * step, New workspace, and the switcher's menu alike: its title, its name's
+ * field, and the invite of others into it.
+ */
+export const NEW_WORKSPACE_WORDS = {
+  TITLE: "New workspace",
+  NAME: "Workspace name",
+  INVITE: "Invite people",
+} as const;
 
 /** What a member's ⋯ offers and what its removal asks, the role changes the owner's alone. */
 export const MEMBER_WORDS = {
@@ -21,7 +33,7 @@ export const MEMBER_WORDS = {
 
 /** What a pending invitation's row, its cancel, and its card say. */
 export const INVITATION_WORDS = {
-  INVITE: "Invite",
+  INVITE: NEW_WORKSPACE_WORDS.INVITE,
   /** An invite's act where the reader may choose its role, the role named. */
   INVITE_AS: (role: string) => `Invite as ${role.toLowerCase()}`,
   INVITING: "Inviting",
@@ -43,6 +55,12 @@ export const INVITATION_ROLES = [INVITATION_ROLE.MEMBER, INVITATION_ROLE.ADMIN] 
 export const INVITATION_ROLE_DETAIL = {
   [INVITATION_ROLE.MEMBER]: "Works on the workspace's tasks and agents.",
   [INVITATION_ROLE.ADMIN]: "Also invites people and manages members and integrations.",
+} as const satisfies Record<(typeof INVITATION_ROLES)[number], string>;
+
+/** The role an invitation offers, as its email and its page say it after "invited you": nothing for a member. */
+export const INVITED_ROLE_WORDS = {
+  [INVITATION_ROLE.MEMBER]: "",
+  [INVITATION_ROLE.ADMIN]: " as an admin",
 } as const satisfies Record<(typeof INVITATION_ROLES)[number], string>;
 
 /** Why Admin is stepped back for a reader who is not the owner. */
@@ -84,6 +102,12 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
+  /** The owner of a workspace no one else is in, who has no member to promote: only an admin can be handed it. */
+  OWNER_ALONE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
+  /** The same on the iOS app, which has no Delete: it says where the workspace can be deleted. */
+  OWNER_ALONE_ELSEWHERE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
   OWN: (name: string | undefined) =>
     name === undefined
       ? "Your own workspace isn't affected."
@@ -123,3 +147,20 @@ export const PHOTO_REFUSAL = {
   UNREADABLE: (name: string) => `${name} could not be read.`,
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
+
+/** What Settings › Slack says where the team's channels could not be read, by the refusal the read named. */
+const SLACK_CHANNELS_REFUSED = new Map<string, string>([
+  [WORKSPACE_CALL_FAILURE.NOT_FOUND, "This workspace is no longer available to you."],
+  [
+    WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+    "Only the workspace's owners and admins can see its Slack channels.",
+  ],
+]);
+
+/** Why the Slack team's channels could not be read: the refusal named in words, and the generic line for a failure with no named reason. */
+export function slackChannelsFailedWords(refusal: string | undefined): string {
+  return (
+    (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
+    "Could not read the Slack team's channels."
+  );
+}

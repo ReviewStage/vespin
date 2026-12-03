@@ -1,5 +1,5 @@
+import { agentBootsOf } from "@repo/database/models/agent-boot-store";
 import {
-  type AgentLatestTurn,
   type AgentStoreEffect,
   agentTaskId,
   lastSettledTurnsOfReached,
@@ -8,14 +8,13 @@ import {
   type PublishedAgentLine,
 } from "@repo/database/models/agent-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
-  AGENT_STATUS,
   type AgentFailure,
-  type AgentStatus,
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
-import { standingFailures } from "@repo/features/task-agents-model";
+import { newestStarted, standingFailures } from "@repo/features/task-agents-model";
 import {
   type HeldTaskSummary,
   RELEASED_CLIENT_TASK_LINES,
@@ -25,19 +24,15 @@ import {
 } from "@repo/features/task-wire";
 import { Clock, Effect } from "effect";
 import {
+  type AgentTurnStanding,
   agentActivityAt,
   agentFailureOf,
   agentRunStartedAt,
-  agentStatusOf,
-  startedBlank,
+  statusOfStanding,
 } from "./coder-host/status.js";
 
-const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 interface ReadAgent {
+  readonly id: string;
   readonly line: TaskAgentLine;
   readonly failure: AgentFailure | undefined;
   readonly createdAt: number;
@@ -48,21 +43,20 @@ interface ReadAgent {
 
 function agentLine(
   held: PublishedAgentLine,
-  turn: AgentLatestTurn | undefined,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
   lastSettledAt: Date | undefined,
   now: number,
   names: ReadonlyMap<string, string>,
 ): ReadAgent {
   const { agent } = held;
+  const { turn } = standing;
   const starter = names.get(agent.userId);
-  const standing = { createdAt: agent.createdAt, now, blank: startedBlank(agent) };
-  const status = agentStatusOf(turn, standing);
+  const status = statusOfStanding(agent, standing, now);
 
-  const at = WORKING_STATUSES.has(status)
-    ? agentRunStartedAt(turn, standing)
-    : turn?.settledAt?.getTime();
+  const at = agentAtWork(status) ? agentRunStartedAt(turn, agent) : turn?.settledAt?.getTime();
 
   return {
+    id: agent.id,
     line: {
       id: agent.id,
       title: agent.title,
@@ -92,9 +86,9 @@ const PULL_REQUEST_RANK = {
 
 function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["agents"]> {
   const agents = read.filter((agent) => !agent.archived);
-  const newest = [...agents].sort((a, b) => b.createdAt - a.createdAt);
-  const working = newest.filter((agent) => WORKING_STATUSES.has(agent.line.status));
-  const resting = newest.filter((agent) => !WORKING_STATUSES.has(agent.line.status));
+  const newest = agents.toSorted(newestStarted);
+  const working = newest.filter((agent) => agentAtWork(agent.line.status));
+  const resting = newest.filter((agent) => !agentAtWork(agent.line.status));
   const pullRequests = new Map<string, TaskPullRequestLine>();
 
   for (const { pullRequests: opened, line } of newest) {
@@ -154,6 +148,7 @@ export function withTaskAgents(
 
     const conversationIds = held.map(({ agent }) => agent.conversationId);
     const turns = yield* latestTurnsOfReached(conversationIds);
+    const boots = yield* agentBootsOf(held.map(({ agent }) => agent.id));
     const settled = yield* lastSettledTurnsOfReached(conversationIds);
     const names = yield* readAccountNames(held.map(({ agent }) => agent.userId));
     const now = yield* Clock.currentTimeMillis;
@@ -165,7 +160,7 @@ export function withTaskAgents(
 
       const line = agentLine(
         agent,
-        turns.get(conversationId),
+        { turn: turns.get(conversationId), boot: boots.get(agent.agent.id)?.phase },
         settled.get(conversationId),
         now,
         names,

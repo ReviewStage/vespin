@@ -1,7 +1,16 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["effect", "emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": ["afconvert", "iconutil", "ditto", "openssl", "shasum", "tiffutil"],
+  "ignoreBinaries": [
+    "afconvert",
+    "iconutil",
+    "ditto",
+    "openssl",
+    "shasum",
+    "sips",
+    "tiffutil",
+    "xcode-select"
+  ],
   "workspaces": {
     ".": {
       "entry": [
@@ -114,6 +123,10 @@
     "tools/demo-postgres": {
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
+    },
+    "tools/manager-switch-check": {
+      "entry": ["src/check.ts"],
+      "project": ["src/**"]
     },
     "tools/oxlint/vespin": {
       "entry": ["index.ts", "repository-guard.ts"],

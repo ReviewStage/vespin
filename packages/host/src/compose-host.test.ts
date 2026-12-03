@@ -4,22 +4,33 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
-import { LIVE_POLL_URL } from "@repo/features/live-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import type { KeptName } from "@repo/sync";
+import type { WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
-import { Context, Effect, ErrorReporter, Layer, Path } from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import type { AccountSourceHost } from "./account-source.js";
 import { hostAssemblyLayer } from "./compose-host.js";
-import { HostAssemblyTag, hostStandingLayer } from "./effect/host.js";
-import type { LocalStoreBackend } from "./local-copy.js";
+import {
+  HostAssemblyTag,
+  HostOpeningTag,
+  hostStandingBesideOpeningLayer,
+  hostStandingLayer,
+} from "./effect/host.js";
+import { KEPT_LIST } from "./kept-lists.js";
+import { LocalStoreBackend } from "./local-copy.js";
 import type { LocalDatabaseDriver } from "./local-database.js";
+import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import type { SecretCipher as SecretCipherType } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
-import { planListRow } from "./testing/task-list-rows.js";
+import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 describe("the account's local database", () => {
   const SIGNED_IN = {
@@ -237,6 +248,250 @@ describe("the account's local database", () => {
 
       assert.equal(asked.length, 1);
       assert.deepEqual(relaunched, asked);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  const TOOLS = { tools: [{ name: "list_issues", description: "Lists the team's issues." }] };
+
+  const ACME_ID = "workspace-acme";
+
+  /** The service, Linear's tools answered on the first launch and unanswered on the next. */
+  const toolsService = (tools: boolean) =>
+    recordingHttpClient((request) => {
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+        return polled(WORKSPACES.queries);
+      }
+
+      if (request.pathname.endsWith(`/${INTEGRATION_PROVIDER.LINEAR}/tools`) && tools) {
+        return Response.json(TOOLS);
+      }
+
+      return new Response(null, { status: 503 });
+    });
+
+  /**
+   * A browser tab's store over the SQLite database; where `workspacesLaid` is given, the gate's read of
+   * the kept workspaces says it was `reached` and waits until they are `laid`.
+   */
+  const tabBackend = (
+    stateRoot: string,
+    workspacesLaid?: {
+      readonly reached: Deferred.Deferred<void>;
+      readonly laid: Deferred.Deferred<void>;
+    },
+  ) =>
+    Layer.effect(
+      LocalStoreBackend,
+      Effect.map(sqliteBackend(stateRoot), (backend) => ({
+        ...backend,
+        open: (accountId: string) =>
+          Effect.map(backend.open(accountId), (opened) => ({
+            ...opened,
+            rows: {
+              ...opened.rows,
+              loaded: (read: KeptName) =>
+                workspacesLaid === undefined || read.read !== KEPT_LIST.WORKSPACES.name
+                  ? opened.rows.loaded(read)
+                  : Deferred.succeed(workspacesLaid.reached, undefined).pipe(
+                      Effect.andThen(Deferred.await(workspacesLaid.laid)),
+                      Effect.andThen(opened.rows.loaded(read)),
+                    ),
+            },
+          })),
+      })),
+    ).pipe(
+      Layer.provide(Layer.mergeAll(nodeSqliteDriverLayer, NodeFileSystem.layer, NodePath.layer)),
+    );
+
+  const settled = (until: () => boolean) =>
+    Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
+      Effect.repeat({ until, times: 1_000 }),
+    );
+
+  /** What `key` held of `read` each time the host told it, as a window draws it. */
+  const heldTold = (told: readonly WireValue[], read: string, key: string) =>
+    told.flatMap((payload) => {
+      // SAFETY: the host tells each live read's slice whole, under its name, as built.
+      const told = payload as {
+        readonly read?: string;
+        readonly held?: Readonly<
+          Record<string, { readonly rows?: unknown; readonly kept?: boolean }>
+        >;
+      };
+
+      const rows = told.held?.[key];
+
+      return told.read === read && rows !== undefined ? [rows] : [];
+    });
+
+  /** Linear's tools each time the host told them, as a window draws them. */
+  const toolsTold = (told: readonly WireValue[]) =>
+    heldTold(told, LIVE_READ.INTEGRATION_TOOLS, INTEGRATION_PROVIDER.LINEAR);
+
+  /** A tab over `stateRoot` as it is built, the account signed in, and every read the host tells its windows. */
+  const tab = <Standing>(
+    stateRoot: string,
+    standing: Layer.Layer<Standing, never, HostAssemblyTag>,
+    service: ReturnType<typeof recordingHttpClient>,
+    workspacesLaid?: Parameters<typeof tabBackend>[1],
+  ) =>
+    Effect.gen(function* () {
+      const built = yield* Layer.build(
+        standing.pipe(
+          Layer.provideMerge(hostAssemblyLayer([])),
+          Layer.provide(
+            Layer.mergeAll(
+              machineOver(stateRoot, { service: service.layer }),
+              fixedAccountSource({ account: SIGNED_IN }),
+              tabBackend(stateRoot, workspacesLaid),
+            ),
+          ),
+        ),
+      );
+
+      const assembly = Context.get(built, HostAssemblyTag);
+      const told: WireValue[] = [];
+      assembly.gateway.on(GATEWAY_EVENT.LIVE_READ_CHANGED, (payload) => void told.push(payload));
+
+      return { built, acts: assembly.acts, told };
+    });
+
+  it.effect("draws a read held before a tab's kept workspaces stood from its kept copy", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const linear = { provider: INTEGRATION_PROVIDER.LINEAR };
+
+      // The first launch keeps the tools it read once the workspaces stand, as the window lets them go.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = toolsService(true);
+          const first = yield* tab(stateRoot, hostStandingLayer, service);
+
+          yield* settled(() =>
+            service.requests.some(
+              (request) =>
+                request.searchParams.get("poll") === "true" &&
+                request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES,
+            ),
+          );
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* first.acts.INTEGRATIONS_TOOLS_FOLLOW.hold(linear);
+              yield* settled(() => toolsTold(first.told).some((tools) => tools.rows !== undefined));
+            }),
+          );
+        }),
+      );
+
+      // The next holds them while its gate still reads the kept workspaces, and the service answers none.
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const workspacesLaid = {
+            reached: yield* Deferred.make<void>(),
+            laid: yield* Deferred.make<void>(),
+          };
+
+          const next = yield* tab(
+            stateRoot,
+            hostStandingBesideOpeningLayer,
+            toolsService(false),
+            workspacesLaid,
+          );
+
+          const opening = Context.get(next.built, HostOpeningTag);
+          yield* opening.begin;
+          yield* Deferred.await(workspacesLaid.reached);
+          yield* next.acts.INTEGRATIONS_TOOLS_FOLLOW.hold(linear);
+          yield* Deferred.succeed(workspacesLaid.laid, undefined);
+          yield* opening.opened;
+          yield* settled(() => toolsTold(next.told).some((tools) => tools.kept === true));
+
+          return toolsTold(next.told).find((tools) => tools.kept === true)?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, TOOLS);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  const ACME_TASK = { ...INVITES, workspaceId: ACME_ID };
+  const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: ACME_ID };
+  const MACHINES = { machines: [] };
+
+  /** The service with its task and agent listed in Acme, and the agent's tools answered on the first launch and nothing answered on the next. */
+  const listedService = (answers: boolean) =>
+    recordingHttpClient((request) => {
+      if (!answers) return new Response(null, { status: 503 });
+
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+        return polled(WORKSPACES.queries);
+      }
+
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
+        return polled({ tasks: { rows: [ACME_TASK] }, agents: { rows: [ACME_AGENT] } });
+      }
+
+      if (request.pathname === `${HOSTED_SERVICE_PATH.AGENTS}/${ACME_AGENT.id}/workspace-tools`) {
+        return Response.json(MACHINES);
+      }
+
+      return new Response(null, { status: 503 });
+    });
+
+  it.effect("draws an agent's read held before the task list stood from its kept copy", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const agent = { agentId: ACME_AGENT.id };
+
+      // The first launch keeps the agent's tools it read once the list stands, as the window lets them go.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* tab(stateRoot, hostStandingLayer, listedService(true));
+          const toolsOf = () => heldTold(first.told, LIVE_READ.WORKSPACE_TOOLS, ACME_AGENT.id);
+
+          yield* settled(() =>
+            first.told.some((payload) => JSON.stringify(payload).includes(ACME_AGENT.id)),
+          );
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
+              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+            }),
+          );
+        }),
+      );
+
+      // The next holds them while its gate still reads the kept workspaces, before the list stands, and the service answers nothing.
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const workspacesLaid = {
+            reached: yield* Deferred.make<void>(),
+            laid: yield* Deferred.make<void>(),
+          };
+
+          const next = yield* tab(
+            stateRoot,
+            hostStandingBesideOpeningLayer,
+            listedService(false),
+            workspacesLaid,
+          );
+
+          const toolsOf = () => heldTold(next.told, LIVE_READ.WORKSPACE_TOOLS, ACME_AGENT.id);
+          const opening = Context.get(next.built, HostOpeningTag);
+          yield* opening.begin;
+          yield* Deferred.await(workspacesLaid.reached);
+          yield* next.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
+          yield* Deferred.succeed(workspacesLaid.laid, undefined);
+          yield* opening.opened;
+          yield* settled(() => toolsOf().some((tools) => tools.kept === true));
+
+          return toolsOf().find((tools) => tools.kept === true)?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, MACHINES);
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });

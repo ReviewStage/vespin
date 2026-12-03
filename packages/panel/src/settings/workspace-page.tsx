@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { IRREVERSIBLE_WORDS, readFailedWords, readingWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -109,34 +109,14 @@ import {
   WorkspaceIntegrationPage,
 } from "./workspace-integrations.js";
 
-/**
- * workspace-page.tsx -- Settings' Workspace page: the workspace the sidebar lists, its members and invitations, its integrations, and the way out of it.
- *
- * The page shows the workspace the tasks' sidebar lists and no other, so
- * there is one choice of workspace in the window: a Settings link that names
- * another lists it in the sidebar first. Workspace connections holds what
- * the workspace connects for everyone, named apart from the account's own
- * Integrations page; GitHub's row is the one place a workspace's
- * repositories are set.
- *
- * Its rows are the Settings kit's: a row's one constructive act stands at
- * its end, and the rest are its ⋯'s (`menu-row.tsx`), each act that cannot
- * be undone asking first in the confirm dialog, whose refusal is said where
- * it was asked. The page draws whole: while the members or the invitations
- * are being read their loading lines hold the page back (`SettingsLine`),
- * and a read that failed says so with Retry.
- */
-
 const INVITE_LINK_COPIED = "Invite link copied";
 
-/** What the owner's delete says: its press, its running verb, its row's line, and what goes for everyone and what stays installed. */
 export const DELETE_WORDS = {
   PRESS: "Delete",
   VERB: "Delete workspace",
   RUNNING: "Deleting",
-  /** The toast once the delete has landed, the workspace's name in it, so it stays masked in a recording. */
   DELETED: (name: string) => `${name} was deleted`,
-  LINE: "Deletes it and everything in it for every member. This can't be undone.",
+  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
   GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
   AGENTS: "Agents still working in it stop.",
   INSTALLED:
@@ -145,12 +125,6 @@ export const DELETE_WORDS = {
 
 type TransferAskResult = { gate: string; question: DialogQuestion };
 
-/**
- * The one question either door to the handover asks, a member row's Make
- * owner and the owner's Transfer ownership: its title names the new owner
- * where the door already knows them, and the act waits on the workspace's
- * name typed, since only the new owner can give it back.
- */
 function transferAsk(workspace: Workspace, heir: string | undefined): TransferAskResult {
   return {
     gate: workspace.name,
@@ -166,16 +140,12 @@ function transferAsk(workspace: Workspace, heir: string | undefined): TransferAs
   };
 }
 
-/** The outline face an invited address wears until it is a member, so its words stand in the members' column. */
 const INVITED_ACTOR = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED } as const;
 
-/** The most rows that stand for the members while they are read, however many the workspace counts. */
 const MEMBERS_SKELETON_MOST = 5;
 
-/** How tall a member's row is taken to stand before it is measured, a face beside a name over an email, in pixels. */
 const MEMBER_ESTIMATE_PX = 60;
 
-/** A member's row while the members are read: their face at a card's size, the email under the name, the role and the ⋯. */
 const MEMBER_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   mark: actorMarkWidth(ACTOR_SIZE.CARD),
@@ -183,7 +153,6 @@ const MEMBER_ROW_SKELETON: SettingsRowSkeletonLayout = {
   end: [SETTINGS_SKELETON_CONTROL.MORE],
 };
 
-/** An invitation's row while the invitations are read: the invited face, the role and expiry under the email, Copy link and the ⋯. */
 const INVITATION_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   mark: actorMarkWidth(ACTOR_SIZE.CARD),
@@ -191,11 +160,6 @@ const INVITATION_ROW_SKELETON: SettingsRowSkeletonLayout = {
   end: [SETTINGS_SKELETON_CONTROL.MORE],
 };
 
-/**
- * The page's groups before the workspaces are read: the identity, unheaded,
- * its tile at a card's size; the members; and a row to each integration, its
- * mark leading and its › at its end.
- */
 const WORKSPACE_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: false,
@@ -219,18 +183,11 @@ const WORKSPACE_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-/** A list as the page reads it: still reading, read, or refused with a line and the error it failed with. */
 type ListRead<Item> =
   | { readonly items: readonly Item[] }
   | { readonly failed: string; readonly error: unknown }
   | undefined;
 
-/**
- * The workspace's members as the host holds them while the page stands
- * (`LIVE_READ.WORKSPACE_MEMBERS`): whatever moves them, here or elsewhere,
- * is drawn there, a write of the page's own from its answer on. Retry reads
- * them again.
- */
 function useMembersRead(workspace: Workspace) {
   const members = useQuery(workspaceMembersQuery(workspace.id));
   const { mutate } = useMutation(workspaceMembersRetryMutation());
@@ -245,13 +202,6 @@ function useMembersRead(workspace: Workspace) {
   return { read, retry: () => mutate({ workspaceId: workspace.id }) };
 }
 
-/**
- * One member's row, its ⋯ holding what the reader may do to them
- * (`memberActs`). Make admin and Make member take hold at once, since either
- * is undone by the other; Make owner and Remove from workspace ask first. A
- * role change refused is said under the row, and a removal refused, its row
- * back, in a toast.
- */
 function MemberRow({
   workspace,
   member,
@@ -260,9 +210,7 @@ function MemberRow({
 }: {
   workspace: Workspace;
   member: WorkspaceMember;
-  /** The reader's account id, whose own row wears You. */
   readerId: string | undefined;
-  /** Whether the list's rows may carry a ⋯, so one without keeps its room. */
   slotted: boolean;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceTransfer, ...transferring } = useMutation(
@@ -283,7 +231,6 @@ function MemberRow({
   const [refusal, setRefusal] = useState<string>();
   const answered = () => ANSWER_ACCEPTED;
 
-  // Note that the dialog lets go at once, since the row it stands in goes with the removal the host draws on the press.
   const remove = useConfirmDialog(
     { subject: may.remove, surfaceOpen: true },
     neverBusyAct(() => sendWorkspaceMemberRemove({ workspaceId, userId })),
@@ -311,7 +258,6 @@ function MemberRow({
 
   const openPerson = useOpenPerson();
 
-  // Note that Open profile is the one way to the person, whose page holds their Copy link.
   const profileActs = [
     ...(openPerson === undefined
       ? []
@@ -400,12 +346,6 @@ function MemberRow({
   );
 }
 
-/**
- * The automations the reader made in the workspace, by name, which a leave
- * stops, held while the leave is asked, so one made in another window
- * meanwhile is named too; undefined until the list is read, and where the
- * service does not say whose they are, which the dialog says without names.
- */
 function useOwnAutomations(workspaceId: string, asked: boolean): readonly string[] | undefined {
   const rows = useQuery(automationsQuery(asked ? workspaceId : undefined)).data;
 
@@ -414,12 +354,6 @@ function useOwnAutomations(workspaceId: string, asked: boolean): readonly string
   return rows.filter((each) => each.mine === true).map((each) => each.name);
 }
 
-/**
- * The leave for a member or an admin, drawn as Account's Delete account is.
- * A leave the service carried says so in a toast as the window turns to the
- * personal workspace; a refusal, offline among them, is said in the dialog,
- * which stays open to try again.
- */
 function MemberLeave({
   workspace,
   ownName,
@@ -502,7 +436,6 @@ function MemberLeave({
             LEAVE_WORDS.TASKS(workspace.name),
             LEAVE_WORDS.AGENTS,
             ...(automationsLine === undefined ? [] : [automationsLine]),
-            // An invitation is the workspace's, so one an admin sent outlives their leaving; a member sends none.
             ...(workspace.role === WORKSPACE_ROLE.ADMIN ? [LEAVE_WORDS.INVITATIONS] : []),
             LEAVE_WORDS.OWN(ownName),
           ]}
@@ -512,18 +445,12 @@ function MemberLeave({
   );
 }
 
-/**
- * The admins the owner may hand the workspace to, as the transfer dialog's
- * field chip, each in the shared menu as every people menu lists them
- * (`memberRows`): face, name, email beside it, and card.
- */
 function HeirChip({
   id,
   admins,
   chosen,
   onChoose,
 }: {
-  /** The id the dialog's field names the chip by. */
   id: string;
   admins: readonly WorkspaceMember[];
   chosen: WorkspaceMember;
@@ -532,7 +459,6 @@ function HeirChip({
   const menu = useMenu(true);
   const door = useRef<HTMLButtonElement | null>(null);
 
-  // Note that a container holds the chip wide enough for a name, because width is its place's.
   return (
     <>
       <div className="grid min-w-heir-least max-w-full self-start">
@@ -558,7 +484,6 @@ function HeirChip({
           menu={menu.drawn}
           groups={[
             memberRows(admins, undefined).map((row) => ({
-              // Note that an admin is keyed by their id, because two may share a name.
               key: row.member.userId,
               label: row.label,
               detail: row.detail,
@@ -576,12 +501,6 @@ function HeirChip({
   );
 }
 
-/**
- * The owner's leave, which waits on the workspace being handed over to an
- * admin, the first listed unless another is chosen. The reader's own new
- * role arrives with the followed workspaces, which turns this row into a
- * member's leave.
- */
 function OwnerLeave({
   workspace,
   members,
@@ -593,7 +512,6 @@ function OwnerLeave({
     actMutation(ACT_KIND.WORKSPACE_TRANSFER),
   );
 
-  // Note that the admins stand in the order the menu lists them, so the first offered is the first listed.
   const admins = memberRows(
     members !== undefined && "items" in members
       ? members.items.filter((each) => each.role === WORKSPACE_ROLE.ADMIN)
@@ -603,6 +521,8 @@ function OwnerLeave({
 
   const [chosenId, setChosenId] = useState<string>();
   const heir = admins.find((each) => each.userId === chosenId) ?? admins[0];
+  const alone = members !== undefined && "items" in members && members.items.length === 1;
+  const stuck = alone ? LEAVE_WORDS.OWNER_ALONE : LEAVE_WORDS.OWNER_NO_ADMIN;
 
   const transferAct = useConfirmAct(transferring, {
     send: () =>
@@ -627,7 +547,7 @@ function OwnerLeave({
             Leave <ReplayMask>{workspace.name}</ReplayMask>
           </>
         }
-        description={heir === undefined ? LEAVE_WORDS.OWNER_NO_ADMIN : LEAVE_WORDS.OWNER}
+        description={heir === undefined ? stuck : LEAVE_WORDS.OWNER}
       >
         {() =>
           heir === undefined ? null : (
@@ -642,7 +562,6 @@ function OwnerLeave({
           )
         }
       </SettingsRow>
-      {/* Note that the new owner goes unnamed in the title, because the field below chooses them. */}
       {heir === undefined ? null : (
         <ConfirmDialog open confirm={transfer} {...transferAsk(workspace, undefined)}>
           <FormField label={TRANSFER_WORDS.NEW_OWNER}>
@@ -661,12 +580,6 @@ function OwnerLeave({
   );
 }
 
-/**
- * The owner's delete of a team workspace, drawn and answered as Leave is.
- * Its confirm waits on the workspace's name typed, since it is deleted for
- * every member and nobody can bring it back. An agent still starting never
- * refuses it: the service retires its session and deletes all the same.
- */
 function WorkspaceDelete({
   workspace,
   onDeleted,
@@ -744,12 +657,6 @@ function WorkspaceDelete({
   );
 }
 
-/**
- * The page's last group, the way out of the workspace: a member's or an
- * admin's leave, or the owner's, which waits on a handover, and under it the
- * owner's delete; none for the owner of the account's own first workspace,
- * which cannot be left, handed over, or deleted.
- */
 function LeaveGroup({
   workspace,
   members,
@@ -758,7 +665,6 @@ function LeaveGroup({
 }: {
   workspace: Workspace;
   members: ListRead<WorkspaceMember>;
-  /** The name of the account's own workspace, which a leave leaves alone; absent from a service that names none. */
   ownName: string | undefined;
   onLeft: () => void;
 }): React.JSX.Element | null {
@@ -780,7 +686,6 @@ function LeaveGroup({
   );
 }
 
-/** The chosen workspace's members, as `useMembersRead` holds them. */
 function TeamMembers({
   workspace,
   readerId,
@@ -817,12 +722,6 @@ function TeamMembers({
   return <MemberRows workspace={workspace} readerId={readerId} members={members.items} />;
 }
 
-/**
- * The members' rows, drawing only those near the view (`VirtualRows`) in
- * the page's own scroller, so a large workspace draws as quickly as a small
- * one; the row whose ⋯ holds the keyboard stays drawn wherever the page is
- * scrolled.
- */
 function MemberRows({
   workspace,
   readerId,
@@ -861,11 +760,6 @@ function MemberRows({
   );
 }
 
-/**
- * Members' Invite, for an owner or an admin, which opens the card inviting
- * addresses (`useInviteDialog`). A link or a search result naming the
- * invitations lands on it.
- */
 function InviteButton({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const invite = useInviteDialog({
     workspaceId: workspace.id,
@@ -883,13 +777,6 @@ function InviteButton({ workspace }: { workspace: Workspace }): React.JSX.Elemen
   );
 }
 
-/**
- * The workspace's invitations still pending, for an owner or an admin.
- * Revoke invitation asks first in the accent rather than red: inviting the
- * address again undoes it, but the link already sent to the invitee stops
- * working. A cancel is drawn by the host on the press, and one refused, its
- * invitation back, is said in a toast.
- */
 function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Element {
   const { mutate: sendWorkspaceInvitationCancel } = useMutation(
     pressMutation(ACT_KIND.WORKSPACE_INVITATION_CANCEL),
@@ -903,7 +790,6 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   const cancel = (invitationId: string) =>
     sendWorkspaceInvitationCancel({ workspaceId, invitationId });
 
-  // Note that the question goes with its invitation, canceled or accepted meanwhile.
   const [canceling, setCanceling] = useState<WorkspaceInvitation>();
 
   const cancellation = useConfirmDialog(
@@ -937,7 +823,6 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
           key={one.id}
           thing={one.email}
           alone
-          // Note that an invitation still sending has no link or id of the service's yet, so it offers neither Cancel nor Copy link until it is made.
           actions={
             one.sending === true
               ? []
@@ -965,7 +850,6 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
                 <ReplayMask>{dayText(Date.parse(one.expiresAt))}</ReplayMask>
               </>
             ),
-            // The service mails the accept link where the deployment names a sender; Copy link sends it by hand.
             control: (
               <Button
                 variant={BUTTON_VARIANT.OUTLINE}
@@ -995,44 +879,25 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   );
 }
 
-/** What Settings' Workspace page is handed: the workspaces, the one the sidebar lists, and the fall back after a leave. */
 export interface WorkspaceSettingsControl {
-  /** Every workspace the account is a member of, its first one first. */
   workspaces: readonly Workspace[];
-  /** The workspace the sidebar lists, which the page shows; absent before the workspaces are read. */
   workspaceId: string | undefined;
-  /** Lands the window on the account's own workspace, at rest with no task open, once a workspace is left or deleted. */
   onLeft: (workspaceId: string) => void;
-  /**
-   * Whether the read the workspaces arrive with failed, so none will arrive
-   * until it is asked again. It fails only on a list of none, the app's own
-   * failure with nothing beneath it, so its `ReadFailed` names no error.
-   */
   listFailed: boolean;
   onRetryList: () => void;
 }
 
-/** What the slug's dialog says: the ⋯ item that opens it, which is its title too, and its act. */
 const SLUG_WORDS = {
   CHANGE: "Change URL",
   SAVE: "Save",
   SAVING: "Saving",
 } as const;
 
-/** The slug's dialog: the press that opens the card, and the card. */
 interface SlugAsk {
   ask: () => void;
   dialog: React.JSX.Element;
 }
 
-/**
- * The workspace's slug, which every link to the workspace is written under
- * and its owner alone changes. A shape problem is said in the words the
- * service refuses it with. Save stands the new slug at once, as the host
- * draws it on the press; one the service refuses, as one another workspace
- * holds, goes back, its words in a toast. The slug it leaves stays the
- * workspace's, so no link written under it stops opening.
- */
 function useSlugDialog(workspace: Workspace): SlugAsk {
   const { mutate: sendWorkspaceSlugSet } = useMutation(pressMutation(ACT_KIND.WORKSPACE_SLUG_SET));
   const workspaceId = workspace.id;
@@ -1105,7 +970,6 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
   };
 }
 
-/** A workspace's rename as its mutation is asked; refused where the service refuses the call. */
 const WORKSPACE_RENAME_TERMS: RenameTerms<
   ActResult<typeof ACT_KIND.WORKSPACE_RENAME>,
   ActVariables<typeof ACT_KIND.WORKSPACE_RENAME>
@@ -1115,15 +979,6 @@ const WORKSPACE_RENAME_TERMS: RenameTerms<
   refused: () => false,
 };
 
-/**
- * The page's first row, drawn as Account's account row is: the workspace's
- * tile, its name, renamed by pressing it (`RenamableName`), and who shares
- * it. An account's first workspace is named by its owner's account name, so
- * its name is drawn plain. The new name stands
- * at once, as the host draws it on the press, and the photo once the
- * service answers it; a refusal, its name back, or a file that cannot be a
- * photo, is said under the row until the next try.
- */
 function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const { mutateAsync: sendWorkspacePhotoSet } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_PHOTO_SET),
@@ -1152,7 +1007,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
   );
 
   const end = ({ value: name }: InlineEditEnd) => {
-    // Note that a field reopened over a refused name and typed back to the one drawn changes nothing.
     rename.end(name === workspace.name ? undefined : name);
   };
 
@@ -1186,7 +1040,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
       ? [{ label: SLUG_WORDS.CHANGE, icon: <GLYPH.LINK />, onSelect: slugging.ask }]
       : [];
 
-  // Note that the photo's acts are its tile's own (`PhotoPick`), as setup and New workspace draw it, so the ⋯ holds the slug alone.
   const actions = slugActs.length === 0 ? [] : [slugActs];
   const tileUrl = useWorkspaceTileUrl(workspace);
 
@@ -1210,7 +1063,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
                   picker.open();
                 },
               }}
-              // An upload still under way would put a photo back after its removal, so none is asked meanwhile.
               onRemove={set && !uploading ? remove.ask : undefined}
               disabled={remove.busy}
               uploading={uploading}
@@ -1233,7 +1085,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
             </ReplayMask>
           ),
           description: workspaceSharedWords(workspace.memberCount, workspace.personal === true),
-          // Note that a rename's refusal is the rename's own, so a photo picked meanwhile does not erase it.
           error: replayMaskedError(
             refusedShown(
               rename.refused ? renaming.error?.message : refusal,
@@ -1260,13 +1111,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
   );
 }
 
-/**
- * The page for the listed workspace, the members and Workspace connections
- * under the anchors their links have always named, or in its place the page
- * of its own one of Workspace connections' rows opened (`sub`); placeholder
- * sections in the page's shape before the workspaces are read, and Retry
- * where that read failed.
- */
 export function WorkspacePage({
   control,
   readerId,
@@ -1274,11 +1118,8 @@ export function WorkspacePage({
   onSubChange,
 }: {
   control: WorkspaceSettingsControl;
-  /** The signed-in account's id, whose own member row wears You. */
   readerId: string | undefined;
-  /** The page of its own that stands in its place, GitHub's, Slack's, or Sentry's; none for the page itself. */
   sub?: SettingsSubPage | undefined;
-  /** Opens a page of its own, as a row of Workspace connections does. */
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   const workspace = shownWorkspace(control);
@@ -1287,7 +1128,7 @@ export function WorkspacePage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line="Your workspaces could not be read."
+          line={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}
@@ -1304,7 +1145,6 @@ export function WorkspacePage({
   if (sub !== undefined)
     return <WorkspaceIntegrationPage key={workspace.id} workspace={workspace} service={sub} />;
 
-  // Keyed to the workspace, so another one listed reads its own members and asks nothing left over.
   return (
     <ShownWorkspace
       key={workspace.id}
@@ -1316,7 +1156,6 @@ export function WorkspacePage({
   );
 }
 
-/** The page over one workspace, its members read once for the groups that read them. */
 function ShownWorkspace({
   control,
   workspace,
@@ -1326,7 +1165,6 @@ function ShownWorkspace({
   control: WorkspaceSettingsControl;
   workspace: Workspace;
   readerId: string | undefined;
-  /** Opens the page of a row of Workspace connections. */
   onOpen: (service: SettingsSubPage) => void;
 }): React.JSX.Element {
   const members = useMembersRead(workspace);

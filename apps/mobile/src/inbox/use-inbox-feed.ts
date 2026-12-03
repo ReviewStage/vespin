@@ -31,7 +31,7 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
-import { useManagerThreads } from "./use-manager-threads.js";
+import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
 export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 
@@ -60,6 +60,10 @@ export interface InboxFeedShown {
   readonly retry: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
+  /** Told whether the feed's last card stands on the screen, which reads older Manager threads in; none where none are read. */
+  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+  /** Reads the older Manager threads whose read failed again; none while none failed. */
+  readonly retryOlder: (() => void) | undefined;
 }
 
 interface FeedEntriesRead {
@@ -69,6 +73,8 @@ interface FeedEntriesRead {
   readonly retryThreads: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
+  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+  readonly retryOlder: (() => void) | undefined;
 }
 
 function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
@@ -76,6 +82,8 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const workspaceId = chosen?.id;
   const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
+  const paged = useManagerThreadsPaged(on ? page : undefined);
+  const { onAtEnd, retryOlder } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -88,8 +96,8 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const workspaceThreads = useMemo(() => {
     const ids = new Set(managers.map((manager) => manager.id));
 
-    return (page?.threads ?? NO_THREADS).filter((thread) => ids.has(thread.agentId));
-  }, [page, managers]);
+    return paged.threads.filter((thread) => ids.has(thread.agentId));
+  }, [paged.threads, managers]);
 
   const entries = useMemo(
     () =>
@@ -105,7 +113,16 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
     [on, failures, groups, workspaceThreads, agents, readerId, now],
   );
 
-  return { entries, groupsRead: read, threads, retryThreads, readerId, workspaceId };
+  return {
+    entries,
+    groupsRead: read,
+    threads,
+    retryThreads,
+    readerId,
+    workspaceId,
+    onAtEnd,
+    retryOlder,
+  };
 }
 
 export function useInboxTabBadge(): number {
@@ -152,6 +169,8 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
     retryThreads,
     readerId,
     workspaceId,
+    onAtEnd,
+    retryOlder,
   } = useFeedEntries(true, true);
 
   const acts = useHostActs();
@@ -189,7 +208,9 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       retry,
       readerId,
       workspaceId,
+      onAtEnd,
+      retryOlder,
     }),
-    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId],
+    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId, onAtEnd, retryOlder],
   );
 }

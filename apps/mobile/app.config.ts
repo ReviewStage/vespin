@@ -1,5 +1,3 @@
-// app.config.ts -- the iOS app's whole native configuration: Expo generates `ios/` from it on every build, and none is committed.
-
 import {
   copyFileSync,
   existsSync,
@@ -42,17 +40,10 @@ import {
   withXcodeProject,
 } from "expo/config-plugins";
 
-/** The weights a role draws in, each a static face iOS finds by its family and weight. */
 const EMBEDDED_WEIGHTS = ["400Regular", "500Medium", "600SemiBold", "700Bold"] as const;
 
-/**
- * Geist's italic at each of those weights, which Markdown's and a draft's
- * emphasis asks for: React Native's iOS resolver draws no italic of its own
- * for a custom family, so a face missing here draws upright.
- */
 const EMBEDDED_ITALICS = EMBEDDED_WEIGHTS.map((weight) => `${weight}_Italic` as const);
 
-/** Each family's face at each of those weights, embedded at build time. */
 const EMBEDDED_FONTS = [
   ...[...EMBEDDED_WEIGHTS, ...EMBEDDED_ITALICS].map(
     (face) => `./node_modules/@expo-google-fonts/geist/${face}/Geist_${face}.ttf`,
@@ -62,66 +53,29 @@ const EMBEDDED_FONTS = [
   ),
 ];
 
-/**
- * The bundle identifier the App ID, the associated domain, and TestFlight are
- * registered under; the deep-link scheme is what expo-router and Maestro open
- * a screen by, and the one domain whose links open in the app is the
- * service's own.
- */
 export const BUNDLE_IDENTIFIER = "dev.vespin.ios";
 export const URL_SCHEME = "vespin";
 const ASSOCIATED_DOMAIN = "vespin.dev";
 
-/**
- * The App Group the app and its extensions share files through, and the
- * Info.plist key every target that shares it names it under, so Swift reads
- * the group from its bundle rather than spelling it again. The Apple
- * Developer account registers the group once, and the app's JavaScript finds
- * its container through the app's own entitlement.
- */
 export const APP_GROUP = "group.dev.vespin.ios";
 const APP_GROUP_PLIST_KEY = "VespinAppGroup";
 const APP_GROUPS_ENTITLEMENT = "com.apple.security.application-groups";
 const APP_GROUP_ENTITLEMENTS = { [APP_GROUPS_ENTITLEMENT]: [APP_GROUP] } as const;
 
-/**
- * The Keychain group the app and its share extension alone share, which
- * holds one item: the account's current access token, which the share sheet
- * starts a task with (`modules/share-token/`). Each target names it in its
- * Info.plist under its own key, so Swift reads it rather than spelling it
- * again, the team's prefix filled in as it is signed. The app lists its own
- * group first, so every other item it keeps stays where it was, out of the
- * extension's reach.
- */
 const SHARE_KEYCHAIN_GROUP = `$(AppIdentifierPrefix)${BUNDLE_IDENTIFIER}.share`;
 const SHARE_KEYCHAIN_GROUP_PLIST_KEY = "VespinShareKeychainGroup";
 const KEYCHAIN_GROUPS_ENTITLEMENT = "keychain-access-groups";
 
 const ACCENT_COLOR_NAME = "AccentColor";
 
-// The app's icon: the Icon Composer bundle iOS 26 and later draw, and the
-// brand's flat 1024 cut of its light look, which App Store Connect and
-// TestFlight read since they read no `.icon`. Xcode pairs the two by name: an
-// app icon set in the asset catalog named as the bundle stands beside it.
 const ICON = {
   BUNDLE: "../../packages/brand/assets/ios/Vespin.icon",
   MARKETING: "../../packages/brand/assets/icon/icon-ios-1024.png",
   SIDE: 1024,
 };
 
-// A PNG's IHDR color type for 8-bit RGB with no alpha channel, the one App
-// Store Connect takes for an app icon (ITMS-90717).
 const PNG_COLOR_TYPE_RGB = 2;
 
-// The images the screens draw by name from the asset catalog, as vectors:
-// the Keel mark `@repo/ui-native`'s `BrandMark` reads (`BRAND_MARK_ASSET`),
-// the brand's own copper SVG in each appearance, and the marks its
-// `ProviderButton` reads (`PROVIDER_MARK_ASSET`), the web's sign-in buttons'
-// marks from the brand's paths: GitHub's a template SwiftUI draws in the ink
-// of the words beside it, Google's in its own four colors; and the harness
-// marks `AgentTile` draws (`HARNESS_MARK_ASSET`), Claude's spark in its own
-// clay, Gemini's spark in Google's own gradient, and OpenAI's blossom and Cursor's cube templates in the ink of the
-// row they lead.
 const IMAGE_SETS = [
   {
     NAME: "BrandMark",
@@ -177,60 +131,24 @@ const IMAGE_SETS = [
   },
 ] as const;
 
-// Where each integration's mark is kept, as the desktop draws it, by its
-// provider: `<provider>.svg`, and `<provider>-dark.svg` beside it for a brand
-// that names one ink per ground; a mark with no dark file drawn in
-// `currentColor` is a template, drawn in the ink of the row it leads. Each is
-// written under the catalog's `IntegrationMarks` folder, which names its
-// images, so `@repo/ui-native`'s `INTEGRATION_MARK_ASSET` reads
-// `IntegrationMarks/<provider>`.
 const INTEGRATION_MARKS = "../../packages/ui-native/assets/provider-marks";
 const INTEGRATION_MARKS_FOLDER = "IntegrationMarks";
 
-// Where a Manager's faces are kept, as the desktop draws them: each
-// character at rest and at work, `<character>-<rest|working>.svg`, its body
-// in `currentColor` (`@repo/ui`'s `scripts/native-manager-faces.ts` renders
-// them from `ManagerFace`). Each is written under the catalog's
-// `ManagerFaces` folder once in every color a face may be, its body filled
-// with the color's light fill and, for the dark appearance, its dark one, as
-// `<character>-<state>-<color>`, which `@repo/ui-native`'s `managerFaceAsset`
-// reads, so a face is one vector image the system draws and caches, never a
-// picture fetched or a view built of shapes.
 const MANAGER_FACES = "../../packages/ui-native/assets/manager-faces";
 const MANAGER_FACES_FOLDER = "ManagerFaces";
 
-// Note that every color a face may be is filled, a stored color with no fill failing here.
 const MANAGER_FACE_FILLS: Readonly<
   Record<ManagerFaceColor, { readonly LIGHT: string; readonly DARK: string }>
 > = MANAGER_FACE_FILL;
 
-/** One build configuration of the Xcode project, as its section holds it: its settings by name. */
 interface XcodeBuildConfiguration {
   buildSettings?: Record<string, string>;
 }
 
-/**
- * A Swift file an app extension builds, copied into its folder beside the
- * app's from the app's directory, under a name of its own (`AS`) where
- * another extension builds the same file. Note that the xcode library's
- * addPbxGroup reuses a file reference of the same path, so two extensions
- * copying one file under one name would share a reference and a build file.
- */
 type ExtensionFile = { readonly FROM: string; readonly NAME: string; readonly AS?: string };
 
-// The name an extension's copy of a file is built under.
 const copiedName = ({ NAME, AS }: ExtensionFile) => AS ?? NAME;
 
-/**
- * An app extension the app embeds: its target, the bundle id automatic
- * signing registers beside the app's, its Swift (the app's native code),
- * its extension point and, where the point names them, its principal class
- * and attributes, the brand's colors its asset catalog holds, by the name
- * its Swift reads each by, Lucide's glyphs it holds as symbols, whether it
- * holds a Manager's faces, the
- * entitlements it is signed with, and any other keys its Info.plist carries
- * over the rest.
- */
 type AppExtension = {
   readonly TARGET: string;
   readonly BUNDLE_IDENTIFIER: string;
@@ -240,43 +158,26 @@ type AppExtension = {
   readonly ATTRIBUTES?: Readonly<Record<string, PlistValue>>;
   readonly COLORS?: Readonly<Record<string, keyof typeof BRAND_PALETTE.LIGHT>>;
   readonly SYMBOLS?: readonly string[];
-  /** Whether its catalog holds a Manager's faces and their fills, as the app's does (`writeManagerFaces`). */
   readonly MANAGER_FACES?: boolean;
-  /** The app's own vector images (`IMAGE_SETS`) its catalog holds too, by name. */
   readonly IMAGES?: readonly (typeof IMAGE_SETS)[number]["NAME"][];
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
-  /**
-   * System frameworks the target links by name. Note that Swift links an
-   * imported framework only once a symbol of its is used, and a conformance
-   * to an Objective-C protocol uses none, so an extension point whose context
-   * class lives in a framework the code merely conforms to names it here.
-   */
   readonly FRAMEWORKS?: readonly string[];
 };
 
 const EXTENSION_SWIFT_VERSION = "5.0";
 
-// What an asset catalog's own Contents.json says, as Xcode writes it.
 const ASSET_CATALOG_INFO = { info: { author: "xcode", version: 1 } };
 
-// Note that each extension's Info.plist, entitlements, and asset catalog are
-// named for its target, because the xcode library's addPbxGroup reuses a
-// file reference of the same path, so a second extension's `Info.plist` or
-// `Assets.xcassets` would join the first's reference.
 const extensionPlistName = (extension: AppExtension) => `${extension.TARGET}-Info.plist`;
 const extensionEntitlementsName = (extension: AppExtension) => `${extension.TARGET}.entitlements`;
 const extensionCatalogName = (extension: AppExtension) => `${extension.TARGET}.xcassets`;
 
-// The Inbox widget's snapshot as the app keeps it in the App Group: the
-// widget reads it, and the Notification Service Extension moves it on a push.
 const INBOX_WIDGET_SNAPSHOT: ExtensionFile = {
   FROM: "live-activity",
   NAME: "InboxWidgetSnapshot.swift",
 };
 
-// The Notification Service Extension, which moves the Inbox widget's
-// snapshot by each post that waits on the member.
 const NOTIFICATION_SERVICE: AppExtension = {
   TARGET: "NotificationService",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.NotificationService`,
@@ -289,19 +190,12 @@ const NOTIFICATION_SERVICE: AppExtension = {
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
 
-// The Notification Content Extension, which draws a thread post's Markdown
-// in the expanded notification a long press opens, and sets a decide's options
-// as its buttons; the system's own words for it stay hidden under its view.
-// Note that its categories are `PUSH_CATEGORY`'s decide and reply
-// (`@repo/features/inbox-push-wire`), spelled here since Expo's config loader
-// reads a package only through a TypeScript export, which that one is not.
 const NOTIFICATION_CONTENT: AppExtension = {
   TARGET: "NotificationContent",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.NotificationContent`,
   SOURCES: [{ FROM: "notification-content", NAME: "NotificationViewController.swift" }],
   EXTENSION_POINT: "com.apple.usernotifications.content-extension",
   PRINCIPAL_CLASS: "NotificationViewController",
-  // Note that the extension point's context class is UserNotificationsUI's, so an appex that doesn't link it traps as SpringBoard connects.
   FRAMEWORKS: ["UserNotificationsUI"],
   ATTRIBUTES: {
     UNNotificationExtensionCategory: ["inbox-decide", "inbox-reply"],
@@ -317,33 +211,13 @@ const NOTIFICATION_CONTENT: AppExtension = {
   },
 };
 
-// The Live Activities' button intent, a voice call's presses, which iOS
-// runs in the app's process, so the app builds it too, beside the widget
-// that draws it.
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
 const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
-// The intents the app alone runs: Start a task and Dictate a task, and the
-// App Shortcuts that offer them to Siri, Spotlight, and Shortcuts, which iOS
-// reads from the app's own target.
 const START_TASK_INTENT: ExtensionFile = { FROM: "app-intents", NAME: "StartTaskIntent.swift" };
 
-// Every intent built into the app's own target.
 const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as const;
 
-// The widget extension that draws the member's running agents as a Live
-// Activity, a voice call as one of its own, and the Inbox widget from the
-// snapshot the app keeps in the App Group. Each activity's attributes are
-// the app's module's own file, since ActivityKit matches the app's activity
-// to the widget's by the type's name. Its glyphs are the panel's own Lucide
-// ones, as the app's are: the Inbox's, the asks' Split, SquareCheck and
-// PenLine, as the app's Inbox row leads them, and a call's waveform, mutes,
-// and hang-up, as its card draws them, End call in the danger red; the
-// agents' working and done marks are the panel's own status marks; an
-// agent's row leads with the app's agent tile, its harness's mark on the
-// well, or the HardHat where the harness is not known; and a Manager's
-// faces are the app's own, with the hairline an emoji face's disc wears in
-// the light.
 const LIVE_ACTIVITY: AppExtension = {
   TARGET: "AgentsLiveActivity",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.AgentsLiveActivity`,
@@ -390,11 +264,6 @@ const LIVE_ACTIVITY: AppExtension = {
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
 
-// The share extension: the system's share sheet offers the app for text and
-// a web link, and its sheet keeps what was shared as New task's draft
-// (`share-extension/`), named in the share sheet as the app is. A started
-// task wears Lucide's CircleCheck and a picture's remove its X, as the
-// panel draws them.
 const SHARE_EXTENSION: AppExtension = {
   TARGET: "ShareExtension",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.ShareExtension`,
@@ -413,7 +282,6 @@ const SHARE_EXTENSION: AppExtension = {
     NSExtensionActivationRule: {
       NSExtensionActivationSupportsText: true,
       NSExtensionActivationSupportsWebURLWithMaxCount: 1,
-      // Note that this is the share sheet's picture count, one per draft picture file (`SHARE_DRAFT_PICTURE_FILES`).
       NSExtensionActivationSupportsImageWithMaxCount: 4,
     },
   },
@@ -433,60 +301,25 @@ const SHARE_EXTENSION: AppExtension = {
   INFO: { CFBundleDisplayName: "Vespin", [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP },
 };
 
-// The build number TestFlight orders uploads by: release-ios.yml names its
-// run in it, and a local build, which never uploads, is build 1.
 const BUILD_NUMBER = process.env.VESPIN_IOS_BUILD_NUMBER ?? "1";
 
-// The camera's purpose string. The app never opens the camera, but WebRTC's
-// library, which a call's audio rides on, links the camera's APIs, and App
-// Store Connect refuses a build that links them without this key (ITMS-90683).
 const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audio only.";
 
-// What the system's microphone prompt says, the first time Talk calls an
-// agent (`src/voice-call.tsx`) or Dictate records a message
-// (`src/use-dictation.ts`): the app's two uses for the microphone.
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-// The version TestFlight lists the build under, beside its number.
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
-// The Sentry project the app reports to and uploads its symbols under: the
-// desktop's, under the one DSN the release secrets hold for both
-// (`SENTRY_DSN`), written into the build's `extra` for `src/crash-reports.ts`
-// to read, empty where the build names none. Sentry's config plugin adds the
-// build phases that upload the Hermes source maps and the dSYMs, which
-// sentry-cli does under `SENTRY_AUTH_TOKEN`; a build without the token, a
-// local or simulator build among them, uploads nothing rather than failing.
 const SENTRY = {
   ORGANIZATION: "stage-review",
   PROJECT: "vespin-desktop",
   URL: "https://sentry.io/",
   DSN: process.env.SENTRY_DSN ?? "",
-  /** Whether this is a TestFlight build, the one whose number release-ios.yml names, whose reports are filed as production's. */
   RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined,
 } as const;
 
-// The environment the native half files a launch's reports under, as
-// `src/crash-reports.ts` files the rest. Note that it is spelled out under
-// `SentryEnvironment`'s type rather than read from `SENTRY_ENVIRONMENT`,
-// because Expo's config loader cannot resolve the host package's `.js` door
-// to its `.ts` source.
 const SENTRY_LAUNCH_ENVIRONMENT: SentryEnvironment = SENTRY.RELEASED ? "production" : "test";
 
-// What the SDK's native half starts on as the app launches, before React
-// Native loads: the AppDelegate calls `RNSentrySDK.start()` where the device
-// shares usage data (`withCrashReportsLaunch`), which reads these options
-// from the `sentry.options.json` the plugin copies into the bundle. So a crash before the JavaScript bundle runs, or in the first native
-// draw, is reported on the next launch, where a start from JavaScript alone
-// never saw it. They name the DSN, environment, release and build number
-// `src/crash-reports.ts` starts the SDK under once the bundle runs, which
-// starts the native half again on its own options, and off for a fixture run.
-// Note that the JavaScript filters cannot reach this window, so it sends only
-// what a native crash report holds, with no request breadcrumbs. A build
-// without a DSN, a local or simulator one, gets no native start at all
-// (`withCrashReportsLaunch` writes none), since the SDK's start faults on
-// an empty DSN, and neither does a device that turned usage data off.
 const SENTRY_LAUNCH_OPTIONS = {
   dsn: SENTRY.DSN,
   enabled: SENTRY.DSN !== "",
@@ -496,16 +329,12 @@ const SENTRY_LAUNCH_OPTIONS = {
   enableNetworkBreadcrumbs: false,
 } as const;
 
-// The splash's ground and mark are the brand's, in both appearances: the
-// mark is generated beside the icon, in each mode's copper on transparency.
 const SPLASH = {
   IMAGE_WIDTH: 160,
   LIGHT_IMAGE: "../../packages/brand/assets/mark/mark-color-light-1024.png",
   DARK_IMAGE: "../../packages/brand/assets/mark/mark-color-dark-1024.png",
 };
 
-// An asset catalog's sRGB components, as Xcode writes them; the icon bundle's
-// `iosColor` in generate-brand-assets.mjs is the same conversion in its own format.
 const channel = (hex: string, at: number) =>
   (Number.parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(4);
 
@@ -516,7 +345,6 @@ const colorComponents = (hex: string) => ({
   alpha: "1.000",
 });
 
-// An asset catalog's color set of one of the brand's colors, light and dark.
 const colorSetOf = (light: string, dark: string) => {
   const entry = (hex: string, isDark: boolean) => ({
     ...(isDark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
@@ -533,16 +361,6 @@ const colorSetOf = (light: string, dark: string) => {
 const colorSet = (role: keyof typeof BRAND_PALETTE.LIGHT) =>
   colorSetOf(BRAND_PALETTE.LIGHT[role], BRAND_PALETTE.DARK[role]);
 
-// Sentry's native start, written into the AppDelegate as Sentry's plugin
-// writes it (`useNativeInit`), at the head of `didFinishLaunching`, but held
-// to whether the device shares usage data, as the JavaScript last kept it
-// (`modules/crash-reports/`). Note that it is the AppDelegate's, not the
-// module's, because Sentry's pod hands its framework search paths to the
-// app's target alone, so no other pod can import it. A build that names no
-// DSN gets no start at all. Note that the crash-reports module is imported
-// `internal`, because Expo's generated ExpoModulesProvider imports every
-// local module that way, and Swift 6 refuses one module imported at two
-// access levels in a target (TestFlight 81's archive).
 const withCrashReportsLaunch = (config: ExpoConfig): ExpoConfig =>
   SENTRY.DSN === ""
     ? config
@@ -564,9 +382,6 @@ const withCrashReportsLaunch = (config: ExpoConfig): ExpoConfig =>
         return modConfig;
       });
 
-// Note that Expo has no setting for the app's tint, so the accent is written
-// as the asset catalog's AccentColor, light and dark, which Xcode names as the
-// target's global accent: SwiftUI and UIKit tint controls with it.
 const withAccentColor = (config: ExpoConfig): ExpoConfig => {
   const written = withDangerousMod(config, [
     "ios",
@@ -595,7 +410,6 @@ const withAccentColor = (config: ExpoConfig): ExpoConfig => {
         XcodeBuildConfiguration | string
       >,
     )) {
-      // Note that a section's comment entries are strings, which carry no build settings.
       const build = Predicate.isString(settings) ? undefined : settings.buildSettings;
 
       if (build?.PRODUCT_NAME)
@@ -606,10 +420,6 @@ const withAccentColor = (config: ExpoConfig): ExpoConfig => {
   });
 };
 
-// Note that the bundle's name is the target's app icon, which Expo sets from
-// `ios.icon`, so the flat icon is written as an app icon set of that name, and
-// refused here, before Xcode or App Store Connect would, unless it is an
-// opaque RGB PNG of the marketing icon's side.
 const withMarketingIcon = (config: ExpoConfig): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
@@ -651,8 +461,6 @@ const withMarketingIcon = (config: ExpoConfig): ExpoConfig =>
     },
   ]);
 
-// A symbol set of an asset catalog: a custom SF Symbol from one of the
-// brand's outlined Lucide templates, which sizes and weighs as SF Symbols do.
 const writeSymbolSet = (catalog: string, name: string, svg: string) => {
   const symbolSet = join(catalog, `${name}.symbolset`);
   mkdirSync(symbolSet, { recursive: true });
@@ -666,10 +474,6 @@ const writeSymbolSet = (catalog: string, name: string, svg: string) => {
   writeFileSync(join(symbolSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 };
 
-// An extension's Info.plist: its extension point and, where it has them, its
-// principal class and attributes, the app's version and build, which App
-// Store Connect refuses an extension to differ from, the App Group where it
-// shares it, and its own keys over the rest.
 const extensionPlist = (extension: AppExtension, version: string, build: string) =>
   plist.build({
     CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
@@ -696,15 +500,6 @@ const extensionPlist = (extension: AppExtension, version: string, build: string)
     ...extension.INFO,
   });
 
-// Note that Expo has no setting for an app extension, so each extension's
-// folder is written beside the app's, its Swift copied from the app's
-// directory and its colors and symbols written as its asset catalog, and its
-// target added to the project Expo generates, embedded in the app, built for
-// the app's deployment target, and signed as the app is. A project that holds
-// the target already, as a prebuild over an existing `ios/` does, keeps it:
-// its build settings are written again, and a source added since joins it,
-// so a setting or a file added since, such as its entitlements, still
-// reaches it.
 const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConfig => {
   const colors = Object.entries(extension.COLORS ?? {});
 
@@ -712,7 +507,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     (extension.SYMBOLS ?? []).includes(name),
   );
 
-  // Note that a name with no template would leave the Swift's `Image(name)` blank on a device, so the prebuild refuses it.
   const missing = (extension.SYMBOLS ?? []).filter(
     (name) => !symbols.some((symbol) => symbol.name === name),
   );
@@ -788,7 +582,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       );
 
       project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
-      // Note that the xcode library's addTarget writes into these sections without making them, and a fresh Expo project has neither.
       const objects = project.hash.project.objects;
       objects.PBXTargetDependency ??= {};
       objects.PBXContainerItemProxy ??= {};
@@ -804,7 +597,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       project.addBuildPhase(resources, "PBXResourcesBuildPhase", "Resources", target.uuid);
       project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
     } else {
-      // A target made before a source joined it builds that source too, in its group as a new target's are.
       const target = project.findTargetKey(extension.TARGET);
       const group = project.findPBXGroupKey({ name: extension.TARGET });
 
@@ -816,7 +608,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     for (const settings of Object.values(
       project.pbxXCBuildConfigurationSection() as Record<string, XcodeBuildConfiguration | string>,
     )) {
-      // Note that a section's comment entries are strings, which carry no build settings.
       const build = Predicate.isString(settings) ? undefined : settings.buildSettings;
 
       if (build?.PRODUCT_NAME !== `"${extension.TARGET}"`) continue;
@@ -827,7 +618,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
         IPHONEOS_DEPLOYMENT_TARGET: modConfig.ios?.deploymentTarget ?? "26.0",
         PRODUCT_BUNDLE_IDENTIFIER: extension.BUNDLE_IDENTIFIER,
         SKIP_INSTALL: "YES",
-        // What Swift built into the app and an extension alike leaves out of the extension.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: '"$(inherited) APP_EXTENSION"',
         SWIFT_VERSION: EXTENSION_SWIFT_VERSION,
         TARGETED_DEVICE_FAMILY: '"1,2"',
@@ -846,10 +636,6 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
   });
 };
 
-// The intents built into the app's own target: the Live Activities' as
-// well as their widget's, since iOS runs a Live Activity's intent in the
-// app's process, and the app's own (`APP_TARGET_INTENTS`): copied beside
-// the app's sources and added to its target.
 const withLiveActivityIntents = (config: ExpoConfig): ExpoConfig => {
   const written = withDangerousMod(config, [
     "ios",
@@ -885,10 +671,6 @@ const withLiveActivityIntents = (config: ExpoConfig): ExpoConfig => {
   });
 };
 
-// Each of a Manager's faces under the catalog's `ManagerFaces` folder, once
-// in every color a face may be, as `MANAGER_FACES` says, and, where
-// `fills` asks, each color's fill as a color set beside them, `fill-<color>`,
-// in its light and dark values, the disc an emoji face stands on.
 const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) => {
   const facesFolder = join(catalog, MANAGER_FACES_FOLDER);
   mkdirSync(facesFolder, { recursive: true });
@@ -946,11 +728,8 @@ const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) 
   }
 };
 
-/** One appearance's SVG: a file of the brand's, or drawn here. */
 type ImageSource = { readonly FILE: string } | { readonly SVG: string };
 
-// One of `IMAGE_SETS` as a vector image set of the asset catalog given, its
-// dark appearance beside its light one where it has one.
 const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projectRoot: string) => {
   const svgOf = (source: ImageSource) =>
     "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
@@ -981,14 +760,6 @@ const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projec
   writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 };
 
-// Each of `IMAGE_SETS` as a vector image set of the asset catalog, its dark
-// appearance beside its light one where it has one, and every one of Lucide's
-// glyphs as a symbol set, a custom SF Symbol from the brand's outlined
-// template, so it sizes with Dynamic Type, weighs with its text, and sits on
-// its baseline as SF Symbols do. Note that every glyph is written, not only
-// those `@repo/ui-native` names (`LUCIDE_SYMBOL`), because a section may
-// wear any glyph the panel's picker offers (`EVERY_LUCIDE_SYMBOL`); they are
-// outlined here rather than committed, since all of them run to megabytes.
 const withImageSets = (config: ExpoConfig): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
@@ -1047,7 +818,6 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
         writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
       }
 
-      // Each file type's icon in its ink, the file tree's own art, light and dark, as the panel's file type icon draws it.
       const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
       mkdirSync(typesFolder, { recursive: true });
 
@@ -1083,7 +853,6 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
 
       writeManagerFaces(catalog, projectRoot);
 
-      // Note that the glyphs the app names stand as their committed templates, and every other Lucide glyph a section may wear is outlined here, each a variable template as theirs are.
       const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
 
       for (const { name, svg } of [
@@ -1099,11 +868,6 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
     },
   ]);
 
-// Note that the deployment target is iOS 26 while the SDK is iOS 27's,
-// because iOS 26 runs on every iPhone iOS 27 does and already draws Liquid
-// Glass, so what 27 adds is used behind a version check. Expo generates the
-// UIScene lifecycle and the New Architecture on its own; neither is named
-// here because neither can be set another way.
 const baseConfig = (_context?: ConfigContext): ExpoConfig =>
   withAccentColor({
     name: "Vespin",
@@ -1119,19 +883,11 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       deploymentTarget: "26.0",
       supportsTablet: true,
       icon: ICON.BUNDLE,
-      // The app's universal links, the sign-in's HTTPS callback, which
-      // `ASWebAuthenticationSession` catches only on a host the app shares
-      // web credentials with, and a page of the host another device hands
-      // off as its browser would, such as the Mac app's, which another team
-      // signs and so can't hand off the app's own activity type.
       associatedDomains: [
         `applinks:${ASSOCIATED_DOMAIN}`,
         `webcredentials:${ASSOCIATED_DOMAIN}`,
         `activitycontinuation:${ASSOCIATED_DOMAIN}`,
       ],
-      // The App Group it shares files with its extensions through, and the
-      // Keychain group it shares the share sheet's token through, after its own.
-      // Its APNs environment is expo-notifications' plugin's, below.
       entitlements: {
         ...APP_GROUP_ENTITLEMENTS,
         [KEYCHAIN_GROUPS_ENTITLEMENT]: [
@@ -1139,30 +895,11 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
           SHARE_KEYCHAIN_GROUP,
         ],
       },
-      // Declared exempt from US export rules, so App Store Connect stops
-      // asking on every build: the app has no cipher of its own, keeping its
-      // tokens in the system's Keychain and its files under the system's Data
-      // Protection, and everything on the wire is the system's HTTPS.
-      // The member's running agents stand in a Live Activity the service
-      // starts and updates by push (`live-activity/`).
-      // A call into an agent keeps on with the screen locked or another app
-      // in front (`audio`): WebRTC's audio session, for voice chat with the
-      // voice on the speaker (`modules/voice-audio/`), holds the microphone
-      // and the voice while the call stands, and none once it ends, so the
-      // app is kept running for a call alone.
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         UIBackgroundModes: ["audio"],
         NSSupportsLiveActivities: true,
-        // A screen handed over from another of the member's devices arrives
-        // as our own activity type, spelled again in Swift
-        // (`modules/system-activity/`) and in
-        // `@repo/features/ios-system-activity`'s header, since this file
-        // reaches no module that loads Effect.
         NSUserActivityTypes: ["dev.vespin.viewing"],
-        // Save to Photos on a picture's or a recording's menu asks for
-        // add-only access the first time (`src/keeping.ts`), which reads
-        // nothing of the library.
         NSPhotoLibraryAddUsageDescription:
           "Vespin saves the pictures and recordings you choose to your library.",
         [APP_GROUP_PLIST_KEY]: APP_GROUP,
@@ -1171,23 +908,8 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
     },
     plugins: [
       "expo-router",
-      // The app's faces, the desktop's and the web's: Geist for words and
-      // Geist Mono for code, embedded at build time so they draw offline, at
-      // each weight a role reads (`packages/ui-native/src/tokens/type.ts`).
       ["expo-font", { fonts: EMBEDDED_FONTS }],
-      // The TestFlight build takes its pushes from production APNs
-      // (`aps-environment`), which the distribution profile release-ios.yml
-      // exports it with allows; a simulator build is unsigned and carries no
-      // entitlement at all. iOS wakes the app for a settled thread's
-      // background push, which clears its notification
-      // (`src/notification-task.ts`), so the plugin adds the
-      // `remote-notification` background mode beside `audio`.
       ["expo-notifications", { mode: "production", enableBackgroundRemoteNotifications: true }],
-      // A message's photo is picked in the system's photo picker, which reads
-      // only what the person picks, so the camera is never asked for. Both
-      // purpose strings are still named here, since the picker's plugin
-      // otherwise writes or clears each key over WebRTC's: a cleared camera
-      // key is what App Store Connect refused build 32 for.
       [
         "expo-image-picker",
         {
@@ -1196,20 +918,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
           microphonePermission: MICROPHONE_USAGE,
         },
       ],
-      // A voice call's audio rides on WebRTC (`src/voice-call.tsx`), its
-      // native module linked from the app's dependencies; the plugin writes
-      // the microphone's and the camera's purpose strings and turns bitcode off.
-      // A dictated message is recorded with expo-audio (`src/use-dictation.ts`),
-      // in the foreground alone; the plugin writes the microphone's purpose
-      // string, the same as every other plugin naming it.
       ["expo-audio", { microphonePermission: MICROPHONE_USAGE, enableBackgroundRecording: false }],
-      // The Home Screen's quick actions on the app's icon, written into the
-      // Info.plist so they stand from install: New task, Search, and
-      // Activity, under a bell as its tab stands, each opening the route its
-      // `href` names once the tabs mount, Activity's still the Inbox's
-      // (`useQuickActionRouting` in `src/app/(tabs)/_layout.tsx`). Note that
-      // their glyphs are SF Symbols, since the Home Screen draws the menu as
-      // its own.
       [
         "expo-quick-actions",
         {
@@ -1250,23 +959,15 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
           project: SENTRY.PROJECT,
           url: SENTRY.URL,
           disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN,
-          // Note that the native start is written by `withCrashReportsLaunch` rather than the plugin, so it is held to whether the device shares usage data.
           useNativeInit: false,
           options: SENTRY_LAUNCH_OPTIONS,
         },
       ],
     ],
     extra: { sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED } },
-    // Builds come from GitHub's macOS runners and TestFlight, never an
-    // over-the-air update, so Expo's update client is left out of the app.
     updates: { enabled: false },
   });
 
-// The images the screens draw and the flat app icon, written into the asset
-// catalog over the rest, and the Notification Service and Content
-// Extensions, the Live Activity's widget extension, and the share extension
-// beside the app, with
-// the call's intent the widget draws built into the app as well.
 const config = (context?: ConfigContext): ExpoConfig =>
   [NOTIFICATION_SERVICE, NOTIFICATION_CONTENT, LIVE_ACTIVITY, SHARE_EXTENSION].reduce(
     withAppExtension,

@@ -1,5 +1,5 @@
 import { Effect, Predicate } from "effect";
-import type { SandboxService } from "./sandbox.js";
+import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import type {
   CreatedSandbox,
   DriveOrigin,
@@ -64,6 +64,18 @@ function namespaceOf(namespace: string) {
 export function namespacedSandbox(sandbox: SandboxService, namespace: string): SandboxService {
   const named = namespaceOf(namespace);
 
+  // Note that a delete hands its ended sessions on beneath this layer, so
+  // they are named here as every other read names them, without the
+  // namespace, which is how their owner was recorded.
+  const handedOuter = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const hand = yield* EndedSessionsOnDelete;
+
+      return yield* Effect.provideService(effect, EndedSessionsOnDelete, (sessions) =>
+        hand(sessions.map(named.session)),
+      );
+    });
+
   return {
     listTagged: (tag, value) =>
       Effect.map(sandbox.listTagged(tag, named.inner(value)), (listed) =>
@@ -78,18 +90,20 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     driveStands: (name) => sandbox.driveStands(named.inner(name)),
     ownDriveStands: (sandboxName) => sandbox.ownDriveStands(named.inner(sandboxName)),
     resume: (name) => Effect.map(sandbox.resume(named.inner(name)), named.listed),
-    create: (ask) => Effect.map(sandbox.create(named.ask(ask)), named.listed),
+    create: (ask) => handedOuter(Effect.map(sandbox.create(named.ask(ask)), named.listed)),
     getOrCreate: (ask, onCreate) =>
-      Effect.map(
-        sandbox.getOrCreate(
-          named.ask(ask),
-          onCreate === undefined
-            ? undefined
-            : (created: CreatedSandbox) => onCreate(named.listed(created)),
+      handedOuter(
+        Effect.map(
+          sandbox.getOrCreate(
+            named.ask(ask),
+            onCreate === undefined
+              ? undefined
+              : (created: CreatedSandbox) => onCreate(named.listed(created)),
+          ),
+          named.listed,
         ),
-        named.listed,
       ),
-    delete: (name) => sandbox.delete(named.inner(name)),
+    delete: (name) => handedOuter(sandbox.delete(named.inner(name))),
     deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
     stop: (target) => sandbox.stop(named.target(target)),
     updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),
@@ -109,6 +123,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     updateNetworkPolicy: (target, policy) =>
       sandbox.updateNetworkPolicy(named.target(target), policy),
     snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
-    touch: (name) => sandbox.touch(named.inner(name)),
+    touch: (name, bound) => sandbox.touch(named.inner(name), bound),
   };
 }

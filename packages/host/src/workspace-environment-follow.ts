@@ -26,14 +26,7 @@ import {
   type AppWorkspaceVariable,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import {
   type CarriedWaits,
   carriedWaits,
@@ -44,7 +37,7 @@ import {
 import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./live-follow.js";
 
 /**
- * workspace-environment-follow.ts -- each workspace's environment variables the windows hold, followed over the service's held poll into the sync engine's pool, told whole on their app-state slice, kept behind Instant surfaces with no value at all, and each save and delete drawn the moment it is asked.
+ * workspace-environment-follow.ts -- each workspace's environment variables the windows hold, followed over the service's held poll into the sync engine's pool, told whole on their app-state slice, kept with no value at all, and each save and delete drawn the moment it is asked.
  *
  * Settings › Cloud environment holds a workspace's variables, and the host
  * follows them while any window holds them and a while after
@@ -57,8 +50,7 @@ import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./liv
  * (`WORKSPACE_ENVIRONMENT_READ`) and is folded into its variable; a
  * secret's value is never answered, so it is never held.
  *
- * Behind Instant surfaces in the workspace, the variables last read are
- * kept on the account's disk (`keptHeld`), so the page draws them at once
+ * The variables last read are kept on the account's disk (`keptHeld`), so the page draws them at once
  * on the next launch, until the service answers. Note that only their
  * shape is kept: each name, whether it is a secret, and when and by whom
  * it was added and last changed. No value is ever kept, a config's
@@ -72,7 +64,10 @@ import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./liv
  * (`Written.carried`), and a poll read before the write and answered
  * after it never puts back what the write changed; a refused one is taken
  * back. No write is ever kept to wait for the service, so a value typed
- * never reaches the disk.
+ * never reaches the disk. Where the kept copy stands and the service has
+ * not answered yet, the workspace's row is seeded with the kept rows, so a
+ * write draws over them at once there too, and stands until the read's own
+ * rows carry it.
  *
  * A read the service did not answer is told unanswered and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One of a workspace the
@@ -116,8 +111,8 @@ export interface WorkspaceEnvironmentDependencies {
   readonly tell: (held: AppWorkspaceEnvironment) => void;
   /** Where the account keeps each workspace's variables last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in a workspace, behind which its kept variables are drawn and written; none keeps none. */
-  readonly instant?: ExperimentOn | undefined;
+  /** Whether the account still reaches a workspace, whose reads are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 /** The workspaces whose variables a device keeps, the most recently read first. */
@@ -162,12 +157,79 @@ function variablesOf(rows: readonly EnvironmentRow[]): readonly AppWorkspaceVari
   return rows[0]?.variables ?? [];
 }
 
+/** A workspace's row standing in the pool for a follow: each answer of its read taken into it, every write standing drawn over it. */
+interface StoodRow {
+  /** Takes the variables the read answered, then draws them, every write standing over them. */
+  readonly answer: (variables: readonly AppWorkspaceVariable[]) => Effect.Effect<void>;
+}
+
+/**
+ * Stands the workspace's row in the pool for the caller's scope, its waits
+ * among the follow's (`stand`). What it draws is told through `answers`: as
+ * answered once the read answers, and before that, where `seed` lays the
+ * kept copy in the row, as the kept rows redrawn, so a write over them
+ * draws at once and one refused is taken back. With neither, nothing is
+ * told, since a write drawn on no rows shows nothing of the workspace.
+ */
+function standRow(
+  dependencies: WorkspaceEnvironmentDependencies,
+  workspaceId: string,
+  answers: HeldAnswers<readonly AppWorkspaceVariable[]>,
+  stand: (standing: Standing) => Effect.Effect<void, never, Scope.Scope>,
+  seed: readonly AppWorkspaceVariable[] | undefined,
+): Effect.Effect<StoodRow, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    let answered = false;
+
+    const drawn: Effect.Effect<void> = Effect.sync(() => {
+      if (answered) {
+        answers.answered(variablesOf(environment.rows()), () => variablesOf(environment.synced()));
+      } else if (seed !== undefined) {
+        answers.redrawn(variablesOf(environment.rows()));
+      }
+    });
+
+    const environment: HeldRows<EnvironmentRow> = yield* dependencies.pool.stand(
+      WORKSPACE_ENVIRONMENT,
+      {
+        kept: ephemeral(NOT_KEPT.HOLDER),
+        redraw: () => drawn,
+        // Note that no variable write answers a transaction, so the read hands no wait and each write waits on its rows (`carried`).
+        confirmation: () => undefined,
+      },
+    );
+
+    const waits = yield* carriedWaits(() => environment.synced());
+    /** How many answers the follow has taken. */
+    let taken = 0;
+    yield* stand({ waits, synced: () => environment.synced(), answers: () => taken });
+
+    // Note that the kept copy stands in the row as the read's rows until the service answers, so a write's `carried` never takes it for the service's answer: no read answer has moved `waits` yet.
+    if (seed !== undefined) yield* environment.answer([{ workspaceId, variables: seed }]);
+
+    return {
+      answer: (variables) =>
+        Effect.gen(function* () {
+          yield* environment.answer([{ workspaceId, variables }]);
+          taken += 1;
+          answered = true;
+          yield* waits.answered;
+          yield* drawn;
+        }),
+    };
+  });
+}
+
 /**
  * Follows one workspace's variables until let go, each change told through
  * `answers`: the variables as the read last answered them, every write
  * standing drawn over them. Nothing is told before the read first answers,
- * since a write drawn on no rows shows nothing of the workspace. `stand`
- * hears the follow's waits on what its read carries while it stands.
+ * since a write drawn on no rows shows nothing of the workspace, except
+ * where the follow starts on the kept copy: then the row stands for the whole
+ * follow, seeded with the kept rows, so a save or a delete asked before the
+ * service answers draws over them at once, and through every read sealed
+ * again. `stand` hears the follow's waits on what its read carries while it
+ * stands.
  */
 function followEnvironment(
   dependencies: WorkspaceEnvironmentDependencies,
@@ -178,89 +240,71 @@ function followEnvironment(
   // Note that the seal is made once a follow starts, so every poll names the account it started for.
   const seal = dependencies.seal(workspaceId);
 
-  const attempt = Effect.scoped(
-    Effect.gen(function* () {
-      const first = yield* seal(false);
+  const attempt = (kept: StoodRow | undefined) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const first = yield* seal(false);
 
-      if ("failure" in first) {
-        if (first.gone !== true) {
-          answers.unanswered(first.cause);
+        if ("failure" in first) {
+          if (first.gone !== true) {
+            answers.unanswered(first.cause);
 
-          return true;
+            return true;
+          }
+
+          // Note that a workspace the account no longer reaches lets go of what it held, its kept copy among it, so it is never drawn again.
+          if (first.failure !== LIVE_SIGNED_OUT.failure) answers.refused(first.cause);
+
+          return false;
         }
 
-        // Note that a workspace the account no longer reaches lets go of what it held, its kept copy among it, so it is never drawn again.
-        if (first.failure !== LIVE_SIGNED_OUT.failure) answers.refused(first.cause);
+        /** Why a poll ended the follow for good, so one the account no longer reaches is told refused, as a first read refused is. */
+        let endedBy: LiveFailure | undefined;
+        const row = kept ?? (yield* standRow(dependencies, workspaceId, answers, stand, undefined));
+
+        const gone = yield* followTakingRows(
+          {
+            poll: (after) =>
+              Effect.map(seal(true, after), (sealed) => {
+                if ("failure" in sealed && sealed.gone === true && endedBy === undefined) {
+                  endedBy = sealed;
+                }
+
+                return sealed;
+              }),
+          },
+          first,
+          WORKSPACE_ENVIRONMENT_READ.rows,
+          (rows, _standing, read) =>
+            // Note that each config's value comes beside the very answer its rows came in, so a value is never drawn under another answer's row.
+            row.answer(workspaceVariablesOfLive(rows.variables, read.configs)),
+        ).pipe(
+          Effect.as(false),
+          Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
+        );
+
+        if (!gone) return true;
+
+        if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
+          answers.refused(endedBy.cause);
+        }
 
         return false;
-      }
+      }),
+    );
 
-      let answered = false;
-      /** Why a poll ended the follow for good, so one the account no longer reaches is told refused, as a first read refused is. */
-      let endedBy: LiveFailure | undefined;
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const seed = answers.kept() ? answers.rows() : undefined;
 
-      const drawn: Effect.Effect<void> = Effect.sync(() => {
-        if (answered) {
-          answers.answered(variablesOf(environment.rows()), () =>
-            variablesOf(environment.synced()),
-          );
-        }
-      });
+      const kept =
+        seed === undefined
+          ? undefined
+          : yield* standRow(dependencies, workspaceId, answers, stand, seed);
 
-      const environment: HeldRows<EnvironmentRow> = yield* dependencies.pool.stand(
-        WORKSPACE_ENVIRONMENT,
-        {
-          kept: ephemeral(NOT_KEPT.HOLDER),
-          redraw: () => drawn,
-          // Note that no variable write answers a transaction, so the read hands no wait and each write waits on its rows (`carried`).
-          confirmation: () => undefined,
-        },
-      );
-
-      const waits = yield* carriedWaits(() => environment.synced());
-      /** How many answers the follow has taken. */
-      let taken = 0;
-      yield* stand({ waits, synced: () => environment.synced(), answers: () => taken });
-
-      const gone = yield* followTakingRows(
-        {
-          poll: (after) =>
-            Effect.map(seal(true, after), (sealed) => {
-              if ("failure" in sealed && sealed.gone === true && endedBy === undefined) {
-                endedBy = sealed;
-              }
-
-              return sealed;
-            }),
-        },
-        first,
-        WORKSPACE_ENVIRONMENT_READ.rows,
-        (rows, _standing, read) =>
-          Effect.gen(function* () {
-            // Note that each config's value comes beside the very answer its rows came in, so a value is never drawn under another answer's row.
-            const variables = workspaceVariablesOfLive(rows.variables, read.configs);
-            yield* environment.answer([{ workspaceId, variables }]);
-            taken += 1;
-            answered = true;
-            yield* waits.answered;
-            yield* drawn;
-          }),
-      ).pipe(
-        Effect.as(false),
-        Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
-      );
-
-      if (!gone) return true;
-
-      if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
-        answers.refused(endedBy.cause);
-      }
-
-      return false;
+      yield* restarting(attempt(kept));
     }),
   );
-
-  return restarting(attempt);
 }
 
 /** The workspaces' variables the windows hold, and the writes drawn over them. */
@@ -351,8 +395,8 @@ function carriesSaved(
 
 /**
  * The held lifetime over every workspace's variables the windows hold
- * (`heldSlice`), keyed by the workspace, told whole on their slice, kept
- * behind Instant surfaces, and the writes drawn over them.
+ * (`heldSlice`), keyed by the workspace, told whole on their slice, kept,
+ * and the writes drawn over them.
  */
 export function workspaceEnvironmentReads(
   dependencies: WorkspaceEnvironmentDependencies,
@@ -391,18 +435,21 @@ export function workspaceEnvironmentReads(
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
         followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
-      kept: gatedKept(
-        dependencies.held === undefined ? NOT_STORED : keptEnvironment(dependencies.held),
-        (workspaceId) => dependencies.instant?.(workspaceId) === true,
-      ),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
     });
 
     /** Waits until the workspace's read carries what `until` asks of its rows, at once where no read stands for it. */
+    // Note that rows the service has not answered yet, the kept copy seeded in their place, carry nothing, so a write over them waits for the read's first answer, as a delete of a variable a save still out drew does.
     const carried = (workspaceId: string, until: (rows: readonly EnvironmentRow[]) => boolean) =>
       Effect.suspend(() => {
         const follow = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
 
-        return follow === undefined ? Effect.void : follow.waits.carried(until);
+        return follow === undefined
+          ? Effect.void
+          : follow.waits.carried((rows) => follow.answers() > 0 && until(rows));
       });
 
     /** A write's answer as the pool reads it: standing until `until` holds of the read, then leaving the rows as the read answered them; or refused, which takes back what it drew. */

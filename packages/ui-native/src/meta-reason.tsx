@@ -1,5 +1,3 @@
-// meta-reason.tsx -- why something stands where it does, said after the words it follows, as the panel's `MetaReason` says it: a muted separator, then the reason, in copper where it needs the reader and the muted ink otherwise.
-
 import { font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { NativeText } from "./native-text.js";
@@ -7,19 +5,12 @@ import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** What stands between the words and the reason. */
 const SEPARATOR = " · ";
 
-/** The ink a reason stands in: copper where it needs the reader, as the Inbox count is drawn, the muted ink otherwise. */
 function reasonInk(colors: BrandColors, reason: ThreadReason): string {
   return reason.needsReader ? colors.ATTENTION : colors.TEXT_MUTED;
 }
 
-/**
- * A reason after a SwiftUI line's words, such as an Inbox card's place: the
- * separator muted, then the reason in its ink, semibold where it needs the
- * reader, at a time's size.
- */
 export function MetaReasonText({ reason }: { readonly reason: ThreadReason }) {
   const colors = useColors();
 
@@ -38,7 +29,6 @@ export function MetaReasonText({ reason }: { readonly reason: ThreadReason }) {
   );
 }
 
-/** A reason after a React Native line's words, such as a Manager thread's summary or the rule over its replies, drawn as `MetaReasonText` draws it, at the size of the line it follows. */
 export function MetaReason({ reason }: { readonly reason: ThreadReason }) {
   const colors = useColors();
 

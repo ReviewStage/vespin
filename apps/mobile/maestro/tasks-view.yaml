@@ -1,16 +1,7 @@
-# tasks-view.yaml -- the Tasks tab's View options, the Mac sidebar's own: its menu, the list in one run under Group by's None, Show completed sub-tasks turned on and off, and Group by's Repository putting the repositories' groups back.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so the list holds
-# the fixture's tasks, in two repositories, and no server is reached; the
-# fixture keeps the view choices a run makes for the run, as the account
-# keeps them. Note that the state is cleared, so the view starts as the
-# sidebar's first whatever an earlier run chose.
 - launchApp:
     clearState: true
     arguments:
@@ -18,11 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-# Note that the repositories' groups stand under Pinned and the
-# sections, so the list is scrolled to the ledger group below the fold,
-# through `subflows/to-row.yaml`, since an iPad's list is a column that a
-# scroll at the window's middle never moves.
+      TAB: Home
 - extendedWaitUntil:
     visible: "View options"
     timeout: 30000
@@ -36,15 +23,12 @@ env:
 - assertVisible: "Show completed sub-tasks"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-view-menu
-# Group by stands its choices as a submenu over the menu; None stands the
-# reader's tasks in one run, which no repository heads.
 - tapOn: "Group by"
 - waitForAnimationToEnd
 - tapOn: "None"
 - waitForAnimationToEnd
 - assertNotVisible: "ledger"
 - takeScreenshot: tasks-view-none
-# Show completed sub-tasks is a switch, as the sidebar's is: on, then off.
 - tapOn: "View options"
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
@@ -52,7 +36,6 @@ env:
 - tapOn: "View options"
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
-# Repository puts the repositories' groups back, as the sidebar first stands them.
 - tapOn: "View options"
 - tapOn: "Group by"
 - waitForAnimationToEnd
@@ -63,3 +46,18 @@ env:
     env:
       ROW: "ledger"
 - takeScreenshot: tasks-view-repository
+- runFlow:
+    file: subflows/switcher-shown.yaml
+- takeScreenshot: tasks-view-switcher
+- runFlow:
+    file: subflows/switcher.yaml
+- assertVisible: "New workspace"
+- assertVisible: "Workspace settings"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-view-switcher-menu
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/show-sidebar.yaml
+- assertVisible: "Workspace: Relay.*Waiting in another workspace"
+- takeScreenshot: tasks-view-switcher-waiting

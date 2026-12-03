@@ -1,13 +1,3 @@
-// syntax-colors.ts -- the colors a diff's code is drawn in on the phone, GitHub's default light and dark themes, which the desktop's diff draws through Shiki, by the styles the native highlighter names.
-
-/**
- * Each style the diff view's highlighter colors (`DiffHighlighter.swift`'s
- * `SyntaxStyle`), in that enum's order: a keyword, a string, a comment, a
- * function, a type, a constant, a property, a tag, and a Markdown heading.
- * Note that these are a third-party theme's own values rather than the
- * brand's, as the desktop's Shiki themes are, so a diff reads the same on
- * the Mac and the phone.
- */
 export const SYNTAX_COLORS = {
   LIGHT: [
     "#cf222e",

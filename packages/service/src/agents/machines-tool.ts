@@ -39,9 +39,10 @@ export const LIST_MACHINES_TOOL = {
     "none, and those of followers of your task, or of you where you are a Manager, who let its " +
     "agents use theirs), by id, name, and owner, " +
     "with whether it is online, its command mode (never, ask, or always), and whether it lets " +
-    "agents use its apps (on, off, or decided-on-the-mac). Those tools take no machine: they go " +
-    "to this agent's machine, which a member picks in its composer, or else to the default of " +
-    "your task's assignee (your starter's where it has none).",
+    "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
+    "`machine` to those tools to run there; left out, they go to this agent's machine a member " +
+    "picked in its composer, else the Mac you run on, else the default of your task's assignee " +
+    "(your starter's where it has none).",
   inputSchema: LIST_MACHINES_INPUT,
 } as const;
 
@@ -63,13 +64,15 @@ const runsOnOf = (userId: string) =>
 
     return [
       { runsOn: { machine: AGENT_MACHINE.VERCEL }, name: "Cloud", online: true },
-      ...devices.map((device) => ({
-        runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: device.id },
-        id: device.id,
-        name: device.name,
-        kind: device.platform === DEVICE_PLATFORM.DARWIN ? MACHINE_KIND.MAC : MACHINE_KIND.HOST,
-        online: device.lastSeenAt.getTime() >= now - MAC_PRESENCE.FRESH_MS,
-      })),
+      ...devices
+        .filter((device) => device.agentsPausedAt === null)
+        .map((device) => ({
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: device.id },
+          id: device.id,
+          name: device.name,
+          kind: device.platform === DEVICE_PLATFORM.DARWIN ? MACHINE_KIND.MAC : MACHINE_KIND.HOST,
+          online: device.lastSeenAt.getTime() >= now - MAC_PRESENCE.FRESH_MS,
+        })),
     ];
   });
 

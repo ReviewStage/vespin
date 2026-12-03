@@ -6,18 +6,7 @@ import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type CallMachine, machineRefusalOf } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  BANNER_GLYPH,
-  BANNER_LOOK,
-  Banner,
-  BUTTON_VARIANT,
-  Button,
-  STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
+import { BANNER_GLYPH, BUTTON_VARIANT, Button, NoticeCard, STATUS_TONE } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
@@ -36,32 +25,6 @@ import { TranscriptAgent } from "./line-cards.js";
 import { OnMachine } from "./transcript-blocks.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
-/**
- * machine-refusal-card.tsx -- why a terminal command or an action on an app reached no machine, said under its row, with each machine that could take it offered as the agent's new default.
- *
- * Routing refuses a call whose machine cannot take it, rather than moving
- * it elsewhere without a word (`machine-routing.ts`), and its answer says
- * why as data (`why`) and names the machines that could take it now
- * (`others`), beside the words the model reads (`machineRefusalOf`). The
- * card says why in its own words, the machine named by its chip as the
- * call's row ends in it (`OnMachine`), as a failure note does (`Banner`'s
- * card, its mark in the danger ink), and offers each other machine as the
- * Default machine menu lists it: its glyph wearing the dot of whether it
- * listens now, a teammate's face, then its name, the line above saying
- * what a press does; a machine the agent's tools no longer list keeps the
- * dot it had when it was offered. A press makes that machine the agent's
- * default, through the same request the Default machine row sends
- * (`agent-machines.tsx`), then tells the agent to try again there, as a
- * member's own message does, naming the machine's id so the agent may name
- * it in its call; one taken holds the card's other presses off. With no
- * other machine, the card says so and offers nothing; read where the
- * transcript names no agent to message, as a worker's, it says why alone.
- * A refusal the Mac itself answered, as a declined command or a missing
- * permission (`computer-permission-note.tsx`), names no `why`, so it has no
- * card.
- */
-
-/** What the card says and sends. */
 const MACHINE_REFUSAL_WORDS = {
   OFFER: "Make one of these this agent's default and try again:",
   NO_OTHER: "No other machine can take it now.",
@@ -70,15 +33,12 @@ const MACHINE_REFUSAL_WORDS = {
   UNSENT: "The default machine changed, but the agent could not be told to try again.",
 } as const;
 
-/** The tools whose refusals the card answers. */
 const MACHINE_TOOLS: ReadonlySet<string> = new Set([AGENT_TOOL.RUN_ON_MAC, AGENT_TOOL.COMPUTER]);
 
-/** The line a press sends the agent once its default is the machine given, where its next call goes. */
 function tryAgainLine(machine: CallMachine): string {
-  return `Try again on ${machine.name}, now your default machine.`;
+  return `Try again on ${machine.name}, now your default machine (id "${machine.id}").`;
 }
 
-/** Why the call reached no machine, in the reader's words: the machine as its chip, as the call's row ends in it, and whose it is where that is why. */
 function WhyWords({
   why,
   machine,
@@ -132,7 +92,6 @@ function WhyWords({
   }
 }
 
-/** A refusal said in a toast, in the words given. */
 function refused(words: string, agentId: string, cause: unknown): void {
   showToast({
     replayUnmasked: true,
@@ -142,13 +101,6 @@ function refused(words: string, agentId: string, cause: unknown): void {
   });
 }
 
-/**
- * The agent's default made the machine given, then the agent told to try
- * again there; answers whether both went, so a press refused at either is
- * offered again, each refusal said in a toast. Note that pressing again
- * after a message refused sets the same default once more, which changes
- * nothing, and sends the message again.
- */
 async function moveDefault(
   agentId: string,
   machine: CallMachine,
@@ -165,7 +117,6 @@ async function moveDefault(
     return false;
   }
 
-  // Note that a send that never reached the host is said as unsent too, since the default already moved.
   const sent = await send(tryAgainLine(machine)).catch((cause: unknown) => ({ failure: cause }));
 
   if (!("failure" in sent)) return true;
@@ -174,7 +125,6 @@ async function moveDefault(
   return false;
 }
 
-/** The card under a terminal command or an action on an app that routing refused; nothing for any other call. */
 export function MachineRefusalCard({
   tool,
   output,
@@ -185,12 +135,9 @@ export function MachineRefusalCard({
   const agentId = useContext(TranscriptAgent);
   const thisMac = useThisMac();
   const { members, readerId, former } = useMemberDirectory();
-  // Note that a press taken is kept in a ref as well as drawn, so a second press before the draw sends nothing.
   const taken = useRef(false);
-  // The machine pressed, and whether its default moved and the agent was told; none before a press, or after one refused.
   const [pressed, setPressed] = useState<{ id: string; moved: boolean } | undefined>(undefined);
   const press = useAsyncAction(rejectionWords);
-  // Note that a machine's dot is read live, since a card may be read long after the refusal that offered it.
   const listing = useQuery(workspaceToolsQuery(agentId)).data?.machines;
 
   const { mutateAsync: sendMessage } = useMutation(
@@ -266,20 +213,14 @@ export function MachineRefusalCard({
 
   return (
     <div className="mt-list-gap mr-0 mb-item-gap ml-transcript-gutter">
-      <Banner
-        look={BANNER_LOOK.CARD}
+      <NoticeCard
         tone={STATUS_TONE.DANGER}
         glyph={<GLYPH.FAILED />}
         glyphLook={BANNER_GLYPH.MARK}
         actions={offers === undefined ? undefined : <>{offers}</>}
-      >
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>
-          <WhyWords why={refusal.why} machine={refusal.machine} />
-        </Text>
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
-        </Text>
-      </Banner>
+        title={<WhyWords why={refusal.why} machine={refusal.machine} />}
+        line={others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
+      />
     </div>
   );
 }

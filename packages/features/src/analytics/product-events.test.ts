@@ -6,6 +6,7 @@ import {
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEY_SURFACE,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -424,6 +425,7 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
         [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
         words: "ship it",
       },
@@ -435,6 +437,7 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
         [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
       },
     },
@@ -592,7 +595,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, the part of it its source took, where it came from, its kind, and its size on a rung, never which picture.
+  // A picture drawn travels its wait on the same rungs, the part of it its source took, when it stood on screen, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -603,6 +606,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -615,6 +619,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
       },
     },
   );
@@ -638,6 +643,15 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     }),
     {},
   );
+
+  // A tag's leading `v` and a zero-padded part are not the version a build reports.
+  for (const app_version of ["v0.18.0", "0.018.0"]) {
+    assert.deepEqual(
+      productEventBuildFromWire({ events: [], build: { app_version, packaged: true } }),
+      {},
+    );
+  }
+
   assert.deepEqual(
     productEventBuildFromWire({ events: [], build: { app_version: "0.18.0", packaged: "yes" } }),
     {},

@@ -1,20 +1,11 @@
-/**
- * turn-ends.tsx -- the line an agent's turn ends on: failed with Try again
- * on its row, failed with Continue in new agent, failed on a refused key
- * with Connect Claude on its row, stopped, a failure too long to share its
- * row in a narrow column, and the row centered as an empty tab's column is.
- */
-
 import { BUTTON_VARIANT, Button, TurnEnd } from "@repo/ui";
 import { ArrowRightIcon, GLYPH } from "@repo/ui/icons";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** A press the catalog has nowhere to take. */
 function stay(): void {}
 
-/** Try again, as a turn a message carries on ends on it. */
 function TryAgain(): React.JSX.Element {
   return (
     <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.RETRY />} onClick={stay}>
@@ -23,7 +14,6 @@ function TryAgain(): React.JSX.Element {
   );
 }
 
-/** Continue in new agent, as a turn only a new agent goes on from ends on it. */
 function ContinueInNewAgent(): React.JSX.Element {
   return (
     <Button

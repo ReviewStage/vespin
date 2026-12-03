@@ -245,7 +245,7 @@ callback `/api/github/installed/authorized` as `redirect_uri`, the intent's
 own state, and the verifier's S256 challenge. GitHub returns the browser to
 the callback with a one-time code. There the intent is spent (deleted with
 `RETURNING`, so it links once; unknown, spent, or expired is `expired`), its
-account must still be an owner or admin of the workspace (`expired`
+account must still be an owner or admin of the workspace (`not-permitted`
 otherwise), and the code is exchanged with the verifier
 (`GitHubApp.authorizedInstallations`), `GET /user/installations` is read on
 the user access token once, and the token is revoked
@@ -254,8 +254,8 @@ nothing of it is stored. An installation that user cannot see, a code GitHub
 refuses, or a declined authorization is `not-found`. Only then is the
 installation linked to the workspace, beside any it holds (`connected`), in
 a transaction that reads the account's role again with its member row held,
-because GitHub's authorization ran in between (`expired` where it is no
-longer an owner or admin); a retry of an installation already linked there
+because GitHub's authorization ran in between (`not-permitted` where it is
+no longer an owner or admin); a retry of an installation already linked there
 is `connected` again and changes nothing but its names; one whose GitHub
 account already stands for another workspace is `already-connected` and
 stays where it is.
@@ -2384,7 +2384,13 @@ account's personal automation, or one in a workspace the account left, is
   key made before, starting nothing again.
 - `GET /api/automations/{id}/runs` answers its runs newest first, fifty at
   most, each with its agent's title and status as the agent's tab reads
-  them.
+  them; with `?before=` naming one of them, the page fired before it.
+- `GET /api/automation-workspace-runs?workspaceId=&before=` answers the page
+  of a workspace's runs, of every automation the account reads there, fired
+  before the run `before` names, a hundred at most, newest first, each with
+  its automation's id and name: the page below the newest the live read
+  follows, which a Runs tab reads as it scrolls. A cursor naming no run the
+  account reads in the workspace answers none.
 
 A webhook trigger's address is `POST /api/automations/{id}/webhook`
 (`src/automations/automation-webhook-app.ts`), called by whatever the

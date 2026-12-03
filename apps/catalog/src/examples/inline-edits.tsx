@@ -10,13 +10,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * inline-edits.tsx -- an InlineEdit showing a name and renaming it in
- * place, as a field bare across its line and bare in a well that rings it,
- * a name renamed by pressing it, and a long name in a narrow column.
- */
-
-/** A name the example renames in place, as a list renames a row. */
 function Renamed({ start, look }: { start: string; look: InlineEditLook }): React.JSX.Element {
   const [name, setName] = useState(start);
   const [editing, setEditing] = useState(false);
@@ -52,7 +45,6 @@ function Renamed({ start, look }: { start: string; look: InlineEditLook }): Reac
   );
 }
 
-/** A name renamed by pressing it, as a settings row's is: a press opens the field in its place, Return keeps what was typed. */
 function PressedName({ start }: { start: string }): React.JSX.Element {
   const [name, setName] = useState(start);
   const [editing, setEditing] = useState(false);

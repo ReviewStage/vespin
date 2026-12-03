@@ -14,16 +14,13 @@ export const LINK_PREVIEW_QUERY = {
   URL: "url",
 } as const;
 
-export const LINK_PREVIEW_PICTURE_TYPE = {
+const LINK_PREVIEW_PICTURE_TYPE = {
   PNG: "image/png",
   JPEG: "image/jpeg",
   WEBP: "image/webp",
   GIF: "image/gif",
   ICO: "image/x-icon",
 } as const;
-
-export type LinkPreviewPictureType =
-  (typeof LINK_PREVIEW_PICTURE_TYPE)[keyof typeof LINK_PREVIEW_PICTURE_TYPE];
 
 export const LINK_PREVIEW_REFUSAL = {
   ADDRESS: "address",

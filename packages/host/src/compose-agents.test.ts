@@ -11,6 +11,7 @@ import {
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentStatus,
+  CONTEXT_WINDOW,
   CONVERSATION_ENTRY,
   CONVERSATION_PAGE,
   type ConversationEntry,
@@ -24,6 +25,7 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   LIVE_POLL_URL,
+  LIVE_READ,
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
@@ -33,10 +35,16 @@ import type {
   RepositoryPullRequestParams,
 } from "@repo/features/pull-request-view";
 import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
+import {
+  FILE_VIEWED_STATE,
+  type FileViewedState,
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -54,6 +62,7 @@ import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { AGENT as AGENT_KIND } from "./task-list-collections.js";
 import {
   AGENT,
   AGENT_ID,
@@ -188,8 +197,8 @@ function followersIn(told: WireValue | undefined): AppAgentFollowers[string][str
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
 
-/** The ids of the thread the account's items last told of the held item, in the order told. */
-function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+/** The held item as the account's items last told it. */
+function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undefined {
   // SAFETY: the account's items are told as wire values.
   const account = accountItems().at(-1) as WireValue | undefined;
 
@@ -197,17 +206,21 @@ function heldThreadTold(accountItems: () => readonly unknown[]): readonly string
     isRecord(account) && isRecord(account.rows) ? account.rows[INBOX_SCOPE_KIND.TASK] : undefined;
 
   const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
-  // SAFETY: a telling's items are inbox items, as the window is told them.
-  const item = Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
 
-  return item?.thread?.map((message) => message.id);
+  // SAFETY: a telling's items are inbox items, as the window is told them.
+  return Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+}
+
+/** The ids of the thread the account's items last told of the held item, in the order told. */
+function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+  return heldItemTold(accountItems)?.thread?.map((message) => message.id);
 }
 
 it.effect(
-  "a reply under Instant surfaces, answered as the new message alone, is laid over the thread held, which stands whole and in order",
+  "a reply, answered as the new message alone, is laid over the thread held, which stands whole and in order",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
+      const harness = yield* subject();
       harness.sealItems(LIVE_ANSWERED);
       yield* harness.open;
       yield* settled;
@@ -238,16 +251,49 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a plain reply to a notice draws it acknowledged, read, and moved while the service has not answered, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const notice: InboxItem = { ...ITEM, needsReply: false, unread: true };
+      deliverItems(harness.live, [stampOf(notice, TASK_ID)], [notice]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      const answered = yield* Deferred.make<void>();
+      harness.holdMessages(Deferred.await(answered));
+
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: notice.id,
+          text: "Thanks.",
+          revision: notice.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const told = heldItemTold(harness.accountItems);
+      assert.deepEqual(
+        { status: told?.status, unread: told?.unread, updatedAt: told?.updatedAt },
+        { status: INBOX_STATUS.ANSWERED, unread: false, updatedAt: NOW },
+      );
+    }),
+);
+
 /** The Manager's followers told last, as its Settings draws them. */
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
   return followersIn(told.at(-1));
 }
 
 it.effect(
-  "a follow under Instant surfaces draws the reader among a Manager's held followers at once, and a refusal takes it back",
+  "a follow draws the reader among a Manager's held followers at once, and a refusal takes it back",
   () =>
     Effect.gen(function* () {
-      const { acts, answerFollow, followers, live } = yield* subject({ instant: true });
+      const { acts, answerFollow, followers, live } = yield* subject();
       live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
       yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
       yield* settled;
@@ -276,7 +322,7 @@ it.effect(
         JSON.stringify([OWNER]),
         { entries: 1, characters: 1_000 },
       );
-      const { acts, answerFollow, followers, live } = yield* subject({ instant: true, held });
+      const { acts, answerFollow, followers, live } = yield* subject({ held });
       live.followers.refuse({ failure: AGENT_CALL_FAILURE.UNANSWERED });
       yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
       yield* settled;
@@ -301,7 +347,7 @@ it.effect(
         { entries: 1, characters: 1_000 },
       );
 
-      const { acts, answerFollow, followers, live } = yield* subject({ instant: true, held });
+      const { acts, answerFollow, followers, live } = yield* subject({ held });
       live.followers.refuse({ failure: AGENT_CALL_FAILURE.UNANSWERED });
       yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
       yield* settled;
@@ -331,7 +377,7 @@ it.effect(
 
 it.effect("a machines switch of a reader who does not follow the Manager draws them nowhere", () =>
   Effect.gen(function* () {
-    const { acts, followers, live } = yield* subject({ instant: true });
+    const { acts, followers, live } = yield* subject();
     live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
     yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
     yield* settled;
@@ -347,34 +393,6 @@ it.effect("a machines switch of a reader who does not follow the Manager draws t
       [],
     );
   }),
-);
-
-it.effect(
-  "a Manager's followers let go are followed no longer once their workspace turns Instant surfaces off, though another keeps it on",
-  () =>
-    Effect.gen(function* () {
-      let on = true;
-
-      const { acts, followers, instantMoved, live } = yield* subject({
-        instant: true,
-        instantIn: (workspaceId) => workspaceId !== WORKSPACE_ID || on,
-      });
-
-      live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
-
-      const window = yield* Scope.make();
-      yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS).pipe(Scope.provide(window));
-      yield* settled;
-      yield* Scope.close(window, Exit.void);
-      yield* settled;
-      assert.deepEqual(followersTold(followers()), { rows: [OWNER] });
-
-      on = false;
-      yield* instantMoved;
-      yield* settled;
-      assert.equal(followersTold(followers()), undefined);
-      assert.equal(live.followers.held(), 0);
-    }),
 );
 
 it.effect(
@@ -600,19 +618,35 @@ function steps(from: number, to: number): readonly number[] {
   return Array.from({ length: to - from + 1 }, (_, at) => from + at);
 }
 
-/** The agent and its task as the task list holds them, the task in `planListRow`'s workspace, which an agent's transcript keeps more behind Instant surfaces in. */
+/** The agent and its task as the task list holds them, the task in `planListRow`'s workspace. */
 const LISTED = {
   agentListed: () => AGENT,
   tasksListed: (taskIds: readonly string[]) =>
     taskIds.map((taskId) => taskSummaryOf(planListRow(taskId, "Invites"), undefined)),
 };
 
+/** The agent as a Manager the task list holds, with no task. */
+const MANAGER_LISTED = {
+  agentListed: () => ({ ...AGENT, taskId: null, workspaceId: WORKSPACE_ID }),
+};
+
 it.effect.each([
-  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT },
-  { name: "a worker's", transcript: { ...FOLLOWED, callId: "call-7" }, path: "call-7" },
+  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT, listed: LISTED },
+  {
+    name: "a worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: LISTED,
+  },
+  {
+    name: "a Manager's worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: MANAGER_LISTED,
+  },
 ])(
-  "behind Instant surfaces in its workspace, $name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
-  ({ transcript, path }) =>
+  "$name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
+  ({ transcript, path, listed }) =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
 
@@ -623,7 +657,7 @@ it.effect.each([
         opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      const before = yield* subject({ ...listed, held: first.local.held });
       yield* first.local.open("user-dana", before.refused);
       before.sealTranscript(LIVE_ANSWERED);
       before.pageNewest({ ...stepsPage(100, 51, "50"), queue: queueOf("Run the tests", 1) });
@@ -640,7 +674,7 @@ it.effect.each([
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      const after = yield* subject({ ...listed, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       after.sealTranscript(LIVE_ANSWERED);
       after.pageNewest(stepsPage(101, 52, "51"));
@@ -667,7 +701,7 @@ it.effect.each([
 );
 
 it.effect(
-  "behind Instant surfaces, an agent's transcript kept before a relaunch stays marked kept through a read that fails and a Try again, so its word is never taken for the service's",
+  "an agent's transcript kept before a relaunch stays marked kept through a read that fails and a Try again, so its word is never taken for the service's",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -676,7 +710,7 @@ it.effect(
         harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      const before = yield* subject({ ...LISTED, held: first.local.held });
       yield* first.local.open("user-dana", before.refused);
       before.sealTranscript(LIVE_ANSWERED);
       before.pageNewest(stepsPage(50, 1));
@@ -686,7 +720,7 @@ it.effect(
 
       // The live read gets no answer past its bound, so the follow ends on a failure laid beside the kept window.
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      const after = yield* subject({ ...LISTED, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       after.pageNewest(OFFLINE);
       yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
@@ -705,35 +739,39 @@ it.effect(
 );
 
 it.effect(
-  "an agent's transcript keeps across a relaunch only what it kept before Instant surfaces where the experiment is on in another workspace alone",
+  "a turn's changed files read before a relaunch draw at once after it while the service has not answered",
   () =>
     Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
-      const elsewhere = (workspaceId: string) => workspaceId === "workspace-team";
+      const store = memoryKept();
+      const turn = { agentId: AGENT_ID, messageId: "line-7" };
 
-      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
-        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+      const before = yield* subject({ ...LISTED, held: store });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn), settled),
+      );
 
-      const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instantIn: elsewhere });
-      yield* first.local.open("user-dana", before.refused);
-      before.sealTranscript(LIVE_ANSWERED);
-      before.pageNewest(stepsPage(50, 1));
-      before.pageNow(pageNow("50:0", { holds: false }));
-      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
-      yield* first.quit;
-
-      const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instantIn: elsewhere });
-      yield* second.local.open("user-dana", after.refused);
-      after.sealTranscript(LIVE_ANSWERED);
-      after.pageNewest(OFFLINE);
-      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      const after = yield* subject({ ...LISTED, held: store });
+      vi.spyOn(after.client, "turnChanges").mockReturnValue(Effect.never);
+      yield* after.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn);
       yield* settled;
-      assert.equal(opened(after)?.kept, true);
-      assert.equal(opened(after)?.rows?.word, undefined, "no word on the agent is kept");
-      yield* second.quit;
-    }).pipe(Effect.provide(localPlatform)),
+      const held = after.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"];
+
+      assert.equal(held?.kept, true);
+      assert.ok(held?.rows !== undefined && "files" in held.rows);
+    }),
+);
+
+it.effect("a turn's changed files a window held are let go as the account signs out", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject(LISTED);
+    yield* harness.acts.AGENTS_TURN_CHANGES_FOLLOW.hold({ agentId: AGENT_ID, messageId: "line-7" });
+    yield* settled;
+    const before = harness.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"]?.rows;
+    yield* harness.reset;
+
+    assert.equal(before !== undefined && "files" in before, true);
+    assert.deepEqual(harness.turnChanges().at(-1), {});
+  }),
 );
 
 it.effect(
@@ -1022,7 +1060,7 @@ function syncedScope(
 }
 
 it.effect(
-  "behind Instant surfaces, a plan's inbox read by sync id lays what moved over the items it holds, each where it stood and the one gone let go, and a relaunch draws them at once and asks only past their id",
+  "a plan's inbox read by sync id lays what moved over the items it holds, each where it stood and the one gone let go, and a relaunch draws them at once and asks only past their id",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -1066,7 +1104,7 @@ it.effect(
       };
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      const before = yield* subject({ ...LISTED, held: first.local.held });
       yield* first.local.open("user-dana", before.refused);
       before.answerScopeBySync((sync) => {
         const answer = answers.get(sync);
@@ -1092,7 +1130,7 @@ it.effect(
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      const after = yield* subject({ ...LISTED, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       after.answerScopeBySync(() => Effect.never);
       yield* after.acts.AGENTS_INBOX_FOLLOW.hold(PLAN_SCOPE);
@@ -1195,6 +1233,103 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a thread started from an item's box is sent once however often it is pressed under its key, and one still out across a relaunch is drawn beside that item at once and sent once",
+  () =>
+    Effect.gen(function* () {
+      const start = {
+        agentId: AGENT_ID,
+        text: "Split this out",
+        clientKey: "start-1",
+        from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
+      };
+
+      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const first = yield* subject({ pool: before });
+      first.leaveWritesUnanswered(true);
+
+      // Note that the start waits for the service, its caller held, so a press again under its key joins it.
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* settled;
+
+      assert.deepEqual(
+        first.asked.filter((each) => each.startsWith("inbox-start:")),
+        [`inbox-start:${AGENT_ID}:undefined:Split this out:start-1`],
+      );
+
+      const kept = before.queued();
+      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const relaunched = yield* subject({ pool: after });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      const drawn = relaunched.inboxStarts().at(-1);
+
+      assert.deepEqual(
+        isRecord(drawn) && Array.isArray(drawn.starts)
+          ? drawn.starts.map((each) => (isRecord(each) ? [each.key, each.itemId] : []))
+          : [],
+        [["start-1", ITEM.id]],
+      );
+
+      yield* after.resend;
+      yield* settled;
+
+      assert.deepEqual(
+        relaunched.asked.filter((each) => each.startsWith("inbox-start:")),
+        [`inbox-start:${AGENT_ID}:undefined:Split this out:start-1`],
+      );
+      assert.deepEqual(relaunched.inboxStarts().at(-1), { starts: [], refused: [] });
+    }),
+);
+
+it.effect(
+  "a thread start a launch before left waiting that the service refuses as it is sent again is told refused with why, beside the item it was pressed from, so its words are not lost",
+  () =>
+    Effect.gen(function* () {
+      const start = {
+        agentId: AGENT_ID,
+        text: "Split this out",
+        clientKey: "start-1",
+        from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
+      };
+
+      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const first = yield* subject({ pool: before });
+      first.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* settled;
+
+      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const relaunched = yield* subject({ pool: after });
+
+      vi.spyOn(relaunched.client, "startInboxThread").mockReturnValue(
+        Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }),
+      );
+
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      yield* after.requeue(before.queued(), relaunched.queueable);
+      yield* after.resend;
+      yield* settled;
+
+      const told = relaunched.inboxStarts().at(-1);
+
+      assert.deepEqual(
+        isRecord(told) && Array.isArray(told.refused)
+          ? told.refused.map((each) =>
+              isRecord(each) ? [each.key, each.itemId, each.text, each.failure] : [],
+            )
+          : [],
+        [["start-1", ITEM.id, "Split this out", AGENT_CALL_FAILURE.NOT_PERMITTED]],
+      );
+      assert.deepEqual(isRecord(told) ? told.starts : undefined, []);
+    }),
+);
+
 /** A comment of a pull request's conversation, known by `id`, as its pages carry it. */
 function conversationEntry(id: string, body = id): ConversationEntry {
   return {
@@ -1218,7 +1353,7 @@ interface ConversationPageMarks {
 const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
 
 it.effect(
-  "under Instant surfaces a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any, and a page sent whole stands in place of every entry it was not read past; with it off, no page is asked",
+  "a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any, and a page sent whole stands in place of every entry it was not read past",
   () =>
     Effect.gen(function* () {
       const asked: (ConversationPaging | undefined)[] = [];
@@ -1264,21 +1399,18 @@ it.effect(
           return answers.get(paging?.cursor) ?? answer([], 0, { cursor: "c-0" });
         });
 
-      const conversations = (instant: boolean) =>
+      const conversations = () =>
         Effect.gen(function* () {
           asked.length = 0;
 
-          const harness = yield* subject({
-            instantIn: (workspaceId) => instant && workspaceId === WORKSPACE_ID,
-            pullRequests: { overviewConversation },
-          });
+          const harness = yield* subject({ pullRequests: { overviewConversation } });
 
           const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
           const heldNow = () => {
-            const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.[
-              "acme/relay"
-            ]?.["42"]?.rows;
+            const held = harness
+              .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+              .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
             return held === undefined || "failure" in held ? undefined : held.pullRequest;
           };
@@ -1294,7 +1426,7 @@ it.effect(
           return { followed, whole: heldNow() };
         });
 
-      const { followed, whole } = yield* conversations(true);
+      const { followed, whole } = yield* conversations();
 
       assert.deepEqual(
         asked,
@@ -1314,14 +1446,11 @@ it.effect(
         ],
       );
       assert.equal(whole?.earlier, 4);
-
-      yield* conversations(false);
-      assert.deepEqual(asked, [undefined, undefined, undefined]);
     }),
 );
 
 it.effect(
-  "under Instant surfaces an older page of a pull request's conversation is laid before the entries drawn without moving any, and one landing while a newer comment is asked for loses neither",
+  "an older page of a pull request's conversation is laid before the entries drawn without moving any, and one landing while a newer comment is asked for loses neither",
   () =>
     Effect.gen(function* () {
       const newestOut = yield* Deferred.make<void>();
@@ -1368,16 +1497,15 @@ it.effect(
         });
 
       const harness = yield* subject({
-        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
         pullRequests: { overviewConversation },
       });
 
       const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
       const heldNow = () => {
-        const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-          "42"
-        ]?.rows;
+        const held = harness
+          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
         return held === undefined || "failure" in held ? undefined : held.pullRequest;
       };
@@ -1416,22 +1544,21 @@ const NEWEST_PAGE = {
 
 /** The conversation `harness` holds of the relay pull request, where it answered. */
 function relayConversation(harness: Effect.Success<ReturnType<typeof subject>>) {
-  const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-    "42"
-  ]?.rows;
+  const held = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).at(-1)?.[
+    WORKSPACE_ID
+  ]?.["acme/relay"]?.["42"]?.rows;
 
   return held === undefined || "failure" in held ? undefined : held.pullRequest;
 }
 
 it.effect(
-  "under Instant surfaces an older page of a pull request's conversation that lands after the reader's access to it was refused lays nothing",
+  "an older page of a pull request's conversation that lands after the reader's access to it was refused lays nothing",
   () =>
     Effect.gen(function* () {
       const olderOut = yield* Deferred.make<void>();
       let newestAsks = 0;
 
       const harness = yield* subject({
-        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
         pullRequests: {
           overviewConversation: (_key, paging) =>
             Effect.gen(function* () {
@@ -1486,13 +1613,12 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces an older page of a pull request's conversation read empty below a deleted entry reads the conversation whole again rather than hiding the earlier comments",
+  "an older page of a pull request's conversation read empty below a deleted entry reads the conversation whole again rather than hiding the earlier comments",
   () =>
     Effect.gen(function* () {
       const asked: (ConversationPaging | undefined)[] = [];
 
       const harness = yield* subject({
-        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
         pullRequests: {
           overviewConversation: (_key, paging) =>
             Effect.sync(() => {
@@ -1524,7 +1650,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",
+  "a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",
   () =>
     Effect.gen(function* () {
       const store = memoryKept();
@@ -1539,7 +1665,6 @@ it.effect(
       ) =>
         Effect.gen(function* () {
           const harness = yield* subject({
-            instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
             keptPullRequests: store,
             pullRequests: {
               overviewConversation: (_key, paging) =>
@@ -1589,6 +1714,179 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a pull request's viewed marks kept on one launch draw on the next before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
+
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
+
+      // One launch holds the marks and lets them go; the next holds them while the service never answers, and reads what is drawn.
+      const relaunched = () =>
+        Effect.gen(function* () {
+          const store = memoryKept();
+
+          const first = yield* subject({
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.succeed(marks) },
+          });
+
+          yield* Effect.scoped(
+            Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
+          );
+          yield* settled;
+
+          const next = yield* subject({
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.never },
+          });
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+              yield* settled;
+
+              const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
+
+              return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+            }),
+          );
+        });
+
+      assert.deepEqual(yield* relaunched(), marks);
+    }),
+);
+
+it.effect(
+  "a viewed mark GitHub took answers once the marks were read again, so the mark drawn and kept across a launch is the one changed",
+  () =>
+    Effect.gen(function* () {
+      let state: FileViewedState = FILE_VIEWED_STATE.VIEWED;
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
+
+      const harness = yield* subject({
+        keptPullRequests: memoryKept(),
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => ({
+              outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+              files: [{ path: "src/relay.ts", state }],
+            })),
+          action: () =>
+            Effect.sync(() => {
+              state = FILE_VIEWED_STATE.UNVIEWED;
+
+              return { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE };
+            }),
+        },
+      });
+
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED, path: "src/relay.ts" },
+          });
+
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.UNVIEWED }],
+      });
+    }),
+);
+
+it.effect("the read a viewed mark GitHub took asks keeps the marks drawn where it fails", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+
+    const marks = {
+      outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+      files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+    };
+
+    const harness = yield* subject({
+      pullRequests: {
+        viewed: () =>
+          Effect.sync(() => {
+            reads += 1;
+
+            return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+          }),
+        action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+      },
+    });
+
+    const drawn = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+          part: PULL_REQUEST_PART.VIEWED,
+          ...RELAY_PULL_REQUEST,
+        });
+        yield* settled;
+        yield* harness.acts.PULL_REQUESTS_ACTION({
+          ...RELAY_PULL_REQUEST,
+          request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
+        });
+        yield* settled;
+
+        return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+          WORKSPACE_ID
+        ]?.["acme/relay"]?.["42"]?.rows;
+      }),
+    );
+
+    assert.deepEqual(drawn, marks);
+  }),
+);
+
+it.effect(
+  "an agent's published pull request kept on one launch gives way to the service refusing the agent on the next",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+
+      const launch = (agentClient?: NonNullable<Parameters<typeof subject>[0]>["agentClient"]) =>
+        Effect.gen(function* () {
+          const harness = yield* subject({
+            ...LISTED,
+            held: store,
+            ...(agentClient === undefined ? undefined : { agentClient }),
+          });
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* harness.acts.AGENTS_PULL_REQUEST_FOLLOW.hold({ agentId: AGENT_ID });
+              yield* settled;
+
+              return harness.pullRequestParts(LIVE_READ.PULL_REQUEST_PUBLISHED).at(-1)?.[AGENT_ID]
+                ?.rows;
+            }),
+          );
+        });
+
+      yield* launch();
+      yield* settled;
+
+      const drawn = yield* launch({
+        pullRequest: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+      });
+
+      assert.deepEqual(drawn, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+    }),
+);
+
 /** A task of the account's settled long ago, whose items only a page of older items answers. */
 const OLDER_TASK_ID = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70";
 
@@ -1633,11 +1931,11 @@ function olderTold(told: WireValue | undefined) {
   };
 }
 
-/** A launch on `stateRoot`'s account folder that reads All's older pages, Instant surfaces on or off. */
-function olderLaunch(stateRoot: string, instant: boolean) {
+/** A launch on `stateRoot`'s account folder that reads All's older pages. */
+function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
-    const launch = yield* subject({ held: store.local.held, instant });
+    const launch = yield* subject({ held: store.local.held });
     yield* store.local.open("user-dana", launch.refused);
     yield* launch.open;
 
@@ -1645,10 +1943,10 @@ function olderLaunch(stateRoot: string, instant: boolean) {
   });
 }
 
-/** A first launch behind Instant surfaces that reads All's older items two pages deep, the second holding the standup and the demo items, and quits. */
+/** A first launch that reads All's older items two pages deep, the second holding the standup and the demo items, and quits. */
 function olderReadTwoPages(stateRoot: string) {
   return Effect.gen(function* () {
-    const before = yield* olderLaunch(stateRoot, true);
+    const before = yield* olderLaunch(stateRoot);
     before.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
     before.answerOlder("page-2", olderPage([STANDUP_ITEM, DEMO_ITEM], "page-3"));
     yield* before.acts.AGENTS_INBOX_OLDER_PAGE({});
@@ -1658,14 +1956,14 @@ function olderReadTwoPages(stateRoot: string) {
 }
 
 it.effect(
-  "behind Instant surfaces, All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
+  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
       yield* olderReadTwoPages(stateRoot);
 
       // Note that the standup item was deleted since, so the second page no longer answers it.
-      const after = yield* olderLaunch(stateRoot, true);
+      const after = yield* olderLaunch(stateRoot);
       after.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
       after.answerOlder("page-2", olderPage([DEMO_ITEM], "page-3"));
       after.answerOlder("page-3", olderPage([RETRO_ITEM]));
@@ -1698,22 +1996,6 @@ it.effect(
         after.asked.filter((each) => each.startsWith("inbox-older:")),
         ["inbox-older:", "inbox-older:page-2", "inbox-older:page-3"],
       );
-      yield* after.quit;
-    }).pipe(Effect.provide(localPlatform)),
-);
-
-it.effect(
-  "with Instant surfaces off, All's older items read before a relaunch are not drawn, and All reads from its newest page as before",
-  () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
-      yield* olderReadTwoPages(stateRoot);
-
-      const after = yield* olderLaunch(stateRoot, false);
-      after.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
-
-      assert.deepEqual(yield* after.acts.AGENTS_INBOX_OLDER_PAGE({}), { next: "page-2" });
-      assert.deepEqual(after.olderItems().map(olderTold), [{ ids: [RENAME_ITEM.id], kept: false }]);
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
@@ -1779,10 +2061,10 @@ function toldThreads(harness: { readonly managerThreads: () => readonly AppManag
 }
 
 it.effect(
-  "with Instant surfaces on, a newest page of Manager threads is joined onto the older page read on scroll, and only the thread the service moved moves",
+  "a newest page of Manager threads is joined onto the older page read on scroll, and only the thread the service moved moves",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
+      const harness = yield* subject();
       harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
@@ -1804,11 +2086,322 @@ it.effect(
     }),
 );
 
+/** A launch on `stateRoot`'s local database, which keeps the account's Manager threads. */
+function threadsLaunch(stateRoot: string) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(stateRoot);
+    const launch = yield* subject({ keptManagerThreads: store.local.held });
+    yield* store.local.open("user-dana", launch.refused);
+    yield* launch.open;
+
+    return { ...launch, quit: store.quit };
+  });
+}
+
+/** The roots of the threads from `from` down to `to`, newest first. */
+function threadRoots(from: number, to: number): readonly string[] {
+  return threadsDown(from, to).map(([root]) => `root-${root}`);
+}
+
+/**
+ * A launch that reads two pages of Manager threads and quits, then a
+ * relaunch whose newest page more than a page of other threads moved past
+ * since, so it meets none of those kept: the relaunch, and the threads it
+ * drew kept and then joined.
+ */
+function relaunchedPastKept() {
+  return Effect.gen(function* () {
+    const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
+    const before = yield* threadsLaunch(stateRoot);
+    before.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+    before.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+        yield* settled;
+        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      }),
+    );
+
+    yield* before.quit;
+    const after = yield* threadsLaunch(stateRoot);
+    after.live.managerThreads.set(threadsRows(threadsDown(260, 210)));
+    yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+    yield* settled;
+    const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
+
+    return {
+      after,
+      keptRoots: kept?.["user-dana"]?.rows?.threads.map((thread) => thread.rootId),
+      joined: toldThreads(after),
+    };
+  });
+}
+
+/** The threads read's parts for the gap under the newest page of 260 down to 211: the threads from 210 down to 200, then those kept from 151 down to 110, each as `edit` leaves it, none where it answers none. */
+function gapRows(
+  edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
+) {
+  const rows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 110)]);
+  const threads = rows.threads.flatMap((thread) => edit(thread) ?? []);
+  const roots = new Set(threads.map((thread) => thread.rootId));
+
+  return { threads, messages: rows.messages.filter((message) => roots.has(message.id)) };
+}
+
+/** The account's held thread rooted at `root`, as last told. */
+function toldThread(
+  harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
+  root: string,
+) {
+  return harness
+    .managerThreads()
+    .at(-1)
+    ?.["user-dana"]?.rows?.threads.find((thread) => thread.rootId === root);
+}
+
 it.effect(
-  "with Instant surfaces on, a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
+  "Manager threads read past the newest page before a relaunch draw at once, and a newest page that moved past them all keeps each one drawn, reading the threads between before those under them",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
+      const { after, keptRoots, joined } = yield* relaunchedPastKept();
+
+      // Note that since the launch before, the thread rooted at 140 was read on another device and the one rooted at 120 was deleted, so the gap's page reads the first anew and skips the second.
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => {
+          if (thread.rootId === "root-120") return undefined;
+
+          return thread.rootId === "root-140" ? { ...thread, unread: false } : thread;
+        }),
+      );
+
+      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* nextPoll;
+
+      assert.deepEqual(
+        {
+          keptRoots,
+          joined,
+          gap,
+          read: toldThread(after, "root-140")?.unread,
+          filled: toldThreads(after),
+        },
+        {
+          keptRoots: threadRoots(151, 52),
+          joined: { roots: [...threadRoots(260, 211), ...threadRoots(151, 52)], before: 211 },
+          gap: { landed: true },
+          read: false,
+          filled: {
+            roots: [
+              ...threadRoots(260, 200),
+              ...threadRoots(151, 52).filter((root) => root !== "root-120"),
+            ],
+            before: 52,
+          },
+        },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a kept thread the gap's page skips because it took a reply as the page was read stays drawn when more than a page of threads moved past it since",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => (thread.rootId === "root-130" ? undefined : thread)),
+      );
+      const liveRead = after.client.liveRead;
+
+      // The thread rooted at 130 takes a reply as the gap is read, and more than a page of threads after it, so the newest page next read carries none of them it held.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.tap(liveRead(read, params, poll), () =>
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(400, 350)))),
+            ),
+      );
+
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* nextPoll;
+
+      assert.ok(toldThread(after, "root-130"));
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a kept thread the gap's page skips as deleted goes once a later page closes the gap a newest page opened over it",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => (thread.rootId === "root-120" ? undefined : thread)),
+      );
+      const liveRead = after.client.liveRead;
+
+      // More than a page of threads moves as the gap is read, so the newest page next read opens a gap over the kept ones.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.tap(liveRead(read, params, poll), () =>
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(311, 261)))),
+            ),
+      );
+
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* nextPoll;
+      const pending = toldThread(after, "root-120") !== undefined;
+      vi.restoreAllMocks();
+      after.live.managerThreadsOlder.set(threadsRows(threadsDown(261, 211)));
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 262 });
+      yield* nextPoll;
+
+      assert.deepEqual(
+        { pending, gone: toldThread(after, "root-120") === undefined },
+        { pending: true, gone: true },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a kept thread the account marks read while the gap over it is read stays read once the gap's page lands",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(gapRows((thread) => thread));
+      const opened = yield* Deferred.make<void>();
+      const liveRead = after.client.liveRead;
+
+      // The gap's page is read before the mark, and answers after it.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.andThen(Deferred.await(opened), liveRead(read, params, poll)),
+      );
+
+      const reading = yield* Effect.forkChild(
+        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 }),
+      );
+
+      yield* settled;
+
+      yield* after.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-140",
+      });
+
+      yield* Deferred.succeed(opened, undefined);
+      yield* Fiber.join(reading);
+      // A newest page that carries none of the kept threads lets the mark's own draw go.
+      after.live.managerThreads.set(threadsRows(threadsDown(261, 211)));
+      yield* nextPoll;
+
+      assert.equal(toldThread(after, "root-140")?.unread, false);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+/** A message of the Manager's own chat as its read answers it, at `seq`. */
+function chatRow(seq: number) {
+  const { agentId: _agentId, ...row } = rootRow(`message-${seq}`, seq);
+
+  return row;
+}
+
+/** The chat read's parts for the messages from `from` down to `to`, newest first. */
+function chatRows(from: number, to: number) {
+  return { messages: steps(to, from).toReversed().map(chatRow) };
+}
+
+/** A launch on `stateRoot`'s local database, which keeps the Manager's chat. */
+function chatLaunch(stateRoot: string) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(stateRoot);
+
+    const launch = yield* subject({
+      held: store.local.held,
+      agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
+    });
+
+    yield* store.local.open("user-dana", launch.refused);
+    yield* launch.open;
+
+    return { ...launch, quit: store.quit };
+  });
+}
+
+it.effect(
+  "the older page of a Manager's chat read before a relaunch draws at once under the newest",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-chat-");
+      const before = yield* chatLaunch(stateRoot);
+      before.live.managerChat.set(chatRows(151, 101));
+      before.live.managerChatOlder.set(chatRows(101, 52));
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+          yield* settled;
+          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 102 });
+        }),
+      );
+
+      yield* before.quit;
+      const after = yield* chatLaunch(stateRoot);
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      const kept = after.managerChats().at(-1)?.[AGENT_ID];
+
+      assert.deepEqual(
+        { kept: kept?.kept, seqs: kept?.rows?.messages.map((message) => message.seq) },
+        { kept: true, seqs: steps(52, 151).toReversed() },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a message on its way whose row lands in a gap of a Manager's chat is let go as the gap is read",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({
+        agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
+      });
+
+      harness.live.managerChat.set(chatRows(151, 101));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ agent: AGENT, messageId: "message-180" }, Effect.never);
+
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          clientKey: "key-message-180",
+          text: "Cut the release?",
+        }),
+      );
+
+      // The message lands at 180, but the chat's newest page next read starts past it, so it stands in a gap.
+      harness.live.managerChat.set(chatRows(260, 210));
+      yield* nextPoll;
+      const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
+      harness.live.managerChatOlder.set(chatRows(210, 160));
+      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 211 });
+      const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
+
+      assert.deepEqual(
+        { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
+        { sent: 1, sending: undefined, landed: true },
+      );
+    }),
+);
+
+it.effect(
+  "a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
       harness.live.managerThreads.set(threadsRows([[101, 101]]));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
@@ -1826,11 +2419,13 @@ it.effect(
 
       yield* settled;
       const unread = () => harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.unread;
+
       const drawn = unread();
 
       // A page the service read before it took the mark lands while the write stands.
       harness.live.managerThreads.set(threadsRows([[101, 101]]));
       yield* nextPoll;
+
       const polled = unread();
       yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
       const answered = yield* Fiber.join(marking);
@@ -1843,10 +2438,10 @@ it.effect(
 );
 
 it.effect(
-  "with Instant surfaces on, a mark the service took on a thread below the newest page stands once the read next answers without it",
+  "a mark the service took on a thread below the newest page stands once the read next answers without it",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
+      const harness = yield* subject({ agentListed: () => AGENT });
       harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
@@ -1874,7 +2469,7 @@ it.effect(
 );
 
 it.effect(
-  "behind Instant surfaces, an older item kept before a relaunch that moved since to All's newest page lets go of none of the kept items it stood beside",
+  "an older item kept before a relaunch that moved since to All's newest page lets go of none of the kept items it stood beside",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
@@ -1882,7 +2477,7 @@ it.effect(
 
       // Note that the demo item, the oldest kept, was answered again since, so it now stands on the newest page.
       const answered = { ...DEMO_ITEM, updatedAt: ITEM.updatedAt - 39 * 86_400_000 };
-      const after = yield* olderLaunch(stateRoot, true);
+      const after = yield* olderLaunch(stateRoot);
       after.answerOlder(undefined, olderPage([answered, RENAME_ITEM], "page-2"));
       after.answerOlder("page-2", olderPage([STANDUP_ITEM], "page-3"));
       after.answerOlder("page-3", olderPage([RETRO_ITEM]));
@@ -1894,4 +2489,49 @@ it.effect(
       );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a model choice whose call went unanswered stands where the agent read again carries it, since the service may have taken it",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const harness = yield* subject({ pool });
+
+      const rows = yield* pool.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* rows.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
+
+      // The service takes the choice but answers past the deadline, so the call reads as unanswered.
+      const choice = {
+        model: "openai/gpt-5.5",
+        effort: "low",
+        contextWindow: CONTEXT_WINDOW.STANDARD,
+      };
+
+      vi.spyOn(harness.client, "choose").mockReturnValue(
+        Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+      );
+      harness.answerAgentPage({
+        agent: {
+          ...AGENT,
+          ...choice,
+          automationId: null,
+          workspaceId: WORKSPACE_ID,
+          repository: null,
+        },
+      });
+
+      const answered = yield* harness.acts.AGENTS_CHOOSE({ agentId: AGENT_ID, ...choice });
+      const row = pool.row(AGENT_KIND, AGENT_ID);
+
+      assert.deepEqual(
+        { failed: "failure" in answered, model: row?.model, effort: row?.effort },
+        { failed: false, model: choice.model, effort: choice.effort },
+      );
+    }),
 );

@@ -1,26 +1,21 @@
-// document-field-native.ts -- the app's native rich field for a document edited whole (`apps/mobile/modules/pill-field`'s `DocumentFieldView`), as JavaScript hands it a document's lines and hears them back.
-
 import { requireNativeView } from "expo";
 import type { ComponentType, Ref } from "react";
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { CaretLine } from "./caret-at-word.js";
 import type { NativeLook, NativePill, NativeWord } from "./pill-field-native.js";
 
-/** A block the phone does not edit, drawn as a card: the source it keeps, and what its card says. */
 export interface NativeCard {
   readonly source: string;
   readonly title: string;
   readonly detail: string;
 }
 
-/** A picture's Markdown standing in a line, drawn as the media it names: the source it is written back as, the address it names, and its words. */
 interface NativeMediaRun {
   readonly source: string;
   readonly address: string;
   readonly alt: string;
 }
 
-/** What a picture's address holds, as the view draws it: on its way, a picture, a video, a sound clip, a file, one that could not be read, or a Mermaid fence's diagram, whose code stands where it could not be drawn. */
 export const MEDIA_KIND = {
   READING: "reading",
   PICTURE: "picture",
@@ -33,13 +28,11 @@ export const MEDIA_KIND = {
 
 type MediaKind = (typeof MEDIA_KIND)[keyof typeof MEDIA_KIND];
 
-/** What an address holds once read: its kind, the file or address it is drawn from with the header a read of it carries, the words its strip or card says, a diagram's code as its detail, its own size in points where it is known before it is read, and whether a recording the system's player cannot play opens elsewhere (`onMediaElsewhere`). */
 export interface NativeMedia {
   readonly address: string;
   readonly kind: MediaKind;
   readonly file?: string | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
-  /** How many times the field read this source anew, as a renewed header replaces it, which a failure is told with, so one of a replaced source is known for it. */
   readonly generation?: number | undefined;
   readonly label: string;
   readonly detail?: string | undefined;
@@ -48,14 +41,18 @@ export interface NativeMedia {
   readonly elsewhere?: boolean | undefined;
 }
 
-/** A run of a table's cell: words with their looks and the address they link to. */
+export interface NativeCommentMark {
+  readonly block: number;
+  readonly count: number;
+  readonly heard: string;
+}
+
 export interface NativeTableRun {
   readonly text: string;
   readonly marks: readonly string[];
   readonly link?: string | undefined;
 }
 
-/** A table the phone does not edit, drawn as the read rows draw it: the source it is written back as, each column's alignment, and its rows, the header first, each cell its runs. */
 export interface NativeTable {
   readonly source: string;
   readonly align: readonly string[];
@@ -64,7 +61,6 @@ export interface NativeTable {
   }[];
 }
 
-/** A run of a line as the view takes it: words with their looks and address, a pill, a card, or a picture drawn as its media. */
 export type NativeDocumentRun =
   | { readonly text: string; readonly marks: readonly string[]; readonly link?: string | undefined }
   | { readonly pill: NativePill }
@@ -72,7 +68,6 @@ export type NativeDocumentRun =
   | { readonly media: NativeMediaRun }
   | { readonly table: NativeTable };
 
-/** What a line carries of its block (`document-field-model.ts`'s `FieldLine`). */
 interface NativeLineFacts {
   readonly block: number;
   readonly kind: string;
@@ -86,12 +81,10 @@ interface NativeLineFacts {
   readonly from?: number | undefined;
 }
 
-/** A line handed to the view. */
 export interface NativeDocumentLine extends NativeLineFacts {
   readonly runs: readonly NativeDocumentRun[];
 }
 
-/** A run of a line as the view tells it: words, a pill by its Markdown, or a card or a picture by its source. */
 export type NativeToldRun =
   | { readonly text: string; readonly marks: readonly string[]; readonly link?: string | undefined }
   | { readonly pill: { readonly markdown: string } }
@@ -99,18 +92,15 @@ export type NativeToldRun =
   | { readonly media: { readonly source: string } }
   | { readonly table: { readonly source: string } };
 
-/** A line as the view tells it. */
 export interface NativeToldLine extends NativeLineFacts {
   readonly runs: readonly NativeToldRun[];
 }
 
-/** The lines handed to the view, and how many of its changes JavaScript had heard as it handed them. */
 interface NativeDocumentValue {
   readonly lines: readonly NativeDocumentLine[];
   readonly seen: number;
 }
 
-/** What a format act does, as the view reads it: a mark by its look, the link, or the block a line is turned into, a heading by its level. */
 export const FORMAT_ACT = {
   STRONG: "strong",
   EMPHASIS: "emphasis",
@@ -132,41 +122,32 @@ export const FORMAT_ACT = {
 
 export type FormatAct = (typeof FORMAT_ACT)[keyof typeof FORMAT_ACT];
 
-/** One act the view's edit menu and keyboard bar offer: what it does, its words, and its glyph's name in the asset catalog. */
 export interface NativeFormatAct {
   readonly act: FormatAct;
   readonly title: string;
   readonly glyph: string;
 }
 
-/** The acts the view offers on its selection: its marks, a link, and the blocks a line is turned into, under the menus' words. */
 export interface NativeFormats {
   readonly title: string;
   readonly marks: readonly NativeFormatAct[];
   readonly link?: NativeFormatAct | undefined;
-  /** The bar's `@`, which types one, so a mention offer opens on it. */
   readonly mention?: NativeFormatAct | undefined;
   readonly blocksTitle: string;
   readonly blocksGlyph: string;
   readonly blocks: readonly NativeFormatAct[];
-  /** The moves of a list's items a step back out and deeper, which Shift-Tab and Tab make too: on the bar while the caret is in a list item, in the place of as many of the last marks, which step into Turn into's menu. */
   readonly indent?: NativeFormatAct | undefined;
   readonly outdent?: NativeFormatAct | undefined;
 }
 
-/** The doors the view opens to JavaScript through its ref. */
 export interface NativeDocumentFieldDoors {
   focus(): Promise<void>;
   blur(): Promise<void>;
-  /** Lays the address on the words a link was asked for, or takes their link off where it is empty. */
   setLink(address: string): Promise<void>;
-  /** Puts the pills in place of the `@` word a pick names, found again by its words, or at the caret. */
   insertPills(pills: readonly NativePill[], word: NativeWord | undefined): Promise<void>;
-  /** Writes plain words in place of the `@` word a pick names. */
   rewriteWord(text: string, word: NativeWord | undefined): Promise<void>;
 }
 
-/** Where a field takes the keyboard as it comes to stand: at its words' start, or on the line at `line`, `x` and `y` points in from its first line's start. */
 export interface NativeOpening {
   readonly nonce: number;
   readonly start: boolean;
@@ -175,13 +156,11 @@ export interface NativeOpening {
   readonly y: number;
 }
 
-/** The edit menu's Comment on the words selected: its words, and its glyph's name in the asset catalog. */
 export interface NativeCommentAct {
   readonly title: string;
   readonly glyph: string;
 }
 
-/** The words a Comment was pressed on: the field's words as drawn, each pill and card the object character, and where the selection stands in them. */
 export interface NativeCommented {
   readonly text: string;
   readonly from: number;
@@ -193,37 +172,36 @@ interface NativeDocumentFieldProps {
   readonly style?: StyleProp<ViewStyle>;
   readonly value: NativeDocumentValue;
   readonly look: NativeLook;
-  /** What each picture the lines name holds, handed apart from the words, since a picture lands after them. */
   readonly media?: readonly NativeMedia[] | undefined;
+  readonly comments?: readonly NativeCommentMark[] | undefined;
+  readonly onCommentOpen?:
+    | ((event: NativeSyntheticEvent<{ readonly block: number }>) => void)
+    | undefined;
   readonly placeholder?: string | undefined;
   readonly editable?: boolean | undefined;
   readonly formats?: NativeFormats | undefined;
-  /** The edit menu's Comment on the words selected; none where the document takes no comments. */
   readonly comment?: NativeCommentAct | undefined;
-  /** Whether the field grows to its words inside the page that holds it, rather than scrolling them itself, telling the height they ask for. */
+  readonly blockComment?: NativeCommentAct | undefined;
+  readonly commentableBlocks?: readonly number[] | undefined;
+  readonly onBlockComment?:
+    | ((event: NativeSyntheticEvent<{ readonly block: number }>) => void)
+    | undefined;
   readonly fitsWords?: boolean | undefined;
-  /** How far over the keyboard the caret's line keeps clear while something stands over the field's foot; none while nothing does. */
   readonly keepClear?: number | undefined;
-  /** Where the field takes the keyboard as it comes to stand, laid once for each `nonce` once it stands in a window; none leaves the keyboard alone. */
   readonly opening?: NativeOpening | undefined;
   readonly testID?: string | undefined;
-  /** The height the words ask for, while the field grows to them. */
   readonly onHeight?:
     | ((event: NativeSyntheticEvent<{ readonly height: number }>) => void)
     | undefined;
-  /** A link asked for on the selected words, with the address they hold, empty where none. */
   readonly onLinkAsk: (event: NativeSyntheticEvent<{ readonly address: string }>) => void;
-  /** A recording the system's player cannot play was pressed, by its address, to open where it plays, as the read rows' Open in Safari does. */
   readonly onMediaElsewhere?:
     | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
     | undefined;
-  /** A recording read under a header could not be read, by its address, as one past its header's hour cannot, so the page reads it once more under a renewed one. */
   readonly onMediaFailed?:
     | ((
         event: NativeSyntheticEvent<{ readonly address: string; readonly generation: number }>,
       ) => void)
     | undefined;
-  /** The caret's line around it, after each edit and each move of the caret. */
   readonly onCaret: (event: NativeSyntheticEvent<CaretLine>) => void;
   readonly onLines: (
     event: NativeSyntheticEvent<{
@@ -232,14 +210,11 @@ interface NativeDocumentFieldProps {
     }>,
   ) => void;
   readonly onFocusChange: (event: NativeSyntheticEvent<{ readonly focused: boolean }>) => void;
-  /** Comment pressed on the words selected. */
   readonly onComment?: ((event: NativeSyntheticEvent<NativeCommented>) => void) | undefined;
 }
 
-/** The module the view stands in, and the view's own name, which its Swift type names. */
 const MODULE = "PillField";
 const VIEW = "DocumentFieldView";
 
-/** The native field, the app's own local module, autolinked into every build of the app. */
 export const NativeDocumentField: ComponentType<NativeDocumentFieldProps> =
   requireNativeView<NativeDocumentFieldProps>(MODULE, VIEW);

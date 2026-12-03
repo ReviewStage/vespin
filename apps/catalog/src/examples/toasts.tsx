@@ -1,15 +1,3 @@
-/**
- * toasts.tsx -- the passing notices in each tone, stacked as the window stacks
- * them, each stack on a Base UI manager of its own, every toast's × showing
- * under the pointer or focus: a copy led by its act's glyph, one with a
- * second line, and one carrying Undo and naming its agent as a pill in its words; then
- * ones carrying an action, a status set naming its task, one led by a
- * provider's mark, and one opening a page; failures that offer
- * their details to copy, alone and beside a Retry; one whose work is under
- * way, turned in place into done or failed by a press; and one to swipe
- * sideways away, shown again by a press.
- */
-
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -39,24 +27,19 @@ import { CatalogSection } from "../section";
 
 function noop(): void {}
 
-/** A toast as a catalog stack shows it: what the card draws, and its action, where it has one. */
 interface CatalogNotice {
   readonly id: string;
   readonly tone: ToastTone;
   readonly words: string;
   readonly detail?: string;
   readonly mark?: MarkProvider;
-  /** The glyph it leads with in place of its tone's, naming the act. */
   readonly glyph?: () => React.JSX.Element;
-  /** The one thing it is about, as a pill in its words' line, and its words after the pill. */
   readonly chip?: ToastChip;
   readonly afterChip?: string;
-  /** Its action's label, and the page it opens, where it opens one. */
   readonly action?: { readonly label: string; readonly href?: string };
   readonly copy?: ToastCopy;
 }
 
-/** The toast a catalog stack draws for `toast`, its action and × closing it on `manager`. */
 function CatalogToast({
   toast,
   manager,
@@ -99,12 +82,6 @@ function CatalogToast({
   );
 }
 
-/**
- * A stack in its own frame, standing `shown` until each is dismissed, and
- * the manager it keeps them on. Note that the frame's transform makes it
- * the containing block of the stack's fixed corner, and that each toast is
- * shown by its id, so showing it again in place changes nothing.
- */
 function CatalogStack({
   label,
   shown,
@@ -116,7 +93,6 @@ function CatalogStack({
 }): React.JSX.Element {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    // Note that a manager only reaches a stack once the stack stands, so nothing is shown before its frame is.
     if (frame === null) return;
 
     for (const notice of shown) manager.add({ id: notice.id, ...standing(notice) });
@@ -133,7 +109,6 @@ function CatalogStack({
   );
 }
 
-/** How a catalog toast stands: until it is dismissed, its words said aloud, a refusal urgently, and one saying work is under way with no hold until it settles. */
 function standing(notice: CatalogNotice) {
   return {
     title: notice.words,
@@ -145,12 +120,10 @@ function standing(notice: CatalogNotice) {
   };
 }
 
-/** A manager of the section's own, made once. */
 function useCatalogManager(): ToastStackManager<CatalogNotice> {
   return useState(() => createToastManager<CatalogNotice>())[0];
 }
 
-/** The window's stack at its fullest: a copy led by its act's glyph, a refusal with a second line, and an Undo naming the agent it archived as a pill. */
 const STACKED: readonly CatalogNotice[] = [
   { id: "copied", tone: STATUS_TONE.COMPLETE, glyph: GLYPH.LINK, words: "Link copied" },
   {
@@ -169,7 +142,6 @@ const STACKED: readonly CatalogNotice[] = [
   },
 ];
 
-/** Toasts carrying an action: a task's status set, led by the status and naming the task, a connection led by its provider's mark, and one opening a page. */
 const ACTING: readonly CatalogNotice[] = [
   {
     id: "status",
@@ -218,7 +190,6 @@ function Acting(): React.JSX.Element {
   );
 }
 
-/** What a failure's Copy details puts on the clipboard, as the panel builds it from the failure's report. */
 const FAILURE_DETAILS = [
   `${PRODUCT_NAME} error details. Include these when you report this problem:`,
   "time: 2026-10-29T18:20:03.198Z",
@@ -227,15 +198,12 @@ const FAILURE_DETAILS = [
   "failure.code: TypeError",
 ].join("\n");
 
-/** A catalog's clipboard: the browser's own. */
 function copyToClipboard(text: string): Promise<void> {
   return navigator.clipboard.writeText(text);
 }
 
-/** The details a failure toast copies, through the browser's clipboard. */
 const FAILURE_COPY: ToastCopy = { text: FAILURE_DETAILS, what: "details", copy: copyToClipboard };
 
-/** Failure toasts, each offering its details to copy: one with nothing else to press, and one beside its Retry. */
 const FAILED: readonly CatalogNotice[] = [
   {
     id: "unstopped",
@@ -247,7 +215,7 @@ const FAILED: readonly CatalogNotice[] = [
     id: "unsaved",
     tone: STATUS_TONE.DANGER,
     words: "Your description edits could not be saved.",
-    action: { label: "Retry" },
+    action: { label: "Try again" },
     copy: FAILURE_COPY,
   },
 ];
@@ -262,7 +230,6 @@ function Failures(): React.JSX.Element {
   );
 }
 
-/** What the working toast says, by what came of its work. */
 const SAYING = {
   [STATUS_TONE.WORKING]: "Adding to the description…",
   [STATUS_TONE.COMPLETE]: "Added to the description",
@@ -271,15 +238,12 @@ const SAYING = {
 
 type Outcome = keyof typeof SAYING;
 
-/** The working toast's id on its stack. */
 const WORK_ID = "work";
 
-/** The working toast as the section first shows it. */
 const WORK: readonly CatalogNotice[] = [
   { id: WORK_ID, tone: STATUS_TONE.WORKING, words: SAYING[STATUS_TONE.WORKING] },
 ];
 
-/** A working toast, turned in place by a press into what came of its work. */
 function Working(): React.JSX.Element {
   const manager = useCatalogManager();
 
@@ -306,7 +270,6 @@ function Working(): React.JSX.Element {
   );
 }
 
-/** A toast to swipe sideways away, shown anew by a press once it has gone. */
 function Swiped(): React.JSX.Element {
   const manager = useCatalogManager();
   const [shown] = useState<readonly CatalogNotice[]>(() => [swipeable()]);
@@ -321,7 +284,6 @@ function Swiped(): React.JSX.Element {
   );
 }
 
-/** The toast the swipe section shows. */
 function swipeable(): CatalogNotice {
   return {
     id: crypto.randomUUID(),

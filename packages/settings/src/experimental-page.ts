@@ -42,11 +42,11 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
   },
-  [EXPERIMENT.INSTANT_SURFACES]: {
+  [EXPERIMENT.CUSTOM_MCP_SERVERS]: {
     on: (workspace: string) =>
-      `Lets every list and page in ${workspace} draw at once from what the device kept, take only what changed, and show a member's changes before the server answers.`,
+      `Lets members in ${workspace} add their own remote MCP servers as integrations for their agents in ${workspace}.`,
     off: (workspace: string) =>
-      `Returns every list and page in ${workspace} to waiting on the server before it draws.`,
+      `Stops agents in ${workspace} from using members' own MCP servers; the servers stay saved until it is on again.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,

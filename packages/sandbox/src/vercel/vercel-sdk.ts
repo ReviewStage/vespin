@@ -1,4 +1,5 @@
-import { EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
+import { createHash } from "node:crypto";
+import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
 import {
@@ -24,7 +25,13 @@ import {
   Schema,
 } from "effect";
 import { HttpClient } from "effect/http";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxService } from "../sandbox.js";
+import {
+  EndedSessionsOnDelete,
+  SANDBOX_IDLE,
+  Sandbox,
+  type SandboxService,
+  type TouchBound,
+} from "../sandbox.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -77,6 +84,9 @@ const DRIVE_CODE = {
 } as const;
 
 const OWN_DRIVE_SUFFIX = "-drive";
+
+/** The longest drive name Vercel holds, and the digest that ends one cut to fit it. */
+const DRIVE_NAME = { MOST: 64, DIGEST: 16 } as const;
 
 const AGAIN_STATUS = { TOO_MANY_REQUESTS: 429, SERVER_ERROR: 500 } as const;
 
@@ -288,7 +298,7 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
 }
 
 function clipped(line: string): string {
-  return line.length > DETAIL_CHARS ? `${line.slice(0, DETAIL_CHARS - 1)}…` : line;
+  return cutText(line, DETAIL_CHARS);
 }
 
 const CAUSE_DEPTH = 3;
@@ -452,8 +462,25 @@ async function madeUser(
   if (closed.exitCode !== 0) throw new Error(`${user.homeDir} could not be closed`);
 }
 
+/**
+ * A drive's name as Vercel holds it, which every name this module hands
+ * Drive goes through: the name itself where it fits Vercel's 64 characters,
+ * as every name made without a deployment's prefix does, so a standing drive
+ * keeps its name; else its head cut short and closed with a digest of the
+ * whole, so a longer name still names one drive, and the same one each time.
+ * Note that we fit here rather than where a name is made, because a
+ * Preview's namespace and the own drive's suffix are each added in a layer
+ * that cannot see the other.
+ */
+function driveNameOf(name: string): string {
+  if (name.length <= DRIVE_NAME.MOST) return name;
+  const digest = createHash("sha256").update(name).digest("hex").slice(0, DRIVE_NAME.DIGEST);
+
+  return `${name.slice(0, DRIVE_NAME.MOST - DRIVE_NAME.DIGEST - 1)}-${digest}`;
+}
+
 function ownDriveName(sandboxName: string): string {
-  return `${sandboxName}${OWN_DRIVE_SUFFIX}`;
+  return driveNameOf(`${sandboxName}${OWN_DRIVE_SUFFIX}`);
 }
 
 interface Under {
@@ -482,7 +509,7 @@ async function driveFor(
   signal: AbortSignal,
 ): Promise<MountedDrive | undefined> {
   if ("fill" in asked) {
-    const drive = await Drive.getOrCreate({ ...under, name: asked.fill, signal });
+    const drive = await Drive.getOrCreate({ ...under, name: driveNameOf(asked.fill), signal });
 
     return { drive, at: asked.at, made: false, kept: false };
   }
@@ -500,7 +527,7 @@ async function driveFor(
 
   const origin = await Drive.get({
     ...under,
-    name: "base" in asked.fork ? asked.fork.base : ownDriveName(asked.fork.ownedBy),
+    name: "base" in asked.fork ? driveNameOf(asked.fork.base) : ownDriveName(asked.fork.ownedBy),
     signal,
   });
 
@@ -615,12 +642,14 @@ function portsClosedOnResume(signal: AbortSignal) {
   };
 }
 
-function touchExtension(session: Session, now: number): number | undefined {
+function touchExtension(session: Session, now: number, bound: TouchBound): number | undefined {
   const startedAt = (session.startedAt ?? session.createdAt).getTime();
   const endsAt = startedAt + session.timeout;
 
+  if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return undefined;
+
   const wanted = Math.min(
-    now + Duration.toMillis(SANDBOX_IDLE),
+    Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now),
     startedAt + Duration.toMillis(TOUCH.LONGEST_RUN),
   );
 
@@ -970,7 +999,9 @@ function vercelSandbox(
       ),
     driveStands: (name) =>
       said(
-        asked(SANDBOX_CALL.DRIVE, (signal, under) => Drive.get({ ...under, name, signal })).pipe(
+        asked(SANDBOX_CALL.DRIVE, (signal, under) =>
+          Drive.get({ ...under, name: driveNameOf(name), signal }),
+        ).pipe(
           Effect.as(true),
           Effect.catchIf(isGone, () => Effect.succeed(false)),
         ),
@@ -1133,7 +1164,8 @@ function vercelSandbox(
     deleteDrive: (name) =>
       said(
         asked(SANDBOX_CALL.DRIVE, async (signal, under) => {
-          const drive = await Drive.get({ ...under, name, signal }).catch(absentIfNotFound);
+          const fitted = driveNameOf(name);
+          const drive = await Drive.get({ ...under, name: fitted, signal }).catch(absentIfNotFound);
           await drive?.delete({ signal });
         }).pipe(Effect.catchIf(isGone, () => Effect.void)),
       ),
@@ -1281,7 +1313,7 @@ function vercelSandbox(
           return (await session.snapshot({ expiration, signal })).snapshotId;
         }),
       ),
-    touch: (name) =>
+    touch: (name, bound = {}) =>
       said(
         Effect.gen(function* () {
           const sandbox = yield* found(SANDBOX_CALL.TOUCH, name).pipe(
@@ -1289,16 +1321,20 @@ function vercelSandbox(
             Effect.catchIf(isGone, () => Effect.succeed(Option.none<SdkSandbox>())),
           );
 
-          if (Option.isNone(sandbox)) return;
+          if (Option.isNone(sandbox)) return false;
           const session = sandbox.value.currentSession();
 
-          if (STATUS_OF_VERCEL.get(session.status) !== SANDBOX_STATUS.RUNNING) return;
-          const extension = touchExtension(session, yield* Clock.currentTimeMillis);
+          if (STATUS_OF_VERCEL.get(session.status) !== SANDBOX_STATUS.RUNNING) return false;
+          const extension = touchExtension(session, yield* Clock.currentTimeMillis, bound);
 
-          if (extension === undefined) return;
-          yield* sdkCall(SANDBOX_CALL.TOUCH, (signal) =>
+          if (extension === undefined) return false;
+
+          return yield* sdkCall(SANDBOX_CALL.TOUCH, (signal) =>
             session.extendTimeout(extension, { signal }),
-          ).pipe(Effect.catchIf(sessionGone, () => Effect.void));
+          ).pipe(
+            Effect.as(true),
+            Effect.catchIf(sessionGone, () => Effect.succeed(false)),
+          );
         }),
       ),
   };

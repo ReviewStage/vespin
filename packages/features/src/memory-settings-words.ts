@@ -75,7 +75,7 @@ export const MEMORY_SAVED_WORDS = {
 } as const;
 
 export function recallsText(recalls: number): string {
-  return `${recalls.toLocaleString("en-US")} ${recalls === 1 ? "recall" : "recalls"}`;
+  return countWords(recalls, { one: "recall", many: "recalls" }, { grouped: true });
 }
 
 export function memoriesByUse(memories: readonly MemorySummary[]): readonly MemorySummary[] {

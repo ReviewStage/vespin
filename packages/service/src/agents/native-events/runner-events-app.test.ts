@@ -56,6 +56,7 @@ import {
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const ORIGIN = "https://app.test";
+const RECORDED_LAUNCH = 1;
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const NONCE = "a1b2c3d4e5f6";
 
@@ -88,7 +89,11 @@ const standingWith = (
 
     yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-    return (bearer: string | undefined, events: readonly RunnerEvent[], launch?: number) =>
+    return (
+      bearer: string | undefined,
+      events: readonly RunnerEvent[],
+      launch: number | null = RECORDED_LAUNCH,
+    ) =>
       Effect.promise(async () => {
         const headers = new Headers({ "content-type": "application/json" });
 
@@ -96,7 +101,7 @@ const standingWith = (
         const url = `${ORIGIN}${RUNNER_EVENTS_PATH}`;
 
         const response = await web.handler(
-          new Request(launch === undefined ? url : launchUrl(url, launch), {
+          new Request(launch === null ? url : launchUrl(url, launch), {
             method: "POST",
             headers,
             body: JSON.stringify({ events }),
@@ -381,7 +386,7 @@ it.layer(SUITE)("the runner events route", (it) => {
   );
 
   it.effect(
-    "a wrong bearer, none, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
+    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -390,6 +395,7 @@ it.layer(SUITE)("the runner events route", (it) => {
 
         const wrong = yield* post(randomBytes(32).toString("base64url"), events);
         const none = yield* post(undefined, events);
+        const unnamed = yield* post(agent.bearer, events, null);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(agent.bearer));
 
         const cutOff: RunnerEvent = {
@@ -404,12 +410,20 @@ it.layer(SUITE)("the runner events route", (it) => {
         const replaced = yield* post(agent.bearer, [cutOff], 1);
         const current = yield* post(agent.bearer, [], 2);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, null);
-        const retired = yield* post(agent.bearer, events);
+        const retired = yield* post(agent.bearer, events, 2);
         const { rows, turns: written } = yield* transcriptOf(agent.target.conversationId);
 
         assert.deepEqual(
-          [wrong.status, none.status, replaced.status, current.status, retired.status],
           [
+            wrong.status,
+            none.status,
+            unnamed.status,
+            replaced.status,
+            current.status,
+            retired.status,
+          ],
+          [
+            HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,

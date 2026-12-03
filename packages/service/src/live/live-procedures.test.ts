@@ -19,7 +19,11 @@ import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
 } from "@repo/database/models/github-pull-request-moves";
-import { approveHostPairing, openHostPairing } from "@repo/database/models/host-pairing-store";
+import {
+  approveHostPairing,
+  openHostPairing,
+  pollHostPairing,
+} from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import {
   type InstalledSkillOwner,
@@ -52,6 +56,7 @@ import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -62,7 +67,9 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  madeChiefOfStaffInPlace,
   openChiefOfStaff,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -90,6 +97,7 @@ import {
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
+import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import {
@@ -197,6 +205,7 @@ import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-confi
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
+import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
@@ -1673,7 +1682,7 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
 
 it.layer(getTestDB())("the account's hosts' live read", (it) => {
   it.effect(
-    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses",
+    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and whole once a box collects its secret",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -1701,11 +1710,12 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
 
         yield* enrolled(owner, "fra-03");
         const removed = yield* enrolled(owner, "ams-01");
-        yield* enrolled(teammate, "teammate-box");
+        const teammateBox = yield* enrolled(teammate, "teammate-box");
         yield* removeHost(owner, removed);
         const userCode = randomUUID();
+        const pollSecretHash = `poll-${randomUUID()}`;
         yield* openHostPairing({
-          pollSecretHash: `poll-${randomUUID()}`,
+          pollSecretHash,
           userCode,
           name: "lis-02",
           platform: DEVICE_PLATFORM.LINUX,
@@ -1737,6 +1747,40 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         assert.deepEqual(
           hostsOfLiveRows(hosts, lapse).map((host) => host.name),
           ["fra-03"],
+        );
+
+        const askHosts = (sync: string) =>
+          Effect.map(
+            askHeld(owner, "/api/live/hosts", sync),
+            (body) => Schema.decodeUnknownSync(HOSTS_READ.answer)(body).queries.hosts,
+          );
+
+        const whole = yield* askHosts("");
+        const past = whole.sync?.next;
+        assert.ok(past !== undefined && whole.sync?.past === undefined);
+        yield* db.update(device).set({ name: "renamed" }).where(eq(device.id, teammateBox));
+        const quiet = yield* Effect.forkChild(askHosts(past));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const held = yield* Fiber.join(quiet);
+        assert.deepEqual(
+          [held.rows, held.sync?.past],
+          [[], past],
+          "a hold nothing of the account's moved ends with nothing",
+        );
+        const next = held.sync?.next;
+        assert.ok(next !== undefined);
+
+        // Note that collecting the secret deletes the pairing and writes only columns of the host Sync ignores, so the pairing's own log row alone answers it.
+        const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
+        assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
+        const moved = yield* askHosts(next);
+        assert.equal(moved.sync?.past, undefined, "a move answers every host whole");
+        assert.deepEqual(
+          hostsOfLiveRows(
+            Schema.decodeUnknownSync(HOSTS_READ.rows)({ hosts: moved.rows }).hosts,
+            lapse,
+          ).map((host) => host.name),
+          ["fra-03", "lis-02"],
         );
       }),
   );
@@ -2193,7 +2237,7 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
   );
 });
 
-/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named; its answer's body. */
+/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named, a read that withholds keys healed at `withheldHealedAt` (`WithheldHealedAt`), else at none, below every id the test's database names; its answer's body. */
 const askHeld = (
   bearer: string,
   path: string,
@@ -2205,6 +2249,7 @@ const askHeld = (
     /** The settled id a first page was healed at (`FirstPagesHealedAt`); none, below every id the test's database names. */
     readonly healedAt?: number;
   },
+  withheldHealedAt = 0,
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -2214,6 +2259,7 @@ const askHeld = (
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
       Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
+      Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
     const procedures = liveProcedures({
@@ -2373,6 +2419,38 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.deepEqual(
           [idsOf(whole.agents), idsOf(moved.agents), moved.agents.gone],
           [[danas.id], [danas.id], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "a shared Manager a teammate held, made another member's Chief of Staff in place, is let go from the teammate's list once healed",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openManagerAgent(eli, workspaceId);
+        const whole = yield* askTasks(dana, "");
+        const past = whole.agents.sync?.next;
+        assert.ok(past !== undefined && idsOf(whole.agents).includes(elis.id));
+
+        // Note that the Manager is made Eli's Chief of Staff as the conversion made one, past Dana's sync id and below the heal.
+        yield* madeChiefOfStaffInPlace(elis.id);
+
+        const asked = yield* Effect.forkChild(
+          askHeld(dana, "/api/live/tasks", past, undefined, undefined, Number(past) + 1),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(asked);
+        const moved = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(answered).queries;
+
+        assert.deepEqual(
+          [moved.agents.sync?.past, idsOf(moved.agents)],
+          [undefined, []],
+          "answered whole, which lets go every agent it leaves out",
         );
       }),
   );

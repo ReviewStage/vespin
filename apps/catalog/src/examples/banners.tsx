@@ -1,13 +1,3 @@
-/**
- * banners.tsx -- a notice in each look: a strip across a column in the
- * attention tone, a card over a document in either tone, a card whose glyph
- * is a failure's bare mark, and a quiet row in
- * its place's frame; then each in a narrow column, where the presses drop
- * beneath the words; and a strip whose words its column cuts short, fading
- * out at their end; and the strip a maintainer signed in as a member reads,
- * for a member with a name and one without.
- */
-
 import {
   AlertIcon,
   ArchiveIcon,
@@ -18,12 +8,11 @@ import {
   Button,
   ConnectionLostNotice,
   GAP,
+  NoticeCard,
   PauseIcon,
   PlayIcon,
   STATUS_TONE,
   Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
   Text,
   UsageLimitNotice,
   ViewingAsBanner,
@@ -32,7 +21,6 @@ import { CONNECTION_LOST_PROVIDER, USAGE_LIMIT_AGENT } from "@repo/wire/ui-messa
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** Every look, at the width the column gives them. */
 function Looks(): React.JSX.Element {
   return (
     <Stack gap={GAP.FIELD}>
@@ -44,34 +32,30 @@ function Looks(): React.JSX.Element {
       >
         This task's repository, acme/relay, belongs to the Acme workspace.
       </Banner>
-      <Banner
-        look={BANNER_LOOK.CARD}
+      <NoticeCard
         glyph={<ArchiveIcon />}
         actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Unarchive</Button>}
-      >
-        <Text variant={TEXT_VARIANT.SECTION}>This task is archived</Text>
-      </Banner>
-      <Banner look={BANNER_LOOK.CARD} tone={STATUS_TONE.ATTENTION} glyph={<AlertIcon />}>
-        <Text variant={TEXT_VARIANT.SECTION}>Every new description starts from this template</Text>
-        <Text tone={TEXT_TONE.MUTED}>
-          Edit it to change what a description holds when it is made.
-        </Text>
-      </Banner>
-      <Banner
-        look={BANNER_LOOK.CARD}
+        title="This task is archived"
+      />
+      <NoticeCard
+        tone={STATUS_TONE.ATTENTION}
+        glyph={<AlertIcon />}
+        title="Every new description starts from this template"
+        line="Edit it to change what a description holds when it is made."
+      />
+      <NoticeCard
         tone={STATUS_TONE.DANGER}
         glyph={<AlertIcon />}
         glyphLook={BANNER_GLYPH.MARK}
         actions={
           <>
             <Button variant={BUTTON_VARIANT.OUTLINE}>Move to cloud</Button>
-            <Button variant={BUTTON_VARIANT.PRIMARY}>Retry</Button>
+            <Button variant={BUTTON_VARIANT.PRIMARY}>Try again</Button>
           </>
         }
-      >
-        <Text variant={TEXT_VARIANT.LABEL}>Studio can't reach acme/relay on GitHub.</Text>
-        <Text tone={TEXT_TONE.MUTED}>Sign in on that Mac, then retry.</Text>
-      </Banner>
+        title="Studio can't reach acme/relay on GitHub."
+        line="Sign in on that Mac, then retry."
+      />
       <div className="catalog-frame">
         <Banner
           look={BANNER_LOOK.ROW}

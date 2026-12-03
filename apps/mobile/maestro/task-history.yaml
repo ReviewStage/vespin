@@ -1,9 +1,3 @@
-# task-history.yaml -- a task description's version history on the Inbox fixture: Version history from the task's ⋯, its versions under their writers, the newest marked Current, an older one opened whole, Restore this version taken at once with its Undo offered, and the newest version's sections marked against the one before it.
-#
-# Launched on the host's Inbox fixture, whose reference journey holds three
-# versions of its description and whose act door reads a version and takes
-# a restore as the service would (`@repo/host/fixture-inbox`), so no server
-# is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -13,7 +7,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -27,9 +21,6 @@ appId: dev.vespin.ios
 - assertVisible: "Ada Lovelace|You"
 - assertVisible: "Earlier"
 - takeScreenshot: task-history
-# An older version opens whole, and its restore goes at once, offering Undo.
-# Note that it opens Ada's draft, whose three sections stand on one page,
-# rather than Earlier, which holds the draft's opening alone.
 - tapOn: "Ada Lovelace|You"
 - waitForAnimationToEnd
 - assertVisible: "Context"
@@ -37,8 +28,6 @@ appId: dev.vespin.ios
 - assertVisible: "Goal"
 - takeScreenshot: task-version
 - tapOn: "Restore this version"
-# Note that the notice is checked at once, since it stands six seconds and a
-# loaded runner has reached it after it went.
 - extendedWaitUntil:
     visible: "Version restored"
     timeout: 5000
@@ -46,11 +35,9 @@ appId: dev.vespin.ios
     id: "failure-notice-undo"
 - assertVisible: "Version history"
 - takeScreenshot: task-version-restored
-# Note that the notice stands over the list's first row, so the row is tapped only once it has gone.
 - extendedWaitUntil:
     notVisible: "Version restored"
     timeout: 10000
-# The newest version stands against Ada's draft: its sections written in or changed edged in green, and the draft's question struck in red.
 - tapOn: "Build the invite flow"
 - waitForAnimationToEnd
 - assertVisible: "Removed section"

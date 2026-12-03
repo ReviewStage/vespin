@@ -591,7 +591,6 @@ function TaskThreadCard({
             onScreen={onScreen}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
-            // Note that a card's box is its thread's, its field's words and focus among them, so it is drawn anew for each thread its slot is handed.
             box={(press) => (
               <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
             )}
@@ -1244,6 +1243,7 @@ export function InboxFeedList({
   scopes,
   messageMenu,
   removeDue,
+  onAtEnd,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
   readonly narrowing: boolean;
@@ -1255,6 +1255,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
@@ -1323,6 +1324,7 @@ export function InboxFeedList({
       empty={empty}
       narrowing={narrowing}
       scopes={scopes}
+      onAtEnd={onAtEnd}
     />
   );
 }

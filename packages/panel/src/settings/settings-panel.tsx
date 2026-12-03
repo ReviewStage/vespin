@@ -42,44 +42,21 @@ import { UpdatesSection } from "./updates.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
 import { useSettingsWrites } from "./writes.js";
 
-/**
- * The settings tab, as the grouped controls that draw it. A preference write
- * or a shortcut lives on its own bundle so a leaf can change without the
- * panel, the body, or the app's settings object growing a new field.
- */
 export interface SettingsPanelProps {
   account: AccountSnapshot;
   onSignOut: () => Promise<void>;
-  /**
-   * Asks the service to erase the account, resolving to why when it refuses —
-   * the row keeps drawing the account it still has, with the answer under it.
-   */
-  /**
-   * Which settings page is showing. Held by the app rather than here because
-   * a shortcut or a button elsewhere in the window turns it.
-   */
   view: SettingsView;
-  /** Turns to a page, or to a page of its own where `sub` names one, as a search result for an integration opens its page. */
   onViewChange: (view: SettingsView, sub?: SettingsSubPage) => void;
-  /** The page of the shown page's own that stands in its place, as Workspace's GitHub; none for the page itself. */
   sub?: SettingsSubPage | undefined;
-  /** Opens a page of the shown page's own, or the page itself again for none. */
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
   microphone: MicrophoneControl;
   notifications: NotificationsControl;
   updates: UpdateControl;
   settings?: AppSettingsView;
-  /** What the platform offers, which decides the pages and rows of its features that stand. */
   capabilities: readonly HostCapability[];
-  /** The workspaces the Workspace page shows, drawn while an account is signed in. */
   workspace?: WorkspaceSettingsControl;
 }
 
-/**
- * The page the Settings sidebar has chosen, as the groups that draw it. Every
- * option has one home: a page draws only its own groups, and the sidebar is
- * the one list of pages, so no page repeats another's rows.
- */
 export function SettingsPanel({
   account,
   onSignOut,
@@ -94,20 +71,15 @@ export function SettingsPanel({
   capabilities,
   integrationsFilter,
 }: SettingsPanelProps & {
-  /** The Integrations page's own search, its query held by Settings so Settings' search can hand one down. */
   integrationsFilter?: IntegrationsFilter | undefined;
 }): React.JSX.Element {
   const writes = useSettingsWrites();
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
-  // The experiments on where Settings shows: the account's own, and the shown workspace's.
   const experiments = panelView?.settings.experiments ?? NO_EXPERIMENTS;
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
-  // The shared settings page frames these, spacing them as sections. Note
-  // that every page's words show in a screen recording, because they are
-  // the app's own, but for a person's, which each page masks where it draws them.
   return (
     <ReplayUnmask>
       {view === SETTINGS_VIEW.ACCOUNT ? (
@@ -115,7 +87,6 @@ export function SettingsPanel({
           <AccountSection
             account={account}
             workspaces={workspace?.workspaces}
-            // Note that the workspaces are read once some are listed, as every account holds its own.
             workspacesRead={(workspace?.workspaces.length ?? 0) > 0}
             listFailed={workspace?.listFailed ?? false}
             onSignOut={onSignOut}
@@ -158,7 +129,7 @@ export function SettingsPanel({
       ) : null}
 
       {view === SETTINGS_VIEW.BILLING && billing && shown ? (
-        <BillingPage workspace={shown} />
+        <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />
       ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (

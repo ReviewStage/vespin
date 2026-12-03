@@ -1,25 +1,12 @@
-# compose.yaml -- an agent's composer: the messages queued behind its turn under the "2 queued" capsule over the field, which opens them, each with Steer and Delete, a follow-up typed and sent, the + menu's Photos and MCP servers, the model chip's permission mode, a `/` offering the task's skills, an `@` picked into a pill, a folder walked into and a file picked, and the turn stopped.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-# Note that each wait for the screen to settle is capped at five seconds,
-# because the page draws its agent still running, whose mark never stops
-# moving, so an uncapped wait always ran to Maestro's fifteen.
 ---
-# Launched on the host's Inbox fixture, opened on its invitations agent's page
-# as `agent.yaml` is, whose turn still runs and whose queue holds one message
-# of the account's; the fixture takes each message, queue change, and Stop as
-# the service would (`@repo/host/fixture-inbox`), so nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-# The two queued messages stand behind their capsule over the field, which a
-# press opens, brought into the row's view first (`dock-queue.yaml`).
 - runFlow:
     file: subflows/dock-queue.yaml
 - tapOn: "2 queued"
@@ -30,8 +17,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-idle
-# A follow-up typed lights Send in Stop's place; sent, the field empties and
-# no refusal stands over it.
 - tapOn:
     id: "composer-field"
 - inputText: "Show the invite's expiry in the email too."
@@ -45,10 +30,6 @@ env:
     timeout: 5000
 - assertNotVisible:
     id: "ask-note"
-# The keyboard goes down on a drag from the transcript into it, as Messages
-# lowers it. Note that hideKeyboard is not used, since it drags at the
-# screen's middle, where the composer stands while a call waits, the queue
-# holds a message, and the keyboard is up.
 - swipe:
     start: "50%, 25%"
     end: "50%, 92%"
@@ -56,13 +37,9 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-sent
-# The queued message steered into the turn under way.
 - tapOn: "Steer"
 - assertNotVisible:
     id: "ask-note"
-# The + opens a menu, as the desktop composer's +: Photos, then MCP
-# servers, each server the agent is handed, checked while it is on, a press
-# switching it.
 - tapOn: "Add"
 - assertVisible: "Photos"
 - assertVisible: "MCP servers"
@@ -77,17 +54,8 @@ env:
     timeout: 5000
 - takeScreenshot: compose-servers
 - tapOn: "Notion · Personal"
-# The permission mode stands last in the model chip's sheet, as the
-# desktop's model chip menu holds it; a mode picked is drawn on the agent at
-# once, as the fixture lays it, and stands picked.
 - tapOn:
     id: "agent-model-chip"
-# Note that a compact window's sheet, which closes on its Done, is drawn up
-# and scrolled to the mode, while a regular window stands the model as a
-# popover from the chip, with no Done, which a drag up the window put away
-# (runs 46763338728, 46841512875), so there the popover is scrolled from
-# inside it, from its own Ask for approval, as agent.yaml scrolls it. The
-# sheet or popover is waited for by its Effort first.
 - extendedWaitUntil:
     visible: "Effort.*"
     timeout: 10000
@@ -118,10 +86,6 @@ env:
 - assertVisible:
     text: "Approve for me.*"
     selected: true
-# Note that a regular window presents the model sheet as a popover from the
-# chip, with no Done, which a tap off it closes, as New agent's does; a
-# compact window's sheet is scrolled back to its head for Done, which drawing
-# it up on a short window, the iPhone Duo's, scrolled out of sight.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -139,8 +103,6 @@ env:
 - assertNotVisible: "Full access.*"
 - assertVisible:
     id: "agent-model-chip"
-# A `/` typed offers the task's skills over the field, narrowed as the name
-# is typed, and a press writes the skill's word into the message.
 - tapOn:
     id: "composer-field"
 - inputText: "/"
@@ -157,9 +119,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-skill-picked
-# An `@` typed after it offers what the words find, read at the caret, and a
-# press stands the picked thread as its pill in the words, as the desktop's
-# box draws its chip, the message carrying its link.
 - inputText: "@Invite li"
 - assertVisible: "Invite limits"
 - waitForAnimationToEnd:
@@ -169,10 +128,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-mention-picked
-# The task's repository's files and folders, read whole, stand behind
-# `@files:`: a folder's row walks into it, as the desktop's → does, its
-# paths standing under it, and a file's press stands its pill, linked to its
-# GitHub page.
 - inputText: " @files:src/"
 - assertVisible: "invites/"
 - tapOn: "invites/"
@@ -180,7 +135,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-mention-folder
+- inputText: "resend"
 - tapOn: "resend-link.ts"
+- extendedWaitUntil:
+    notVisible: "All kinds"
+    timeout: 5000
 - assertNotVisible: "expiry.ts"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -190,7 +149,6 @@ env:
     start: "50%, 25%"
     end: "50%, 92%"
     duration: 600
-# Stop, with nothing typed, stands as the system's spinner until the agent stops.
 - tapOn: "Stop"
 - assertVisible: "Stopping"
 - waitForAnimationToEnd:

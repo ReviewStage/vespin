@@ -35,7 +35,17 @@ export const FAILURE_CHARS = 300;
 
 const END_DETAIL_CHARS = 1000;
 
-const PLAN_CODE_SPLIT = /((?<![^\s"'])(?:subscription_sharing|chatpass_v2)_[a-z_]+(?![^\s"',;]))/;
+export const PLAN_REFUSAL_CODE = /\b(?:subscription_sharing|chatpass_v2)_([a-z_]+)\b/g;
+
+function standsAlone(text: string, index: number, length: number): boolean {
+  const before = text[index - 1];
+  const after = text[index + length];
+
+  return (
+    (before === undefined || /[\s"']/.test(before)) &&
+    (after === undefined || /[\s"',;]/.test(after))
+  );
+}
 
 const NUL_KEPT_AS = "\uFFFD";
 
@@ -189,10 +199,16 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
 }
 
 export function redactKeepingPlanCodes(text: string): string {
-  return text
-    .split(PLAN_CODE_SPLIT)
-    .map((part, index) => (index % 2 === 1 ? part : redactCredentials(part)))
-    .join("");
+  let kept = "";
+  let from = 0;
+
+  for (const code of text.matchAll(PLAN_REFUSAL_CODE)) {
+    if (!standsAlone(text, code.index, code[0].length)) continue;
+    kept += redactCredentials(text.slice(from, code.index)) + code[0];
+    from = code.index + code[0].length;
+  }
+
+  return kept + redactCredentials(text.slice(from));
 }
 
 export function runnerMoments(message: WireValue): Option.Option<readonly NativeMoment[]> {

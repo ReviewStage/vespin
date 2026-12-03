@@ -16,134 +16,44 @@ import {
   withoutViewedAt,
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
 import { MAIN_TAB } from "./task-tab-model.js";
 
-/**
- * use-main-tabs.ts -- the task's column's tabs: its Overview, each of its agents, and its draft agent, which is chosen, and the order they stand in, kept per task across launches.
- *
- * The task frames the column, as a workspace frames its chats: each agent
- * started on the task stands under a tab of its own, as an editor draws its
- * files, so an agent's transcript, its calls, and its composer take the room
- * the task is worked in, and a task opens on them. Its Overview, the task's
- * details (its head and its description), is no tab among them but a page
- * of its own the topbar's Details opens (`main-tabs.tsx`), kept first in the
- * order below so the agents' tabs move after it. What supports them, the task's Inbox and the description's comments among it,
- * stands in the side panel (`use-side-panel.ts`). Overview always stands
- * and never closes nor moves; the agents' tabs stand one per agent in the
- * order started, and a draft agent's, opened from the column's "+", after
- * them while the open task holds the draft. A task none of whose tabs viewed
- * still stands shows its agents' last tab, or on a phone its details, and
- * one with no agent's tab standing shows none, which its column opens a
- * draft on (`use-tasks-tab.ts`);
- * a draft left holding nothing closes.
- *
- * An agent's tab closes as an editor's does, which closes the view and
- * leaves the agent running, and the "+" opens it again; the agents whose
- * tabs were closed are kept, so a closed tab stays closed across a launch,
- * and an agent started since opens its tab. An archived agent's tab is the
- * other way about: it stands only once it is opened, as History or a link
- * to the agent opens it, after the task's live agents' tabs, and archiving
- * an agent closes its tab, so the agents whose archived tabs were opened are
- * kept too, and an agent brought back from the archive lets go of its place
- * among them. A draft's tab is kept nowhere,
- * and closing it lets the draft go, which is its owner's to do. Closing the
- * chosen tab chooses the one viewed before it on that task that still
- * stands, and only where none does its neighbor (`replacementOf`), so a
- * column whose last tab closes is back on a draft.
- *
- * The tab chosen is each task's own: the latest it viewed that still
- * stands, the strip's last where none does. So opening a task from the
- * sidebar shows it as the developer left it, and an
- * agent a notification, a pin, or a Start names is shown by viewing it on
- * its task. An agent's tab stands only once the task's agents are read and
- * hold it, so the column never shows an agent its strip draws no tab for: a
- * task opened on an agent waits on the list in the agent's shape. Before the
- * list answers, the column shows at once only a tab that needs no agent:
- * Overview, or the task's draft, where it was the last viewed.
- *
- * The agents' tabs are dragged or moved from the keyboard among themselves,
- * always after Overview, and the task keeps the order from then on: an
- * agent's tab closed and opened again stands where it stood, and one never
- * moved stands after those that were.
- *
- * These facts are this window's preference rather than anything main
- * holds, so they are kept in the renderer's own storage, read once at
- * mount. A fixture run neither reads nor writes
- * them: its tasks have no agents, and a capture must not depend on how the
- * last run left the column. ⌘T's ask for the column's "+" is a moment's,
- * kept nowhere.
- *
- * Each task also keeps when each of its tabs was last viewed, and the
- * agents whose tabs closed because nobody looked at them for a day
- * (`use-idle-tabs.ts`), which the agent waking opens again; a tab the
- * developer closes or opens is no longer one of those.
- */
-
-/** The task's Overview tab. */
 type OverviewTab = typeof MAIN_TAB.OVERVIEW;
 
-/** Whether a tab is the task's Overview. */
 export function isOverviewTab(tab: StripTab | undefined): tab is OverviewTab {
   return tab === MAIN_TAB.OVERVIEW;
 }
 
-/** A tab of the task's column: its Overview, one agent's, or the draft agent's. */
 export type MainTab = OverviewTab | AgentStripTab | DraftStripTab;
 
-/** Where the preference is kept in the renderer's storage. */
 const STORAGE_KEY = "app.mainTabs";
 
-/**
- * How many agents whose tabs were closed are kept, the latest closed. Note
- * that the agents are every task's, so the list is held to a bound rather
- * than growing with every agent ever closed; one past it opens again.
- */
 const CLOSED_AGENTS_KEPT = 500;
 
-/** How many archived agents whose tabs were opened are kept, the latest opened; one past it closes. */
 const OPEN_ARCHIVED_KEPT = 50;
 
-/**
- * How many tabs a task keeps as viewed, the latest viewed. Note that a tab
- * closed leaves the list as it closes, so the bound only lets go of tabs
- * long unviewed, which a close then passes over for its neighbor.
- */
 const RECENT_KEPT = 20;
 
-/**
- * How many tasks' own choices are kept, the latest chosen. Note that a task
- * deleted leaves its entry behind, so the record is held to a bound rather
- * than growing with every task ever opened.
- */
 const TASKS_KEPT = 500;
 
-/**
- * How many tabs a task keeps the time it last viewed, the latest viewed.
- * Note that a tab past it counts as viewed when next stamped, which only
- * keeps it open longer.
- */
 const VIEWED_KEPT = 50;
 
-/** A tab as it is kept across a launch: Overview or an agent's; a draft's is kept nowhere. */
 const keptTabSchema = Schema.Union([
   storedStripTab(STRIP_TAB_KIND.AGENT, { agent: Schema.String }),
   Schema.Literal(MAIN_TAB.OVERVIEW),
 ]);
 
-/** When a kept tab was last viewed, in epoch milliseconds. */
 const keptViewedSchema = Schema.Struct({ tab: keptTabSchema, at: Schema.Number });
 
-/** One task's choices: the tabs viewed on it, the latest last, and its order since a tab was first moved on it. */
 const taskChoicesSchema = Schema.Struct({
   recent: Schema.optional(Schema.Array(keptTabSchema)),
   order: Schema.optional(Schema.Array(keptTabSchema)),
   viewedAt: Schema.optional(Schema.Array(keptViewedSchema)),
 });
 
-/** The agents whose tabs were closed, every task's, those of them closed for being idle, the archived agents whose tabs were opened, and each task's choices, by task id. */
 const mainTabsSchema = Schema.Struct({
   closedAgents: Schema.Array(Schema.String),
   dozing: Schema.optional(Schema.Array(Schema.String)),
@@ -153,20 +63,15 @@ const mainTabsSchema = Schema.Struct({
 
 type MainTabsState = typeof mainTabsSchema.Type;
 
-/** One task's choices as the hook holds them, the draft's tab among them until a launch. */
 interface TaskChoices {
   readonly recent?: readonly MainTab[] | undefined;
   readonly order?: readonly MainTab[] | undefined;
-  /** When each tab was last viewed, the latest last. */
   readonly viewedAt?: readonly ViewedAt<MainTab>[] | undefined;
 }
 
-/** The state the hook holds: the kept one, with a draft's tab possibly among a task's choices. */
 interface HeldState {
   readonly closedAgents: readonly string[];
-  /** The agents among `closedAgents` whose tabs closed for being idle, which open again as the agent wakes. */
   readonly dozing: readonly string[];
-  /** The archived agents whose tabs were opened, every task's, the latest opened last. */
   readonly openArchived: readonly string[];
   readonly tasks: Readonly<Record<string, TaskChoices>>;
 }
@@ -175,84 +80,48 @@ const storedMainTabs = Schema.fromJsonString(mainTabsSchema);
 const decodeKept = Schema.decodeUnknownOption(storedMainTabs);
 const encodeStored = Schema.encodeSync(storedMainTabs);
 
-/** A window that has kept nothing, and a fixture run's column. */
 const NOTHING_KEPT: HeldState = { closedAgents: [], dozing: [], openArchived: [], tasks: {} };
 
-/** A task the developer has chosen nothing on. */
 const NO_CHOICES: TaskChoices = {};
 
-/** A task no tab was moved on, or viewed. */
 const NO_TABS: readonly MainTab[] = [];
 
-/** A task none of whose tabs was stamped viewed. */
 const NO_STAMPS: readonly ViewedAt<MainTab>[] = [];
 
-/** What the column draws and hands back. */
 export interface MainTabsControl {
-  /** The column's tabs in the strip's order: Overview, then the open agents' and the draft's, in the task's order. */
   tabs: readonly MainTab[];
-  /** The tab shown; none while the agents are read and the tab the task will show waits on them, nor while no agent's tab stands. */
   tab: MainTab | undefined;
-  /** The agent's or the draft's tab the task's details go back to (`returnedTo`); none where none stands. */
   returnTab: MainTab | undefined;
-  /** The task's agents whose tabs are open, the live ones in the order started and then the archived ones opened; nothing while the agents are unread. */
   openAgents: readonly string[] | undefined;
-  /** Whether ⌘T asked for the column's "+" menu and the "+" has not yet opened it. */
   newTabAsked: boolean;
-  /** Shows the tab, opening an agent's where it was closed or is archived. */
   onChoose: (tab: MainTab) => void;
-  /**
-   * Shows the tab on the task given, as `onChoose` does on the open task: what a pin, a notification, or the call card asks,
-   * the task opened beside it. `live` says the caller read the agent among that task's live agents, so its tab opens
-   * as theirs do rather than among the archived ones opened, which the task's own read would let go of again.
-   */
   onShow: (taskId: string, tab: MainTab, live?: boolean) => void;
-  /** Closes the tab, and only the view: an agent goes on as it was; Overview never closes. */
   onClose: (tab: MainTab) => void;
-  /** Moves a tab to the place `to` among the tabs after Overview, leaving the chosen one chosen; Overview stays where it leads. */
   onMove: (tab: MainTab, to: number) => void;
-  /** Asks the column's "+" to open its menu, as ⌘T does. */
   onNewTab: () => void;
-  /** Says the "+" opened its menu on the ask. */
   onNewTabAnswered: () => void;
-  /** When each of the open task's tabs was last viewed (`use-idle-tabs.ts`). */
   viewedAt: readonly ViewedAt<MainTab>[];
-  /** Whether the task given remembers a tab viewed on it, which it opens on again as it was left. */
-  remembers: (taskId: string) => boolean;
-  /** Stamps the tabs viewed at `at` on the task given, and each of `standing` not stamped yet. */
   onViewedAt: (
     taskId: string,
     viewed: readonly MainTab[],
     standing: readonly MainTab[],
     at: number,
   ) => void;
-  /** Closes the agent's tab as `onClose` does, for being idle, so the agent waking opens it again. */
   onDoze: (tab: AgentStripTab) => void;
-  /** Opens again the tabs of the agents given that closed for being idle, as each wakes. */
   onWake: (agents: readonly string[]) => void;
 }
 
-/** What the open task holds for the tabs: its id, its live and its archived agents, or nothing while unread, and its draft's key. */
 interface DrawnTabs {
   taskId: string | undefined;
   agents: readonly string[] | undefined;
   archived: readonly string[] | undefined;
   draft: string | undefined;
-  /** Whether a task none of whose tabs viewed stands opens on its details rather than its agents: a phone's, whose details list its agents as its first screen. */
-  detailsFirst: boolean;
 }
 
-/** The task's choices. */
 function choicesOn(held: HeldState, taskId: string | undefined): TaskChoices {
   return taskId === undefined ? NO_CHOICES : (held.tasks[taskId] ?? NO_CHOICES);
 }
 
-/**
- * The state with the task's choices changed, that task's kept latest and the
- * oldest task's let go past the bound. With no task open there is nothing to
- * keep a choice on, and a change that answers the choices it was handed
- * changes nothing.
- */
 function withChoices(
   held: HeldState,
   taskId: string | undefined,
@@ -271,7 +140,6 @@ function withChoices(
   };
 }
 
-/** The task's agents whose tabs are open, the live ones in the order started and then the archived ones opened; nothing while the agents are unread. */
 function openAgentsOf(
   held: HeldState,
   agents: readonly string[] | undefined,
@@ -284,7 +152,6 @@ function openAgentsOf(
   return opened.length === 0 ? live : [...live, ...opened];
 }
 
-/** The tabs that move in their order: the open agents' and the draft's, in the task's order. */
 function movableOf(held: HeldState, drawn: DrawnTabs): readonly MainTab[] {
   const choices = choicesOn(held, drawn.taskId);
 
@@ -298,25 +165,14 @@ function movableOf(held: HeldState, drawn: DrawnTabs): readonly MainTab[] {
   return inTaskOrder([...agents, ...draft], order, (tab) => tab);
 }
 
-/** The strip in its order: Overview, then the tabs that move (`movableOf`). */
 function stripOf(held: HeldState, drawn: DrawnTabs): readonly MainTab[] {
   return [MAIN_TAB.OVERVIEW, ...movableOf(held, drawn)];
 }
 
-/** Whether the tab stands in the task's strip now. */
 function stands(held: HeldState, drawn: DrawnTabs, tab: MainTab): boolean {
   return stripOf(held, drawn).some((each) => sameTab(each, tab));
 }
 
-/**
- * The tab shown on the task: the latest it viewed that still stands, else
- * its agents' last tab, since a task opens on its agents; none with no task
- * open, nor on a task with no agent's tab standing, which its column opens a
- * draft on (`use-tasks-tab.ts`). Note that a fallback is counted viewed once
- * it was on screen (`onViewedAt`), so a task opens again on the tab it was
- * left on, its details among them, and an agent viewed waits on the agents'
- * read, so a task opened on an agent it viewed never shows another first.
- */
 function shownIn(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   if (drawn.taskId === undefined) return undefined;
 
@@ -325,27 +181,17 @@ function shownIn(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
 
   const last = recent.at(-1);
 
-  // Note that a task left on a draft let go, which held nothing, opens on its agents' tab or a new draft, as it was left.
   if (last !== undefined && leftDraft(last) && !stands(held, drawn, last)) {
     return movableOf(held, drawn).at(-1);
   }
 
-  return (
-    recent.findLast((tab) => stands(held, drawn, tab)) ??
-    (drawn.detailsFirst ? MAIN_TAB.OVERVIEW : movableOf(held, drawn).at(-1))
-  );
+  return recent.findLast((tab) => stands(held, drawn, tab)) ?? MAIN_TAB.OVERVIEW;
 }
 
-/** Whether a tab viewed is a draft's, which is let go once left holding nothing. */
 function leftDraft(tab: MainTab): boolean {
   return !isOverviewTab(tab) && tab.kind === STRIP_TAB_KIND.DRAFT;
 }
 
-/**
- * The tab the task's details go back to: the latest of its agents' and its
- * draft's it viewed that still stands, else its agents' last; none where no
- * agent's tab stands.
- */
 function returnedTo(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   const recent = choicesOn(held, drawn.taskId).recent ?? NO_TABS;
 
@@ -355,13 +201,6 @@ function returnedTo(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   );
 }
 
-/**
- * The tab the task will show once its agents are read, where it needs none
- * of them, else none, which waits on the read: the latest tab viewed, where
- * it is Overview, which always stands, or the task's draft; an agent's tab
- * leaves the choice to the read, as a task none of whose tabs viewed stands
- * does.
- */
 function shownBeforeList(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   const recent = choicesOn(held, drawn.taskId).recent ?? NO_TABS;
 
@@ -381,11 +220,9 @@ function shownBeforeList(held: HeldState, drawn: DrawnTabs): MainTab | undefined
     }
   }
 
-  // Note that a task none of whose tabs viewed stands waits on its agents, since it opens on them, but on a phone's, its details.
-  return drawn.detailsFirst ? MAIN_TAB.OVERVIEW : undefined;
+  return MAIN_TAB.OVERVIEW;
 }
 
-/** The state with the tabs viewed on the task, in the order given, as its latest. */
 function withViewed(
   held: HeldState,
   taskId: string | undefined,
@@ -398,29 +235,6 @@ function withViewed(
   });
 }
 
-/**
- * The state with a tab stamped viewed on a task that remembers none counted
- * viewed, the one it fell to and showed with nothing chosen, so it opens
- * on it again. Note that a task remembering a tab is left as it is, because
- * a stamp names a tab as it stops being shown, the one a choice replaced
- * among them, which is no longer the task's.
- */
-function withFallenToViewed(
-  held: HeldState,
-  taskId: string,
-  viewed: readonly MainTab[],
-): HeldState {
-  return (choicesOn(held, taskId).recent?.length ?? 0) > 0
-    ? held
-    : withViewed(held, taskId, viewed);
-}
-
-/**
- * The state with the agent's tab open, where it was closed, and kept open
- * where the agent is not one of the open task's live agents, `live` false:
- * an archived one, or another task's, whose place among the archived agents
- * opened is let go once its task reads it live (`withLiveLetGo`).
- */
 function withOpened(held: HeldState, tab: MainTab, live: boolean): HeldState {
   if (isOverviewTab(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) return held;
   const { agent } = tab;
@@ -439,7 +253,6 @@ function withOpened(held: HeldState, tab: MainTab, live: boolean): HeldState {
   };
 }
 
-/** Whether the agent's tab is one of the open task's live agents', as `withOpened` reads it. */
 function liveOn(drawn: DrawnTabs, on: string | undefined, tab: MainTab): boolean {
   return (
     isOverviewTab(tab) ||
@@ -448,18 +261,12 @@ function liveOn(drawn: DrawnTabs, on: string | undefined, tab: MainTab): boolean
   );
 }
 
-/**
- * The state with the live agents given let go of their places among the
- * archived agents opened, so an agent brought back keeps its tab as any live
- * agent does, and archiving it again closes it.
- */
 function withLiveLetGo(held: HeldState, live: readonly string[]): HeldState {
   if (!held.openArchived.some((agent) => live.includes(agent))) return held;
 
   return { ...held, openArchived: held.openArchived.filter((agent) => !live.includes(agent)) };
 }
 
-/** The state with the tabs of the agents given open again, of those whose tabs closed for being idle. */
 function withWoken(held: HeldState, agents: readonly string[]): HeldState {
   const woken = held.dozing.filter((agent) => agents.includes(agent));
 
@@ -472,7 +279,6 @@ function withWoken(held: HeldState, agents: readonly string[]): HeldState {
   };
 }
 
-/** The state with the tabs stamped viewed on the task (`stampedViewed`). */
 function withViewedAt(
   held: HeldState,
   taskId: string | undefined,
@@ -487,12 +293,6 @@ function withViewedAt(
   });
 }
 
-/**
- * The state with the tab shown on the open task, viewed after the one shown
- * until then. Note that the one shown is viewed too, because the tab a close
- * returns to is the one last looked at, which need never have been chosen:
- * the tab a task opened on.
- */
 function withChosen(held: HeldState, tab: MainTab, drawn: DrawnTabs): HeldState {
   const shown = shownIn(held, drawn);
   const viewed = shown === undefined || sameTab(shown, tab) ? [tab] : [shown, tab];
@@ -500,14 +300,6 @@ function withChosen(held: HeldState, tab: MainTab, drawn: DrawnTabs): HeldState 
   return withViewed(withOpened(held, tab, liveOn(drawn, drawn.taskId, tab)), drawn.taskId, viewed);
 }
 
-/**
- * The state with the tab shown on the task given: on the open task as
- * `withChosen` shows it, and on another as the tab it will open on. Note that
- * an agent's tab on another task is kept open among the archived agents
- * opened unless the caller read it `live`, because the open task's agents
- * say nothing of another's; one kept there that its task then reads live is
- * let go of again (`withLiveLetGo`), a second write as the task lands.
- */
 function withShown(
   held: HeldState,
   on: string,
@@ -520,7 +312,6 @@ function withShown(
   return withViewed(withOpened(held, tab, live || liveOn(drawn, on, tab)), on, [tab]);
 }
 
-/** The state with an agent's tab closed, kept closed, and dozing where it closed for being idle; as it is for any other kind, whose close holds nothing. */
 function withAgentClosed(held: HeldState, tab: MainTab, dozing: boolean): HeldState {
   if (isOverviewTab(tab)) return held;
 
@@ -542,15 +333,6 @@ function withAgentClosed(held: HeldState, tab: MainTab, dozing: boolean): HeldSt
   }
 }
 
-/**
- * The state with the tab closed, gone from those viewed on the task, and
- * the tab viewed before it, or its neighbor, viewed in its place where it
- * was the one shown, Overview where no other stands. Overview never closes. Closing an
- * agent's tab closes nothing of the agent's own, and closing a draft's leaves
- * the draft its owner's to let go. An agent's tab closed `dozing`, for being
- * idle, opens again as the agent wakes; one closed by hand does not. An
- * archived agent's tab closed lets go of its place among those opened.
- */
 function withoutTab(held: HeldState, tab: MainTab, drawn: DrawnTabs, dozing = false): HeldState {
   if (stripTabStays(tab)) return held;
   const before = stripOf(held, drawn);
@@ -565,7 +347,6 @@ function withoutTab(held: HeldState, tab: MainTab, drawn: DrawnTabs, dozing = fa
   const shown = shownIn(held, drawn);
 
   if (shown === undefined || !sameTab(shown, tab)) return forgotten;
-  // Note that the draft's tab stands until its owner lets the draft go, so it is left out here.
   const standing = stripOf(forgotten, drawn).filter((each) => !sameTab(each, tab));
   const recent = choicesOn(forgotten, drawn.taskId).recent ?? NO_TABS;
   const replacement = replacementOf(standing, recent, before, tab);
@@ -573,10 +354,6 @@ function withoutTab(held: HeldState, tab: MainTab, drawn: DrawnTabs, dozing = fa
   return replacement === undefined ? forgotten : withViewed(forgotten, drawn.taskId, [replacement]);
 }
 
-/**
- * The state with the tab moved to `to` among the tabs after Overview, kept
- * as the task's order (`movedOrder`); Overview leads where it stands.
- */
 function withTabAt(held: HeldState, tab: MainTab, to: number, drawn: DrawnTabs): HeldState {
   if (stripTabStays(tab)) return held;
   const movable = movableOf(held, drawn);
@@ -588,12 +365,10 @@ function withTabAt(held: HeldState, tab: MainTab, to: number, drawn: DrawnTabs):
     : withChoices(held, drawn.taskId, (choices) => ({ ...choices, order }));
 }
 
-/** Whether a tab is kept across a launch (`stripTabKept`): Overview or an agent's, the kinds that stand again after it. */
 function keptTab(tab: MainTab): tab is Exclude<MainTab, DraftStripTab> {
   return stripTabKept(tab).column;
 }
 
-/** What is kept of the state: every task's choices without a draft's tab, and neither list where a task has none. */
 function stored(held: HeldState): MainTabsState {
   const kept = (tabs: readonly MainTab[] = NO_TABS) => {
     const each = tabs.filter(keptTab);
@@ -620,7 +395,6 @@ function stored(held: HeldState): MainTabsState {
   };
 }
 
-/** What storage holds under the key, or nothing where it refuses the read. */
 function storedText(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -629,7 +403,6 @@ function storedText(key: string): string | null {
   }
 }
 
-/** The kept preference, or nothing. */
 function readStored(): HeldState {
   return Option.match(decodeKept(storedText(STORAGE_KEY)), {
     onNone: () => NOTHING_KEPT,
@@ -642,10 +415,6 @@ function readStored(): HeldState {
   });
 }
 
-/**
- * The state a fixture run's column draws from: the one it staged, its task
- * viewed on the tab the run names until a tab is chosen on it.
- */
 function stagedOn(
   staged: HeldState,
   taskId: string | undefined,
@@ -658,26 +427,13 @@ function stagedOn(
   return withViewed(staged, taskId, [tab]);
 }
 
-/**
- * The column's tabs over the open task: `taskId`, none while no task is
- * open, `agents` its live agents by id in the order started, or nothing while
- * unread, `archived` its archived ones, and `draft` its
- * draft agent's key, if it holds one; `detailsFirst` where a task none of
- * whose tabs viewed stands opens on its details, as a phone's does. A fixture run's column keeps nothing,
- * and starts from the tab the run names (`fixture`), its Overview where it
- * names none.
- */
 export function useMainTabs(
   fixture: { readonly tab: MainTab | undefined } | undefined,
   taskId: string | undefined,
   agents: readonly string[] | undefined,
   archived: readonly string[] | undefined,
   draft: string | undefined,
-  detailsFirst = false,
 ): MainTabsControl {
-  // Note that a fixture run's column is a state of its own rather than the
-  // kept one reset, because the run is only known once the first state
-  // arrives, a render after the kept preference was read.
   const [kept, setKept] = useState<HeldState>(readStored);
   const [staged, setStaged] = useState<HeldState>(NOTHING_KEPT);
   const [newTabAsked, setNewTabAsked] = useState(false);
@@ -698,25 +454,20 @@ export function useMainTabs(
   );
 
   const drawn = useMemo(
-    () => ({ taskId, agents, archived, draft, detailsFirst }),
-    [taskId, agents, archived, draft, detailsFirst],
+    () => ({ taskId, agents, archived, draft }),
+    [taskId, agents, archived, draft],
   );
 
-  // An agent brought back from the archive, or another task's opened as it went there, is one of the task's live agents now.
   const letGo = agents?.some((agent) => state.openArchived.includes(agent)) === true;
   useEffect(() => {
     if (letGo) update((held) => withLiveLetGo(held, agents));
   }, [letGo, agents, update]);
-  // Note that a write that fails (storage full, or refused) costs only the
-  // preference, so it is not worth a word on screen.
   useEffect(() => {
     if (staging) return;
 
     try {
       window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {
-      // The column keeps working on the state it holds.
-    }
+    } catch {}
   }, [staging, kept]);
 
   const tabs = useMemo(() => stripOf(state, drawn), [state, drawn]);
@@ -731,8 +482,6 @@ export function useMainTabs(
     [update, drawn],
   );
 
-  // Note that a tab shown on another task is not counted viewed after the
-  // open task's, because the task it is viewed on is the one about to open.
   const onShow = useCallback(
     (on: string, tab: MainTab, live = false) =>
       update((held) => withShown(held, on, tab, drawn, live)),
@@ -754,9 +503,7 @@ export function useMainTabs(
 
   const onViewedAt = useCallback(
     (on: string, viewed: readonly MainTab[], standing: readonly MainTab[], at: number) =>
-      update((held) =>
-        withFallenToViewed(withViewedAt(held, on, viewed, standing, at), on, viewed),
-      ),
+      update((held) => withViewedAt(held, on, viewed, standing, at)),
     [update],
   );
 
@@ -768,16 +515,6 @@ export function useMainTabs(
   const onWake = useCallback(
     (woken: readonly string[]) => update((held) => withWoken(held, woken)),
     [update],
-  );
-
-  // Note that the state is read as it stands at the call, so the reader stays one function while the tabs move, and a
-  // tab stamped viewed, which every open does, hands the task's page nothing new to draw.
-  const stateNow = useRef(state);
-  stateNow.current = state;
-
-  const remembers = useCallback(
-    (on: string) => (choicesOn(stateNow.current, on).recent?.length ?? 0) > 0,
-    [],
   );
 
   return {
@@ -793,7 +530,6 @@ export function useMainTabs(
     onNewTab,
     onNewTabAnswered,
     viewedAt: choicesOn(state, taskId).viewedAt ?? NO_STAMPS,
-    remembers,
     onViewedAt,
     onDoze,
     onWake,

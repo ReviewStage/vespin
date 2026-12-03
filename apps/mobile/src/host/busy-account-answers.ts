@@ -3,7 +3,7 @@ import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { INBOX_ITEMS_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_STATUS, inboxItemSchema } from "@repo/features/inbox-wire";
 import { LIVE_FIRST_PAGE, LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
-import { HTTP_METHOD, type WireRecord, type WireValue } from "@repo/wire";
+import { HTTP_METHOD, isLowercaseUuid, type WireRecord, type WireValue } from "@repo/wire";
 import { Schema } from "effect";
 
 export interface BusyAnswerFiles {
@@ -408,10 +408,8 @@ function whatWaitsAnswer(url: URL, askedAt: number): Promise<Response> {
   );
 }
 
-const TASK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 function taskRowsAnswer(id: string | null, askedAt: number): Promise<Response> {
-  return id !== null && TASK_ID.test(id)
+  return id !== null && isLowercaseUuid(id)
     ? answered(`task-rows/${id}.json`, askedAt, BUSY_WAIT.TASK_ROWS)
     : Promise.resolve(new Response(null, { status: 404 }));
 }

@@ -20,51 +20,23 @@ import {
 } from "./contract.js";
 import { MENTION_NODE } from "./mention-node.js";
 
-/**
- * description-mentions.ts -- the description editor's `@`: the word the caret ends reported to the panel, the mention it picks written in its place, and a mention of a heading the developer renames named again with the new words.
- *
- * An `@` word, outside code, opens the panel's list (`onTrigger`), read as
- * every composer reads one (`atWordAround`). A pick replaces the word with
- * the mention's node, spaced as every chip is (`spacedChip`).
- * The keys the list takes are the panel's first
- * (`../description-editor.ts`'s `handleKeyDown`).
- *
- * A section is named by its heading's anchor, so renaming a heading in the
- * editor, or laying in one that a later heading's anchor now has to step
- * aside for, would leave the text's own mentions of it naming nothing, or
- * the wrong section. Each change that moves the text's headings hands the
- * panel the headings before and after it and which section each kept one
- * is now, its heading still the block it was, and the panel names every
- * mention of a section renamed or whose anchor moved again, target by
- * target and under the section's new heading (`retarget`), in the same
- * change, since only it reads a target. A
- * heading laid in by the app's merged answer replaces the block whole, so the
- * section it opened is none the change kept.
- */
-
-/** The heading levels that open a section, as `descriptionSections` counts them. */
 const SECTION_LEVELS = new Set([1, 2]);
 
-/** What a change that named mentions again is tagged with, so it names none of its own. */
 const RETARGETED_META = "plan-retargeted";
 
-/** The character an inline node that is no text stands for in its block's words, one position wide as the node is. */
 const LEAF_CHARACTER = "￼";
 
-/** The `@` word the caret ends: the report, and the range a pick replaces. */
 interface TaskTrigger {
   readonly trigger: ComposerTrigger;
   readonly from: number;
   readonly to: number;
 }
 
-/** What the plugin holds between changes: the word last found, and the report last made. */
 interface MentionsState {
   found: TaskTrigger | undefined;
   reported: ComposerTrigger | undefined;
 }
 
-/** The `@` word the caret ends in plain text, outside code; nothing while the editor has no caret or the caret ends none. */
 function triggerAt(view: EditorView): TaskTrigger | undefined {
   const { selection, doc } = view.state;
 
@@ -100,7 +72,6 @@ function triggerAt(view: EditorView): TaskTrigger | undefined {
   };
 }
 
-/** The `@` word found again, and reported where it changed. */
 function reported(
   view: EditorView,
   state: MentionsState,
@@ -118,12 +89,6 @@ function opensSection(node: PmNode): boolean {
   return node.type.name === "heading" && SECTION_LEVELS.has(Number(node.attrs.level));
 }
 
-/**
- * A heading's words as the description's text spells them, its formatting kept, as
- * `descriptionSections` knows a section by: the block's own source while it is the
- * block it opened as, so `_today_` stays `_today_`, else as the editor will
- * write it.
- */
 function headingWords(
   manager: MarkdownManager,
   sourceOf: (node: PmNode) => string | undefined,
@@ -139,7 +104,6 @@ function headingWords(
     .trim();
 }
 
-/** Where a position stands after every change, or nothing where the block after it went. */
 function mappedThrough(transactions: readonly Transaction[], position: number): number | undefined {
   let at = position;
 
@@ -153,11 +117,6 @@ function mappedThrough(transactions: readonly Transaction[], position: number): 
   return at;
 }
 
-/**
- * The headings before the changes and after them, and which section each
- * kept heading opens now; nothing where the changes left the headings as
- * they were.
- */
 function headingsChange(
   manager: MarkdownManager,
   sourceOf: (node: PmNode) => string | undefined,
@@ -195,7 +154,6 @@ function headingsChange(
   return { before: was, after: is, kept };
 }
 
-/** The change naming each mention of a section whose anchor moved again; nothing where none names one. */
 function retargeted(
   state: EditorState,
   change: HeadingsChange,
@@ -217,7 +175,6 @@ function retargeted(
   return tr.docChanged ? tr : undefined;
 }
 
-/** The description editor's mentions: the `@` word reported as the editor's state moves and as it takes or loses the caret, and renamed headings' mentions named again. */
 export function descriptionMentions(
   manager: MarkdownManager,
   sourceOf: (node: PmNode) => string | undefined,
@@ -252,7 +209,6 @@ export function descriptionMentions(
     },
   });
 
-  /** The `@` word the caret ends written as the mention chosen, spaced as every chip is (`spacedChip`). */
   const choose = (editor: Editor, mention: MentionNode): void => {
     const word = state.found;
 

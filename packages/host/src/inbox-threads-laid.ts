@@ -1,8 +1,7 @@
 /**
  * inbox-threads-laid.ts -- an Inbox thread read by its messages (`INBOX_THREAD_READ`): the threads of an answer that carries each moved item's messages that moved alone, laid over those held, each left short read whole, and the page of a thread older than one of its messages.
  *
- * Behind Instant surfaces the account's items are read with their threads
- * paged (`INBOX_THREADS`): past a sync id each moved item carries only its
+ * The account's items are read with their threads paged (`INBOX_THREADS`): past a sync id each moved item carries only its
  * messages that moved, which are joined by id onto the thread held of it and
  * cut to what a whole read carries (`inboxOfLiveRowsLaid`), so a reply sends
  * the new message alone and a thread stands as a whole read would answer it.
@@ -64,19 +63,17 @@ export interface ThreadsLaid {
 
 /**
  * The items an answer carries, each with its thread: as it carries them,
- * unless it was asked with threads paged (`paged`) and answers past a sync
- * id, where each thread is laid over the one held (`held`), and each left
+ * unless it answers past a sync id, where each thread is laid over the one held (`held`), and each left
  * short is read by itself (`read`). Note that a thread whose read is not
  * answered is laid as it came, and the answer said not whole.
  */
 export function threadsLaid(
   rows: AccountInboxItemsLiveRows,
   standing: SyncStanding | undefined,
-  paged: boolean,
   held: (itemId: string) => readonly InboxMessage[] | undefined,
   read: InboxThreadRead,
 ): Effect.Effect<ThreadsLaid> {
-  if (!paged || standing?.past === undefined) {
+  if (standing?.past === undefined) {
     return Effect.succeed({ items: inboxOfLiveRows(rows), whole: true });
   }
 

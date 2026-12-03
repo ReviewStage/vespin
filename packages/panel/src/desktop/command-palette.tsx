@@ -215,7 +215,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
@@ -1920,7 +1920,7 @@ export function CommandPalette({
             tasks,
             everyTask,
             members,
-            (id) => onTasks(() => tasks.onResume(id)),
+            (id) => onTasks(() => tasks.onSelect(id)),
             (taskId, agentId) => onTasks(() => tasks.onShowAgent(taskId, agentId)),
             originOf,
           )
@@ -2028,6 +2028,11 @@ export function CommandPalette({
     tasks.workspace?.id,
     tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
+  );
+
+  // Note that Set Manager offers what the task's Manager chip offers, the reader's own Chief of Staff among them, read only while the palette is open.
+  const managerChoices = useManagerChoices(
+    tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
   );
 
   const workspaceAgents = useUnarchivedAgents(
@@ -2141,7 +2146,7 @@ export function CommandPalette({
           tasks,
           rows,
           reads,
-          managers,
+          managerChoices,
           tokens.length > 0,
           standingDoor.set,
           choose,
@@ -2299,7 +2304,18 @@ export function CommandPalette({
       ? pageGroups()
       : [
           ...kinds
-            .map((kind) => ({ kind, rows: rowsFor(kind), notice: noticeFor(kind) }))
+            .map((kind) => {
+              const rows = rowsFor(kind);
+              const notice = noticeFor(kind);
+
+              // Note that a read still out is said only where nothing is drawn yet, so a section of kept rows never grows a line beside them.
+              return {
+                kind,
+                rows,
+                notice:
+                  rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
+              };
+            })
             .filter((section) => section.rows.length > 0 || section.notice !== undefined)
             .map(kindSection),
         ];

@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { getTestDB } from "@repo/database/testing";
+import { Clock, Duration, Effect } from "effect";
+import { TestClock } from "effect/testing";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "./due-check-handler.js";
+import { DueCheckRegistry, dueCheckArmed } from "./due-checks.js";
+
+const TEST_KIND = "test-deadline";
+
+interface FakeRows {
+  readonly deadlines: Map<string, number>;
+  readonly acted: string[];
+}
+
+function fakeRows(): FakeRows {
+  return { deadlines: new Map(), acted: [] };
+}
+
+function handlerOver(rows: FakeRows): DueCheckHandler {
+  return {
+    handle: (id) =>
+      Effect.gen(function* () {
+        const deadline = rows.deadlines.get(id);
+
+        if (deadline === undefined) return DUE_CHECK_SETTLED;
+
+        if (deadline > (yield* Clock.currentTimeMillis)) return dueCheckMoved(deadline);
+        rows.deadlines.delete(id);
+        rows.acted.push(id);
+
+        return DUE_CHECK_ACTED;
+      }),
+    overdue: () => Effect.succeed([]),
+  };
+}
+
+const armedAfter = (rows: FakeRows, after: Duration.Duration) =>
+  Effect.gen(function* () {
+    const id = randomUUID();
+    const dueAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(after);
+    rows.deadlines.set(id, dueAt);
+    yield* dueCheckArmed({ kind: TEST_KIND, id, dueAt });
+
+    return id;
+  });
+
+const withRows = <A, E, R>(test: (rows: FakeRows) => Effect.Effect<A, E, R>) => {
+  const rows = fakeRows();
+
+  return test(rows).pipe(
+    Effect.provideService(DueCheckRegistry, { [TEST_KIND]: handlerOver(rows) }),
+  );
+};
+
+it.layer(getTestDB())("a due check", (it) => {
+  it.effect("acts on its row once the deadline passes, not before", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const id = yield* armedAfter(rows, Duration.minutes(1));
+
+        yield* TestClock.adjust(Duration.seconds(59));
+        assert.deepEqual(rows.acted, []);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+
+  it.effect("re-arms for a deadline moved later and acts only then", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const id = yield* armedAfter(rows, Duration.minutes(1));
+        rows.deadlines.set(
+          id,
+          (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.minutes(3)),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        assert.deepEqual(rows.acted, []);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+
+  it.effect("is acknowledged for a row gone by its deadline and never comes again", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const id = yield* armedAfter(rows, Duration.minutes(1));
+        rows.deadlines.delete(id);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        rows.deadlines.set(id, yield* Clock.currentTimeMillis);
+
+        yield* TestClock.adjust(Duration.hours(2));
+        assert.deepEqual(rows.acted, []);
+      }),
+    ),
+  );
+
+  it.effect("past the queue's longest delay, waits out the whole deadline", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const id = yield* armedAfter(rows, Duration.days(10));
+
+        yield* TestClock.adjust(Duration.days(9));
+        assert.deepEqual(rows.acted, []);
+
+        yield* TestClock.adjust(Duration.days(1));
+        assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+});

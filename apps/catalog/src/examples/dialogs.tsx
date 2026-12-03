@@ -2,19 +2,17 @@ import {
   BUTTON_VARIANT,
   Button,
   CloseIcon,
-  DIALOG_ROLE,
   DIALOG_SIZE,
+  DIALOG_TONE,
   Dialog,
+  DialogActions,
   DialogCard,
   FormField,
   IconButton,
   ImageIcon,
   Inline,
   ProductMark,
-  SCROLL_SIZE,
-  ScrollArea,
   TEXT_ELEMENT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextArea,
@@ -24,48 +22,32 @@ import { useId, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * dialogs.tsx -- a dialog holding a field, a question that must be
- * answered, a long one, a wide note that grows with its words and rings
- * while a file is dragged over the window, a tool at its foot's start, a
- * composer's card as New task's stands, which on a phone's screen gives its
- * words the room the desktop's margins would spend, the same asked on a
- * phone's sheet the window's whole height, and a picture shown edge
- * to edge under its own bar, each opened from its button and
- * put away by its answers, Escape, or a press on the dimmed window, fading
- * out as it goes; the
- * note and the composer, holding words, are nudged by the first of those
- * and put away by the next. The
- * question's words scroll inside the card in a short window, so its answers
- * stay on screen.
- */
-
-/** What each dialog here is told: whether it stands, and how it is put away. */
 interface DialogBody {
   open: boolean;
   onClose: () => void;
 }
 
-/** A dialog that renames a task, its field taking focus as it opens. */
-function RenameDialog({ open, onClose }: DialogBody): React.JSX.Element {
-  const [name, setName] = useState("Launch checklist");
+function NameDialog({ open, onClose }: DialogBody): React.JSX.Element {
+  const [name, setName] = useState("Chime");
   const field = useRef<HTMLInputElement | null>(null);
 
   return (
     <Dialog
       open={open}
-      title="Rename task"
+      title="Name this sound"
       initialFocus={field}
       onDismiss={onClose}
       actions={
-        <>
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant={BUTTON_VARIANT.PRIMARY} onClick={onClose}>
-            Save
-          </Button>
-        </>
+        <DialogActions
+          onCancel={onClose}
+          act={{
+            verb: "Save",
+            tone: DIALOG_TONE.PRIMARY,
+            running: "Saving",
+            disabled: name.trim() === "",
+            onPress: onClose,
+          }}
+        />
       }
     >
       <FormField label="Name">
@@ -77,42 +59,6 @@ function RenameDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A question that must be answered before going on, with more to say than one line holds. */
-function DeleteDialog({ open, onClose }: DialogBody): React.JSX.Element {
-  const cancel = useRef<HTMLButtonElement | null>(null);
-  const bodyId = useId();
-
-  return (
-    <Dialog
-      open={open}
-      role={DIALOG_ROLE.ALERT_DIALOG}
-      title="Delete “Quarterly planning for the platform team’s migration”?"
-      describedBy={bodyId}
-      initialFocus={cancel}
-      onDismiss={onClose}
-      actions={
-        <>
-          <Button ref={cancel} variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant={BUTTON_VARIANT.DANGER} onClick={onClose}>
-            Delete
-          </Button>
-        </>
-      }
-    >
-      {/* The long words give way and scroll in a short window, so the answers under them stay on the card. */}
-      <ScrollArea size={SCROLL_SIZE.CONTENT}>
-        <Text tone={TEXT_TONE.MUTED} id={bodyId}>
-          The task, its description, and every agent’s transcript under it go for good. Anyone in
-          the workspace who opened it sees it gone the next time they look.
-        </Text>
-      </ScrollArea>
-    </Dialog>
-  );
-}
-
-/** A note being written, on the wide card, which rings while a file is dragged over the window. */
 function NoteDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [note, setNote] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -165,7 +111,6 @@ function NoteDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A task's first words on the composer's card, its tool at the foot's start and its start at the end. */
 function ComposerDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [words, setWords] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -198,7 +143,6 @@ function ComposerDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A task's first words on a phone's sheet, the window's whole height, its close at its head's start and its field at its foot. */
 function PageSheetDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [words, setWords] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -225,7 +169,6 @@ function PageSheetDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A picture opened over the window, the card fitted to it under a bar naming it. */
 function PictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const titleId = useId();
 
@@ -244,7 +187,6 @@ function PictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A picture opened bare over the dimmed window, below its top bar, in a card of its own under a bar naming it. */
 function WindowPictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const titleId = useId();
 
@@ -265,7 +207,6 @@ function WindowPictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A button that opens `Body`, which closes itself and fades out as it goes; each opening is drawn afresh. */
 function Opener({
   label,
   Body,
@@ -295,8 +236,7 @@ function Dialogs(): React.JSX.Element {
   return (
     <CatalogSection id="dialog-states" title="Dialogs">
       <Inline>
-        <Opener label="Rename task…" Body={RenameDialog} />
-        <Opener label="Delete task" Body={DeleteDialog} />
+        <Opener label="Name a sound…" Body={NameDialog} />
         <Opener label="Send feedback…" Body={NoteDialog} />
         <Opener label="New task…" Body={ComposerDialog} />
         <Opener label="New task as a sheet…" Body={PageSheetDialog} />

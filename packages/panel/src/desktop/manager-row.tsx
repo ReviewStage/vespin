@@ -1,6 +1,6 @@
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
-import type { ListRowFold, ListRowNest } from "@repo/ui";
+import type { ListRowFold, ListRowNest, ListRowShortcut } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
@@ -22,6 +22,7 @@ export const ManagerRow = memo(function ManagerRow({
   nest,
   fold,
   look,
+  shortcut,
   onOpen,
 }: {
   agent: ListedAgent;
@@ -35,6 +36,7 @@ export const ManagerRow = memo(function ManagerRow({
   nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
   look: AgentRowLook;
+  shortcut?: ListRowShortcut | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
   const at = agentLastMovedAt(agent);
@@ -62,6 +64,7 @@ export const ManagerRow = memo(function ManagerRow({
       current={current}
       runsOn={false}
       look={look}
+      shortcut={shortcut}
       onPress={() => onOpen(agent.id)}
       onOpenPullRequest={() => onOpen(agent.id)}
     />

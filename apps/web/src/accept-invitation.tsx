@@ -1,8 +1,9 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
+import { APP_HOME_LINK } from "@repo/features/link-home";
+import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
 import {
   INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
-  INVITATION_ROLE,
   type InvitationAcceptQuery,
   invitationAcceptQuery,
   type WorkspaceInvitation,
@@ -16,6 +17,7 @@ import {
   Avatar,
   BUTTON_VARIANT,
   Button,
+  ButtonLink,
   SIGN_IN_UNFINISHED,
   SocialSignInCard,
 } from "@repo/ui";
@@ -23,46 +25,27 @@ import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-
 import { organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useState } from "react";
-import { openAppFromMac } from "./open-app";
-import { WEB_APP_URL } from "./SiteChrome";
+import { captureSiteEvent, INVITATION_WAY, SITE_EVENT, startSiteAnalytics } from "./analytics";
+import { browserLinkPlatform } from "./link-platform";
+import { OPEN_APP } from "./open-app";
+import { SiteDownload, WEB_APP_URL } from "./SiteChrome";
 import { useSocialSignIn } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
-/**
- * accept-invitation.tsx -- the page an invitee joins a workspace on, on the browser's own session.
- *
- * The invite page hands out this page's address with the invitation's id.
- * Signed in, the page reads the invitation through our own route, which
- * makes the organization plugin's checks but holds an invitation to be the
- * workspace's rather than its inviter's, so a link outlives whoever made it
- * and names them only while they are still a member; it then accepts it
- * through the plugin
- * (https://www.better-auth.com/docs/plugins/organization#accept-invitation),
- * and the Mac picks the workspace up on its next refresh. An invitation that
- * expired, was used, or was canceled is no invitation at all, so the page
- * says plainly that the link is spent rather than which of the three it
- * was, and a reader already in the workspace, as someone opening their link
- * again after joining is, is told so rather than that the link is spent. An
- * invitation is read and accepted only by an account at the invited address
- * its provider verified, so a session at another address signs in again.
- */
-
 const authClient = createAuthClient({ plugins: [organizationClient()] });
 
-/** Better Auth's codes for an invitation the session may not accept. */
 const INVITATION_ERROR = {
   NOT_RECIPIENT: "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION",
   UNVERIFIED_ACCEPT: "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION",
 } as const;
 
-/** The HTTP status Better Auth answers an expired, used, canceled, or unknown invitation with. */
 const SPENT_STATUS = 400;
 
-/** What the page shows: the work under way, a sign-in, the invitation to accept, how it stands now, or the workspace being opened. */
 const VIEW = {
   WORKING: "working",
   SIGN_IN: "sign-in",
@@ -77,18 +60,15 @@ type View =
       readonly kind: typeof VIEW.SIGN_IN;
       readonly title: string;
       readonly body: string;
-      /** What comes after signing in, said only before any session. */
       readonly footnote?: string;
     }
   | {
       readonly kind: typeof VIEW.SAID;
       readonly title: string;
       readonly body: string;
-      /** How it ended, badged on the mark: settled, failed, or neither. */
       readonly tone: LandingTone | undefined;
     }
   | {
-      /** The reader is in the workspace, and the page is taking them to it. */
       readonly kind: typeof VIEW.OPENING;
       readonly title: string;
     }
@@ -96,18 +76,11 @@ type View =
       readonly kind: typeof VIEW.OFFER;
       readonly id: string;
       readonly name: string;
-      /** Who invited them, while still a member of the workspace. */
       readonly inviter: string | undefined;
       readonly role: WorkspaceInvitation["role"];
     };
 
 const WORKING: View = { kind: VIEW.WORKING };
-
-/** How the offer names the role it joins as: an admin alone, since a member is what joining makes anyone. */
-const ROLE_WORDS = {
-  [INVITATION_ROLE.MEMBER]: "",
-  [INVITATION_ROLE.ADMIN]: ", as an admin",
-} as const satisfies Record<WorkspaceInvitation["role"], string>;
 
 const SPENT: View = said(
   "This invitation is no longer valid",
@@ -125,23 +98,15 @@ function signIn(title: string, body: string, footnote?: string): View {
     : { kind: VIEW.SIGN_IN, title, body, footnote };
 }
 
-/** The workspace the reader is in, as joined now or found joined already, which the page opens. */
 function inWorkspace(title: string): View {
   return { kind: VIEW.OPENING, title };
 }
 
-/** Who the invitation is for, where its link says, and who the browser is signed in as. */
 interface Addresses {
   readonly invited: string | undefined;
   readonly signedIn: string;
 }
 
-/**
- * The sign-in a session at another address needs. A person's Google and
- * GitHub addresses often differ, so the page names the invited one, which
- * only the link carries: the plugin reads an invitation to its recipient
- * alone.
- */
 function otherAddress({ invited, signedIn }: Addresses): View {
   if (invited === undefined) {
     return signIn(
@@ -156,7 +121,6 @@ function otherAddress({ invited, signedIn }: Addresses): View {
   );
 }
 
-/** The sign-in an address its provider has not verified needs. */
 function unverified(email: string): View {
   return signIn(
     "Your address isn't verified",
@@ -170,7 +134,6 @@ const UNREACHED: View = said(
   LANDING_TONE.DANGER,
 );
 
-/** A refusal of the plugin's accept in words: a sign-in where another account would do, else what went wrong. */
 function refused(
   error: { readonly status: number; readonly code?: string | undefined },
   addresses: Addresses,
@@ -184,16 +147,6 @@ function refused(
   return UNREACHED;
 }
 
-/**
- * The invitation the address names, read on the signed-in session through our
- * own route. Who is signed in, and whether their address is verified, are in
- * its key though the route reads them off the session, so the invitation is
- * read again when either changes and not whenever the session is: accepting
- * makes Better Auth read the session again, and a read of an invitation just
- * accepted says the reader is already a member. It is read once per key and
- * kept (`staleTime: Infinity`), and a failed read says so at once
- * (`retry: false`), as the page did before it read through Query.
- */
 function invitationOfferQuery(
   id: string | undefined,
   signedIn: string | undefined,
@@ -212,7 +165,6 @@ function invitationOfferQuery(
 
 type OfferAnswer = Awaited<ReturnType<typeof browserClient.workspaceInvitations.offer>>;
 
-/** What the route's answer about the invitation `id` means for the reader signed in as `signedIn`. */
 function offerView(
   answer: OfferAnswer,
   id: string,
@@ -244,7 +196,6 @@ function offerView(
   };
 }
 
-/** Where the page stands before any accept: a sign-in, a link with nothing to accept, or the invitation's read. */
 function readView(
   query: InvitationAcceptQuery,
   signedIn: string | undefined,
@@ -289,22 +240,26 @@ function titleOf(view: View): string {
   return view.title;
 }
 
-function descriptionOf(view: View): React.ReactNode {
+const NEXT_WORDS: Record<LinkPlatform, string> = {
+  [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
+  [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
+};
+
+function descriptionOf(view: View, platform: LinkPlatform): React.ReactNode {
   if (view.kind === VIEW.WORKING) return undefined;
 
-  if (view.kind === VIEW.OPENING) return undefined;
+  if (view.kind === VIEW.OPENING) return NEXT_WORDS[platform];
 
   if (view.kind !== VIEW.OFFER) return view.body;
-  const as = ROLE_WORDS[view.role];
+  const as = INVITED_ROLE_WORDS[view.role];
 
   if (view.inviter === undefined) {
-    return `You're invited to work in ${view.name} on ${PRODUCT_NAME}${as}.`;
+    return `You're invited to join ${view.name} on ${PRODUCT_NAME}${as}.`;
   }
 
-  return `${view.inviter} invited you to work in ${view.name} on ${PRODUCT_NAME}${as}.`;
+  return `${view.inviter} invited you to join ${view.name} on ${PRODUCT_NAME}${as}.`;
 }
 
-/** The mark each view opens on: the invitation's workspace on its offer, else the app's, badged as it ended. */
 function markOf(view: View): React.JSX.Element {
   if (view.kind === VIEW.OFFER) {
     return (
@@ -317,25 +272,51 @@ function markOf(view: View): React.JSX.Element {
   return <AuthMark tone={view.kind === VIEW.SAID ? view.tone : undefined} />;
 }
 
-/**
- * Takes a reader in the workspace to it once: the Mac app on a Mac, whose
- * browser asks first, and the web app anywhere else. Note that the page is
- * replaced rather than left in history, because going back to it would
- * read the reader as a member and send them on again.
- */
-function useOpenWorkspace(view: View): void {
+const OPEN_ON: Record<LinkPlatform, string> = {
+  [LINK_PLATFORM.MAC]: APP_HOME_LINK,
+  [LINK_PLATFORM.OTHER]: WEB_APP_URL,
+};
+
+function useOpenWorkspace(view: View, platform: LinkPlatform): void {
   const opening = view.kind === VIEW.OPENING;
   useEffect(() => {
     if (!opening) return;
-    window.location.replace(openAppFromMac()?.href ?? WEB_APP_URL);
-  }, [opening]);
+    window.location.replace(OPEN_ON[platform]);
+  }, [opening, platform]);
 }
 
-/**
- * The card a sign-in is asked for on. The choices' state is this card's, so it
- * ends with the card: a session that comes and goes in another tab brings the
- * card back without an earlier failure.
- */
+function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
+  const browser = (
+    <ButtonLink
+      href={WEB_APP_URL}
+      variant={platform === LINK_PLATFORM.MAC ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.PRIMARY}
+      onClick={() =>
+        captureSiteEvent(SITE_EVENT.INVITATION_OPEN_PRESS, { way: INVITATION_WAY.BROWSER })
+      }
+    >
+      Continue in your browser
+    </ButtonLink>
+  );
+
+  if (platform !== LINK_PLATFORM.MAC) return browser;
+
+  return (
+    <>
+      <ButtonLink
+        href={APP_HOME_LINK}
+        variant={BUTTON_VARIANT.PRIMARY}
+        onClick={() =>
+          captureSiteEvent(SITE_EVENT.INVITATION_OPEN_PRESS, { way: INVITATION_WAY.MAC_APP })
+        }
+      >
+        {OPEN_APP}
+      </ButtonLink>
+      <SiteDownload variant={BUTTON_VARIANT.OUTLINE} />
+      {browser}
+    </>
+  );
+}
+
 function SignInCard({
   title,
   body,
@@ -360,14 +341,9 @@ function SignInCard({
   );
 }
 
-/**
- * The page is one AuthPage card: the mark says whose invitation it is or how
- * it ended, the title where the invitation stands, the description what it
- * means, and the body holds the one action that moves it on, accepting it or
- * signing in, with the way into the workspace once the reader is in it.
- */
 function AcceptInvitation(): React.JSX.Element {
   const [query] = useState(() => invitationAcceptQuery(window.location.search));
+  const [platform] = useState(browserLinkPlatform);
   const session = authClient.useSession();
   const signedIn = session.data?.user.email;
   const verified = session.data?.user.emailVerified;
@@ -382,7 +358,7 @@ function AcceptInvitation(): React.JSX.Element {
     joining.data ??
     (session.isPending ? WORKING : readView(query, signedIn, offer.isError, offer.data));
 
-  useOpenWorkspace(view);
+  useOpenWorkspace(view, platform);
 
   const join = (invitation: { id: string; name: string }) => {
     if (joining.isPending) return;
@@ -394,7 +370,7 @@ function AcceptInvitation(): React.JSX.Element {
   }
 
   return (
-    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view)}>
+    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view, platform)}>
       {view.kind === VIEW.OFFER ? (
         <Button
           variant={BUTTON_VARIANT.PRIMARY}
@@ -405,8 +381,11 @@ function AcceptInvitation(): React.JSX.Element {
           Accept invitation
         </Button>
       ) : null}
+      {view.kind === VIEW.OPENING ? <WaysIn platform={platform} /> : null}
     </AuthPage>
   );
 }
+
+startSiteAnalytics();
 
 mountPrerenderedPage(<AcceptInvitation />);

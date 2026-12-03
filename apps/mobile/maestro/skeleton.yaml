@@ -1,27 +1,14 @@
-# skeleton.yaml -- every tab, a thread, an ask's choices, a task, and a search, each shot once.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# The app is launched on the host's Inbox fixture (`src/host/launch-arguments.ts`),
-# so the Inbox lists the synthetic threads the panel's own fixture run lists
-# (`@repo/host/fixture-inbox`), read from the host's document, and no server
-# is reached; the Tasks tab lists the fixture's tasks. `inbox.yaml` walks the
-# Inbox itself, and `tasks.yaml` the Tasks tab.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
-# New task floats as a round over a compact window's tab bar, the iPhone's
-# and the folded Duo's, on the tab's own list, in place of the compose its
-# bar ended with (round 4); an iPad's bar keeps the compose, so there it is
-# found by its name alone, below.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -29,12 +16,6 @@ env:
       - assertVisible:
           id: "new-task-floating"
 - takeScreenshot: inbox
-# New task opens as a sheet over the tabs, from the Inbox's New task (its
-# round over an iPhone's tab bar, an iPad bar's compose) in either window,
-# and Cancel puts the empty sheet away unasked. Note that it is opened here,
-# on the Inbox, since an iPad's Search tab turns its floating tabs into the search field, which
-# leaves no tab to go back by. The list settles before the press, as in
-# `new-task.yaml`.
 - waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
@@ -44,29 +25,17 @@ env:
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000
-# A row's detail: pushed over the list in a compact window, and beside it in
-# a regular one. A thread with a decide ask opens on its question.
-# Note that it is the list's first row, opened as the app launches, because
-# on the folded iPhone Duo a tap on the first row right after the list is
-# scrolled back to its top, on the way back from a thread, opens nothing.
 - tapOn: "Who can withdraw an invite?"
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: inbox-ask
-# Note that pressing "Activity" goes back to the list on a compact window, by its
-# back button or, where that is a bare chevron as on the folded Duo, its tab,
-# and is a no-op beside the split view on a regular one. A plain thread, a
-# notice, opens on its words; it may stand below the fold of a short window,
-# so the list is scrolled to it, and settles before the tap, which a list
-# still gliding takes as a stop rather than a pick.
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Activity
+      TAB: Inbox
 - runFlow:
     file: subflows/open-row.yaml
     env:
       ROW: "acceptInvite can add a member twice"
-# Note that the row is tapped again while the Inbox's scopes still stand, the list alone showing them, because a tap right after the list draws, as at launch on the folded Duo, can leave the list in front.
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -78,9 +47,8 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- assertVisible: "Tasks"
-# The Tasks list stands New task's round over the tab bar too.
+      TAB: Home
+- assertVisible: "Home|Tasks"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -94,11 +62,6 @@ env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 - takeScreenshot: task
-# Search finds the task by its name; `search.yaml` walks it. Note that it
-# is reached as every tab is, by `subflows/tab.yaml`, because the Tasks list
-# scrolled down to its foot row collapses an iPhone's bar to its current tab
-# alone, which carries no tab's id, so a tap on the Search tab's id found
-# nothing and the search field never stood (run 46745272117).
 - runFlow:
     file: subflows/tab.yaml
     env:

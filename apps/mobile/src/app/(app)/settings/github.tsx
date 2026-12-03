@@ -1,10 +1,7 @@
-// github.tsx -- Settings › Workspace › GitHub, as iOS Settings opens an account from its row: GitHub's mark, name and where it stands, the repositories agents reach, and the install that adds more, out to GitHub's own page.
-
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { noneYetWords, TERM } from "@repo/features/words";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { GITHUB_PURPOSE } from "@repo/settings";
 import {
   type ConnectionLine,
   ConnectionRow,
@@ -31,16 +28,13 @@ import { appStateQuery } from "../../../host/app-state-query.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** What the page's repositories say, the panel's words for them. */
 const REPOSITORIES = {
   TITLE: "Repositories",
   NONE: noneYetWords(TERM.REPOSITORY),
 } as const;
 
-/** No acts, for a repository's row, which only says. */
 const NO_ACTS = [] as const;
 
-/** The head's lines once GitHub reaches a repository: Connected, as a connection's page says, since the rows under it name what it reaches; then why the last install did not open. */
 function connectedLines(refusal: string | undefined): readonly ConnectionLine[] {
   return [
     { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] },
@@ -57,14 +51,6 @@ export default function GitHubScreen() {
   return <GitHubPage key={chosen.id} workspaceId={chosen.id} />;
 }
 
-/**
- * GitHub's page for `workspaceId`: its row, Connected with what it gives
- * agents under it once it reaches a repository, else what agents do there; then each repository it reaches by
- * its owner and name, and last the install, Add repositories… once it
- * reaches one, which leaves the app for GitHub's page as the section's
- * button did. There is no Disconnect, as the panel's page holds none: the
- * App is uninstalled on GitHub.
- */
 function GitHubPage({ workspaceId }: { readonly workspaceId: string }) {
   const { repositories, install, opening, refusal } = useGitHubConnection(workspaceId);
   const { listed, read, failed, retry } = repositories;
@@ -95,8 +81,7 @@ function GitHubPage({ workspaceId }: { readonly workspaceId: string }) {
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm>
-        {/* Note that a GitHub reaching nothing says what it is for on its row, so the footer would say it twice. */}
-        <ListSection footer={reached ? GITHUB_PURPOSE : undefined}>
+        <ListSection>
           <ConnectionRow
             name={GITHUB_WORDS.NAME}
             mark={GITHUB_MARK}

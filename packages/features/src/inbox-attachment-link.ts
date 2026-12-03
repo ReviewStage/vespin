@@ -1,3 +1,4 @@
+import { isLowercaseUuid } from "@repo/wire";
 import { type LINK_DESTINATION, type LinkDestination, linkOf } from "./link-grammar.js";
 import { isLinkHome } from "./link-home.js";
 import { insideCode } from "./mention-link.js";
@@ -8,8 +9,6 @@ const FILES_STEP = "files";
 const HOLDER_STEPS: ReadonlySet<string> = new Set(["plan", "task", "agent"]);
 
 const INBOX_STEP = "inbox";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const HOLDER_ID = /^[A-Za-z0-9_-]{1,200}$/u;
 
@@ -88,7 +87,7 @@ export function inboxAttachmentOf(address: string): InboxAttachmentRef | undefin
 
   if (!wellFormed || itemId === undefined || attachmentId === undefined) return undefined;
 
-  if (!UUID.test(itemId) || !UUID.test(attachmentId)) return undefined;
+  if (!isLowercaseUuid(itemId) || !isLowercaseUuid(attachmentId)) return undefined;
 
   return { itemId, attachmentId };
 }

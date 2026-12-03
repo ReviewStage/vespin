@@ -1,40 +1,3 @@
-/**
- * pull-requests.ts -- what a coding agent published, as GitHub holds it: a pull request by number or by its branch, a branch, the checks on a head, and a pull request's changed files.
- *
- * Every read runs on an installation token the App minted for the agent's
- * one repository on its workspace's installation (`github-app.ts`'s
- * `repositoryPullRequestToken`), the same reach that admits the agent's
- * checkout: the installation's own permissions bound it. A link to a pull
- * request reads it by number on the same mint, for a repository its
- * workspace's installation reaches (`github-procedures.ts`). The requests
- * compose over the App module's own kit (`githubRead`, `send`, `readBody`)
- * so a token leaves this module no more than it leaves that one. The checks are read as one word for a dot: GitHub's
- * check runs and its older commit statuses together, since a workflow
- * reports as the one and a deployment may report as the other, and a
- * repository where the App may read neither reads as having none, with a
- * warning, rather than failing the whole answer. A pull request's files
- * are read a hundred to a page up to the changes bound, each with its
- * patch where GitHub sends one; GitHub sends none for a file that is not
- * text, which it counts as changing no line, or for one whose patch is too
- * large to send, and the file says which rather than reading as unchanged.
- * Who a pull request names is read beside its files: who opened it, its
- * reviewers and where each stands, and its reviews that said something. And a
- * review's inline comments are read, by file and line, for the message
- * that tells the agent on the pull request of that review (`agent-wakes.ts`).
- * A pull request's overview, which its Pull request tab draws, is read in
- * three reads that each land on their own, so the tab draws each part as it
- * lands rather than waiting on the slowest: the pull request whole, its
- * description and its mergeability among it; every check on its head, one
- * by one, read by the pull request's own head ref so it waits on no read of
- * the head's commit, and beside them its head's deployments in one GraphQL
- * read; and its comments, its reviews, and its review threads, made one
- * conversation in time order. The pull request's read carries its labels
- * as GitHub answers them, and, for one still open, the stack it stands in
- * (`pull-request-stack.ts`), worked out from GraphQL reads of the
- * repository's open pull requests asked beside it, so the stack costs no
- * wait.
- */
-
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import {
   type AgentChangedFile,
@@ -69,20 +32,14 @@ import {
   GITHUB_CHECK_CONCLUSION,
   type GitHubCheckConclusion,
   isFailingConclusion,
+  repositoryParts,
 } from "@repo/wire";
 import { Duration, Effect, Fiber, Option, Schema } from "effect";
 import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
-import {
-  type GitHubBearer,
-  githubRead,
-  PAGING,
-  readOptional,
-  repositoryParts,
-} from "./github-app.js";
+import { type GitHubBearer, githubRead, PAGING, readOptional } from "./github-app.js";
 import { MERGING_FIELDS, MergingFieldsSchema, mergingOf } from "./pull-request-merging.js";
 import { type StackCandidate, type StackEntry, stackOf } from "./pull-request-stack.js";
 
-/** A pull request as much as the agent's pill and its summary row draw: where it stands, its head, and its size. */
 export interface GitHubPullRequest {
   readonly number: number;
   readonly title: string;
@@ -93,86 +50,66 @@ export interface GitHubPullRequest {
   readonly additions: number;
   readonly deletions: number;
   readonly changedFiles: number;
-  /** The login of who opened it, where GitHub named one, their avatar where GitHub's avatar host serves it, and whether they are an App's bot. */
   readonly author?: string;
   readonly authorAvatarUrl?: string;
   readonly authorBot?: boolean;
-  /** When it was opened, and when it was merged or closed where it was, as epoch milliseconds, where GitHub named them. */
   readonly openedAt?: number;
   readonly mergedAt?: number;
   readonly closedAt?: number;
-  /** The branch it merges into, and that branch's head as GitHub last counted it, where GitHub named them. */
   readonly baseRef?: string;
   readonly baseSha?: string;
-  /** Its labels, each by its name and its color as GitHub's six hex digits. */
   readonly labels?: readonly GitHubLabel[];
-  /** How many comments it holds, on its conversation and its diff together, where GitHub counted them. */
   readonly comments?: number;
-  /** How many commits it holds, where GitHub counted them. */
   readonly commits?: number;
-  /** Its description as its author wrote it, in Markdown, where it has one. */
   readonly body?: string;
 }
 
-/** A label as GitHub names it: its name and its color, six hex digits with no `#`. */
 interface GitHubLabel {
   readonly name: string;
   readonly color: string;
 }
 
-/** What a read fails with: GitHub's failure, as `@repo/github` says it. */
 export type PullRequestReadFailure = GitHubFailure;
 
 type Read<A> = Effect.Effect<A, PullRequestReadFailure>;
 
-/** GitHub's own two words for an open or closed pull request. */
 const GITHUB_PULL_STATE = { OPEN: "open", CLOSED: "closed" } as const;
 
-/** How many pull requests of a branch are asked for: the newest alone, since a branch has at most one open and the newest is the one that stands for it. */
 const NEWEST_ONE = 1;
 const SORT = { CREATED: "created", DESCENDING: "desc" } as const;
 const ANY_STATE = "all";
 
-/** GitHub pages check runs and statuses a hundred to a page; a head with more is read as its first hundred. */
 const CHECKS_PER_PAGE = 100;
 
-/** A commit status's state that reads as failing. */
 const FAILING_STATUS_STATES: ReadonlySet<string> = new Set(["failure", "error"]);
 
-/** The one check-run status that has ended; the others are queued or in progress. */
 const COMPLETED = "completed";
 const PENDING_STATUS_STATE = "pending";
 
-/** A check run's conclusion as a head's check names it, by GitHub's own word (`GITHUB_CHECK_CONCLUSION`). */
 const RUN_CONCLUSION: ReadonlyMap<string, GitHubCheckConclusion> = new Map(
   Object.values(GITHUB_CHECK_CONCLUSION).map((conclusion) => [conclusion, conclusion]),
 );
 
-/** How a commit status that has ended reads as a check run's conclusion; one still pending has none. */
 const STATUS_CONCLUSION: ReadonlyMap<string, GitHubCheckConclusion> = new Map([
   ["success", GITHUB_CHECK_CONCLUSION.SUCCESS],
   ["failure", GITHUB_CHECK_CONCLUSION.FAILURE],
   ["error", GITHUB_CHECK_CONCLUSION.FAILURE],
 ]);
 
-/** What GitHub names a commit status set with no context (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status). */
 const DEFAULT_STATUS_CONTEXT = "default";
 
-/** Who opened a pull request or an issue, as GitHub names them on it: their login, and, where it sends them, their kind and their avatar. */
 export const GitHubOpenerSchema = Schema.Struct({
   login: Schema.String,
   type: Schema.optional(Schema.String),
   avatar_url: Schema.optional(Schema.String),
 });
 
-/** Who opened a pull request or an issue, as its read names them: their login, their avatar where GitHub's avatar host serves it, and whether they are an App's bot; none of them where GitHub named no one. */
 interface OpenerFields {
   readonly author?: string;
   readonly authorAvatarUrl?: string;
   readonly authorBot?: boolean;
 }
 
-/** Who opened a pull request or an issue, as its link's card names them; nothing where GitHub named no one. */
 export function openerFieldsOf(
   user: typeof GitHubOpenerSchema.Type | null | undefined,
 ): OpenerFields {
@@ -197,9 +134,7 @@ const PullRequestSchema = Schema.Struct({
   deletions: Schema.Number,
   changed_files: Schema.Number,
   head: Schema.Struct({ ref: Schema.String, sha: Schema.String }),
-  /** Who opened it; null where their account is gone. */
   user: Schema.optional(Schema.NullOr(GitHubOpenerSchema)),
-  // Note that what follows is read where GitHub sends it, which its one pull request's read always does, and left out where it does not.
   created_at: Schema.optional(Schema.String),
   merged_at: Schema.optional(Schema.NullOr(Schema.String)),
   closed_at: Schema.optional(Schema.NullOr(Schema.String)),
@@ -213,7 +148,6 @@ const PullRequestSchema = Schema.Struct({
   body: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-/** A pull request as a listing spells it, read for its number alone: the listing carries no sizes. */
 const ListedPullRequestSchema = Schema.Struct({ number: Schema.Number });
 const ListedPullRequestsSchema = Schema.Array(ListedPullRequestSchema);
 
@@ -230,13 +164,10 @@ const CheckRunsSchema = Schema.Struct({
   ),
 });
 
-/** GitHub pages a pull request's files a hundred to a page. */
 const FILES_PER_PAGE = 100;
 
-/** A git object's name, as GitHub spells one: forty lowercase hex digits. */
 const GIT_OBJECT = /^[0-9a-f]{40}$/u;
 
-/** GitHub's own words for what became of a file; any it adds reads as changed in place. */
 const GITHUB_FILE_STATUS = new Map<string, ChangedFileStatus>([
   ["added", CHANGED_FILE_STATUS.ADDED],
   ["removed", CHANGED_FILE_STATUS.DELETED],
@@ -267,7 +198,6 @@ const CombinedStatusSchema = Schema.Struct({
   ),
 });
 
-/** A GitHub account as a pull request, a review, or a commit names it. */
 const GitHubAccountSchema = Schema.Struct({
   login: Schema.String,
   id: Schema.Number,
@@ -275,13 +205,11 @@ const GitHubAccountSchema = Schema.Struct({
   avatar_url: Schema.optionalKey(Schema.String),
 });
 
-/** A pull request read for who it names: who opened it, and who it still asks for a review. */
 const PullRequestPeopleSchema = Schema.Struct({
   user: Schema.NullOr(GitHubAccountSchema),
   requested_reviewers: Schema.optionalKey(Schema.Array(GitHubAccountSchema)),
 });
 
-/** A pull request's reviews, oldest first, as GitHub lists them. */
 const ReviewsSchema = Schema.Array(
   Schema.Struct({
     id: Schema.optionalKey(Schema.Number),
@@ -295,7 +223,6 @@ const ReviewsSchema = Schema.Array(
   }),
 );
 
-/** GitHub's own words for a review's standing; a pending review is its author's draft, which nobody else sees. */
 const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["APPROVED", REVIEW_STATE.APPROVED],
   ["CHANGES_REQUESTED", REVIEW_STATE.CHANGES_REQUESTED],
@@ -303,33 +230,22 @@ const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["COMMENTED", REVIEW_STATE.COMMENTED],
 ]);
 
-/** The kind GitHub gives an App's own bot account. */
 const GITHUB_BOT_TYPE = "Bot";
 
-/** The kind GitHub gives a person's account. */
 const GITHUB_USER_TYPE = "User";
 
-/** The suffix GitHub gives an App's bot's login. */
 const BOT_LOGIN_SUFFIX = "[bot]";
 
-/** How many entries a page of a listing asks for: GitHub's most. */
 const PEOPLE_PER_PAGE = 100;
 
-/**
- * The most pages of a pull request's reviews read. Note that they are read
- * to the end, because GitHub lists them oldest first and a reviewer stands by
- * their newest; three thousand reviews is a bound no pull request reaches.
- */
 const PEOPLE_MAX_PAGES = { REVIEWS: 30 } as const;
 
-/** A listing's every item as one answer, for its schema to read whole. */
 function listed<A>(
   listing: Effect.Effect<ReadonlyArray<A>, GitHubFailure>,
 ): Effect.Effect<{ readonly data: ReadonlyArray<A> }, GitHubFailure> {
   return Effect.map(listing, (items) => ({ data: items }));
 }
 
-/** A listing read up to `maxPages` pages and cut there, rather than failed where it runs on: what a bounded listing of people or comments reads. */
 function cutAt(maxPages: number) {
   return {
     maxPages,
@@ -337,7 +253,6 @@ function cutAt(maxPages: number) {
   };
 }
 
-/** A moment GitHub spells as ISO 8601, as epoch milliseconds; none where it spells none or one that does not parse. */
 function momentOf(spelled: string | null | undefined): number | undefined {
   if (spelled == null) return undefined;
   const at = Date.parse(spelled);
@@ -345,7 +260,6 @@ function momentOf(spelled: string | null | undefined): number | undefined {
   return Number.isNaN(at) ? undefined : at;
 }
 
-/** How many comments a pull request holds, on its conversation and its diff together; none where GitHub counted neither. */
 function commentCountOf(record: typeof PullRequestSchema.Type): number | undefined {
   if (record.comments === undefined && record.review_comments === undefined) return undefined;
 
@@ -389,7 +303,6 @@ function pullRequestOf(record: typeof PullRequestSchema.Type): GitHubPullRequest
   };
 }
 
-/** One pull request of the repository by number, whole; none where the repository has no such one. */
 export function pullRequestByNumber(
   bearer: GitHubBearer,
   fullName: string,
@@ -409,11 +322,6 @@ export function pullRequestByNumber(
   );
 }
 
-/**
- * The newest pull request whose head is the branch, open or not, read
- * whole; none where the branch has had none. The listing names the number
- * and the number names the rest, since the sizes travel only on the one.
- */
 export function pullRequestOfBranch(
   bearer: GitHubBearer,
   fullName: string,
@@ -439,7 +347,6 @@ export function pullRequestOfBranch(
   });
 }
 
-/** Whether the repository holds the branch now. */
 export function branchStands(
   bearer: GitHubBearer,
   fullName: string,
@@ -459,12 +366,6 @@ export function branchStands(
   );
 }
 
-/**
- * What a head's check is: a check run, which only an App makes
- * (https://docs.github.com/en/rest/checks/runs#create-a-check-run), or a
- * commit status, which anyone who may push to the repository may set with
- * any context and page, and whose combined read does not say who set it.
- */
 export const HEAD_CHECK_KIND = {
   RUN: "run",
   STATUS: "status",
@@ -472,13 +373,6 @@ export const HEAD_CHECK_KIND = {
 
 type HeadCheckKind = (typeof HEAD_CHECK_KIND)[keyof typeof HEAD_CHECK_KIND];
 
-/**
- * One check on a head: what it is, its check run's name or its status's
- * context, how it ended, none while it is still to finish, and its page,
- * where GitHub names one. Note that it carries no output the check wrote,
- * because a check's title, summary, and annotations are words its line never
- * carries.
- */
 export interface HeadCheck {
   readonly kind: HeadCheckKind;
   readonly name: string;
@@ -486,14 +380,6 @@ export interface HeadCheck {
   readonly url: string | null;
 }
 
-/**
- * The checks on one head, read together: whether any failed, whether any is
- * still to finish, whether there are any at all, each one's outcome as it
- * stands, by GitHub's id of the check run (a run again is a run of its own
- * id) or the status's context and when it was set, sorted so the same checks
- * always read the same, and each check, its check runs first, as GitHub
- * lists them.
- */
 export interface HeadChecks {
   readonly failing: boolean;
   readonly pending: boolean;
@@ -502,12 +388,10 @@ export interface HeadChecks {
   readonly checks: readonly HeadCheck[];
 }
 
-/** Whether a head's check failed: it ended with a conclusion that reads as failing, as a commit status that failed or errored does. */
 export function headCheckFailed(check: HeadCheck): boolean {
   return check.conclusion !== null && isFailingConclusion(check.conclusion);
 }
 
-/** What one set of outcomes says: failing beats pending beats passing, and nothing at all is none. */
 function summaryOf(checks: HeadChecks): CheckSummary {
   if (checks.failing) return CHECK_SUMMARY.FAILING;
 
@@ -516,18 +400,12 @@ function summaryOf(checks: HeadChecks): CheckSummary {
   return checks.any ? CHECK_SUMMARY.PASSING : CHECK_SUMMARY.NONE;
 }
 
-/** How a check run ended, where it has; none while it runs, or for a conclusion GitHub adds that the wire does not name. */
 function runConclusionOf(status: string, conclusion: string | null): GitHubCheckConclusion | null {
   if (status !== COMPLETED || conclusion === null) return null;
 
   return RUN_CONCLUSION.get(conclusion) ?? null;
 }
 
-/**
- * A head's checks read as one answer, or as none where the App may not read
- * them (`GitHubForbidden`, which a rate limit never is), said once in the
- * log; a rate limit is a read GitHub did not answer, never a head with no checks.
- */
 function readChecks<A>(
   what: string,
   request: Effect.Effect<{ readonly data: unknown }, GitHubFailure>,
@@ -554,14 +432,6 @@ function readChecks<A>(
   );
 }
 
-/**
- * The checks on one head: its check runs, the latest of each as GitHub lists
- * them by default
- * (https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference),
- * and its commit statuses, the latest of each context
- * (https://docs.github.com/en/rest/commits/statuses#get-the-combined-status-for-a-specific-reference),
- * together: the set the pull request's checks count.
- */
 export function headChecksOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -620,7 +490,6 @@ export function headChecksOf(
   }));
 }
 
-/** The checks on one head as one word: its check runs and its commit statuses together. */
 export function checkSummaryOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -629,14 +498,6 @@ export function checkSummaryOf(
   return Effect.map(headChecksOf(bearer, fullName, sha), summaryOf);
 }
 
-/**
- * One file as GitHub lists it, as the wire carries it, with the git object
- * its contents after are. A file GitHub sent
- * no patch for changed no line where it is not text, and was too large to
- * send otherwise; a patch past the bound is left out on the same terms. A
- * file moved and left as it was has no patch either, and changed no line,
- * so it carries an empty one rather than reading as binary.
- */
 function changedFileOf(file: (typeof PullRequestFilesSchema.Type)[number]): AgentChangedFile {
   const status = GITHUB_FILE_STATUS.get(file.status) ?? CHANGED_FILE_STATUS.MODIFIED;
   const movedOnly = status === CHANGED_FILE_STATUS.RENAMED && file.changes === 0;
@@ -659,26 +520,17 @@ function changedFileOf(file: (typeof PullRequestFilesSchema.Type)[number]): Agen
     deletions: file.deletions,
     patch: omitted === null ? patch : null,
     omitted,
-    // Note that a removed file names no contents after, and a value not shaped as an object's name is left out.
     ...(status === CHANGED_FILE_STATUS.DELETED || file.sha == null || !GIT_OBJECT.test(file.sha)
       ? undefined
       : { blobSha: file.sha }),
   };
 }
 
-/** A pull request's files as GitHub lists them, up to the changes bound, and whether there were more. */
 export interface PullRequestFiles {
   readonly files: readonly AgentChangedFile[];
   readonly truncated: boolean;
 }
 
-/**
- * The pull request's changed files, page after page as GitHub's `link`
- * header leads until the bound is reached, cut short where the pull request
- * counts more files than were read; none where the repository has no such
- * pull request. `changedFiles` is the count the pull request's own read
- * answered.
- */
 export const pullRequestFiles = /* @__PURE__ */ Effect.fn("web/pullRequestFiles")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -697,20 +549,12 @@ export const pullRequestFiles = /* @__PURE__ */ Effect.fn("web/pullRequestFiles"
   return { files: kept, truncated: pullRequest.changedFiles > kept.length };
 });
 
-/** A pull request's commits as GitHub lists them, read for their messages alone. */
 const PullRequestCommitsSchema = Schema.Array(
   Schema.Struct({ commit: Schema.Struct({ message: Schema.String }) }),
 );
 
-/** The most commits a pull request's messages are read for: GitHub's one page. */
 const MAX_COMMIT_MESSAGES = 100;
 
-/**
- * The messages of a pull request's commits, oldest first, as far as its
- * first page of them; none where the repository has no such pull request.
- * Note that one page is read and no more, because a pull request's own
- * words and its diff tell most of its story, and the messages only help.
- */
 export function pullRequestCommitMessages(
   bearer: GitHubBearer,
   fullName: string,
@@ -727,21 +571,13 @@ export function pullRequestCommitMessages(
   );
 }
 
-/** Two commits compared, as far as where they part. */
 const CompareSchema = Schema.Struct({ merge_base_commit: Schema.Struct({ sha: Schema.String }) });
 
-/** The commits a pull request's changed files are read whole at: its head, and where it parts from its base branch, each where it was read. */
 export interface ReadCommits {
   readonly headSha?: string;
   readonly baseSha?: string;
 }
 
-/**
- * Whether a changed file is read whole at the base: one that stood before
- * the pull request, changed in place, moved, or removed, and is an image,
- * drawn as its pictures, or text whose patch was too large to send, drawn
- * from its texts on both sides once asked.
- */
 function readAtBase(file: AgentChangedFile): boolean {
   if (file.status === CHANGED_FILE_STATUS.ADDED) return false;
 
@@ -751,17 +587,6 @@ function readAtBase(file: AgentChangedFile): boolean {
   );
 }
 
-/**
- * The commits the files are read whole at: the pull request's head, and,
- * only where a file is read at the base (`readAtBase`), where its head and
- * its base branch part, the merge base GitHub counts the files' changes
- * from, read off one compare of the two asking for a single commit and
- * file, since GitHub pages the rest. Note that the base branch's head is
- * never answered in the merge base's place, because a base branch that
- * changed the same file since would draw a before the pull request never
- * had; a compare that does not land answers no merge base, and the window
- * draws the after alone.
- */
 export const readCommits = /* @__PURE__ */ Effect.fn("web/readCommits")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -794,7 +619,6 @@ export const readCommits = /* @__PURE__ */ Effect.fn("web/readCommits")(function
   });
 });
 
-/** A GitHub account as the people a pull request names hold it: GitHub's id, its login, whether it is an App's bot, and its avatar where GitHub's avatar host serves it. */
 export interface GitHubAccount {
   readonly id: number;
   readonly login: string;
@@ -802,13 +626,11 @@ export interface GitHubAccount {
   readonly avatarUrl: string | undefined;
 }
 
-/** A reviewer and where they stand. */
 export interface GitHubReviewer {
   readonly account: GitHubAccount;
   readonly state: ReviewState;
 }
 
-/** A review that said something: who, where it left them, the start of its words, and when. */
 export interface GitHubReviewComment {
   readonly account: GitHubAccount;
   readonly state: ReviewState;
@@ -816,14 +638,12 @@ export interface GitHubReviewComment {
   readonly at: number;
 }
 
-/** Who a pull request names: who opened it, its reviewers, and its reviews that said something, each up to the bound. */
 export interface PullRequestPeople {
   readonly author: GitHubAccount | undefined;
   readonly reviewers: readonly GitHubReviewer[];
   readonly comments: readonly GitHubReviewComment[];
 }
 
-/** An account as GitHub records it, as the people hold it: a bot by its kind or its login's suffix. */
 function accountOf(record: typeof GitHubAccountSchema.Type): GitHubAccount {
   return {
     id: record.id,
@@ -833,7 +653,6 @@ function accountOf(record: typeof GitHubAccountSchema.Type): GitHubAccount {
   };
 }
 
-/** Each account once, the first time it stands, up to the bound. */
 function distinctAccounts(accounts: readonly GitHubAccount[]): readonly GitHubAccount[] {
   const seen = new Map<number, GitHubAccount>();
 
@@ -842,16 +661,10 @@ function distinctAccounts(accounts: readonly GitHubAccount[]): readonly GitHubAc
   return [...seen.values()].slice(0, CHANGES_BOUNDS.MAX_PEOPLE);
 }
 
-/** The start of a review's words, its runs of space one space, cut at the bound; the window fades what it cuts. */
 function excerptOf(body: string): string {
   return body.replace(/\s+/gu, " ").trim().slice(0, CHANGES_BOUNDS.MAX_EXCERPT_CHARS).trimEnd();
 }
 
-/**
- * Where each reviewer stands, by their newest review that decides, else as
- * having commented; one the pull request still asks for a review stands
- * asked, as GitHub shows a re-requested reviewer, whatever they said before.
- */
 function reviewersOf(
   reviews: typeof ReviewsSchema.Type,
   requested: readonly GitHubAccount[],
@@ -865,7 +678,6 @@ function reviewersOf(
     const account = accountOf(review.user);
     const held = standing.get(account.id);
 
-    // Note that a comment after a decision leaves the decision standing, as GitHub reads it.
     if (state === REVIEW_STATE.COMMENTED && held !== undefined) continue;
     standing.set(account.id, { account, state });
   }
@@ -876,7 +688,6 @@ function reviewersOf(
   return [...standing.values()].slice(0, CHANGES_BOUNDS.MAX_PEOPLE);
 }
 
-/** The newest reviews that said something, up to the bound, oldest first; a draft review and one by nobody GitHub names are left out. */
 function commentsOf(reviews: typeof ReviewsSchema.Type): readonly GitHubReviewComment[] {
   return reviews
     .flatMap((review) => {
@@ -898,14 +709,12 @@ function commentsOf(reviews: typeof ReviewsSchema.Type): readonly GitHubReviewCo
     .slice(-CHANGES_BOUNDS.MAX_PEOPLE);
 }
 
-/** No one: what a pull request the repository no longer holds names. */
 const NOBODY: PullRequestPeople = {
   author: undefined,
   reviewers: [],
   comments: [],
 };
 
-/** Every page of a listing, in GitHub's order, as its schema reads it; none where GitHub finds no such listing. */
 function everyPage<A, I>(
   listing: Effect.Effect<ReadonlyArray<I>, GitHubFailure>,
   schema: Schema.Decoder<readonly A[]>,
@@ -915,13 +724,6 @@ function everyPage<A, I>(
   );
 }
 
-/**
- * Who the pull request names, read on the token in two asks at once: the
- * pull request itself, for who opened it and who it still asks for a
- * review; and every page of its reviews, since a reviewer stands by their
- * newest. Each list is cut at the bound only once read whole. Nobody where
- * the repository holds no such pull request.
- */
 export const pullRequestPeople = /* @__PURE__ */ Effect.fn("web/pullRequestPeople")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -959,7 +761,6 @@ export const pullRequestPeople = /* @__PURE__ */ Effect.fn("web/pullRequestPeopl
   };
 });
 
-/** One inline comment of a review: the file and the line it is on, where GitHub still places it, its words, GitHub's rendering of them where it answered one, and its page. */
 export interface GitHubReviewLineComment {
   readonly path: string;
   readonly line: number | undefined;
@@ -968,7 +769,6 @@ export interface GitHubReviewLineComment {
   readonly url: string;
 }
 
-/** A review's inline comments, as GitHub lists them; a comment on a line since changed away keeps the line it was made on. */
 const ReviewLineCommentsSchema = Schema.Array(
   Schema.Struct({
     path: Schema.String,
@@ -980,18 +780,8 @@ const ReviewLineCommentsSchema = Schema.Array(
   }),
 );
 
-/**
- * The most pages of a review's inline comments read, a hundred to a page:
- * three hundred comments outrun any message they are told in, so a review
- * longer still is cut there with the note that sends the agent to `gh`.
- */
 const REVIEW_COMMENTS_MAX_PAGES = 3;
 
-/**
- * The inline comments of one review of a pull request, in the order GitHub
- * lists them, each by its file and line, read page by page up to the bound;
- * none where the repository holds no such review.
- */
 export const reviewLineComments = /* @__PURE__ */ Effect.fn("web/reviewLineComments")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -1022,37 +812,24 @@ export const reviewLineComments = /* @__PURE__ */ Effect.fn("web/reviewLineComme
   }));
 });
 
-/** A comment or a review as read for GitHub's rendering of its words alone. */
 const RenderedBodySchema = Schema.Struct({
   body_html: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
-/** A private upload's address as GitHub's rendering spells it, its path apart from the query that signs it. */
 const SIGNED_UPLOAD =
   /(https:\/\/private-user-images\.githubusercontent\.com\/[^"'\s?#<>]*)\?[^"'\s#<>]*/gu;
 
-/**
- * GitHub's rendering of a body, trimmed, for a line that keeps it; none
- * where it answered none, or an empty one. Note that a private upload's
- * address loses the query that signs it, because the line outlives the
- * signature by far and the window reads an upload by its asset's id alone
- * (`githubImageOf`), so a token GitHub minted is never kept.
- */
 function renderingOf(html: string | null | undefined): string | undefined {
   const rendered = html?.trim().replace(SIGNED_UPLOAD, "$1") ?? "";
 
   return rendered === "" ? undefined : rendered;
 }
 
-/** Where GitHub answers one comment or review whose rendering a wake reads. */
 export const RENDERED_BODY = {
-  /** A comment on a pull request's conversation, by its id. */
   ISSUE_COMMENT: "issue-comment",
-  /** A review of a pull request, by the pull request's number and the review's id. */
   REVIEW: "review",
 } as const;
 
-/** One comment or review whose rendering a wake reads. */
 export type RenderedBody =
   | { readonly kind: typeof RENDERED_BODY.ISSUE_COMMENT; readonly commentId: number }
   | {
@@ -1061,7 +838,6 @@ export type RenderedBody =
       readonly reviewId: number;
     };
 
-/** A comment or a review read with GitHub's rendering of its words, under its repository. */
 function renderedBodyRead(bearer: GitHubBearer, fullName: string, body: RenderedBody) {
   const repository = repositoryParts(fullName);
 
@@ -1079,11 +855,6 @@ function renderedBodyRead(bearer: GitHubBearer, fullName: string, body: Rendered
       });
 }
 
-/**
- * GitHub's own rendering of one comment's or review's words (`body_html`),
- * as github.com draws them, read on the token; none where the repository
- * holds no such comment or review, or GitHub rendered nothing.
- */
 export const renderedBody = /* @__PURE__ */ Effect.fn("web/renderedBody")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -1096,28 +867,18 @@ export const renderedBody = /* @__PURE__ */ Effect.fn("web/renderedBody")(functi
   return Option.flatMap(read, (each) => Option.fromNullishOr(renderingOf(each.body_html)));
 });
 
-/**
- * GitHub's media type that answers a body beside its own rendering of it
- * (`body_html`): the markdown rendered as github.com renders it, mentions,
- * references, and emoji included, its uploads named by their assets.
- */
 const FULL_MEDIA_TYPE = "application/vnd.github.full+json";
 
-/** The headers of a read asking for GitHub's rendering of every body it answers, beside the body. */
 const WITH_RENDERING = { accept: FULL_MEDIA_TYPE } as const;
 
-/** A team as GitHub names one: its slug, which a review request names it by, and its name. */
 const TeamSchema = Schema.Struct({ slug: Schema.String, name: Schema.String });
 
-/** A team as the overview and the pickers hold one. */
 type GitHubTeam = typeof TeamSchema.Type;
 
-/** A pull request read whole for its overview: what its pill says, and its description, branches, times, mergeability, and people. */
 const OverviewPullSchema = Schema.Struct({
   ...PullRequestSchema.fields,
   body: Schema.NullOr(Schema.String),
   body_html: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  // Note that a head's repository is null where its fork was deleted, which no pull request here stands on.
   head: Schema.Struct({
     ref: Schema.String,
     sha: Schema.String,
@@ -1142,7 +903,6 @@ const OverviewPullSchema = Schema.Struct({
   requested_teams: Schema.optionalKey(Schema.Array(TeamSchema)),
 });
 
-/** A head's check runs, each read for its row. */
 const ListedCheckRunsSchema = Schema.Struct({
   check_runs: Schema.Array(
     Schema.Struct({
@@ -1158,7 +918,6 @@ const ListedCheckRunsSchema = Schema.Struct({
   ),
 });
 
-/** A head's commit statuses, the newest of each context, each read for its row. */
 const ListedStatusesSchema = Schema.Struct({
   statuses: Schema.Array(
     Schema.Struct({
@@ -1172,10 +931,6 @@ const ListedStatusesSchema = Schema.Struct({
   ),
 });
 
-/**
- * How many gave each reaction, as a REST listing of an issue's comments
- * rolls them up beside each comment, by the key it counts each under.
- */
 const ReactionRollupSchema = Schema.Struct({
   "+1": Schema.optionalKey(Schema.Number),
   "-1": Schema.optionalKey(Schema.Number),
@@ -1189,7 +944,6 @@ const ReactionRollupSchema = Schema.Struct({
 
 type ReactionRollup = typeof ReactionRollupSchema.Type;
 
-/** The key a REST rollup counts each reaction under. */
 const ROLLUP_KEY = {
   [REACTION.THUMBS_UP]: "+1",
   [REACTION.THUMBS_DOWN]: "-1",
@@ -1201,7 +955,6 @@ const ROLLUP_KEY = {
   [REACTION.EYES]: "eyes",
 } as const satisfies Record<Reaction, keyof ReactionRollup>;
 
-/** A pull request's comments, oldest first, as GitHub lists an issue's. */
 const IssueCommentsSchema = Schema.Array(
   Schema.Struct({
     id: Schema.optionalKey(Schema.Number),
@@ -1215,14 +968,8 @@ const IssueCommentsSchema = Schema.Array(
   }),
 );
 
-/**
- * The most pages of a pull request's comments read. GitHub lists them
- * oldest first, so the newest are read by reading to the end, bounded where
- * no pull request goes, a thousand comments.
- */
 const COMMENTS_MAX_PAGES = 10;
 
-/** GitHub's own words for whether a pull request would merge; any it adds, and `unknown` itself, read as not yet worked out. */
 const GITHUB_MERGE_STATE = new Map<string, MergeState>([
   ["clean", MERGE_STATE.CLEAN],
   ["has_hooks", MERGE_STATE.CLEAN],
@@ -1233,64 +980,42 @@ const GITHUB_MERGE_STATE = new Map<string, MergeState>([
   ["draft", MERGE_STATE.DRAFT],
 ]);
 
-/** A check run's conclusions that pass nothing and fail nothing. */
 const SKIPPED_CONCLUSIONS: ReadonlySet<string> = new Set(["skipped", "neutral", "stale"]);
 
 const SUCCESS = "success";
 
-/** A pull request itself as its overview holds it, every account as GitHub names it. */
 export interface GitHubOverviewPullRequest {
   readonly pullRequest: GitHubPullRequest;
-  /** Its description as written, Markdown, empty where it has none. */
   readonly body: string;
   readonly html: string;
   readonly base: string;
   readonly head: string;
-  /** The account whose fork its head stands on; absent where it is the repository's own. */
   readonly headOwner?: string;
   readonly createdAt: number;
   readonly mergedAt: number | null;
   readonly merge: MergeState;
   readonly author: GitHubAccount | undefined;
-  /** Who it still asks for a review, up to the bound. */
   readonly requested: readonly GitHubAccount[];
-  /** The teams it still asks for a review, up to the bound. */
   readonly requestedTeams: readonly GitHubTeam[];
-  /** Its labels, up to the bound. */
   readonly labels: readonly GitHubLabel[];
-  /** The stack it stands in, base first and itself among it; empty where it stands in none, or is not open. */
   readonly stack: readonly StackEntry[];
 }
 
-/** The pull request itself as its overview reads it, and the merge box the stack's listing read beside it. */
 export interface GitHubOverviewRead {
   readonly overview: GitHubOverviewPullRequest;
-  /** None where GitHub would not say; undefined where the listing never read it, one not asked as of a pull request no longer open or one whose first page GitHub refused, which leaves the merge box to its own read. */
   readonly merging: Option.Option<PullRequestMerging> | undefined;
 }
 
-/** A pull request's conversation as its overview holds it, every account as GitHub names it. */
 export interface GitHubOverviewConversation {
-  /** Where each reviewer stands by their reviews alone; who the pull request still asks is its own read's. */
   readonly reviewers: readonly GitHubReviewer[];
   readonly conversation: readonly (GitHubConversationEntry & { readonly id?: string })[];
-  /** How many earlier entries the bounds left on GitHub. */
   readonly earlier: number;
-  /** Where the next newest page is read past, to a client that reads in pages (`conversation-pages.ts`). */
   readonly cursor?: string;
-  /** The entry the conversation follows, where it carries only those after it. */
   readonly after?: string;
-  /** The reactions the pull request's description wears. */
   readonly descriptionReactions: readonly GitHubReaction[];
-  /** GitHub's GraphQL id of the pull request, which a reaction on its description is added to; none where the read named none. */
   readonly descriptionSubject: string | undefined;
 }
 
-/**
- * One reaction a comment wears: which, how many gave it, the first of them
- * up to the bound where the read names them, and whether the member reading
- * gave it, where their own token was read.
- */
 export interface GitHubReaction {
   readonly content: Reaction;
   readonly count: number;
@@ -1298,58 +1023,40 @@ export interface GitHubReaction {
   readonly mine: boolean | undefined;
 }
 
-/**
- * What the member reading's own token reads of the conversation, each by
- * GitHub's GraphQL id of what it is on: the reactions they gave, and
- * whether they may edit each comment, review, and review comment's words,
- * which a task item's box is ticked by.
- */
 export interface ViewerReads {
   readonly given: ReadonlyMap<string, ReadonlySet<Reaction>>;
   readonly editable: ReadonlyMap<string, boolean>;
 }
 
-/** One entry of a pull request's conversation, its author as GitHub names them. */
 interface GitHubConversationEntry {
   readonly kind: (typeof CONVERSATION_ENTRY)[keyof typeof CONVERSATION_ENTRY];
   readonly account: GitHubAccount;
   readonly state: ReviewState | undefined;
   readonly html: string | null;
   readonly body: string;
-  /** The markdown GitHub rendered `html` from, beside a rendering; none where `body` holds the words or none were written. */
   readonly markdown?: string;
   readonly at: number;
   readonly url: string;
-  /** The review threads a review started, oldest first; none on a comment. */
   readonly threads: readonly GitHubReviewThread[];
   readonly reactions: readonly GitHubReaction[];
-  /** GitHub's GraphQL id of the entry, which a reaction is added to; none where GitHub named none. */
   readonly subject: string | undefined;
-  /** Whether the member reading may edit its words, as their own token reads it; absent where it was not read. */
   readonly editable?: boolean;
 }
 
-/** One comment of a review thread, its author as GitHub names them. */
 interface GitHubThreadComment {
   readonly account: GitHubAccount;
   readonly html: string | null;
   readonly body: string;
-  /** The markdown GitHub rendered `html` from, beside a rendering; none where `body` holds the words or none were written. */
   readonly markdown?: string;
   readonly at: number;
   readonly url: string;
   readonly reactions: readonly GitHubReaction[];
-  /** GitHub's GraphQL id of the entry, which a reaction is added to; none where GitHub named none. */
   readonly subject: string | undefined;
-  /** Whether the member reading may edit its words, as their own token reads it; absent where it was not read. */
   readonly editable?: boolean;
 }
 
-/** One review thread as GitHub holds it: where it is, the hunk it was made on, where it stands, and its comments. */
 interface GitHubReviewThread {
-  /** GitHub's id for the review its first comment was made in; none where GitHub names none. */
   readonly reviewId: number | null;
-  /** GitHub's GraphQL id for the thread, which a reply or a resolve names it by. */
   readonly id: string;
   readonly path: string;
   readonly line: number | null;
@@ -1365,19 +1072,16 @@ interface GitHubReviewThread {
   readonly more: number;
 }
 
-/** A time GitHub spells, in epoch milliseconds; none where it spells none or nothing a date reads. */
 function timeOf(spelled: string | null | undefined): number | null {
   const at = Date.parse(spelled ?? "");
 
   return Number.isNaN(at) ? null : at;
 }
 
-/** A name cut to the bound a read carries. */
 function nameOf(name: string): string {
   return name.slice(0, OVERVIEW_BOUNDS.MAX_NAME_CHARS);
 }
 
-/** Where a check run stands: running until it completes, then by its conclusion, a conclusion GitHub adds reading as failed. */
 function runStateOf(status: string, conclusion: string | null): CheckState {
   if (status !== COMPLETED || conclusion === null) return CHECK_STATE.PENDING;
 
@@ -1392,11 +1096,6 @@ function statusStateOf(state: string): CheckState {
   return FAILING_STATUS_STATES.has(state) ? CHECK_STATE.FAILED : CHECK_STATE.PENDING;
 }
 
-/**
- * A check's avatar as the wire carries it: an address on GitHub's own
- * avatar host, drawn as it is, or one the window reads through the
- * service's image proxy (`githubImageOf`); absent for anything else.
- */
 function checkAvatarOf(spelled: string | null | undefined): string | undefined {
   if (spelled === null || spelled === undefined) return undefined;
 
@@ -1407,7 +1106,6 @@ function withAvatar(check: PullRequestCheck, avatarUrl: string | undefined): Pul
   return avatarUrl === undefined ? check : { ...check, avatarUrl };
 }
 
-/** Where a check stands in the order the bound keeps them by: what asks for a look first. */
 const CHECK_RANK = {
   [CHECK_STATE.FAILED]: 0,
   [CHECK_STATE.PENDING]: 1,
@@ -1415,23 +1113,10 @@ const CHECK_RANK = {
   [CHECK_STATE.SKIPPED]: 3,
 } as const satisfies Record<CheckState, number>;
 
-/** The ref GitHub keeps on a pull request's head, which names its head commit wherever the head branch lives. */
 function pullHeadRef(number: number): string {
   return `refs/pull/${number}/head`;
 }
 
-/**
- * A pull request's checks one by one: its head's check runs and its commit
- * statuses, those that failed first, then those still running, up to the
- * bound. The head is named by the ref GitHub keeps on the pull request, so
- * the checks wait on no read of the pull request for its head's commit; a
- * pull request the repository does not hold lists none. Note that they are
- * ordered before they are cut, because a head with a hundred passing runs
- * would otherwise leave out the one status that failed. Each wears its
- * avatar: a check run its App's logo, by the App's id its run names, and a
- * status the picture GitHub names on it, so the avatars cost no request of
- * their own.
- */
 export function pullRequestChecks(
   bearer: GitHubBearer,
   fullName: string,
@@ -1491,7 +1176,6 @@ export function pullRequestChecks(
   );
 }
 
-/** A head's checks of one kind, or none where the App may not read them, said once in the log. */
 function readListed<A>(
   what: string,
   request: Effect.Effect<{ readonly data: unknown }, GitHubFailure>,
@@ -1512,7 +1196,6 @@ function readListed<A>(
   );
 }
 
-/** An entry's words as a read carries them, whole: GitHub's rendering, or the markdown where GitHub sent none; and beside a rendering, the markdown it was rendered from, which a client that draws markdown alone, such as the iOS app, draws. */
 interface EntryWords {
   readonly html: string | null;
   readonly body: string;
@@ -1531,15 +1214,8 @@ function wordsOf(body: string | null | undefined, html: string | null | undefine
     : { html: rendered, body: "", markdown: words, said: true };
 }
 
-/** What the conversation reads of every comment and review: GitHub's ids for it, who wrote it, its words, when, and its page. */
 const ENTRY_FIELDS = `databaseId id author { __typename login avatarUrl ... on User { databaseId } ... on Bot { databaseId } } body createdAt url`;
 
-/**
- * The pull request's older comments, a page before `$before`, with their
- * words as GitHub renders them and how many of each reaction they wear,
- * since an older one is still drawn where the newest hundred are mostly
- * empty, which the conversation leaves out.
- */
 const OLDER_COMMENTS_QUERY = `query ConversationComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -1551,7 +1227,6 @@ const OLDER_COMMENTS_QUERY = `query ConversationComments($owner: String!, $name:
   }
 }`;
 
-/** The pull request's older reviews, a page before `$before`, which a reviewer's standing and the conversation's count read, with their words as GitHub renders them, since an older one is still drawn where the newest hundred are mostly reply wrappers. */
 const OLDER_REVIEWS_QUERY = `query ConversationReviews($owner: String!, $name: String!, $number: Int!, $before: String!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -1563,22 +1238,6 @@ const OLDER_REVIEWS_QUERY = `query ConversationReviews($owner: String!, $name: S
   }
 }`;
 
-/**
- * A pull request's conversation in one GraphQL read: its newest comments
- * and reviews up to the bound on the conversation's entries, each with its
- * words as GitHub renders them, as alike as its REST listing renders them,
- * and where an older page is left; the review threads, newest kept up to
- * the bound, each with its first comments up to the bound and how many
- * GitHub holds, since the REST listing names neither whether a thread was
- * resolved nor whether a push outdated it; and the reactions its
- * description, its comments, its reviews, and its thread comments wear,
- * which no REST listing of a review carries. Each reaction names the first
- * who gave it up to the bound, but a thread comment's only counts them:
- * GitHub prices a read by the lists it may answer, and naming them under
- * every thread comment costs fifty times the rest of the read. A bot's
- * GraphQL login lacks the suffix its REST login wears, so the suffix is put
- * back.
- */
 const CONVERSATION_QUERY = `query Conversation($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -1638,23 +1297,17 @@ fragment Reaction on ReactionGroup {
   }
 }`;
 
-/** How many of the repository's open pull requests one page of a stack's read lists: GitHub's most. */
 const STACK_CANDIDATES = 100;
 
-/** The most pages of open pull requests a stack is read to; a repository holding more stands in no stack. */
 const STACK_PAGES = 5;
 
-/** GitHub's GraphQL word for an App's bot, and for the left side of a diff. */
 const GRAPHQL_BOT = "Bot";
 const GRAPHQL_LEFT = "LEFT";
 
-/** The review state of an author's draft, which nobody else sees. */
 const GRAPHQL_PENDING = "PENDING";
 
-/** The account GitHub names a deleted account's comments by. */
 const GHOST: GitHubAccount = { id: 10_137, login: "ghost", bot: false, avatarUrl: undefined };
 
-/** GitHub's GraphQL words for each reaction (`ReactionContent`). */
 const GRAPHQL_REACTION_CONTENT = {
   THUMBS_UP: "THUMBS_UP",
   THUMBS_DOWN: "THUMBS_DOWN",
@@ -1669,7 +1322,6 @@ const GRAPHQL_REACTION_CONTENT = {
 type GraphqlReactionContent =
   (typeof GRAPHQL_REACTION_CONTENT)[keyof typeof GRAPHQL_REACTION_CONTENT];
 
-/** Each reaction in GitHub's GraphQL words, which a mutation names it by. */
 export const GRAPHQL_REACTION_OF = {
   [REACTION.THUMBS_UP]: GRAPHQL_REACTION_CONTENT.THUMBS_UP,
   [REACTION.THUMBS_DOWN]: GRAPHQL_REACTION_CONTENT.THUMBS_DOWN,
@@ -1685,10 +1337,8 @@ const GRAPHQL_REACTION = new Map<string, Reaction>(
   Object.values(REACTION).map((reaction) => [GRAPHQL_REACTION_OF[reaction], reaction]),
 );
 
-/** The order GitHub draws reactions in. */
 const REACTION_ORDER: readonly Reaction[] = Object.values(REACTION);
 
-/** An account as GitHub's GraphQL names one: an author, or someone who reacted. */
 const GraphActorSchema = Schema.Struct({
   __typename: Schema.String,
   login: Schema.String,
@@ -1696,7 +1346,6 @@ const GraphActorSchema = Schema.Struct({
   databaseId: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
-/** One reaction as GitHub's GraphQL answers it: which, how many, and, where asked, the first who gave it. */
 const ReactionGroupSchema = Schema.Struct({
   content: Schema.String,
   reactors: Schema.Struct({
@@ -1707,19 +1356,16 @@ const ReactionGroupSchema = Schema.Struct({
 
 const ReactionGroupsSchema = Schema.optionalKey(Schema.NullOr(Schema.Array(ReactionGroupSchema)));
 
-/** A comment or a review read for the reactions it wears, by GitHub's id for it. */
 const ReactedSchema = Schema.Struct({
   databaseId: Schema.NullOr(Schema.Number),
   reactionGroups: ReactionGroupsSchema,
 });
 
-/** Where a page of a list read newest first stands: whether an older page is left, and where it ends. */
 const PageInfoSchema = Schema.Struct({
   hasPreviousPage: Schema.Boolean,
   startCursor: Schema.NullOr(Schema.String),
 });
 
-/** A comment as the conversation reads it over GraphQL; its rendering and reactions on the newest page alone. */
 const GraphCommentSchema = Schema.Struct({
   databaseId: Schema.NullOr(Schema.Number),
   id: Schema.optionalKey(Schema.String),
@@ -1731,7 +1377,6 @@ const GraphCommentSchema = Schema.Struct({
   reactionGroups: ReactionGroupsSchema,
 });
 
-/** A review as the conversation reads it over GraphQL; its rendering and reactions on the newest page alone. */
 const GraphReviewSchema = Schema.Struct({
   ...GraphCommentSchema.fields,
   state: Schema.String,
@@ -1797,7 +1442,6 @@ const ThreadSchema = Schema.Struct({
   }),
 });
 
-/** GitHub's GraphQL answer's data to the conversation read. */
 const ConversationAnswerSchema = Schema.Struct({
   repository: Schema.NullOr(
     Schema.Struct({
@@ -1817,15 +1461,8 @@ const ConversationAnswerSchema = Schema.Struct({
   ),
 });
 
-/** The reactions a read names, by GitHub's id for what wears them. */
 type ReactionsById = ReadonlyMap<number, readonly GitHubReaction[]>;
 
-/**
- * What the GraphQL read says of a conversation: its review threads, and how
- * many past the bound were left on GitHub; and the reactions its
- * description, comments, and reviews wear, the comments and reviews by
- * GitHub's id for them.
- */
 interface ReadGraph {
   readonly threads: readonly GitHubReviewThread[];
   readonly left: number;
@@ -1844,7 +1481,6 @@ const NO_GRAPH: ReadGraph = {
   reviewReactions: new Map(),
 };
 
-/** An account as GitHub's GraphQL names one, as the people hold them; a deleted account as GitHub's ghost. */
 function threadAccountOf(author: typeof GraphActorSchema.Type | null): GitHubAccount {
   if (author === null) return GHOST;
   const bot = author.__typename === GRAPHQL_BOT;
@@ -1860,11 +1496,6 @@ function threadAccountOf(author: typeof GraphActorSchema.Type | null): GitHubAcc
   };
 }
 
-/**
- * The reactions something wears, in GitHub's order: those given, each with
- * who GitHub named of those who gave it where the read asked; a reaction
- * this service does not know of is left out.
- */
 function reactionsOf(
   groups: readonly (typeof ReactionGroupSchema.Type)[] | null | undefined,
 ): readonly GitHubReaction[] {
@@ -1883,7 +1514,6 @@ function reactionsOf(
   );
 }
 
-/** The reactions each of a list wears, by GitHub's id for it. */
 function reactionsById(
   list: { readonly nodes: readonly (typeof ReactedSchema.Type | null)[] } | undefined,
 ): ReactionsById {
@@ -1896,12 +1526,10 @@ function reactionsById(
   return byId;
 }
 
-/** The reactions GitHub's id names, none where it names nothing the read reached. */
 function reactionsAt(byId: ReactionsById, id: number | undefined): readonly GitHubReaction[] {
   return (id === undefined ? undefined : byId.get(id)) ?? [];
 }
 
-/** The reactions a REST rollup counts, in GitHub's order, those given, naming nobody. */
 function rolledUpReactions(rollup: ReactionRollup | undefined): readonly GitHubReaction[] {
   if (rollup === undefined) return [];
 
@@ -1916,7 +1544,6 @@ function sideOf(side: string): DiffSide {
   return side === GRAPHQL_LEFT ? DIFF_SIDE.LEFT : DIFF_SIDE.RIGHT;
 }
 
-/** One thread as the overview holds it, a draft's comments left out; none where nothing but a draft is left. */
 function threadOf(node: typeof ThreadSchema.Type): GitHubReviewThread | undefined {
   const read = node.comments.nodes.flatMap((comment) => (comment === null ? [] : [comment]));
   const published = read.filter((comment) => comment.pullRequestReview?.state !== GRAPHQL_PENDING);
@@ -1953,17 +1580,14 @@ function threadOf(node: typeof ThreadSchema.Type): GitHubReviewThread | undefine
   };
 }
 
-/** What the conversation reads of a pull request: its comments and its reviews, oldest first, as REST names them, and the rest of the GraphQL read. */
 interface ConversationRead {
   readonly comments: typeof IssueCommentsSchema.Type;
   readonly reviews: typeof ReviewsSchema.Type;
   readonly graph: ReadGraph;
 }
 
-/** Nothing said: what a pull request the repository no longer holds reads as. */
 const NOTHING_SAID: ConversationRead = { comments: [], reviews: [], graph: NO_GRAPH };
 
-/** An account as GitHub's GraphQL names one, in REST's record of it, so the conversation reads both alike: a bot by its kind and its login's suffix, a deleted account as GitHub's ghost. */
 function restAccountOf(
   author: typeof GraphActorSchema.Type | null,
 ): typeof GitHubAccountSchema.Type {
@@ -1975,7 +1599,6 @@ function restAccountOf(
     : { login: account.login, id: account.id, type, avatar_url: author.avatarUrl };
 }
 
-/** The reactions a comment wears as REST rolls them up, from GraphQL's counts of them; none where the read asked none. */
 function rollupOf(
   groups: (typeof GraphCommentSchema.Type)["reactionGroups"],
 ): ReactionRollup | undefined {
@@ -1990,7 +1613,6 @@ function rollupOf(
   );
 }
 
-/** A comment GraphQL read, in REST's record of it, with the reactions it wears rolled up as REST rolls them, which a comment past the newest page is counted by. */
 function restCommentOf(
   node: typeof GraphCommentSchema.Type,
 ): (typeof IssueCommentsSchema.Type)[number] {
@@ -2008,7 +1630,6 @@ function restCommentOf(
   };
 }
 
-/** A review GraphQL read, in REST's record of it. */
 function restReviewOf(node: typeof GraphReviewSchema.Type): (typeof ReviewsSchema.Type)[number] {
   return {
     ...(node.databaseId === null ? undefined : { id: node.databaseId }),
@@ -2022,17 +1643,11 @@ function restReviewOf(node: typeof GraphReviewSchema.Type): (typeof ReviewsSchem
   };
 }
 
-/** A page of a list read newest first: its nodes, and where the page before it ends. */
 interface BackPage<Node> {
   readonly pageInfo: typeof PageInfoSchema.Type;
   readonly nodes: readonly (Node | null)[];
 }
 
-/**
- * Every node of a list read newest first, oldest first, from its newest
- * page back, each older page asked by where the page after it starts, up
- * to `maxPages` pages; none past a page GitHub names nothing on.
- */
 function pagedBack<Node>(
   newest: BackPage<Node>,
   older: (before: string) => Read<BackPage<Node> | undefined>,
@@ -2056,23 +1671,6 @@ function pagedBack<Node>(
   return back(newest, [], 1);
 }
 
-/**
- * The conversation of a pull request in one GraphQL read on the token, and
- * its older pages only where it holds more: its newest comments and reviews
- * with their words as GitHub renders them, the review threads, newest kept
- * up to the bound, each with its first comments up to the bound and how
- * many GitHub holds, since the REST listings name neither whether a thread
- * was resolved nor whether a push outdated it, and the reactions its
- * description, comments, reviews, and thread comments wear; then every
- * older page of its comments and its reviews, read back to the bounds the
- * REST listings were read to, since a reviewer stands by their newest
- * review and the conversation counts the entries it leaves on GitHub.
- * Note that the comments and reviews are read here rather than through
- * their REST listings, because each request waits its turn on the token's
- * one queue, which every part of the overview shares, and GitHub renders
- * a body alike through both. Nothing said where the repository holds no
- * such pull request.
- */
 function conversationReadOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -2129,16 +1727,10 @@ function conversationReadOf(
   );
 }
 
-/** When a thread was started: its first comment's time. */
 function threadAt(thread: GitHubReviewThread): number {
   return thread.comments[0]?.at ?? 0;
 }
 
-/**
- * A thread whose review is no entry, a deleted account's or one the review
- * listing never reached, standing at its own time as the review GitHub
- * would draw around it.
- */
 function threadEntryOf(thread: GitHubReviewThread, pageUrl: string): GitHubConversationEntry {
   const first = thread.comments[0];
 
@@ -2156,21 +1748,11 @@ function threadEntryOf(thread: GitHubReviewThread, pageUrl: string): GitHubConve
   };
 }
 
-/** The conversation as a read carries it: every entry it read, oldest first, and how many more the read left on GitHub. */
 interface ReadConversation {
   readonly entries: readonly GitHubConversationEntry[];
   readonly left: number;
 }
 
-/**
- * The conversation: every comment that says something and every review
- * that decides, says something, or started a review thread, each thread
- * under the review its first comment was made in, in time order, and the
- * threads left on GitHub counted. A review that only commented, said nothing, and started no
- * thread is GitHub's wrapper for a reply in a thread drawn under its own
- * review, and a draft review is its author's alone, so neither is an
- * entry; a thread whose review is no entry stands at its own time.
- */
 function conversationOf(
   comments: typeof IssueCommentsSchema.Type,
   reviews: typeof ReviewsSchema.Type,
@@ -2200,7 +1782,6 @@ function conversationOf(
         at: timeOf(comment.created_at) ?? 0,
         url: comment.html_url,
         threads: [],
-        // Note that a comment past the GraphQL read's newest page is counted by its rollup instead, as is every comment read from its REST listing where GitHub refused that read.
         reactions:
           comment.id !== undefined && read.commentReactions.has(comment.id)
             ? reactionsAt(read.commentReactions, comment.id)
@@ -2246,14 +1827,6 @@ function conversationOf(
   };
 }
 
-/**
- * The repository's open pull requests a stack is worked out from, a page
- * at a time in GraphQL reads: each by its number, words, and branches, and
- * whether its head is a fork's, and where the next page starts. Its first
- * page asks the merge box's fields of the pull request beside them
- * (`$merging`), so the overview spends one GraphQL request, and one turn of
- * the token's throttle, on both.
- */
 const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name: String!, $number: Int!, $after: String, $merging: Boolean!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: ${STACK_CANDIDATES}, after: $after) {
@@ -2287,12 +1860,10 @@ const OpenPullRequestsSchema = Schema.Struct({
   }),
 });
 
-/** A later page of the listing, which asks no merge fields. */
 const OpenPullRequestsAnswerSchema = Schema.Struct({
   repository: Schema.NullOr(Schema.Struct({ pullRequests: OpenPullRequestsSchema })),
 });
 
-/** The listing's first page, with the merge box's fields beside it. */
 const FirstOpenPageAnswerSchema = Schema.Struct({
   repository: Schema.NullOr(
     Schema.Struct({ pullRequests: OpenPullRequestsSchema, ...MergingFieldsSchema.fields }),
@@ -2301,7 +1872,6 @@ const FirstOpenPageAnswerSchema = Schema.Struct({
 
 type OpenPullRequestNodes = (typeof OpenPullRequestsSchema.Type)["nodes"];
 
-/** The open pull requests a page lists, as a stack is worked out from them. */
 function candidatesOf(nodes: OpenPullRequestNodes): readonly StackCandidate[] {
   return nodes.flatMap((node) =>
     node === null
@@ -2321,24 +1891,11 @@ function candidatesOf(nodes: OpenPullRequestNodes): readonly StackCandidate[] {
   );
 }
 
-/** What the stack's listing read: the repository's open pull requests, none where they could not all be read, and the merge box its first page asked beside them, none where GitHub would not say and undefined where it refused that page. */
 interface OpenListing {
   readonly open: readonly StackCandidate[] | undefined;
   readonly merging: Option.Option<PullRequestMerging> | undefined;
 }
 
-/**
- * The repository's every open pull request, page after page up to the
- * bound, as a stack is worked out from them, with the merge box of pull
- * request `number` its first page asked beside them. Note that a listing
- * cut short is none rather than what it got to, because a pull request it
- * left out could be the second on a branch, which unmakes an edge the rest
- * would make, while the merge box its first page read still stands; and
- * that a read that fails, or that GitHub answers only with errors, is none
- * too, said once in the log, because the header stands without its stack,
- * with no merge box read where its first page failed, which the caller
- * then asks on its own.
- */
 function openPullRequestsOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -2400,10 +1957,8 @@ function openPullRequestsOf(
     );
 }
 
-/** A pull request read whole, with GitHub's rendering of its description, as its overview reads it. */
 export type OverviewPull = typeof OverviewPullSchema.Type;
 
-/** One pull request of the repository by number, whole and rendered, as its overview reads it; none where the repository has no such one. */
 export function overviewPullOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -2421,7 +1976,6 @@ export function overviewPullOf(
   );
 }
 
-/** What a pull request read whole says of it to the overview's parts: its number, where it stands, and its page. */
 export function overviewPullSubject(
   pull: OverviewPull,
 ): Pick<GitHubPullRequest, "number" | "state" | "url"> {
@@ -2430,16 +1984,6 @@ export function overviewPullSubject(
   return { number, state, url };
 }
 
-/**
- * A pull request itself as its overview draws it, read on the token in one
- * ask with GitHub's rendering of its description: its branches, its times,
- * its mergeability, who opened it, who it still asks for a review, and its
- * labels. Where `stacked` says it was open as last read, the repository's
- * open pull requests are read beside it for the stack it stands in, which
- * one no longer open stands in none of, and its merge box in the same
- * GraphQL request. The pull request is read whole where it was not already,
- * as `reached`. None where the repository holds no such pull request.
- */
 export const pullRequestOverview = /* @__PURE__ */ Effect.fn("web/pullRequestOverview")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -2449,7 +1993,6 @@ export const pullRequestOverview = /* @__PURE__ */ Effect.fn("web/pullRequestOve
 ): Effect.fn.Return<Option.Option<GitHubOverviewRead>, PullRequestReadFailure> {
   const [read, listing] = yield* Effect.all(
     [
-      // Note that a pull request already read whole, as the read that reached it, is not asked again, since each request waits its turn on the token's one queue.
       reached === undefined
         ? overviewPullOf(bearer, fullName, number)
         : Effect.succeed(Option.some(reached)),
@@ -2471,7 +2014,6 @@ export const pullRequestOverview = /* @__PURE__ */ Effect.fn("web/pullRequestOve
     head: pull.head.ref,
     base: pull.base.ref,
     crossRepository: pull.head.repo?.id !== pull.base.repo?.id,
-    // Note that the REST read says nothing of the merge queue, so the pull request's own place in it is the listing's.
     ...(open?.some((each) => each.number === pullRequest.number && each.queued === true)
       ? { queued: true }
       : undefined),
@@ -2504,11 +2046,6 @@ export const pullRequestOverview = /* @__PURE__ */ Effect.fn("web/pullRequestOve
   return Option.some({ overview, merging: listing?.merging });
 });
 
-/**
- * The conversation's comments and reviews from their REST listings, every
- * page, with none of what only GraphQL says, as the conversation is read
- * where GitHub refuses its GraphQL read.
- */
 function conversationListedOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -2546,16 +2083,6 @@ function conversationListedOf(
   );
 }
 
-/**
- * A pull request's conversation, read on the token in one GraphQL read
- * (`conversationReadOf`): its comments, its reviews, which both name where
- * each reviewer stands and join its comments as its conversation, and its
- * review threads, each under its review, with the reactions its
- * description and every entry wear; read from the REST listings instead
- * where GitHub refuses that read. `pullRequest.url` is the pull request's own page, which an entry
- * GitHub names no page of opens. A pull request the repository does not hold
- * reads as nobody having said anything.
- */
 export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullRequestConversation")(
   function* <R = never>(
     bearer: GitHubBearer,
@@ -2566,10 +2093,8 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
   ): Effect.fn.Return<GitHubOverviewConversation, PullRequestReadFailure, R> {
     const { number } = pullRequest;
 
-    // The member's own read runs beside the App's and is waited on only briefly once they land, so it never holds the conversation.
     const viewing = yield* Effect.forkChild(viewer);
 
-    // Note that where GitHub refuses the GraphQL read, the conversation is read from the REST listings instead, without its threads or reactions, so it still stands; the cost of the second read falls on that failure alone.
     const { comments, reviews, graph } = yield* conversationReadOf(bearer, fullName, number).pipe(
       Effect.catch((failure) =>
         Effect.andThen(
@@ -2590,7 +2115,6 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
     const mark = viewerMarks(viewed?.given);
     const editable = editableOf(viewed?.editable);
 
-    // Note that the entries are paged as the member reads them, their own reactions and rights among them, so a cursor's digest moves where those do.
     const page = conversationPage(
       read.entries.map(({ threads, reactions, subject, ...entry }) => ({
         ...entry,
@@ -2619,14 +2143,8 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
   },
 );
 
-/**
- * How long the conversation waits, once the App's reads land, on the
- * member's own read of which reactions they gave; past it the conversation
- * is answered without them.
- */
 const VIEWER_GRACE = Duration.millis(750);
 
-/** Whether the member may edit what `subject` names, as their own read says, as a key to spread; none where it was not read. */
 function editableOf(
   editable: ViewerReads["editable"] | undefined,
 ): (subject: string | undefined) => { readonly editable?: boolean } {
@@ -2637,11 +2155,6 @@ function editableOf(
   };
 }
 
-/**
- * The reactions marked with whether the member gave each, by what their own
- * read says of the subject wearing them; left unmarked where their read was
- * not made or did not reach that subject.
- */
 function viewerMarks(
   viewer: ViewerReads["given"] | undefined,
 ): (
@@ -2657,14 +2170,12 @@ function viewerMarks(
   };
 }
 
-/** GitHub's word, on the member's own token, for whether they gave each reaction something wears. */
 const ViewerGroupsSchema = Schema.optionalKey(
   Schema.NullOr(
     Schema.Array(Schema.Struct({ content: Schema.String, viewerHasReacted: Schema.Boolean })),
   ),
 );
 
-/** Something read for which reactions the member gave it, and whether they may edit it, by its GraphQL id. */
 const ViewedSchema = Schema.Struct({
   id: Schema.String,
   reactionGroups: ViewerGroupsSchema,
@@ -2675,13 +2186,6 @@ const ViewedListSchema = Schema.optionalKey(
   Schema.Struct({ nodes: Schema.Array(Schema.NullOr(ViewedSchema)) }),
 );
 
-/**
- * Which reactions the member reading gave, and which words they may edit,
- * read on their own GitHub token, since a read on the App's token answers
- * for the App's bot: the description's reactions, and the newest comments
- * and reviews and every thread comment, each by its GraphQL id, as the
- * conversation's own read bounds them.
- */
 const VIEWER_REACTIONS_QUERY = `query ViewerReactions($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -2724,7 +2228,6 @@ const ViewerAnswerSchema = Schema.Struct({
   ),
 });
 
-/** The reactions GitHub says the viewer gave, among those this service knows. */
 function givenOf(groups: (typeof ViewedSchema.Type)["reactionGroups"]): ReadonlySet<Reaction> {
   return new Set(
     (groups ?? []).flatMap((group) => {
@@ -2735,11 +2238,6 @@ function givenOf(groups: (typeof ViewedSchema.Type)["reactionGroups"]): Readonly
   );
 }
 
-/**
- * Which reactions the member gave, and which words they may edit, read on
- * their own token; none where GitHub would not answer them, which leaves
- * the conversation unmarked rather than failing it, said once in the log.
- */
 export function viewerReactionsOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -2789,20 +2287,8 @@ export function viewerReactionsOf(
     );
 }
 
-/**
- * How many deployments of the head one read asks for, newest first: GitHub's
- * most, so a redeployed environment leaves room for the others. Note that it
- * is one page and never more, because paging would make the read's requests
- * grow with how often one environment redeployed.
- */
 const DEPLOYMENTS_ASKED = 100;
 
-/**
- * The deployments of a pull request's head, in one GraphQL read whatever
- * their number: the head is the pull request's last commit, so no read of
- * its commit comes first, and each deployment carries its newest status,
- * where REST would ask once for the list and once more for each status.
- */
 const DEPLOYMENTS_QUERY = `query Deployments($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -2833,7 +2319,6 @@ const DeploymentSchema = Schema.Struct({
   ),
 });
 
-/** GitHub's GraphQL answer's data to the deployments read. */
 const DeploymentsAnswerSchema = Schema.Struct({
   repository: Schema.NullOr(
     Schema.Struct({
@@ -2858,7 +2343,6 @@ const DeploymentsAnswerSchema = Schema.Struct({
   ),
 });
 
-/** GitHub's words for where a deployment or its newest status stands, as the wire says each; any it adds reads as still deploying. */
 const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
   ["SUCCESS", DEPLOYMENT_STATE.READY],
   ["ACTIVE", DEPLOYMENT_STATE.READY],
@@ -2869,7 +2353,6 @@ const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
   ["ABANDONED", DEPLOYMENT_STATE.INACTIVE],
 ]);
 
-/** The address a deployment serves, only where it is https, since the window opens it in the browser. */
 function deploymentUrlOf(spelled: string | null | undefined): string | null {
   if (spelled === null || spelled === undefined) return null;
 
@@ -2880,7 +2363,6 @@ function deploymentUrlOf(spelled: string | null | undefined): string | null {
   }
 }
 
-/** One deployment as the wire carries it; none for one GitHub names no environment of. */
 function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment | undefined {
   if (node.environment === null || node.environment === "") return undefined;
   const spelled = node.latestStatus?.state ?? node.state ?? "";
@@ -2896,7 +2378,6 @@ function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment
   return avatarUrl === undefined ? deployment : { ...deployment, avatarUrl };
 }
 
-/** The newest deployment of each environment, newest first, up to the bound. */
 function newestOfEach(
   deployments: readonly PullRequestDeployment[],
 ): readonly PullRequestDeployment[] {
@@ -2912,14 +2393,6 @@ function newestOfEach(
     .slice(0, OVERVIEW_BOUNDS.MAX_DEPLOYMENTS);
 }
 
-/**
- * A pull request's head's deployments, such as its Vercel Previews: the
- * newest of each environment, newest first, up to the bound, each with
- * where its newest status left it and the https address it serves. A pull
- * request the repository does not hold, or a repository where the App may
- * not read deployments, lists none, said once in the log, rather than
- * failing the checks read it stands beside.
- */
 export function pullRequestDeployments(
   bearer: GitHubBearer,
   fullName: string,
@@ -2958,7 +2431,6 @@ export function pullRequestDeployments(
     );
 }
 
-/** One comment of the member's own pending review, as GitHub holds it: where it stands, the published thread it replies on where it does, its words, and who, as an account. */
 interface GitHubPendingComment {
   readonly id: string;
   readonly threadId: string | undefined;
@@ -2973,21 +2445,13 @@ interface GitHubPendingComment {
   readonly at: number;
 }
 
-/** The member's own pending review on a pull request, as the conversation's read carries it: how many comments it holds, and those comments, up to the bound. */
 export interface ViewerPendingReview {
   readonly comments: number;
   readonly drafts: readonly GitHubPendingComment[];
 }
 
-/** At most this many pending reviews are read to find the member's own; GitHub shows a member only theirs, so one is the most ever answered. */
 const VIEWER_PENDING_READ = 10;
 
-/**
- * Note that a pending comment's lines are read off its thread, because GitHub
- * keeps the side a comment counts on on the thread alone, and its REST reads
- * of a pending comment answer no line at all. The member's own pending threads
- * stand among the pull request's threads on their own token, the newest last.
- */
 const VIEWER_PENDING_QUERY = `query ViewerPendingReview($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -3011,7 +2475,6 @@ const VIEWER_PENDING_QUERY = `query ViewerPendingReview($owner: String!, $name: 
   }
 }`;
 
-/** A side as GitHub's GraphQL spells it. */
 const GraphQLSideSchema = Schema.Literals(["LEFT", "RIGHT"]);
 
 const ViewerPendingAnswerSchema = Schema.Struct({
@@ -3083,22 +2546,13 @@ type PendingAnswerPull = NonNullable<
   NonNullable<typeof ViewerPendingAnswerSchema.Type.repository>["pullRequest"]
 >;
 
-/** GitHub's GraphQL word for a side, as the wire spells it. */
 const SIDE_OF_GRAPHQL = { LEFT: DIFF_SIDE.LEFT, RIGHT: DIFF_SIDE.RIGHT } as const satisfies Record<
   "LEFT" | "RIGHT",
   DiffSide
 >;
 
-/** The pending review's state, as GitHub's GraphQL spells a comment's. */
 const PENDING_STATE = "PENDING";
 
-/**
- * The comments of the review `reviewId` on the pull request's threads that
- * are still pending, oldest first, up to the bound, each placed by its
- * thread; a range of one line is named by its line alone, as a thread made
- * on one line is. One on a thread a comment already published on is a reply
- * there, and names that thread, which the window draws it in.
- */
 function pendingCommentsOf(pull: PendingAnswerPull, reviewId: string): GitHubPendingComment[] {
   const drafts = (pull.reviewThreads?.nodes ?? []).flatMap((thread) => {
     if (thread === null) return [];
@@ -3106,7 +2560,6 @@ function pendingCommentsOf(pull: PendingAnswerPull, reviewId: string): GitHubPen
     const startSide = thread.startDiffSide === null ? null : SIDE_OF_GRAPHQL[thread.startDiffSide];
     const oneLine = thread.startLine === thread.line && (startSide === null || startSide === side);
 
-    // Note that the thread's first comment is read beside its last ones, since a long run of pending replies can push every published one out of that window.
     const published = [...(thread.opening?.nodes ?? []), ...thread.comments.nodes].some(
       (each) => each !== null && each.state !== PENDING_STATE,
     );
@@ -3143,13 +2596,6 @@ function pendingCommentsOf(pull: PendingAnswerPull, reviewId: string): GitHubPen
   return drafts.toSorted((a, b) => a.at - b.at).slice(0, OVERVIEW_BOUNDS.MAX_PENDING_COMMENTS);
 }
 
-/**
- * The review the member holds pending on the pull request, read on their
- * own token, since nobody else sees it: how many comments it holds, and
- * those comments where its threads name them; none where they hold none,
- * and none where GitHub would not answer them, which leaves the
- * conversation without it rather than failing it, said once in the log.
- */
 export function viewerPendingReviewOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -3179,7 +2625,6 @@ export function viewerPendingReviewOf(
     );
 }
 
-/** What the member reading may do to the pull request, as GitHub answers on their own token: edit it, and merge it past its base's rules; and what holds its merge up, which the rules are weighed against. */
 const VIEWER_RIGHTS_QUERY = `query ViewerRights($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -3220,43 +2665,34 @@ type ViewerRightsPull = NonNullable<
   NonNullable<(typeof ViewerRightsAnswerSchema.Type)["repository"]>["pullRequest"]
 >;
 
-/** Whether the member reading administers the repository, as REST's own `permissions` answers on their token. */
 const RepositoryRoleSchema = Schema.Struct({
   permissions: Schema.optionalKey(Schema.Struct({ admin: Schema.Boolean })),
 });
 
-/** The rules standing on a branch, each by the ruleset it comes from. */
 const BranchRulesSchema = Schema.Array(
   Schema.Struct({ type: Schema.String, ruleset_id: Schema.Number }),
 );
 
-/** Whether the member reading may bypass a ruleset, as GitHub answers on their token. */
 const RulesetBypassSchema = Schema.Struct({
   current_user_can_bypass: Schema.optionalKey(Schema.String),
 });
 
-/** The kinds of ruleset rule whose hold on a merge the pull request's own read can tell. */
 const HOLDING_RULE = {
   PULL_REQUEST: "pull_request",
   REQUIRED_STATUS_CHECKS: "required_status_checks",
 } as const;
 
-/** What a ruleset answers for a member it never lets past. */
 const NEVER_BYPASSES = "never";
 
-/** The reviews' sums that hold a merge up. */
 const REVIEW_HELD: ReadonlySet<string> = new Set(["REVIEW_REQUIRED", "CHANGES_REQUESTED"]);
 
-/** What the member reading may do to a pull request: edit its description, and merge it without waiting for its base's rules. */
 export interface ViewerRights {
   readonly canEditDescription: boolean;
   readonly canBypassRules: boolean;
 }
 
-/** What a member may do where GitHub would not say: nothing. */
 export const NO_VIEWER_RIGHTS: ViewerRights = { canEditDescription: false, canBypassRules: false };
 
-/** The kinds of rule the pull request still falls short of, as its own read says: its reviews, and its head's checks. */
 function heldRuleTypes(pull: ViewerRightsPull): ReadonlySet<string> {
   const rollup = pull.commits.nodes[0]?.commit.statusCheckRollup?.state;
 
@@ -3266,13 +2702,6 @@ function heldRuleTypes(pull: ViewerRightsPull): ReadonlySet<string> {
   ]);
 }
 
-/**
- * Whether a ruleset on the base that holds the merge up never lets the
- * member past, each read on their token: the branch's rules of a kind the
- * pull request falls short of, then each of their rulesets. Note that an
- * admin's role passes classic branch protection but no ruleset that leaves
- * them off its bypass list, as GitHub's own bypass does.
- */
 function rulesetHolds(
   bearer: GitHubBearer,
   fullName: string,
@@ -3315,15 +2744,6 @@ function rulesetHolds(
   );
 }
 
-/**
- * Whether an admin of the repository may merge the pull request past its
- * base's rules where `viewerCanMergeAsAdmin` said not: their REST role says
- * admin, and no ruleset holding the merge up leaves them off its bypass
- * list. Note that we read the role, because a GitHub App's user token
- * answers `viewerCanMergeAsAdmin` false for a real admin where the App holds
- * no Administration permission, though GitHub takes the admin's merge on
- * that same token. False where GitHub would not answer, said in the log.
- */
 function adminMayBypass(
   bearer: GitHubBearer,
   fullName: string,
@@ -3349,15 +2769,6 @@ function adminMayBypass(
   );
 }
 
-/**
- * What the member may do to the pull request, read on their own token,
- * since a read on the App's token answers for the App's bot: edit its
- * description, and merge it past its base's rules, as GitHub's own bypass
- * offers an admin, by GitHub's word or by their role (`adminMayBypass`).
- * Nothing where GitHub would not answer them, which leaves the description
- * unedited and the rules standing rather than failing the read, said once
- * in the log.
- */
 export function viewerRightsOf(
   bearer: GitHubBearer,
   fullName: string,
@@ -3393,39 +2804,20 @@ export function viewerRightsOf(
     );
 }
 
-/** The repository's labels, as its pickers list them. */
 const LabelsSchema = Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String }));
 
-/**
- * The users who may be assigned in the repository, each an account: who the
- * reviewer picker offers. Note that they are read rather than its
- * collaborators, because GitHub lists an installation token no collaborator
- * whose access comes through the organization, which leaves an
- * organization's repository with nobody to ask.
- */
 const AssigneesSchema = Schema.Array(GitHubAccountSchema);
 
-/** The teams that reach the repository. */
 const TeamsSchema = Schema.Array(TeamSchema);
 
-/** The most pages of each of the pickers' listings read: their bound, a hundred to a page. */
 const OPTIONS_MAX_PAGES = Math.ceil(OVERVIEW_BOUNDS.MAX_OPTIONS / PEOPLE_PER_PAGE);
 
-/** What the reviewer and label pickers offer, read of the repository: its labels, its assignable users, and its teams, each up to the bound. */
 export interface GitHubReviewOptions {
   readonly labels: readonly GitHubLabel[];
   readonly users: readonly GitHubAccount[];
   readonly teams: readonly GitHubTeam[];
 }
 
-/**
- * One of the pickers' listings, every page up to the bound. Note that one
- * the App may not read, as the teams of a repository a person owns or of an
- * installation that never granted the read, lists none, said once in the
- * log, because the others stand without it; and that any other failure, a
- * GitHub that did not answer, fails the read, so the pickers read it again
- * rather than hold an empty list that is no answer at all.
- */
 function optionsListing<A, I>(
   listing: Effect.Effect<ReadonlyArray<I>, GitHubFailure>,
   schema: Schema.Decoder<readonly A[]>,
@@ -3441,11 +2833,6 @@ function optionsListing<A, I>(
   );
 }
 
-/**
- * What the reviewer and label pickers offer, read on the token of the
- * agent's repository in three asks at once: its labels, its assignable
- * users, who may be asked for a review, and the teams that reach it.
- */
 export const pullRequestReviewOptions = /* @__PURE__ */ Effect.fn("web/pullRequestReviewOptions")(
   function* (
     bearer: GitHubBearer,

@@ -1,8 +1,7 @@
-// update-needed.tsx -- the whole window while the service refuses this build as older than it serves: Update required, where the update stands, the one press that moves it on, and the web app, which needs no update.
-
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { stayingOnWeb } from "@repo/features/link-open";
-import { VERB } from "@repo/features/words";
+import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import {
@@ -21,9 +20,9 @@ import {
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { appPlatform } from "../app-platform.js";
+import { reloadAsAsked, useReloadAskedWhole } from "../update-toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 
-/** What the screen and its presses say. */
 const UPDATE_NEEDED_WORDS = {
   TITLE: "Update required",
   CHECK: "Check for updates",
@@ -32,18 +31,9 @@ const UPDATE_NEEDED_WORDS = {
   RESTART: "Restart to update",
   DOWNLOAD: "Download",
   MOVE: "Move to Applications",
+  RELOAD: "Reload",
 } as const;
 
-/**
- * The press that moves the update on from where it stands, as the update
- * row in Settings offers it, drawn primary since it is the screen's point:
- * check for the release, or check again where the last check found nothing
- * newer or could not reach the feed; restart into it once it is downloaded;
- * fetch it in the browser where installing in place failed or cannot be
- * done; or move a copy that cannot be replaced where it stands into
- * Applications. Nothing while a download runs, whose progress the line
- * says, or for a development build.
- */
 function updatePress(row: UpdateRow, updates: UpdateControl): EmptyStateAction | undefined {
   const look = EMPTY_STATE_ACTION_LOOK.PRIMARY;
 
@@ -76,48 +66,42 @@ function updatePress(row: UpdateRow, updates: UpdateControl): EmptyStateAction |
   }
 }
 
-/**
- * The way on that needs no update: the web app, which ships with the service
- * and so always speaks what it serves, opened in the browser and flagged to
- * stay there rather than hand the reader straight back to this app
- * (`stayingOnWeb`). It carries the reader on while no newer release is out,
- * or while one downloads.
- */
 const OPEN_IN_BROWSER: EmptyStateAction = {
   label: VERB.OPEN_IN_BROWSER,
   icon: <ExternalIcon />,
   onClick: () => appPlatform().openWeb(stayingOnWeb(`${LINK_ORIGIN}/`)),
 };
 
-/**
- * Whether the window gives way to `UpdateNeeded`: the service refused this
- * build as older than it serves, and the platform updates itself. Note that
- * a platform that offers no updates, the web app, asks for a reload its own
- * way (`apps/web/src/app/web-host.ts`).
- */
-export function useUpdateNeeded(): boolean {
-  const offered =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true;
+const RELOAD: EmptyStateAction = {
+  label: UPDATE_NEEDED_WORDS.RELOAD,
+  look: EMPTY_STATE_ACTION_LOOK.PRIMARY,
+  onClick: reloadAsAsked,
+};
 
-  const needed =
-    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true;
+const selectOnline = (state: AppStateSnapshot): boolean => state.network.online;
 
-  return offered && needed;
+function useUpdatesOffered(): boolean {
+  return (
+    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true
+  );
 }
 
-/**
- * The whole window while the service refuses this build, on the sign-in's
- * own ground, with no sidebar, since every place it leads to is refused:
- * Update required, one line where the update stands (checking, downloading
- * and how far, not out yet, or failed), the one press that moves it on, and
- * Open in browser, rather than every list and page saying it could not be
- * read and offering a Retry that cannot mend it. Settings stays a key away.
- * It stands until the service answers with another status, which the live
- * reads' own retries find once the updated build runs.
- */
+export function useUpdateNeeded(): boolean {
+  return (
+    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true
+  );
+}
+
 export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX.Element {
+  const offered = useUpdatesOffered();
+  const online = useQuery({ ...appStateQuery, select: selectOnline }).data !== false;
   const row = updateRow(updates.update, updates.build);
-  const line = updateNeededLine(updates.update, updates.build);
+
+  const line = offered
+    ? updateNeededLine(updates.update, updates.build)
+    : `${BUILD_TOO_OLD_WORDS}.`;
+
+  useReloadAskedWhole(!offered);
 
   return (
     <ScrollArea>
@@ -127,8 +111,8 @@ export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX
           icon={<UpdateIcon />}
           title={UPDATE_NEEDED_WORDS.TITLE}
           replayUnmasked
-          action={updatePress(row, updates)}
-          secondary={OPEN_IN_BROWSER}
+          action={offered ? updatePress(row, updates) : online ? RELOAD : undefined}
+          secondary={offered ? OPEN_IN_BROWSER : undefined}
         >
           {line}
         </EmptyState>

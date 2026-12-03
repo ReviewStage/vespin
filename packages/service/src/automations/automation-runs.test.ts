@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
   archiveAgent,
   createAgent,
@@ -20,9 +21,15 @@ import { readMessageByClientId, sentLineStands } from "@repo/database/models/mes
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { automation as automationTable } from "@repo/database/schemas/automation";
+import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
+import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
+import { automationRun, automation as automationTable } from "@repo/database/schemas/automation";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -39,9 +46,11 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
+import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
   SESSION_CANCEL_OUTCOME,
@@ -60,6 +69,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { openedOnBoot } from "../testing/native-harness-fake.js";
 import { executeAutomationRun } from "./automation-runs.js";
+import { reconsiderRunArchive } from "./run-archive.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -359,6 +369,106 @@ it.layer(SUITE)("an automation's runs", (it) => {
         );
 
         assert.equal(row?.enabled, false);
+      }),
+  );
+
+  it.effect(
+    "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, now } = yield* openAutomation({ archiveSuccessful: true });
+        const runAgentId = yield* startedNow(agentSessions, automation);
+        const runAgent = Option.getOrThrow(yield* readAgent(owner, runAgentId));
+        const repository = `${RELAY.owner}/${RELAY.name}`;
+        const task = yield* startTask(owner, { name: "Billing", repository });
+
+        const own = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository,
+          githubAccess: GITHUB_ACCESS.APP,
+          descriptionSnapshot: "# Billing\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const usedAt = new Date(now);
+        const use = { at: usedAt, writtenBefore: usedAt };
+        yield* recordAgentSandboxOpen(runAgentId, { ...use, sandboxName: "run-sandbox" });
+
+        yield* recordAgentSandboxOpen(Option.getOrThrow(own).agent.id, {
+          ...use,
+          sandboxName: "own-sandbox",
+        });
+
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ status: TURN_STATUS.SETTLED, settledAt: usedAt })
+            .where(eq(turns.conversationId, runAgent.conversationId)),
+        );
+
+        yield* reconsiderRunArchive(runAgentId);
+        assert.notEqual(Option.getOrThrow(yield* readAgent(owner, runAgentId)).archivedAt, null);
+        yield* releaseUnusedSandboxes(now);
+
+        const stateOf = (sandboxName: string) =>
+          Effect.map(agentSandboxRelease(sandboxName), (row) => Option.getOrThrow(row).state);
+
+        assert.deepEqual(
+          [yield* stateOf("run-sandbox"), yield* stateOf("own-sandbox")],
+          [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE],
+        );
+      }),
+  );
+  it.effect(
+    "a run's agent whose first launch still boots past the starting grace is neither archived nor settles its run's archive",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, now } = yield* openAutomation({ archiveSuccessful: true });
+        const runAgentId = yield* startedNow(agentSessions, automation);
+        const runAgent = Option.getOrThrow(yield* readAgent(owner, runAgentId));
+
+        // A launch whose machine is still coming up: no turn yet, its boot under way, started past the grace.
+        yield* Database.use((db) =>
+          db.delete(turns).where(eq(turns.conversationId, runAgent.conversationId)),
+        );
+        yield* Database.use((db) =>
+          db
+            .insert(agentBootTable)
+            .values({
+              agentId: runAgentId,
+              phase: BOOT_PHASE.STARTING,
+              phaseAt: new Date(now),
+              deadlineAt: new Date(now + 60_000),
+            })
+            .onConflictDoUpdate({
+              target: agentBootTable.agentId,
+              set: { phase: BOOT_PHASE.STARTING },
+            }),
+        );
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ createdAt: new Date(now - STARTING_GRACE_MILLIS - 60_000) })
+            .where(eq(agentTable.id, runAgentId)),
+        );
+
+        yield* reconsiderRunArchive(runAgentId);
+
+        const [run] = yield* Database.use((db) =>
+          db
+            .select({ archiveSettledAt: automationRun.archiveSettledAt })
+            .from(automationRun)
+            .where(eq(automationRun.agentId, runAgentId)),
+        );
+
+        assert.equal(Option.getOrThrow(yield* readAgent(owner, runAgentId)).archivedAt, null);
+        assert.equal(run?.archiveSettledAt, null);
       }),
   );
 });

@@ -1,10 +1,13 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
+import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -25,7 +28,12 @@ import {
   type AdminMetricsScope,
   type AdminMetricsWindow,
 } from "@repo/features/admin-wire";
-import { AGENT_STATUS, type AgentFailure, type AgentRuntime } from "@repo/features/agent-wire";
+import {
+  AGENT_BRIEF,
+  AGENT_STATUS,
+  type AgentFailure,
+  type AgentRuntime,
+} from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
@@ -42,7 +50,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Duration, Effect, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { CODER } from "../agents/coder-host/bounds.js";
-import { agentFailureOf, agentStatusOf } from "../agents/coder-host/status.js";
+import { agentFailureOf, statusOfStanding } from "../agents/coder-host/status.js";
 import { DAY_MS, TURN_FAILURE, TURN_STATUS } from "../core.js";
 import { isAdminRole } from "./admin-access.js";
 import { utcDay } from "./admin-activity-queries.js";
@@ -176,15 +184,25 @@ const findAgentFailures = SqlSchema.findAll({
     ),
 });
 
+/** The agents started since the instant given with no turn yet, each with what it was handed and where its first launch stands, which its status is read with. */
 const findTurnlessAgents = SqlSchema.findAll({
   Request: Schema.Struct({ createdSince: Schema.Date, scope: AdminMetricsScopeSchema }),
-  Result: Schema.Struct({ createdAt: InstantColumnSchema }),
+  Result: Schema.Struct({
+    createdAt: InstantColumnSchema,
+    brief: Schema.Literals(Object.values(AGENT_BRIEF)),
+    boot: BootPhaseColumnSchema,
+  }),
   execute: (request) =>
     Database.use((db) =>
       db
-        .select({ createdAt: agentTable.createdAt })
+        .select({
+          createdAt: agentTable.createdAt,
+          brief: AGENT_BRIEF_OF_ROW,
+          boot: agentBootTable.phase,
+        })
         .from(agentTable)
         .innerJoin(user, eq(user.id, agentTable.userId))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             gte(agentTable.createdAt, request.createdSince),
@@ -431,7 +449,7 @@ const readTurnSeries = /* @__PURE__ */ Effect.fn("web/readReliabilityTurns")(fun
   }
 
   for (const agent of turnless) {
-    const status = agentStatusOf(undefined, { createdAt: agent.createdAt, now });
+    const status = statusOfStanding(agent, { turn: undefined, boot: agent.boot ?? undefined }, now);
     const failure = agentFailureOf(undefined);
     const failedAt = agent.createdAt.getTime() + STARTING_GRACE_MS;
 

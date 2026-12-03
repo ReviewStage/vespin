@@ -51,71 +51,24 @@ import {
 import { MENTION_MENU_SIDE, type MentionMenuSide, wordBox } from "./mention-picker.js";
 import { opensFile, SkillRef, type SkillWithFile, skillOption } from "./skill-ref.js";
 
-/**
- * skill-picker.tsx -- the list a `/` in the composer opens, of the skills the task's repository keeps, and the chips the chosen ones are drawn as.
- *
- * The list opens the way an @-mention list does in every chat: at the
- * caret, as soon as a `/` starts a word (`skill-mention.ts`), with one row
- * per skill (`skillOption`): the book, its name, a muted line of what it is
- * for, and where it comes from, with the skill's card beside it, narrowed as
- * the name is typed. ↑ and ↓ move the highlight, Enter or Tab writes the
- * highlighted skill into the message as its chip, and Escape closes the
- * list until the caret leaves that word; the caret stays in the box
- * throughout, so the keys the list does not take are the box's own. The
- * skills are read the first time a `/` is typed in the box, from the
- * task's repository as the service finds them, then the member's
- * installed ones, and kept for the task (`repository-skills.ts`), so
- * nothing is read for a message that names none. Where there are none it
- * says so, and where one is installed or added.
- *
- * The box is an editor (`../description-editor/composer-editor.ts`), which finds
- * the `/` word the caret ends and says where its slash stands in the
- * window, so the list hangs over that line (`@repo/ui`'s `RectFloat`), as
- * the box stands at the foot of its tab, and closes on a press outside it
- * and the box as on Escape. A chosen skill is a chip in the
- * words, an atom one Backspace takes out whole, which reads out as `/name`,
- * so the message sent is the words it always was; the editor draws each
- * through the box (`chip`), as the one pill a sent message's chip is (`skill-ref.tsx`), a press on which opens the skill's
- * `SKILL.md` in a File tab (`skill-chip.tsx`).
- *
- * Where the box runs commands (`ComposerCommands`), a `/` that opens the
- * message lists the box's own commands first, under Commands, then the
- * skills under Skills, whether or not there are any: `/model`, which opens
- * the model chip's menu, wherever the box has one, New task's on Home
- * among them; and, where its agent has a session, `/compact`, written into
- * the words for any the harness should keep, and `/clear` (or `/new`),
- * which starts the agent's harness on a fresh session. A command chosen runs, or for `/compact` is written, in place of
- * the `/` word, a command the message opens with drawn as its chip
- * (`command-ref.tsx`) as a skill's is; a skill named like one of them is left out there, since the
- * command is what its name runs as the message's first word. A `/` later in
- * the message lists the skills alone, as before.
- */
-
-/** Reads the task's repository's skills; asked the first time a `/` is typed. */
 export type SkillSource = () => Promise<SkillsRead>;
 
-/** The box's own commands, where it runs them: which it reaches, and what choosing one from the list does. */
 export interface ComposerCommands {
   readonly reach: CommandReach;
   readonly onRun: (name: SlashCommand) => void;
 }
 
-/** The groups' headings, where commands stand beside skills. */
 const GROUP_LABEL = { COMMANDS: "Commands", SKILLS: "Skills" } as const;
 
-/** What a row of the list is. */
 const ENTRY_KIND = { COMMAND: "command", SKILL: "skill" } as const;
 
-/** One row of the list: a command, or a skill. */
 type Entry =
   | { readonly kind: typeof ENTRY_KIND.COMMAND; readonly name: SlashCommand }
   | { readonly kind: typeof ENTRY_KIND.SKILL; readonly skill: SkillOption };
 
-/** What the list says where it has no row to offer. */
 const SKILL_MENU_NOTE = {
   READING: SKILL_LIST_NOTE.READING,
   NONE: SKILL_LIST_NOTE.NONE,
-  /** Where a skill comes from, naming the page one is installed on by its link. */
   noneHint: (page: ReactNode) => (
     <>
       Install one in {page} settings, or add one at {".agents/skills/<name>/SKILL.md"}
@@ -124,52 +77,36 @@ const SKILL_MENU_NOTE = {
   NO_MATCH: SKILL_LIST_NOTE.NO_MATCH,
 } as const;
 
-/** The list's own name, which its listbox is read by: its skills, or its commands and skills. */
 const SKILL_MENU_LABEL = "Skills";
 const COMMAND_MENU_LABEL = "Commands and skills";
 
-/** No skill is known, before the read lands or where it did not. */
 const NO_NAMES: ReadonlySet<string> = new Set();
 
-/** The highlight as it was moved, held against the word it was moved in, so a word typed on starts it again at the first row. */
 interface Highlight {
   readonly start: number;
   readonly query: string;
   readonly at: number;
 }
 
-/** What the composer draws and wires: the list while it is open, the chips, and what the editor hears and is told. */
 export interface SkillPicker {
-  /** The list, while a `/` word is being typed and not closed; nothing otherwise. */
   readonly menu: ReactNode;
-  /** The editor's attributes that tie it to the list, for assistive technology. */
   readonly aria: Readonly<Record<string, string | undefined>>;
-  /** The skills a `/name` names, which the editor draws as chips. */
   readonly names: ReadonlySet<string>;
-  /** The box's own commands, which the editor draws as chips where one is the message's first word; none where the box runs none. */
   readonly commands: ReadonlySet<string>;
-  /** Hears the `/` word the caret ends, as the editor reports it. */
   readonly onTrigger: (trigger: ComposerTrigger | undefined) => void;
-  /** Takes a key the list answers, and says whether it did. */
   readonly onKey: (event: KeyboardEvent) => boolean;
-  /** A chip the editor draws, as the box draws it. */
   readonly chip: (chip: ComposerChip) => ReactNode;
-  /** The repository's skills as read; nothing before they are, or where they could not be. */
   readonly known: readonly SkillOption[] | undefined;
-  /** Whether the read of the skills came back unread, which an `@` list says could not be read; asking again reads them again. */
   readonly unread: boolean;
-  /** Asks for the skills to be read, as an `@` list offering them does once it opens. */
   readonly ask: () => void;
 }
 
-/** The rows the list offers for the word under the caret; none while the skills are not read, or could not be. */
 function offered(read: SkillsRead | undefined, trigger: ComposerTrigger | undefined) {
   if (read === undefined || "unread" in read || trigger === undefined) return [];
 
   return matchingSkills(read.skills, trigger.query);
 }
 
-/** What the list says where it offers no row. */
 function MenuNote({ read }: { read: SkillsRead | undefined }): React.ReactNode {
   if (read === undefined) return SKILL_MENU_NOTE.READING;
 
@@ -189,7 +126,6 @@ function MenuNote({ read }: { read: SkillsRead | undefined }): React.ReactNode {
   );
 }
 
-/** The list itself: a row per command and skill offered, the highlighted one washed, or the line saying why there is none. */
 function SkillMenu({
   id,
   entries,
@@ -213,7 +149,6 @@ function SkillMenu({
     entry.kind === ENTRY_KIND.SKILL ? [skillOption(entry.skill)] : [],
   );
 
-  // Note that the skills stand under a heading only where commands stand over them.
   const groups =
     commands.length === 0
       ? [{ options: skills }]
@@ -241,11 +176,6 @@ function SkillMenu({
   );
 }
 
-/**
- * A chosen skill in the box: the one chip a sent message draws (`SkillRef`),
- * which a press opens the skill's `SKILL.md` from where the box stands on a
- * task's page. Note that it hangs the placeholder card until the skill is read.
- */
 function BoxChip({
   name,
   skill,
@@ -255,7 +185,6 @@ function BoxChip({
   skill: SkillOption | undefined;
   onOpen: ((skill: SkillWithFile) => void) | undefined;
 }): React.JSX.Element {
-  // Note that an installed skill names no file of the repository's, so its chip opens nothing, and that the chip stands in the words being written, so it wraps as they do.
   const file = skill !== undefined && opensFile(skill) ? skill : undefined;
 
   return (
@@ -278,19 +207,12 @@ export function useSkillPicker({
   commands,
   side = MENTION_MENU_SIDE.ABOVE,
 }: {
-  /** The box's editor, which a chosen skill is written into; nothing until it has mounted. */
   editor: RefObject<ComposerEditorHandle | undefined>;
-  /** The box's field, a press in which is the box's own rather than one away from the list. */
   room: RefObject<HTMLElement | null>;
-  /** The box's words, which say whether a skill is named already, so its chip wants the skills read, and whether a `/` word leads them. */
   words: BoxWords;
-  /** Where the skills are read from; nothing where the box offers none. */
   source: SkillSource | undefined;
-  /** Opens a chosen skill's `SKILL.md`; nothing where the box stands on no task's page. */
   onOpen: ((skill: SkillWithFile) => void) | undefined;
-  /** What choosing one of the box's own commands does; none where the box runs none. */
   commands?: ComposerCommands | undefined;
-  /** Which side of the slash's line the list stands: over it, as at the foot of an agent's tab, or under it, as on Home. */
   side?: MentionMenuSide;
 }): SkillPicker {
   const listId = useId();
@@ -302,14 +224,11 @@ export function useSkillPicker({
 
   const [highlight, setHighlight] = useState<Highlight | undefined>(undefined);
   const [closedAt, setClosedAt] = useState<number | undefined>(undefined);
-  // Each opening of an `@` list that asks for the skills, counted, so a read that failed is asked again by the next.
   const [asked, setAsked] = useState(0);
   const ask = useCallback(() => setAsked((count) => count + 1), []);
 
   const skills = source !== undefined && read?.source === source ? read.read : undefined;
 
-  // Note that the box's commands are offered for the message's first word alone, which is where they run.
-  // Note that the words are read for what the list draws alone, so a word typed outside a `/` word draws nothing here.
   const leadStart = commands !== undefined && trigger !== undefined ? trigger.start : undefined;
 
   const leadsWords = useWordsOf(
@@ -320,10 +239,8 @@ export function useSkillPicker({
   const leads = leadsWords && commands !== undefined && trigger !== undefined;
 
   const leading = leads ? matchingCommands(trigger.query, commands.reach) : [];
-  // Note that a box with no skills to offer opens the list only on a command the word finds.
   const mention = source === undefined && leading.length === 0 ? undefined : trigger;
 
-  // Forget the word when the caret leaves it, but keep the skills last read.
   if (mention === undefined) {
     if (closedAt !== undefined) setClosedAt(undefined);
 
@@ -336,7 +253,6 @@ export function useSkillPicker({
   const rows: readonly Entry[] = [
     ...offeredCommands.map((name) => ({ kind: ENTRY_KIND.COMMAND, name })),
     ...(open ? offered(skills, mention) : [])
-      // A skill named as a command is left out where the box runs that command, which is what its name runs.
       .filter(
         (skill) =>
           !(leads && isSlashCommand(skill.name) && runsCommand(skill.name, commands.reach)),
@@ -358,7 +274,6 @@ export function useSkillPicker({
 
   const reach = commands?.reach;
 
-  // Note that only the commands a box runs stand as chips, so a box with no session sends `/compact` as the words it is, while one starting an agent still takes `/goal`.
   const chipped = useMemo(
     () => (reach === undefined ? NO_NAMES : chippedCommands(reach)),
     [reach?.model, reach?.session, reach?.goal],
@@ -369,18 +284,11 @@ export function useSkillPicker({
     [known],
   );
 
-  // Note that a message already naming a skill reads them too, so its chips are drawn.
   const namesSkill = useWordsOf(words, holdsSlashWord);
   const wantsSkills = source !== undefined && (asked > 0 || namesSkill);
 
-  // The skills are read as a `/` word opens the list, and again each time
-  // another `/` word opens it, the skills last read drawn meanwhile, so a
-  // skill added on GitHub is offered the next time the list opens.
   const start = open ? mention.start : undefined;
 
-  // Note that a read waits for a `/` word other than the one it was read
-  // for to open the list, or, while none is open, for another opening of an
-  // `@` list where it failed, never for a list to close or the caret to move.
   const settled =
     read !== undefined &&
     read.source === source &&
@@ -398,7 +306,6 @@ export function useSkillPicker({
     };
   }, [source, open, wantsSkills, settled, start, asked]);
 
-  // Note that a name the message has no room left for is not written, as a key typed past the bound is not.
   const choose = (entry: Entry) => {
     if (entry.kind === ENTRY_KIND.SKILL) {
       editor.current?.chooseSkill(entry.skill.name);
@@ -440,7 +347,6 @@ export function useSkillPicker({
     return false;
   };
 
-  // The list hangs by the slash's line, on the side asked; a press outside it and the box closes it as Escape does, and it fades as it closes.
   const menu = (
     <RectFloat
       open={open}

@@ -1,27 +1,3 @@
-/**
- * task-create-relation.ts -- a task made for a member, as every door makes one, with the relations it starts in, confirmed before it writes and written beside it in its own transaction.
- *
- * `createTaskAsked` is the one make: the app's New task and `create_task`,
- * each in its own words.
- *
- * A task may start related to others (`taskCreateRequestSchema`'s
- * `relations`, or an agent's `create_task`'s one `relation`, from the new
- * task's side): a sub-task of one, which the start makes as it makes a
- * child of `parentTaskId` (`task-parent.ts`); the parent of others; or a
- * block on either side. Each other task is read as its maker reaches it
- * before anything is written (`relationAsked`, `relationsAsked`), so one out
- * of reach, of another workspace, or named by nothing all read alike as
- * unreached, and a start as a task's parent takes that task's repository,
- * as a child takes its parent's, refusing a start that names another, so
- * every task of the tree a start joins works in one repository. Then, once
- * the task's row stands, each relation is written under the same
- * transaction (`relationWritten`), through the doors a relation added later
- * goes through (`setTaskParent`, `addTaskBlock`), so their rules hold and
- * the task and its relations land together or not at all. A start as a
- * parent is refused where the other task has a parent already, checked
- * under that task's lock, since a start never takes a parent's place.
- */
-
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { recordRevision } from "@repo/database/models/description-revisions";
 import {
@@ -50,12 +26,13 @@ import {
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
-  sameRepository,
+  sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
 import {
   TASK_CREATE_RELATION_KIND,
   type TaskBlockRelation,
   type TaskCreateRelation,
+  taskStartDefaults,
 } from "@repo/features/task-wire";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -71,13 +48,10 @@ import { workspaceRepository } from "../github/workspace-repository.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { taskParentOf } from "./task-parent.js";
 
-/** The other task a start's relation names is none the maker reaches in the workspace the task starts in; nothing was written. */
 class TaskRelationUnreached extends Data.TaggedError("TaskRelationUnreached") {}
 
-/** The task a start would be the parent of has a parent already, which a start never takes the place of; nothing was written. */
 class TaskParentHeld extends Data.TaggedError("TaskParentHeld") {}
 
-/** Why a start's relation was not written, nothing written: the other task out of reach, the parent's refusals, or the block's. */
 export type TaskCreateRelationRefused =
   | TaskRelationUnreached
   | TaskParentHeld
@@ -88,31 +62,20 @@ export type TaskCreateRelationRefused =
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle;
 
-/** The relation a start asked other than a sub-task's, which the start makes as a child of its parent instead, confirmed: the other task, how the new task stands to it, and, as the other's parent, the repository the new task takes. */
 export type TaskCreateRelationAsked =
   | {
       readonly kind: typeof TASK_CREATE_RELATION_KIND.PARENT_OF;
       readonly taskId: string;
-      /** The other task's repository, which the new task takes as its parent. */
       readonly repository: string | null;
     }
   | { readonly kind: TaskBlockRelation; readonly taskId: string };
 
-/** The block a kind names between the new task and the other, where the kind is a block's side. */
 function blockPairOf(taskId: string, otherId: string, kind: TaskBlockRelation): TaskBlockPair {
   return kind === TASK_CREATE_RELATION_KIND.BLOCKED_BY
     ? { blockerTaskId: otherId, blockedTaskId: taskId }
     : { blockerTaskId: taskId, blockedTaskId: otherId };
 }
 
-/**
- * The relation a start asked other than a sub-task's, confirmed as `userId`
- * reaches the other task in `workspaceId`, before anything is written;
- * `repositoryAsked` is the one the start named, left out where it named
- * none, which a start as the other's parent must match. A start as a
- * sub-task is the parent's own check (`taskParentOf`), so it answers
- * nothing here.
- */
 const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -135,22 +98,13 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (kind !== TASK_CREATE_RELATION_KIND.PARENT_OF) return { kind, taskId };
   const { repository } = header.value;
 
-  if (repositoryAsked !== undefined && !sameRepository(repositoryAsked, repository)) {
+  if (repositoryAsked !== undefined && !sameTreeRepository(repositoryAsked, repository)) {
     return yield* new TaskParentRepositoryDiffers({ repository });
   }
 
   return { kind, taskId, repository };
 });
 
-/**
- * Every relation a start asked other than a sub-task's, confirmed in order
- * as `relationAsked` confirms one, before anything is written;
- * `repositoryAsked` is the repository of the tree the start joins as a
- * sub-task where it joins one, the one it named otherwise, and left out
- * where it named none. Note that the first task a start is the parent of
- * names the repository each later one must match, because a start naming
- * none would otherwise take one tree's repository and join another's.
- */
 const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -176,7 +130,6 @@ const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   return confirmed;
 });
 
-/** The other task made the new task's child, under its lock; refused where it has a parent already, and nothing where it is out of reach by now. */
 const parentTaken = (
   userId: string,
   taskId: string,
@@ -191,8 +144,6 @@ const parentTaken = (
   DatabaseServices
 > =>
   Effect.gen(function* () {
-    // Note that the other task is held for update before its parent is read, because two starts as its
-    // parent at once would each read none and the later write would take the earlier's place.
     const reached = yield* lockTasksForBlocks(userId, [otherId]);
 
     if (reached !== 1) return Option.none();
@@ -205,7 +156,6 @@ const parentTaken = (
     return Option.map(yield* setTaskParent(userId, otherId, taskId), () => undefined);
   });
 
-/** The relation written for the task just started, under its maker's transaction: the other task made its child, or a block on the side the kind names; refused as unreached where the other task is out of reach by now. */
 function relationWritten(
   userId: string,
   taskId: string,
@@ -227,7 +177,6 @@ function relationWritten(
   );
 }
 
-/** The task a start makes, holding `holding` as it does: under the id its maker chose where it names one (`createTaskCommittedOnce`), else under one the store mints, which this start always makes. */
 function taskStarted(
   userId: string,
   started: NewTask & { readonly id?: string },
@@ -247,21 +196,6 @@ function taskStarted(
   }));
 }
 
-/**
- * Starts the task as `createTaskCommitted` starts one, or under the id its
- * maker chose as `createTaskCommittedOnce` does, and writes every relation
- * asked beside it in one transaction, through the doors a relation added
- * later goes through (`setTaskParent`, `addTaskBlock`), so their rules hold
- * and the task and its relations land together or not at all, one refused
- * taking back the task and every relation before it; the task alone where
- * none is asked. A start sent again under its id answers the task the first
- * made, whose relations that one wrote, and writes none again. The task is
- * read again once the relations stand, since the window opens the answer
- * without reading it again, so it must carry them. Note that the row's
- * transaction id is the outer transaction's, which a nested write only marks
- * a savepoint in, so the answer's `txid` still names the one commit a
- * follower waits for.
- */
 function createTaskRelated(
   userId: string,
   started: NewTask & { readonly id?: string },
@@ -280,9 +214,6 @@ function createTaskRelated(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        // Note that every other task the start touches is held in id order before the task's row is written,
-        // its parent among them, because each relation's write locks its own task in turn, and a relation
-        // change between two of them locks both in id order, so the two would each hold a row the other waits on.
         const touched = asked.map((relation) => relation.taskId);
 
         const created = yield* taskStarted(
@@ -297,7 +228,6 @@ function createTaskRelated(
         for (const relation of asked) yield* relationWritten(userId, taskId, relation);
         const read = yield* readTask(userId, taskId);
 
-        // The row was written under this transaction, so a read that misses it is the database breaking its own contract.
         if (Option.isNone(read))
           return yield* Effect.die(new Error("the task started did not read"));
 
@@ -309,42 +239,25 @@ function createTaskRelated(
   );
 }
 
-/** Who a task's first description is written by, as its history names them. */
 type RevisionWriter = Parameters<typeof recordRevision>[0]["writer"];
 
-/** A task as a door asks for it: `NewTask`'s fields, the repository as named, the assignee null for no one, and the relations it starts in. */
 export type TaskCreateAsked = Omit<
   NewTask,
   "repository" | "githubAccess" | "assigneeId" | "managerAgentId"
 > & {
   readonly id?: string;
-  /** The repository named, null for none; left out where none is named, which a task in a tree takes from the tree. */
   readonly repository?: string | null;
-  /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
   readonly assigneeId?: string | null;
-  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
   readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
-  /** Who the description's text is written by, as its first revision names them, where the task starts with text. */
   readonly writer?: RevisionWriter;
 };
 
-/** A task a make answered: as a start answers it, with the repository it records and how it was reached. */
 export interface TaskCreated extends TaskStartCommitted {
   readonly repository: string | null;
   readonly githubAccess: GitHubAccess;
 }
 
-/**
- * Makes the task `userId` asked for, the make every door shares, each door
- * holding who may ask for what first. A child, by `parentTaskId` or a
- * sub-task relation, takes its parent's repository and, where it names no
- * assignee or Manager, its parent's (`taskParentOf`); a parent of others takes theirs
- * (`relationsAsked`); a repository is reached as the workspace reaches it.
- * The task, its description's first revision, and every relation are one write
- * (`createTaskRelated`). A make under an id that made its task answers it,
- * unmade, and counts none.
- */
 export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   asked: TaskCreateAsked,
@@ -369,7 +282,6 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...fields
   } = asked;
 
-  // A start as a sub-task of a task is a start under that parent, which `parentTaskId` names as well.
   const parentTaskId =
     asked.parentTaskId ??
     relations.find((relation) => relation.kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF)?.taskId;
@@ -379,7 +291,6 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? undefined
       : yield* taskParentOf(userId, organizationId, parentTaskId, repository);
 
-  // A task's children share its parent's repository, so a start under a parent holds them to that one.
   const beside = yield* relationsAsked(
     userId,
     organizationId,
@@ -389,44 +300,40 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const childOf = beside.find((each) => each.kind === TASK_CREATE_RELATION_KIND.PARENT_OF);
 
-  // A task in a tree works in the tree's repository: its parent's as a child, and its children's as a parent.
-  const named =
-    parent !== undefined
-      ? parent.repository
-      : childOf?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF
-        ? childOf.repository
-        : repository;
+  const {
+    repository: named,
+    assigneeId,
+    managerAgentId,
+    inheritedManagerAgentId,
+  } = taskStartDefaults(
+    { repository, assigneeId: assigneeAsked, managerAgentId: managerAsked },
+    {
+      parent,
+      child: childOf?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF ? childOf : undefined,
+    },
+  );
 
   const reached =
-    named === undefined || named === null
+    named === null
       ? { repository: null, githubAccess: GITHUB_ACCESS.APP }
       : yield* Effect.map(workspaceRepository(organizationId, named, userId), (each) => ({
           repository: each.repository.fullName,
           githubAccess: each.access,
         }));
 
-  const assigneeId = assigneeAsked === undefined ? parent?.assigneeId : assigneeAsked;
-  // Note that the parent's Manager is handed on as inherited, so the write drops it where it was archived meanwhile rather than refusing the child.
-  const inherited = managerAsked === undefined ? parent?.managerAgentId : undefined;
-
   const started = {
     ...fields,
     organizationId,
     ...reached,
-    ...(assigneeId === null || assigneeId === undefined ? undefined : { assigneeId }),
-    ...(managerAsked === null || managerAsked === undefined
-      ? undefined
-      : { managerAgentId: managerAsked }),
-    ...(inherited === null || inherited === undefined
-      ? undefined
-      : { inheritedManagerAgentId: inherited }),
+    ...(assigneeId === null ? undefined : { assigneeId }),
+    ...(managerAgentId === null ? undefined : { managerAgentId }),
+    ...(inheritedManagerAgentId === null ? undefined : { inheritedManagerAgentId }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
   };
 
   const text = started.text ?? "";
   const write = createTaskRelated(userId, started, beside);
 
-  // The task and its description's first revision land together, so a make run again at once makes one task.
   const created =
     text === "" || writer === undefined
       ? yield* write

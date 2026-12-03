@@ -9,6 +9,10 @@ import {
   type InboxReadAsk,
   inboxStartTitle,
   inboxThreadLetGo,
+  inboxThreadOlderDrawn,
+  inboxThreadOlderOrReading,
+  inboxThreadOlderSlidOn,
+  inboxThreadSlideOf,
   inboxThreadWithOlder,
   standingAsk,
 } from "./inbox-wire.js";
@@ -142,4 +146,45 @@ test("a thread's earlier pages keep what its newest run let go only while the ru
   assert.equal(inboxThreadLetGo(carried, [said(1), ...run(102)]), undefined);
   // Note that an ask pinned outside the run, 20, leaves it as it is withdrawn, so a copy held of it is stale.
   assert.equal(inboxThreadLetGo([said(1), said(20), ...run(51)], carried), undefined);
+});
+
+test("a thread's held earlier pages are drawn only while they join beneath its carried run, a slide keeping them joined", () => {
+  const run = (from: number) => Array.from({ length: 50 }, (_, at) => said(from + at));
+  const carried = [said(1), ...run(51)];
+  const older = { top: said(51).id, messages: [said(49), said(50)], next: said(49).id };
+
+  const createdAt = (drawn: { readonly messages: readonly InboxMessage[] }) =>
+    drawn.messages.map((message) => message.createdAt);
+
+  assert.deepEqual(createdAt(inboxThreadOlderDrawn(older, carried)), [49, 50]);
+  assert.equal(inboxThreadOlderDrawn(older, carried).before, said(49).id);
+
+  // Note that a reply slides the run past 51, which the pages then hold, read below 52.
+  const slid = [said(1), ...run(52)];
+  assert.deepEqual(createdAt(inboxThreadOlderDrawn(older, slid)), []);
+  assert.equal(inboxThreadOlderDrawn(older, slid).before, said(52).id);
+  const slide = inboxThreadSlideOf(older, carried, slid);
+  assert.ok(slide !== undefined);
+  assert.deepEqual(
+    createdAt(inboxThreadOlderDrawn(inboxThreadOlderSlidOn(older, slide), slid)),
+    [49, 50, 51],
+  );
+
+  // Note that a page's copy of an ask still open that the thread no longer carries is stale, so the pages are read again.
+  const asked = { ...said(50), ask: { ...DECIDE, status: INBOX_ASK_STATUS.OPEN } };
+  assert.deepEqual(createdAt(inboxThreadOlderDrawn({ ...older, messages: [asked] }, carried)), []);
+});
+
+test("a reply landing while a thread's first earlier page is read slides beneath that page, so it joins the run as it lands", () => {
+  const run = (from: number) => Array.from({ length: 50 }, (_, at) => said(from + at));
+  const carried = [said(1), ...run(51)];
+  const slid = [said(1), ...run(52)];
+
+  const slide = inboxThreadSlideOf(
+    inboxThreadOlderOrReading(undefined, said(51).id),
+    carried,
+    slid,
+  );
+
+  assert.deepEqual(slide, { from: said(51).id, top: said(52).id, messages: [said(51)] });
 });

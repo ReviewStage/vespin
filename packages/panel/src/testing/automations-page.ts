@@ -14,6 +14,7 @@ import {
   AUTOMATION_CALL_FAILURE,
   AUTOMATION_FOLLOW,
   type AutomationCreateParams,
+  type AutomationWorkspaceRunsOlderView,
 } from "@repo/features/automation-view";
 import {
   AUTOMATION_ACTION,
@@ -39,7 +40,7 @@ import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppWorkspaceIntegrations, NO_KEYS_HELD } from "@repo/host/app-state";
-import { EXPERIMENT, type Experiment } from "@repo/settings";
+import type { Experiment } from "@repo/settings";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -172,21 +173,11 @@ function tasksView(): WrittenTasksView {
         taskAgents: carriedAgents(),
       };
 
-  const instant = world.instant
-    ? {
-        ...listed,
-        workspaces: [
-          {
-            ...WORKSPACE,
-            experiments: [
-              { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedBy: null, changedAt: 1 },
-            ],
-          },
-        ],
-      }
-    : listed;
+  const workspaced = { ...listed, workspaces: [WORKSPACE] };
 
-  return world.workspacesRefused ? { ...instant, workspacesStatus: TASKS_READ.FAILED } : instant;
+  return world.workspacesRefused
+    ? { ...workspaced, workspacesStatus: TASKS_READ.FAILED }
+    : workspaced;
 }
 
 /** The agents the document's task list carries: the workspace's, and those a test says the list followed live carries (`liveAgents`) in place of any of the same id. */
@@ -287,6 +278,10 @@ class AutomationsWorld {
   runs: AutomationRunSummary[] = [];
   /** Every run of the workspace's automations, as its Runs tab's read holds them. */
   workspaceRuns: AutomationWorkspaceRun[] = [];
+  /** What each ask of the workspace's older runs answers in turn, then that none older stands. */
+  olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
+  /** How many times the workspace's older runs were asked. */
+  olderRunsAsked = 0;
   /** Every Run now asked, by the automation it runs. */
   runsAsked: string[] = [];
   /** Whether a read of an automation's runs is held unanswered, as one still out on the wire. */
@@ -297,8 +292,6 @@ class AutomationsWorld {
   answerRun:
     | ((failure: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE]) => void)
     | undefined;
-  /** Whether the workspace has Instant surfaces on. */
-  instant = false;
   /** What a Run now answers where it does not start a run. */
   runRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
   /** Every agent whose page a run opened. */
@@ -404,11 +397,12 @@ beforeEach(() => {
   world.agentsFound = () => [];
   world.runs = [];
   world.workspaceRuns = [];
+  world.olderRunsAnswers = [];
+  world.olderRunsAsked = 0;
   world.runsAsked = [];
   world.runsHeld = false;
   world.runHeld = false;
   world.answerRun = undefined;
-  world.instant = false;
   world.runRefusal = undefined;
   world.agentsOpened = [];
   world.agentsShown = [];
@@ -490,6 +484,13 @@ beforeEach(() => {
 
         world.standing = [made, ...world.standing];
         layStanding();
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
+      }
+
+      if (request.kind === ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER) {
+        world.olderRunsAsked += 1;
+        const value = world.olderRunsAnswers.shift() ?? { more: false };
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
       }

@@ -17,18 +17,8 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * steps.tsx -- a setup told as numbered steps: one to do now beside one still
- * to come, and the first done, its number turned to the check, the second
- * the one to do now; steps done outside the app with the wait under them,
- * alone and in a settings card's block; the wait alone, while a code is
- * fetched; and a key got elsewhere and pasted, its link to the page outside.
- */
-
-/** The catalog opens no pages: the link's press goes nowhere. */
 const openNowhere = (): void => undefined;
 
-/** A key's two steps, the paste held here and refused unless it starts as a key does. */
 function PasteExample(): React.JSX.Element {
   const [value, setValue] = useState("");
   const [refused, setRefused] = useState(false);
@@ -52,6 +42,30 @@ function PasteExample(): React.JSX.Element {
         setRefused(false);
       }}
       onSave={(pasted) => setRefused(!pasted.startsWith("sk-"))}
+    />
+  );
+}
+
+function CheckedPasteExample({ accepted }: { accepted: boolean }): React.JSX.Element {
+  return (
+    <PasteSteps
+      first={{
+        title: "Create an API key",
+        body: (done) => (
+          <OutsideLink href="https://example.com/keys" open={openNowhere} onOpened={done}>
+            Open the console
+          </OutsideLink>
+        ),
+      }}
+      label="Paste the key"
+      placeholder="sk-…"
+      busy={!accepted}
+      busyWords="Checking"
+      accepted={accepted}
+      acceptedWords="Connected"
+      value="sk-example-key-0000000000"
+      onChange={() => undefined}
+      onSave={() => undefined}
     />
   );
 }
@@ -129,6 +143,12 @@ function StepsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="steps-paste" title="A key got elsewhere and pasted">
         <PasteExample />
+      </CatalogSection>
+      <CatalogSection id="steps-paste-checking" title="The pasted key, checked">
+        <CheckedPasteExample accepted={false} />
+      </CatalogSection>
+      <CatalogSection id="steps-paste-accepted" title="The pasted key, accepted">
+        <CheckedPasteExample accepted />
       </CatalogSection>
     </>
   );

@@ -8,8 +8,10 @@ import {
 } from "@repo/features/agent-browser-tab-wire";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
+  type AgentCallFailure,
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
+  type AgentTurnChangesAnswerView,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
   type ManagerChatSending,
@@ -18,6 +20,7 @@ import {
   type SendingMessage,
 } from "@repo/features/agent-view";
 import type {
+  AgentAttachment,
   AgentMessagesAnswer,
   AgentOrigin,
   AgentPage,
@@ -29,7 +32,7 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -41,7 +44,7 @@ import type {
 import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -121,6 +124,7 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
+  INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_ASKS: "inbox-asks",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
@@ -220,6 +224,34 @@ export interface AppInboxSlice {
   tasks: readonly AppInboxTaskHolding[];
   failedRuns: readonly AccountFailedRun[];
 }
+
+/** An automation's run as its runs are drawn: one a Run now still out is drawn as, under the press's key, says it is `pending`, so nothing links to an id the service holds no run under. */
+export type AppAutomationRun = AutomationRunSummary & { readonly pending?: true };
+
+/** A new Inbox thread still on its way, as a window draws it at the end of the thread it was started from (`inbox-starts.ts`). */
+export interface AppInboxStartOut {
+  /** The start's client key, which its line is known by. */
+  readonly key: string;
+  /** The item it was started from. */
+  readonly itemId: string;
+  /** The task whose Inbox it was started in, none for the account's own, which a refused start is kept as Not delivered under. */
+  readonly taskId: string | null;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+  /** When it was pressed, in epoch milliseconds. */
+  readonly at: number;
+}
+
+/** A start a launch before left waiting that the service refused as it was sent again, with nobody left to hear why, which a window keeps as Not delivered on the item it was started from. */
+export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
+
+/** The Inbox thread starts still on their way, oldest pressed first, and those laid back from a launch before that the service refused since this one began. */
+export interface AppInboxStarts {
+  readonly starts: readonly AppInboxStartOut[];
+  readonly refused?: readonly AppInboxStartRefused[];
+}
+
+export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;
@@ -501,7 +533,8 @@ export type AppRepositoryFiles = AppRepositoryHeld<
 >;
 
 export interface AppGitHubToken {
-  token: GitHubTokenSummary | null;
+  /** The account's token, sending while a save drawn at once is out, before GitHub names whose it is. */
+  token: AppSending<GitHubTokenSummary> | null;
 }
 
 export type AppGitHubTokens = Readonly<Record<string, AppHostRead<AppGitHubToken>>>;
@@ -526,13 +559,19 @@ export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 
+/** Each turn's changed files the windows hold, by the agent and then the line that opened the turn. */
+export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnChangesAnswerView>>>;
+
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
+
+/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread. */
+export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
 
 /** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
-/** A person's page as the host holds it under Instant surfaces: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
+/** A person's page as the host holds it: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
 export interface AppPersonPage {
   readonly counts: {
     readonly assigned: number;
@@ -546,6 +585,9 @@ export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>
 
 /** Each workspace's billing the windows hold, by the workspace. */
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
+
+/** Each workspace's usage this month by day and member the windows hold, by the workspace. */
+export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
 
 /** Each skill read whole the windows hold, by its workspace and then the skill. */
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
@@ -578,7 +620,37 @@ export interface ManagerChatGap {
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
-export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
+/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, the message it stands on apart (`root`), and the asks standing on them. */
+export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
+  readonly root?: ManagerChatLiveMessage;
+};
+
+/** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
+export type AppManagerChatThreads = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
+>;
+
+/**
+ * A run of the account's Manager threads not read between those held, laid
+ * where a newest page did not meet the threads held, as over a page a launch
+ * before kept (`manager-threads-follow.ts`): last active after `below`, the
+ * latest active of the threads held under it, and before the threads held
+ * over it. The newest gap is read through the threads' own `before`, so the
+ * page a reader scrolls to reads it before the threads under it; `after` is
+ * where they are read below once it closes, none where those under it reach
+ * the account's first thread.
+ */
+export interface ManagerThreadsGap {
+  readonly below: number;
+  readonly after?: number;
+}
+
+/** The account's Manager threads as the host holds them: their pages, the latest active first, and the runs not read between them, newest first; none while they run unbroken. */
+export interface AppManagerThreadsPage extends ManagerThreadsPageView {
+  readonly gaps?: readonly ManagerThreadsGap[];
+}
+
+export type AppManagerThreads = Readonly<Record<string, AppHostRead<AppManagerThreadsPage>>>;
 
 export type AppAutomationReads = Pick<
   AppState,
@@ -608,10 +680,13 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 export interface AppHostReads {
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
+  [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
+  [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
@@ -664,10 +739,11 @@ export interface AppHostReads {
   [LIVE_READ.MCP_CLIENTS]: McpClientsAnswer;
   [LIVE_READ.AUTOMATIONS]: readonly AutomationSummary[];
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: readonly AutomationWorkspaceRun[];
-  [LIVE_READ.AUTOMATION_RUNS]: readonly AutomationRunSummary[];
+  [LIVE_READ.AUTOMATION_RUNS]: readonly AppAutomationRun[];
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -709,11 +785,16 @@ export interface AppState {
   tasks: TasksView;
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
+  /** The Inbox thread starts still on their way; none before the host first told them. */
+  inboxStarts?: AppInboxStarts;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
+  [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
+  [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
@@ -767,10 +848,11 @@ export interface AppState {
   [LIVE_READ.MCP_CLIENTS]: AppMcpClients;
   [LIVE_READ.AUTOMATIONS]: AppHeldById<readonly AutomationSummary[]>;
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: AppHeldById<readonly AutomationWorkspaceRun[]>;
-  [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AutomationRunSummary[]>;
+  [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AppAutomationRun[]>;
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -838,10 +920,13 @@ interface HostReadSliceEntry {
 export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.AGENT_TURN_CHANGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
@@ -903,6 +988,12 @@ export const HOST_READ_SLICE = {
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
+  },
+  [LIVE_READ.MANAGER_CHAT_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof ManagerChatLiveMessage,
+    rowsAt: "messages" satisfies keyof AppManagerChatThread,
   },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },

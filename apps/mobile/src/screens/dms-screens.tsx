@@ -1,5 +1,6 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { IOS_TAB, iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import {
   type BarMenu,
@@ -18,9 +19,9 @@ import { Stack, usePathname, useRouter } from "expo-router";
 import { FaceAsking } from "../agents/face-ask.js";
 import { type DmsShown, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
@@ -88,7 +89,11 @@ function DmsRows({ dms, open }: { readonly dms: DmsShown; readonly open?: string
     <RowList
       look={LIST_LOOK.PLAIN}
       selected={open}
-      onSelect={(id) => router.push(onOwnTab(iosAgentRoute(id)))}
+      onSelect={(id) => {
+        // Note that a Manager still on its way names no Manager yet, so it opens nothing.
+        if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
+        router.push(onOwnTab(iosAgentRoute(id)));
+      }}
       onRefresh={refreshTasks}
       empty={
         rows.length === 0 && dms.read ? (
@@ -109,6 +114,7 @@ function DmsStackScreen() {
   const dms = useDms();
   const menu = useDmsMenu(dms);
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
   const rail = useSideRail();
 
@@ -117,6 +123,7 @@ function DmsStackScreen() {
       <Stack.Screen options={{ title: DMS_WORDS.TITLE }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         {stackBarMenu(menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
@@ -140,6 +147,8 @@ function DmsStackScreen() {
 function DmsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+
+  useListOverEmptyPage(true);
 
   return (
     <TabColumns

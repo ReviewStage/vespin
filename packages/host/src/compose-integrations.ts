@@ -33,14 +33,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -70,8 +63,6 @@ export interface IntegrationsDependencies {
   focus: WindowFocus;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in any of the account's workspaces, behind which a revoke is drawn at once and the account's integrations and their tools are kept; a revoke waits on the service, and nothing is kept, where not. */
-  instant: ExperimentOn;
 }
 
 export interface IntegrationsComposer extends Composer {
@@ -164,14 +155,10 @@ export function composeIntegrations(
       pool: dependencies.pool,
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.INTEGRATIONS_FOLLOW),
       held: dependencies.held,
-      instant: dependencies.instant,
     });
 
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, string>({
-      kept: gatedKept(
-        dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
-        () => dependencies.instant(),
-      ),
+      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
       empty: NO_KEYS_HELD,
       path: (server) => [server],
       gate,
@@ -336,11 +323,7 @@ function composed(
         }),
     }),
     MCP_CLIENTS_REVOKE: ({ clientId }) =>
-      Effect.suspend(() =>
-        dependencies.instant()
-          ? pool.write(revoked, { input: clientId, accountId: accountId() })
-          : revoke(clientId),
-      ),
+      Effect.suspend(() => pool.write(revoked, { input: clientId, accountId: accountId() })),
     INTEGRATIONS_FOLLOW: {
       hold: () => integrationsHold.hold,
       retry: () => retried(integrations),

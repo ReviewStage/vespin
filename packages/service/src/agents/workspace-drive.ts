@@ -17,9 +17,11 @@ import { causeKind } from "@repo/runtime/effect";
 import {
   deletedIfStill,
   filledDrive,
+  isSandboxError,
   type ListedSandbox,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxError,
   SandboxUnavailable,
   UP_STATUSES,
 } from "@repo/sandbox";
@@ -33,6 +35,7 @@ import {
   ErrorReporter,
   Layer,
   Option,
+  Predicate,
 } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { GitHubApp } from "../github/github-app.js";
@@ -109,10 +112,28 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 
 class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
+  readonly landed: number;
 }> {
   override get message(): string {
     return "a workspace's drive fill ran past its deadline";
   }
+}
+
+export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
+  const failure = Cause.squash(cause);
+
+  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
+}
+
+const isSandboxFailure = (failure: unknown): failure is SandboxError =>
+  Predicate.hasProperty(failure, "_tag") &&
+  Predicate.isString(failure._tag) &&
+  isSandboxError({ _tag: failure._tag });
+
+export function brokenDetail(cause: Cause.Cause<unknown>): string {
+  const failure = Cause.squash(cause);
+
+  return isSandboxFailure(failure) ? failure.message : causeKind(cause);
 }
 
 export function reportedBroken(
@@ -120,8 +141,10 @@ export function reportedBroken(
   broken: DriveBroken,
   detail?: string,
 ): Effect.Effect<void> {
+  const why = detail === undefined ? "" : ` (${detail})`;
+
   return Effect.andThen(
-    Effect.logError(`a workspace's drive is not whole: ${broken}`).pipe(
+    Effect.logError(`a workspace's drive is not whole: ${broken}${why}`).pipe(
       Effect.annotateLogs({ workspaceId, broken }),
     ),
     ErrorReporter.report(Cause.fail(new WorkspaceDriveBroken({ workspaceId, broken, detail }))),
@@ -205,12 +228,13 @@ export const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(functi
 const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
   Cause.hasInterruptsOnly(cause)
     ? Effect.failCause(cause)
-    : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, causeKind(cause));
+    : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
 const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
   held: readonly HeldRepository[],
+  landed: string[],
 ) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
@@ -242,18 +266,17 @@ const heldBatch = (
           ],
     );
 
-    if (batch.length === 0) return [];
-    const failed = yield* syncedWorkspaceRepositories(sandbox, batch);
+    if (batch.length === 0) return;
+
+    const failed = yield* syncedWorkspaceRepositories(sandbox, batch, (folder) =>
+      Effect.sync(() => void landed.push(folder)),
+    );
 
     yield* Effect.forEach(
       failed,
       () => reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, "the sync failed"),
       { discard: true },
     );
-
-    const missed = new Set(failed);
-
-    return batch.flatMap((each) => (missed.has(each.folder) ? [] : [each.folder]));
   });
 
 const lockedFill = <E, R, E2, R2>(
@@ -318,7 +341,9 @@ const lockedFill = <E, R, E2, R2>(
     if (!filled) return false;
     yield* whole;
 
-    if (cutOff) return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId });
+    if (cutOff) {
+      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
+    }
 
     return true;
   });
@@ -342,11 +367,17 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       Effect.gen(function* () {
         for (let at = 0; at < adding.length; at += WORKSPACE_DRIVE.BATCH) {
           const batch = adding.slice(at, at + WORKSPACE_DRIVE.BATCH);
-          landed.push(...(yield* heldBatch(sandbox, workspace.workspaceId, batch)));
+          yield* heldBatch(sandbox, workspace.workspaceId, batch, landed);
         }
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
+    ),
+  ).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof WorkspaceDriveDeadline
+        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
+        : failure,
     ),
   );
 
@@ -403,7 +434,7 @@ const prunedFor = (workspace: Option.Option<BaseDriveWorkspace>) =>
             : reportedBroken(
                 workspace.value.workspaceId,
                 DRIVE_BROKEN.FILL_FAILED,
-                causeKind(cause),
+                brokenDetail(cause),
               ),
         ),
         Effect.provideService(Sandbox, sandbox.value),

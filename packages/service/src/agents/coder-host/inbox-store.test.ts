@@ -8,6 +8,7 @@ import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -27,6 +28,8 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { inboxRowsOf } from "@repo/features/inbox-digest";
+import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import {
   ACCOUNT_INBOX_READ,
   accountInboxOfLiveRows,
@@ -42,17 +45,24 @@ import {
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import {
+  acknowledgedNow,
+  INBOX_SENDING,
+  type InboxSending,
+  inboxSendingDrawn,
+} from "@repo/features/inbox-writes";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { eq, inArray } from "drizzle-orm";
+import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
   accountInboxTasks,
   accountWaitingItems,
   accountWaitingStamps,
+  acknowledgeInboxItem,
   agentInboxItemOfKey,
   agentInboxItems,
   answerInboxAsk,
@@ -61,6 +71,7 @@ import {
   INBOX_POST_REFUSAL,
   type InboxAgent,
   type InboxItemWritten,
+  inboxWaitingCount,
   markInboxItemRead,
   memberAgentInboxItems,
   postInboxMessage,
@@ -68,6 +79,7 @@ import {
   readInboxAttachment,
   readInboxItem,
   readInboxItemHome,
+  remindInboxItem,
   taskInboxItems,
   withdrawInboxAnswer,
 } from "../../inbox/inbox-store.js";
@@ -124,6 +136,9 @@ const openAgentIn = Effect.gen(function* () {
 });
 
 const openAgent = Effect.map(openAgentIn, ({ agent }) => agent);
+
+/** An instant two items are both last touched at, to tie them. */
+const TIED_AT = Date.parse("2026-10-15T09:00:00.123Z");
 
 /** A post as the agent's tool hands one to the store. */
 type InboxThreadPost = Parameters<typeof postInboxThread>[1];
@@ -470,6 +485,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const posted = yield* post(agent);
         const open = yield* post(agent, { ...SETTINGS, key: "open" });
         yield* post(agent, { ...SETTINGS, key: "closed" });
+        yield* post(agent, { ...SETTINGS, key: "addressed", addresseeId: teammate });
         assert.ok(
           Option.isSome(
             yield* answerDone(teammate, posted, randomUUID(), [
@@ -540,6 +556,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           INBOX_STATUS.ANSWERED,
           INBOX_STATUS.CLOSED,
           INBOX_STATUS.OPEN,
+          INBOX_STATUS.OPEN,
         ]);
       }),
   );
@@ -556,8 +573,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const outsider = yield* openUser;
         yield* openWorkspace(outsider);
         const first = yield* post(onTask.agent);
-        yield* post(onTask.agent, { ...SETTINGS, key: "second" });
+        const second = yield* post(onTask.agent, { ...SETTINGS, key: "second" });
         yield* post(ofRun);
+        // Two items touched in one millisecond, as the store writes every instant, so the held read's SQL order and the live read's own break the tie by id alike.
+        yield* Database.use((db) =>
+          db
+            .update(inboxItem)
+            .set({ updatedAt: new Date(TIED_AT) })
+            .where(inArray(inboxItem.id, [first.id, second.id])),
+        );
         // Read by the agent's starter and not by the teammate, so the two read it apart.
         assert.ok(yield* markInboxItemRead(onTask.agent.userId, first.id));
         // A second task of the starter's, settled, whose agent asks on it after, which the Inbox lists like any other.
@@ -609,6 +633,41 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.equal(unreadOf(read), true, "the teammate has not read it");
         assert.equal(unreadOf(yield* accountInboxPast(owner, INBOX_CURSOR_START)), false);
       }),
+  );
+
+  // Note that the waiting count is one rule written twice: the service's SQL
+  // a push's badge and a Live Activity count by (`inboxWaitingCount`), and
+  // the reader's own, which the desktop's Dock and the Inbox count by
+  // (`waitsOnReaderNow`). The same items run through both, so a change to
+  // one alone (a reminder still ahead read as due, an ask addressed to
+  // someone else counted, a closed one counted) fails here, rather than as
+  // a badge that disagrees with the Inbox it opens.
+  it.effect("count what waits on the reader alike in SQL and as the reader counts it", () =>
+    Effect.gen(function* () {
+      const { agent, workspaceId } = yield* openAgentIn;
+      const reader = agent.userId;
+      const teammate = yield* openUser;
+      yield* joinWorkspace(workspaceId, teammate);
+      const hour = Duration.toMillis(Duration.hours(1));
+      yield* post(agent, { ...SETTINGS, key: "waits" });
+      yield* post(agent, { ...SETTINGS, key: "teammate", addresseeId: teammate });
+      const later = yield* post(agent, { ...SETTINGS, key: "later" });
+      const due = yield* post(agent, { ...SETTINGS, key: "due" });
+      yield* post(agent, { ...SETTINGS, key: "closed" });
+      yield* closeInboxItem(agent, "closed", "Did it myself.");
+      yield* TestClock.adjust(Duration.hours(2));
+      const now = yield* Clock.currentTimeMillis;
+      assert.ok(yield* remindInboxItem(reader, later.id, new Date(now + hour)));
+      assert.ok(yield* remindInboxItem(reader, due.id, new Date(now - hour)));
+
+      const counted = inboxRowsOf(yield* taskInboxItems(reader, agent.taskId)).filter((item) =>
+        waitsOnReaderNow(item, reader, now),
+      ).length;
+
+      // The ask addressed to no one, and the one whose reminder came due.
+      assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
+      assert.equal(counted, 2, "the reader's count");
+    }),
   );
 
   it.effect(
@@ -830,6 +889,82 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           stamps: 0,
         });
         assert.ok(Option.isNone(yield* answerDone(teammate, posted)));
+      }),
+  );
+
+  it.effect(
+    "a member's acknowledge and reply, with and without the revision that acknowledges, are drawn as the store then writes them",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const reader = { userId: agent.userId, name: "Test User" };
+        const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
+
+        // A notice as the member reads it, then a moment later the write and its drawing, each as their status, standing, and place in the Inbox.
+        const drawnAndWritten = <E, R>(
+          key: string,
+          draw: (item: InboxItem, now: number) => InboxItem,
+          write: (item: InboxItem) => Effect.Effect<Option.Option<InboxItem>, E, R>,
+        ) =>
+          Effect.gen(function* () {
+            yield* post(agent, { ...notice, key });
+            yield* TestClock.adjust(Duration.seconds(1));
+            const posted = yield* agentInboxItemOfKey(agent, key);
+            const read = yield* readInboxItem(agent.userId, Option.getOrThrow(posted).id);
+            const { item } = Option.getOrThrow(read);
+            yield* TestClock.adjust(Duration.seconds(1));
+            const now = yield* Clock.currentTimeMillis;
+            const written = Option.getOrThrow(yield* write(item));
+
+            const placed = ({ status, answeredBy, settledAt, updatedAt, unread }: InboxItem) => ({
+              status,
+              answeredBy,
+              settledAt,
+              updatedAt,
+              unread,
+            });
+
+            return { drawn: placed(draw(item, now)), written: placed(written) };
+          });
+
+        const replied = (key: string, revision: boolean) =>
+          drawnAndWritten(
+            key,
+            (item, at) => {
+              const sending: InboxSending = {
+                kind: INBOX_SENDING.REPLY,
+                key: "reply",
+                text: "Thanks.",
+                ...(revision ? { revision: item.revision } : undefined),
+                at,
+              };
+
+              return inboxSendingDrawn(item, [sending], reader);
+            },
+            (item) =>
+              Effect.map(
+                postInboxMessage(agent.userId, item.id, {
+                  text: "Thanks.",
+                  clientKey: randomUUID(),
+                  ...(revision ? { revision: item.revision } : undefined),
+                }),
+                Option.map((messaged) => messaged.item),
+              ),
+          );
+
+        const acknowledged = yield* drawnAndWritten(
+          "acknowledged",
+          (item, now) => acknowledgedNow(item, reader, now),
+          (item) => acknowledgeInboxItem(agent.userId, item.id, item.revision, randomUUID()),
+        );
+
+        const repliedPlain = yield* replied("replied", false);
+        const repliedAcknowledging = yield* replied("replied-at-revision", true);
+
+        assert.deepEqual(acknowledged.drawn, acknowledged.written);
+        assert.deepEqual(repliedPlain.drawn, repliedPlain.written);
+        assert.deepEqual(repliedAcknowledging.drawn, repliedAcknowledging.written);
+        assert.equal(repliedAcknowledging.written.status, INBOX_STATUS.ANSWERED);
       }),
   );
 });

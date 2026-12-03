@@ -1,0 +1,42 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      holdTasksRead: "true"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Home
+      - extendedWaitUntil:
+          visible: "Unread manager 1"
+          timeout: 15000
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Reading tasks"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: home-first-read-reading
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: "vespin://fixture/land-tasks-read"
+      - extendedWaitUntil:
+          notVisible: "Reading tasks"
+          timeout: 60000
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "My tasks"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible: "\\d+ new"
+      - takeScreenshot: home-first-read-landed

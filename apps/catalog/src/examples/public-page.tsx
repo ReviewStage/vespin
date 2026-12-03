@@ -22,15 +22,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * public-page.tsx -- the landing's shape, a hero over its lead, acts, a
- * recording bleeding past the column, and sections; a plain page under the
- * profile's page title; a wide page of ruled entries with a rail beside their
- * words; a page beneath it with its way back; and the landing in a phone's
- * width, each in a frame that scrolls as a document would, with the site's
- * banner and footer. Every name and line is made up.
- */
-
 const SECTIONS = [
   {
     id: "talk",
@@ -61,7 +52,6 @@ function Banner(): React.JSX.Element {
   );
 }
 
-/** The site's foot, its About link marked where the reader is on About. */
 function Footer({ current }: { current?: TextLinkCurrent }): React.JSX.Element {
   return (
     <SiteFootLinks
@@ -100,7 +90,7 @@ function Landing(): React.JSX.Element {
     >
       <PublicSection>
         <Inline gap={GAP.CONTROL}>
-          <Button variant={BUTTON_VARIANT.PRIMARY}>Download for macOS</Button>
+          <Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>
           <Button variant={BUTTON_VARIANT.OUTLINE}>View on GitHub</Button>
         </Inline>
         <PublicMedia>

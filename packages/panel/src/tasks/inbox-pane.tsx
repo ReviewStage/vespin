@@ -4,6 +4,7 @@ import { answerOf, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   holderTask,
   holderWorkspaceId,
+  INBOX_EARLIER_WORDS,
   INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
@@ -26,7 +27,6 @@ import {
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
-  INBOX_BOUNDS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   type InboxAnswers,
@@ -35,13 +35,14 @@ import {
   type InboxMessage,
   type InboxReadAsk,
   inboxAddressedTo,
+  inboxThreadWithOlder,
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { VERB } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -52,6 +53,7 @@ import {
   Card,
   CardHead,
   type Crumb,
+  ErrorState,
   Fill,
   GAP,
   INLINE_REF_FIT,
@@ -87,7 +89,7 @@ import { isWireString } from "@repo/wire";
 
 import { CheckIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActorGlyph, ActorLine, ActorRef, commentAuthor } from "../actor-ref.js";
+import { ActorGlyph, ActorRef, commentAuthor } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import {
   AgentCrumbMenu,
@@ -99,12 +101,11 @@ import {
 } from "../desktop/crumb-menus.js";
 import { PhoneHead, phoneFindGroups } from "../desktop/phone-head.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { failureShown } from "../failure-report.js";
+import { failureShown, unreadShown } from "../failure-report.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { SENDING } from "./held-reply.js";
@@ -112,6 +113,7 @@ import {
   type AnswerNewThread,
   answerKeywords,
   InboxAnswerBox,
+  type InstantStartIn,
   type NewThreadStart,
 } from "./inbox-answer-box.js";
 import {
@@ -162,6 +164,7 @@ import {
   undeliveredRepliesOn,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
+import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
 const INBOX_PLACE = "inbox";
 
@@ -284,7 +287,7 @@ function UndeliveredReplyRow({
                   ? []
                   : [
                       {
-                        label: UNDELIVERED_WORDS.RETRY,
+                        label: VERB.TRY_AGAIN,
                         icon: <GLYPH.RETRY />,
                         onSelect: doors.onRetry,
                       },
@@ -356,24 +359,36 @@ function AnswerValues({
   );
 }
 
-function EarlierMessages({
-  by,
+/**
+ * The row under a thread's first message where messages older than those
+ * the account's items carry stand: read as the
+ * reader moves toward the top (`Conversation`'s `onNearTop`), each page
+ * landing below this row and above the messages drawn after it, which the
+ * log's anchoring holds still; where the last ask failed, that failure with
+ * Try again.
+ */
+function ThreadOlderRow({
+  older,
   place,
 }: {
-  by: ItemAgent;
+  older: ThreadOlder;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   return (
     <li
       {...place}
-      className="inbox-thread-earlier relative pb-ui-20 pl-inbox-earlier text-caption-inline text-muted-foreground before:absolute before:top-0 before:-bottom-inbox-face-half before:left-inbox-line before:w-ui-2 before:bg-border before:content-['']"
-      data-inbox-earlier=""
+      className="inbox-thread-earlier relative pb-ui-20 pl-inbox-earlier text-caption-inline text-muted-foreground"
+      data-inbox-older=""
     >
-      <ActorLine>
-        {"Earlier messages are in "}
-        <AgentName by={by} />
-        {"’s tab"}
-      </ActorLine>
+      {older.failed ? (
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={older.retry}>
+          {INBOX_EARLIER_WORDS.EARLIER_NOT_READ}
+        </ErrorState>
+      ) : older.loading ? (
+        INBOX_EARLIER_WORDS.READING_EARLIER
+      ) : (
+        INBOX_EARLIER_WORDS.EARLIER_MESSAGES
+      )}
     </li>
   );
 }
@@ -403,7 +418,7 @@ function AnsweredMarker(): React.JSX.Element {
 const THREAD_ROW = {
   EVENT: "event",
   MESSAGE: "message",
-  EARLIER: "earlier",
+  OLDER: "older",
   PENDING: "pending",
   UNDELIVERED: "undelivered",
 } as const;
@@ -419,7 +434,7 @@ type ThreadRow =
       readonly key: string;
       readonly message: InboxMessage;
     }
-  | { readonly kind: typeof THREAD_ROW.EARLIER; readonly key: string }
+  | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
       readonly kind: typeof THREAD_ROW.PENDING;
       readonly key: string;
@@ -435,11 +450,15 @@ const THREAD_ROW_ESTIMATE_PX = 96;
 
 const DRAFT_ROW_KEY = "draft-reply";
 
+/** What stands under a thread's first message where it carries no more than its newest run: the row its older pages are read at. */
+type ThreadEarlier = typeof THREAD_ROW.OLDER;
+
 function threadRows(
   thread: readonly InboxMessage[],
   events: InboxThreadEventsAfter,
   pending: readonly PendingInboxReply[],
   undelivered: readonly UndeliveredReply[],
+  earlier: ThreadEarlier | undefined,
 ): readonly ThreadRow[] {
   const notes = inboxCloseNotes(events);
 
@@ -455,9 +474,7 @@ function threadRows(
   for (const [at, message] of thread.entries()) {
     if (!notes.has(message.id)) rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message });
 
-    if (at === 0 && thread.length >= INBOX_BOUNDS.MAX_MESSAGES_READ) {
-      rows.push({ kind: THREAD_ROW.EARLIER, key: THREAD_ROW.EARLIER });
-    }
+    if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
     rows.push(...eventsAt(at));
   }
@@ -890,19 +907,15 @@ export interface InboxNewThread {
   ) => Promise<NewThreadRefused | undefined>;
 }
 
-// Note that with Instant surfaces on, the start stands at once at the thread's end as Sending, as a reply on its way does, until the service answers.
+// Note that where `instantIn` names the workspace, the host draws the start at once at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`pendingRepliesOn`).
 function startThread(
   offer: InboxNewThread,
-  control: Pick<TaskInboxControl, "onUndeliveredStart" | "onSendingStart" | "onStartAnswered">,
+  control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   start: NewThreadStart,
-  instant: boolean,
+  instantIn: InstantStartIn | undefined,
 ): Promise<string | undefined> {
-  if (instant) control.onSendingStart(item, start);
-
-  return offer.onStart(item, start).then((refused) => {
-    if (instant) control.onStartAnswered(item, start.clientKey);
-
+  return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
     control.onUndeliveredStart(item, start, refused.unheard ? UNHEARD_UNDELIVERED : refused.words);
 
@@ -912,10 +925,10 @@ function startThread(
 
 function answerNewThread(
   offer: InboxNewThread,
-  control: Pick<TaskInboxControl, "onUndeliveredStart" | "onSendingStart" | "onStartAnswered">,
+  control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   by: ItemAgent,
-  instant: boolean,
+  instantIn: InstantStartIn | undefined,
 ): AnswerNewThread {
   const { name, tile } = by.subject;
 
@@ -930,8 +943,8 @@ function answerNewThread(
         onPress={by.onOpen}
       />
     ),
-    instant,
-    onStart: (start) => startThread(offer, control, item, start, instant),
+    instant: instantIn !== undefined,
+    onStart: (start) => startThread(offer, control, item, start, instantIn),
   };
 }
 
@@ -1089,7 +1102,15 @@ export function InboxPane({
   const { images } = control;
   const open = item.status === INBOX_STATUS.OPEN;
   const draft = control.draftOf(item);
-  const thread = item.thread ?? NO_MESSAGES;
+  const carried = item.thread ?? NO_MESSAGES;
+  const workspaceId = holderWorkspaceId(holder);
+  const older = useThreadOlder(item.id, workspaceId, carried);
+
+  const thread = useMemo(
+    () => inboxThreadWithOlder(carried, older.messages),
+    [carried, older.messages],
+  );
+
   const pending = pendingRepliesOn(control.pendingReplies, item);
 
   const undelivered = useMemo(
@@ -1099,9 +1120,13 @@ export function InboxPane({
 
   const events = useMemo(() => inboxThreadEvents(item, thread), [item, thread]);
 
+  // Note that the thread's older pages are read in place.
+  const earlier: ThreadEarlier | undefined =
+    older.load !== undefined || older.failed ? THREAD_ROW.OLDER : undefined;
+
   const rows = useMemo(
-    () => threadRows(thread, events, pending, undelivered),
-    [thread, events, pending, undelivered],
+    () => threadRows(thread, events, pending, undelivered, earlier),
+    [thread, events, pending, undelivered, earlier],
   );
 
   const rowKeys = useMemo(
@@ -1155,8 +1180,9 @@ export function InboxPane({
     onEnter: () => sendFromPane(pane.current),
   };
 
-  const workspaceId = holderWorkspaceId(holder);
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const instantIn =
+    workspaceId !== undefined ? { workspaceId, taskId: holderTask(holder)?.id ?? null } : undefined;
+
   const onDraft = (next: InboxDraft) => control.onPicks(item, next);
   const asking = openAskOf(thread);
   const openAsk = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
@@ -1188,7 +1214,7 @@ export function InboxPane({
 
     return () => {
       control.onDropUndelivered(key);
-      void startThread(newThread, control, item, { text, attachments, clientKey: key }, instant);
+      void startThread(newThread, control, item, { text, attachments, clientKey: key }, instantIn);
     };
   };
 
@@ -1208,7 +1234,9 @@ export function InboxPane({
       onQuoted={onQuoted}
       onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       newThread={
-        newThread === undefined ? undefined : answerNewThread(newThread, control, item, by, instant)
+        newThread === undefined
+          ? undefined
+          : answerNewThread(newThread, control, item, by, instantIn)
       }
     />
   );
@@ -1304,7 +1332,7 @@ export function InboxPane({
       )}
       <Fill className="desktop-inbox">
         <ItemWords itemId={item.id} workspaceId={workspaceId} images={images} code={doors.code}>
-          <Conversation list={board}>
+          <Conversation list={board} onNearTop={older.load}>
             <ConversationContent className={`inbox-board ${LOG_OVER_COMPOSER_CLASS}`}>
               <Subject
                 item={item}
@@ -1356,8 +1384,8 @@ export function InboxPane({
                             place={place}
                           />
                         );
-                      case THREAD_ROW.EARLIER:
-                        return <EarlierMessages by={by} place={place} />;
+                      case THREAD_ROW.OLDER:
+                        return <ThreadOlderRow older={older} place={place} />;
                       case THREAD_ROW.UNDELIVERED: {
                         const { key } = row.reply;
 

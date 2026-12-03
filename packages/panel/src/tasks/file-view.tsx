@@ -62,6 +62,7 @@ import {
   wholeTextOf,
 } from "./file-tab-model.js";
 import { FileTreePane } from "./file-tree-pane.js";
+import { type FollowFolders, followFolders } from "./folder-follow.js";
 import { listingOf } from "./folder-listings.js";
 import { linkPressOf } from "./use-open-link.js";
 import {
@@ -576,6 +577,17 @@ export function FileView({
     [queryClient],
   );
 
+  const follow: FollowFolders = useCallback(
+    (onListing) =>
+      followFolders(
+        queryClient,
+        (path) => repositoryFolderQuery(latestPlace.current, path),
+        UNLISTED,
+        onListing,
+      ),
+    [queryClient],
+  );
+
   const listWhole = useCallback((): Promise<TasksTreeAnswer> => {
     const at = latestPlace.current;
 
@@ -699,6 +711,7 @@ export function FileView({
           <FileTreePane
             file={file.path}
             listFolder={readFolderListing}
+            followFolders={follow}
             readWhole={listWhole}
             onOpen={browse}
             over={tree.docked ? undefined : tree.over}

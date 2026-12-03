@@ -44,39 +44,12 @@ import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 
-/**
- * line-cards.tsx -- a line steered into an agent drawn from what its metadata says carried it: a thread's, a comment's, or a Slack message's line under its head, and GitHub's word as its card.
- *
- * A member's reply, answer, or close on a thread reaches the agent as their
- * words under a header naming the item by its title and key, which is the
- * agent's; the transcript heads the words instead with what they did and
- * the thread's chip, which opens it. Each head says what was done as a verb
- * that reads on from the sender's name ("Grace Hopper wrote in" the thread's
- * chip), and opens with it, capitalized, where the line is the reader's own
- * and no name stands before it (`LineLead`). What GitHub said on the agent's pull
- * request reaches the agent as a prompt fenced and closed with what to do
- * about it; the transcript draws it as its own folding card, the one a
- * description, a continue, and a fork are drawn in (`ai-elements/plan.tsx`), closed
- * as it lands, since its head already says what happened. Its head says who did what to
- * which pull request, by the verdict's own badge from the Pull request
- * tab, or a check event's status, in the icon's seat; its body holds their
- * words and each inline comment, headed as GitHub heads one, as GitHub
- * rendered them where the line kept that, as the Pull request tab draws a
- * comment, else as the transcript draws markdown; or the Pull request tab's
- * own rows of the checks it names. A
- * card with nothing under its head is its head alone, with no chevron. The
- * instructions and the fence are left to the agent.
- */
-
-/** The lead for a line another sent, or the reader's own. */
 function leadOf(lead: LineLead, received: boolean): string {
   return received ? lead.AFTER_NAME : lead.OWN;
 }
 
-/** The agent whose transcript is drawn, whose threads its thread lines are on; none where no transcript says. */
 export const TranscriptAgent = createContext<string | undefined>(undefined);
 
-/** The link a thread's chip is read from: the item under the agent whose transcript is drawn, on a task's page or the agent's own; none where no agent or workspace names it. */
 function threadLink(
   agentId: string | undefined,
   itemId: string,
@@ -87,11 +60,6 @@ function threadLink(
   return linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }, doors.place.workspace);
 }
 
-/**
- * A thread's line's head: what the member did on the thread, and the
- * thread's chip, which opens it, named by the title the line's words carry
- * until the item itself is read, rather than by its kind.
- */
 export function ThreadLineHead({
   line,
   words,
@@ -99,11 +67,8 @@ export function ThreadLineHead({
   fit,
 }: {
   line: ThreadLineMetadata;
-  /** The line's words as the agent read them, whose first line names the item by its title. */
   words: string;
-  /** Whether the line is another's, its head following their name (`MessageHead`); the reader's own opens with its lead. */
   received: boolean;
-  /** How much of the line the chip takes: the rest of it alone, or its own width beside its sender (`MessageHead`). */
   fit?: SubjectFit | undefined;
 }): React.JSX.Element {
   const doors = useMentionDoors();
@@ -121,21 +86,13 @@ export function ThreadLineHead({
   );
 }
 
-/**
- * A line sent from a suggestion in another agent's reply: Suggested by that
- * agent's chip, which opens it and hangs its card, as a thread's line is
- * headed by the thread, its name the one it had as the line was sent until
- * the agent itself is read. The member who sent it is the line's sender.
- */
 export function SuggestionLineHead({
   suggestedBy,
   fit,
   then,
 }: {
   suggestedBy: SuggestedBy;
-  /** How much of the line the chip takes: the rest of it alone, or its own width beside its sender (`MessageHead`). */
   fit?: SubjectFit | undefined;
-  /** What follows the chip with no gap before it, as the comma before who started an agent does; nothing where the head ends there. */
   then?: string | undefined;
 }): React.JSX.Element {
   const doors = useMentionDoors();
@@ -158,7 +115,6 @@ export function SuggestionLineHead({
   );
 }
 
-/** The link a comment line's chip is read from: the page it is on, or its task's description; none where no task or workspace names it. */
 function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
   if (line.task_id === undefined || doors.place.workspace === "") return undefined;
 
@@ -170,20 +126,13 @@ function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | u
       );
 }
 
-/**
- * The head of a comment thread that reached the agent, drawn in place of the
- * instructions it was handed in, as a thread's line is headed: that it is a
- * comment, and the chip of the description or page it is on.
- */
 export function CommentLineHead({
   line,
   received,
   fit,
 }: {
   line: CommentLineMetadata;
-  /** Whether the line is another's, its head following their name (`MessageHead`); the reader's own opens with its lead. */
   received: boolean;
-  /** How much of the line the chip takes: the rest of it alone, or its own width beside its sender (`MessageHead`). */
   fit?: SubjectFit | undefined;
 }): React.JSX.Element {
   const doors = useMentionDoors();
@@ -199,19 +148,11 @@ export function CommentLineHead({
   );
 }
 
-/**
- * The head of a member's message to the Slack bot, drawn in place of the
- * prompt the agent was handed: that they wrote it in Slack, and Slack's
- * chip, which opens the message there; Slack in words where Slack answered
- * no link. Its chip takes its own width, so the head ends where the bubble
- * under it does on the reader's own line.
- */
 export function SlackLineHead({
   line,
   received,
 }: {
   line: SlackLineMetadata;
-  /** Whether the line is another's, its head following their name (`MessageHead`); the reader's own opens with its lead. */
   received: boolean;
 }): React.JSX.Element {
   const doors = useMentionDoors();
@@ -224,7 +165,6 @@ export function SlackLineHead({
   );
 }
 
-/** The ink a card's own mark wears: a failed check's red, a passed one's green, a comment's quiet. */
 const MARK_INK = {
   FAILED: "text-destructive",
   PASSED: "text-complete",
@@ -234,11 +174,9 @@ const MARK_INK = {
 
 type MarkInk = (typeof MARK_INK)[keyof typeof MARK_INK];
 
-/** The Pull request tab's glyphs for a pull request merged and one closed, which a line saying so wears. */
 const MergedGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.MERGED];
 const ClosedGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.CLOSED];
 
-/** A mark in a card's icon's seat, at the size and in the seat the Pull request tab's badge stands in. */
 function CardMark({ ink, children }: { ink: MarkInk; children: ReactNode }): React.JSX.Element {
   return (
     <span className={`github-line-mark inline-grid place-items-center [&>svg]:size-ui-12 ${ink}`}>
@@ -247,7 +185,6 @@ function CardMark({ ink, children }: { ink: MarkInk; children: ReactNode }): Rea
   );
 }
 
-/** What a GitHub line wears in its card's icon's seat: a review's verdict as the Pull request tab's badge, a comment's speech mark, a check event's one failed glyph, a skip's quiet slash, or a pass's check, the failed glyph for the merge queue taking the pull request out, or the Pull request tab's own glyph in GitHub's color for one merged or closed. */
 function GitHubLineMark({ mark }: { mark: GitHubLineMarkRead }): React.JSX.Element {
   switch (mark.kind) {
     case GITHUB_LINE_MARK.REVIEW:
@@ -275,7 +212,6 @@ function GitHubLineMark({ mark }: { mark: GitHubLineMarkRead }): React.JSX.Eleme
   }
 }
 
-/** A check event's mark: the one failed glyph in the danger ink, a skip's slash in the quiet ink, or a pass's check in green. */
 function ChecksMark({ standing }: { standing: CheckState }): React.JSX.Element {
   if (standing === CHECK_STATE.FAILED) {
     return (
@@ -296,16 +232,8 @@ function ChecksMark({ standing }: { standing: CheckState }): React.JSX.Element {
   );
 }
 
-/** A picture drawer that draws none, each picture standing as its link, where no agent's transcript is drawn to read it as. */
 const NO_PICTURE: GitHubPictureDrawer = () => undefined;
 
-/**
- * What GitHub's author wrote: as GitHub rendered it (`body_html`) where the
- * line kept that, drawn as the Pull request tab draws a comment, its
- * pictures read through the service as the agent's and opening the viewer
- * over them; else, on a line kept before it did or whose rendering could
- * not be read, the words as markdown, through the same steps.
- */
 function GitHubLineWords({
   words,
   html,
@@ -328,7 +256,6 @@ function GitHubLineWords({
   );
 }
 
-/** One inline comment as GitHub heads one: its file's icon, its path linking the comment, and its line, over what the reviewer said. */
 function commentNote(
   comment: NonNullable<GitHubLineMetadata["comments"]>[number],
   at: number,
@@ -353,7 +280,6 @@ function commentNote(
   };
 }
 
-/** The checks a check event names, failures first, as the Pull request tab's own rows, each saying how it ended. */
 function GitHubCheckRows({ checks }: { checks: GitHubLineFold["checks"] }): React.JSX.Element {
   const agentId = useContext(TranscriptAgent) ?? "";
   const scope = useMemo(() => ({ agentId }), [agentId]);
@@ -361,7 +287,6 @@ function GitHubCheckRows({ checks }: { checks: GitHubLineFold["checks"] }): Reac
   return (
     <CheckList>
       {checks.map((check, at) => (
-        // Note that two checks may share a name across Apps, so a row is keyed by its place too.
         <CheckRow
           key={`${at}`}
           pictures={scope}
@@ -381,44 +306,25 @@ function GitHubCheckRows({ checks }: { checks: GitHubLineFold["checks"] }): Reac
   );
 }
 
-/**
- * What GitHub said on the agent's pull request, as the transcript's folding
- * card: its mark in the icon's seat, then, beside the head that folds it
- * since a chip is a control a summary may not hold, who did it by their
- * chip, what they did, the pull request's chip, and how many inline
- * comments it holds; under it, their words and each comment, the fourth on
- * behind the list's own foot, or the checks it names. A review that only
- * commented reads "reviewed" under the Pull request tab's Commented badge,
- * and a comment "commented on" under a speech mark, as the tab tells them
- * apart. A card with nothing under its head, an approval with no words or
- * every check passing, is its head alone; a check event whose checks were
- * skipped rather than passed holds their rows, under a quiet mark.
- */
 export function GitHubLineCard({
   line,
   words,
   sender,
 }: {
   line: GitHubLineMetadata;
-  /** The words the line told the agent, which say whether a check failed on a line kept before its metadata did. */
   words: string;
-  /** Who sent it, by their chip; none where the transcript names nobody. */
   sender: ReactNode;
 }): React.JSX.Element {
   const doors = useMentionDoors();
   const fold = githubLineFold(line, words);
-  // Note that a check event's head names no sender, since what failed or passed is no act of whoever posted the checks (`githubLineFold`).
   const by = fold.by === undefined ? null : sender;
 
   return (
     <Plan
       data-github-line={line.event}
-      // Note that a card that is its head alone holds its fold shut, since a press would open it onto nothing.
       open={fold.folds ? undefined : false}
       fill={DISCLOSURE_FILL.ACTIONS}
       actions={
-        // Note that the head and the sender's own box clip with room for the sender's wash, whose ring stands at their edge, so its corners are not cut square.
-        // Note that a head too narrow for one line puts what was done on a line of its own under who did it, rather than shrinking a chip under the words beside it; there the count fades first, then the words, and the pull request's chip stays whole.
         <span className="github-line-head flex min-w-0 flex-1 flex-wrap items-baseline gap-x-tight-gap gap-y-tight-gap overflow-clip [overflow-clip-margin:var(--ui-inline-ref-bleed)] py-row-inset">
           {by == null ? null : (
             <span className="inline-flex min-w-0 max-w-full overflow-clip [overflow-clip-margin:var(--ui-inline-ref-bleed)]">

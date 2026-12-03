@@ -144,7 +144,7 @@ export function useRemind(): UseRemindResult {
     (items: readonly InboxFields[], after?: () => void): RemindMenu =>
       menuOf((until) => send(items, until, after), {
         has: items.some(hasReminder),
-        words: items.length === 1 ? REMIND_WORDS.CLEAR : REMIND_WORDS.CLEAR_ALL,
+        words: items.length === 1 ? REMIND_WORDS.REMOVE : REMIND_WORDS.CLEAR_ALL,
       }),
     [menuOf, send],
   );
@@ -200,7 +200,7 @@ export function useRemind(): UseRemindResult {
     (thread: ChatThreadReminder): RemindMenu =>
       menuOf(threadSender(thread), {
         has: thread.remindAt !== undefined || thread.asks.some(hasReminder),
-        words: REMIND_WORDS.CLEAR,
+        words: REMIND_WORDS.REMOVE,
       }),
     [menuOf, threadSender],
   );

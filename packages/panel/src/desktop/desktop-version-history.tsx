@@ -10,7 +10,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DescriptionRevisionLine } from "@repo/features/task-wire";
+import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -22,7 +22,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   FILL_ELEMENT,
   Fill,
   LIST_ROW_ACTIONS,
@@ -48,6 +47,7 @@ import {
   Toolbar,
   Tooltip,
   useMinute,
+  useNearView,
   useRovingKeys,
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
@@ -86,11 +86,10 @@ import {
 } from "../tasks/description-history-model.js";
 import type { MentionedTask } from "../tasks/task-mentions.js";
 import { useTaskAgents } from "../tasks/use-agents.js";
-import {
-  type DescriptionHistoryControl,
-  HISTORY_READ,
-  type OpenedSections,
-  type ViewedVersion,
+import type {
+  DescriptionHistoryControl,
+  OpenedSections,
+  ViewedVersion,
 } from "../tasks/use-description-history.js";
 import { useNumberedPlace } from "../tasks/use-link-standing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -333,7 +332,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the versions…">
+    <SkeletonRegion label={readingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -351,7 +350,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the sections it changed…">
+    <SkeletonRegion label={readingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />
@@ -368,6 +367,12 @@ class OlderVersionsUnread extends Error {
   }
 }
 
+/**
+ * The row below the versions read that reads the page older than them: on
+ * its press, or as the reader scrolls it near, once for each page, a page that failed read again on Try again. Note
+ * that the page lands below the rows drawn, so nothing the reader sees
+ * moves as it does.
+ */
 function EarlierRow({
   before,
   onRead,
@@ -383,20 +388,29 @@ function EarlierRow({
 
   const reading = older.isPending;
   const failed = older.isError;
+  const [place, { near }] = useNearView();
+  const asked = older.isIdle;
 
   const read = () => {
     if (!reading) older.mutate();
   };
 
+  useEffect(() => {
+    if (near && asked) older.mutate();
+  }, [near, asked, older.mutate]);
+
   return (
-    <div className="version-earlier mx-0 mt-control-gap mb-0 px-row-inset py-row-inset text-caption text-muted-foreground">
+    <div
+      ref={place}
+      className="version-earlier mx-0 mt-control-gap mb-0 px-row-inset py-row-inset text-caption text-muted-foreground"
+    >
       {failed ? (
-        <FailureNote
+        <ErrorState
           failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ)}
           onRetry={read}
         >
           {VERSION_HISTORY_WORDS.OLDER_UNREAD}
-        </FailureNote>
+        </ErrorState>
       ) : (
         <ShowMoreRow
           more={before - 1}
@@ -893,7 +907,11 @@ export function DesktopVersionHistory({
                     }}
                   </VirtualRows>
                   {list.kind === HISTORY_READ.READY && list.earlier !== undefined ? (
-                    <EarlierRow before={list.earlier} onRead={versions.onLoadEarlier} />
+                    <EarlierRow
+                      key={list.earlier}
+                      before={list.earlier}
+                      onRead={versions.onLoadEarlier}
+                    />
                   ) : null}
                 </div>
               </ScrollArea>

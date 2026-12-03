@@ -9,6 +9,7 @@ import {
   type InstalledSkillContentView,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -25,6 +26,8 @@ import {
   SKILL_MADE,
   skillRemoved,
   skillRowOf,
+  skillUpdated,
+  skillWorkspace,
 } from "./installed-skills-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
@@ -71,7 +74,7 @@ interface Unmade {
   readonly failure: string;
 }
 
-/** Which skill one read whole is: the workspace View stands in under Instant surfaces, and the skill. */
+/** Which skill one read whole is: the workspace View stands in, and the skill. */
 class SkillContentKey extends Data.Class<{
   readonly workspaceId: string;
   readonly skillId: string;
@@ -188,15 +191,26 @@ function composed(
       return view;
     });
 
+  const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
+
+  // Note that a skill no read holds has nothing to draw over, so its save waits on the service.
+  const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
+
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
     INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
     // Note that a skill saved is read whole again wherever View holds it, so its words are never the ones from before the save.
-    INSTALLED_SKILLS_UPDATE: ({ skillId, form }) =>
-      Effect.tap(drawnWritten(asked(client.update(skillId, form))), (view) =>
-        "failure" in view ? Effect.void : contents.wake((key) => key.skillId === skillId),
+    INSTALLED_SKILLS_UPDATE: (update) =>
+      Effect.tap(
+        Effect.suspend(() =>
+          gate() && savedAtOnce(update.skillId)
+            ? pool.write(updated, { ...update, drawn: skillDrawsAtOnce(update.form) })
+            : drawnWritten(asked(client.update(update.skillId, update.form))),
+        ),
+        (view) =>
+          "failure" in view ? Effect.void : contents.wake((key) => key.skillId === update.skillId),
       ),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
     INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),

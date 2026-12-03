@@ -1,4 +1,4 @@
-import type { ReviewThread } from "@repo/features/agent-wire";
+import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
 import {
   CHANGES_WORDS,
   changesLine,
@@ -9,31 +9,51 @@ import {
   startsCollapsed,
   treeOrder,
 } from "@repo/features/changed-files";
-import { iosPullRequestFileRoute, iosPullRequestThreadRoute } from "@repo/features/ios-app-links";
+import {
+  iosPullRequestFileRoute,
+  iosPullRequestLineCommentRoute,
+  iosPullRequestThreadRoute,
+} from "@repo/features/ios-app-links";
 import { GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
+import {
+  PULL_REQUEST_ACTION,
+  REVIEW_COMMENT_MODE,
+  REVIEW_COMMENT_SIDE,
+  type ReviewCommentMode,
+} from "@repo/features/pull-request-write-wire";
 import {
   BAR_TITLE,
   BUTTON_LOOK,
   ChangedFileRow,
+  Composer,
   changesSubtitle,
+  DIFF_SPLIT_WIDTH,
   DiffView,
+  diffLineText,
   EmptyState,
   footerToneOf,
   GLYPH,
+  GlassDock,
   glyphSymbol,
   LIST_LOOK,
   ListSection,
+  MENU_CHIP_LOOK,
+  MenuChip,
   RowList,
   Screen,
+  ScriptRow,
   StackSubtitle,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  WriteNoteRow,
+  wordsHandedBack,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
+import { useWindowDimensions } from "react-native";
 import { openInSafari } from "../open-link.js";
-import type { PullRequestKey } from "../pull-requests/use-pull-request.js";
+import { type PullRequestKey, usePullRequestWrites } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
 import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads.js";
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
@@ -55,6 +75,7 @@ const FILES_WORDS = {
 const FILE_WORDS = {
   MORE: "More",
   VIEWED: "Viewed",
+  SPLIT: "Split view",
   PREVIOUS: "Previous file",
   NEXT: "Next file",
   WRAP: "Wrap lines",
@@ -222,13 +243,16 @@ export function PullRequestFileScreen() {
   const live = usePullRequestThreads(key);
   const onOwnTab = useOnOwnTab();
   const [wrap, setWrap] = useState(true);
+  const [split, setSplit] = useState(true);
+  const { width } = useWindowDimensions();
+  const splittable = regular && width >= DIFF_SPLIT_WIDTH;
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
   const at = ordered.findIndex((file) => file.path === path);
   const file = ordered[at];
   const { folder, name } = folderAndName(path);
   const url = gitHubAddressOf(key, changes.url);
-  const openOnGitHub = () => void gitHubFileDiffLink(url, path).then(openInSafari);
+  const openOnGitHub = () => openInSafari(gitHubFileDiffLink(url, path));
 
   const stepTo = (next: string | undefined) => {
     if (next !== undefined) router.setParams({ path: next });
@@ -266,6 +290,11 @@ export function PullRequestFileScreen() {
           >
             {FILE_WORDS.VIEWED}
           </Stack.Toolbar.MenuAction>
+          {splittable ? (
+            <Stack.Toolbar.MenuAction isOn={split} onPress={() => setSplit(!split)}>
+              {FILE_WORDS.SPLIT}
+            </Stack.Toolbar.MenuAction>
+          ) : null}
           <Stack.Toolbar.MenuAction isOn={wrap} onPress={() => setWrap(!wrap)}>
             {FILE_WORDS.WRAP}
           </Stack.Toolbar.MenuAction>
@@ -318,6 +347,7 @@ export function PullRequestFileScreen() {
               />
             </Screen>
           }
+          split={splittable && split}
           threads={threads}
           onThreadPress={(thread) => {
             const first = thread.comments[0]?.url;
@@ -326,6 +356,17 @@ export function PullRequestFileScreen() {
               router.push(onOwnTab(iosPullRequestThreadRoute(key, thread.id)));
             else if (first !== undefined) openInSafari(first);
           }}
+          onLineComment={(target) =>
+            router.push(
+              onOwnTab(
+                iosPullRequestLineCommentRoute(key, {
+                  path: file.path,
+                  ...target,
+                  head: changes.headSha,
+                }),
+              ),
+            )
+          }
           testID="pull-request-diff"
         />
       </>
@@ -372,6 +413,144 @@ export function PullRequestFileScreen() {
     <>
       {bar}
       <Screen>{state}</Screen>
+    </>
+  );
+}
+
+const COMMENT_WORDS = {
+  PLACEHOLDER: "Leave a comment",
+  line: (line: number) => `Comment on line ${line}`,
+  where: (name: string, line: number) => `${name} · line ${line}`,
+  SENDS_AS: "Sends as",
+  NO_LINE: "This line isn't in the file's diff anymore.",
+  MOVED: "The pull request changed since you picked this line. Go back and pick it again.",
+} as const;
+
+const MODE_WORDS = {
+  [REVIEW_COMMENT_MODE.REVIEW]: "Add to review",
+  [REVIEW_COMMENT_MODE.SINGLE]: "Comment now",
+} as const satisfies Record<ReviewCommentMode, string>;
+
+const COMMENT_SIDE_OF = {
+  [DIFF_SIDE.LEFT]: REVIEW_COMMENT_SIDE.LEFT,
+  [DIFF_SIDE.RIGHT]: REVIEW_COMMENT_SIDE.RIGHT,
+} as const satisfies Record<DiffSide, string>;
+
+export function PullRequestLineCommentScreen() {
+  const key = usePullRequestKey();
+
+  const {
+    path = "",
+    line = "",
+    side = "",
+    head = "",
+  } = useLocalSearchParams<{ path: string; line: string; side: string; head: string }>();
+
+  const router = useRouter();
+  const colors = useColors();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const changes = usePullRequestChanges(key);
+  const writes = usePullRequestWrites(key);
+  const [words, setWords] = useState("");
+  const [mode, setMode] = useState<ReviewCommentMode>(REVIEW_COMMENT_MODE.REVIEW);
+  const lineNumber = Number(line);
+  const diffSide = side === DIFF_SIDE.LEFT ? DIFF_SIDE.LEFT : DIFF_SIDE.RIGHT;
+  const file = changes.files?.find((each) => each.path === path);
+  const patch = file?.patch ?? null;
+  const quoted = patch === null ? undefined : diffLineText(patch, lineNumber, diffSide);
+  const { name } = folderAndName(path);
+  const headSha = head === "" ? changes.headSha : head;
+  const matched = headSha !== undefined && changes.headSha === headSha;
+  const moved = !matched && changes.files !== undefined;
+
+  const send = (typed: string) => {
+    const body = typed.trim();
+
+    if (headSha === undefined || !matched || body === "" || writes.pending !== undefined)
+      return false;
+
+    void writes
+      .write({
+        action: PULL_REQUEST_ACTION.ADD_REVIEW_COMMENT,
+        mode,
+        path,
+        line: lineNumber,
+        side: COMMENT_SIDE_OF[diffSide],
+        body,
+        headSha,
+      })
+      .then((went) => {
+        if (went) router.back();
+        else setWords((now) => wordsHandedBack(typed, now));
+      });
+
+    return true;
+  };
+
+  const modeChip = (
+    <MenuChip
+      look={MENU_CHIP_LOOK.COMPOSER}
+      label={MODE_WORDS[mode]}
+      menu={{
+        groups: [
+          {
+            title: COMMENT_WORDS.SENDS_AS,
+            choices: [REVIEW_COMMENT_MODE.REVIEW, REVIEW_COMMENT_MODE.SINGLE].map((each) => ({
+              label: MODE_WORDS[each],
+              on: each === mode,
+              onPress: () => setMode(each),
+            })),
+          },
+        ],
+      }}
+    />
+  );
+
+  const quote = moved ? (
+    <EmptyState title={COMMENT_WORDS.MOVED} symbol={GLYPH.CHANGES} />
+  ) : quoted !== undefined ? (
+    <ScriptRow name={COMMENT_WORDS.where(name, lineNumber)} script={quoted} />
+  ) : changes.files === undefined ? (
+    <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
+  ) : (
+    <EmptyState title={COMMENT_WORDS.NO_LINE} symbol={GLYPH.CHANGES} />
+  );
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: COMMENT_WORDS.line(lineNumber),
+          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+        }}
+      />
+      <StackSubtitle words={name} leading={regular} />
+      <GlassDock
+        bar={
+          <Composer
+            placeholder={COMMENT_WORDS.PLACEHOLDER}
+            autoFocus
+            words={words}
+            onWords={setWords}
+            sendable={
+              words.trim() !== "" && quoted !== undefined && matched && writes.pending === undefined
+            }
+            onSend={send}
+            trailing={modeChip}
+          />
+        }
+      >
+        <Screen>
+          <RowList look={LIST_LOOK.PLAIN}>
+            <ListSection>
+              {writes.note === undefined ? null : (
+                <WriteNoteRow words={writes.note.words} said={writes.note.said} />
+              )}
+              {quote}
+            </ListSection>
+          </RowList>
+        </Screen>
+      </GlassDock>
     </>
   );
 }

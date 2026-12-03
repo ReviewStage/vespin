@@ -15,6 +15,7 @@ import {
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -43,6 +44,7 @@ import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { unparsedWire } from "../core.js";
+import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -51,9 +53,10 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
+import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { admitsPlanWriter, controlsAgent } from "./agent-reach.js";
-import { queueOnPage } from "./coder-host/agent-queue.js";
+import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
@@ -61,7 +64,6 @@ import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
-import { agentOnItsHarness } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   cursorOfWire,
@@ -277,6 +279,15 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return landed.value.id;
 });
 
+const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
+  Effect.gen(function* () {
+    const names = yield* readAccountNames([userId]);
+    const member = names.get(userId);
+
+    if (member === undefined) return;
+    yield* postChatReplyToSlack(agent, threadRoot, text, { member });
+  });
+
 const isTooLong = Schema.is(
   Schema.Struct({
     body: Schema.Struct({
@@ -364,13 +375,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
-        const reached = yield* reachedAgent(context.userId, input.params.id);
-
-        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
-        const agent = yield* hostedStoreOrUnavailable(
-          agentOnItsHarness(context.userId, reached.agent),
-        );
-
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const { retry, channel, delegationId, lines, comment, ...words } = input.body;
 
         const metadata =
@@ -407,13 +412,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
-        const reached = yield* reachedAgent(context.userId, input.params.id);
-
-        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
-        const agent = yield* hostedStoreOrUnavailable(
-          agentOnItsHarness(context.userId, reached.agent),
-        );
-
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
@@ -432,6 +431,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           outcome,
           minted: chat.id,
         });
+
+        if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
+          yield* afterResponse(
+            "a chat reply's Slack post",
+            mirroredReply(context.userId, agent, chat.threadRoot, words.text),
+          );
+        }
 
         const summary = yield* summaryOf(context.userId, agent);
 

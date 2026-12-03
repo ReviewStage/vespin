@@ -87,6 +87,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  type AppAgentTurnChanges,
   type AppManagerChats,
   type AppManagerThreads,
   type AppState,
@@ -94,9 +95,14 @@ import {
   type AppTranscripts,
   OWN_TRANSCRIPT,
 } from "../app-state.js";
-import { type AccountAsksClient, composeAccountAsks } from "../compose-account-asks.js";
+import {
+  type AccountAsksClient,
+  type AccountAsksComposer,
+  composeAccountAsks,
+} from "../compose-account-asks.js";
 import {
   type AgentClient,
+  type AgentsComposer,
   composeAgents,
   type KeptModels,
   type PullRequestClient,
@@ -1073,6 +1079,13 @@ function fakeService() {
           `inbox-start:${request.agentId}:${request.title}:${request.text}:${request.clientKey}`,
         );
 
+        if (writesUnanswered) {
+          return {
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+            cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+          };
+        }
+
         return {
           item: {
             ...ITEM,
@@ -1478,13 +1491,24 @@ export const nextPoll = Effect.andThen(
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
+/** The reads a pull request's parts are told under, which a test reads back as the windows hold them. */
+type PullRequestPartRead =
+  | typeof LIVE_READ.PULL_REQUEST_PUBLISHED
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED;
+
+/** The acts a subject answers, declared rather than inferred, since the inferred type passes what the compiler will serialize. */
+type SubjectActs = AgentsComposer["acts"] & AccountAsksComposer["acts"];
+
 export function subject(
   options: {
     signedIn?: boolean;
     sendsNetwork?: boolean;
     accountId?: () => string | undefined;
     listed?: (txid: string | undefined) => Effect.Effect<void>;
-    agentListed?: (agentId: string) => AgentSummary | undefined;
+    agentListed?: (
+      agentId: string,
+    ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
@@ -1497,16 +1521,12 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
-    instant?: boolean;
-    /** Whether Instant surfaces is on in the workspace named, which an agent's transcript keeps more behind; none reads `instant`. */
-    instantIn?: (workspaceId: string) => boolean;
     /** The pull requests' reads by repository and number; none answers. */
     pullRequests?: Partial<PullRequestClient>;
+    /** The agents' reads answered otherwise than the fake service answers them. */
+    agentClient?: Partial<AgentClient>;
     /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
     keptPullRequests?: HeldKeptStore;
-    /** Whether Instant surfaces is on in any of the account's workspaces, which the account's Manager threads are held behind; off where none is said. */
-    instantSurfaces?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1550,7 +1570,10 @@ export function subject(
       accountId,
       kept: yield* keptContent(KEPT_CONTENT_CHARACTERS),
       focus,
-      client: service.client,
+      client:
+        options.agentClient === undefined
+          ? service.client
+          : { ...service.client, ...options.agentClient },
       pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
       keptPullRequests: options.keptPullRequests,
       ports: {
@@ -1562,8 +1585,6 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      instantIn: options.instantIn ?? (() => options.instant === true),
-      instantSurfaces: () => (options.instantSurfaces ?? options.instant) === true,
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1587,7 +1608,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
-      instant: () => options.instant === true,
+      member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1625,10 +1646,12 @@ export function subject(
       return laid;
     };
 
+    const acts: SubjectActs = { ...composer.acts, ...accountAsks.acts };
+
     return {
       call,
       focus,
-      acts: { ...composer.acts, ...accountAsks.acts },
+      acts,
       /** The fake service's client, which a test spies on to answer one call its own way. */
       client: service.client,
       queueable: composer.queueable,
@@ -1694,6 +1717,13 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_FOUND_CHANGED ? [event.payload] : [],
         ),
+      /** The Inbox thread starts out, each time the host told them. */
+      inboxStarts: () =>
+        events.flatMap((event) =>
+          event.kind === GATEWAY_EVENT.INBOX_STARTS_CHANGED ? [event.payload] : [],
+        ),
+      /** The composer's own work for as long as the caller's scope, as the host runs it. */
+      lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],
@@ -1712,6 +1742,9 @@ export function subject(
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
+      turnChanges: (): readonly AppAgentTurnChanges[] =>
+        // SAFETY: the held turn changes are the host's own, told as built.
+        toldLive(LIVE_READ.AGENT_TURN_CHANGES).map((held) => held as AppAgentTurnChanges),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
@@ -1720,15 +1753,12 @@ export function subject(
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
-      pullRequestConversations: () =>
-        // SAFETY: the held conversations are the host's own, told as built.
-        toldLive(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).map(
-          (held) => held as AppState[typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
-        ),
+      pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
+        // SAFETY: the held parts are the host's own, told as built.
+        toldLive(read).map((held) => held as AppState[Read]),
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
-      instantMoved: composer.instantMoved,
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

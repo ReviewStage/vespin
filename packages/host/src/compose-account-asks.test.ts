@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
+import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, vi } from "vitest";
+import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
 import {
   GITHUB_TOKEN,
   heldInMemory,
   KEPT,
+  NOW,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
@@ -52,57 +56,44 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.effect(
-  "under Instant surfaces a key save waiting its turn is never sent once another account has signed in",
-  () =>
-    Effect.gen(function* () {
-      let signedIn = "user-dana";
-      const { acts, client } = yield* subject({ instant: true, accountId: () => signedIn });
-      const answered = yield* Deferred.make<void>();
-      const sentAs: string[] = [];
+it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
+  Effect.gen(function* () {
+    let signedIn = "user-dana";
+    const { acts, client } = yield* subject({ accountId: () => signedIn });
+    const answered = yield* Deferred.make<void>();
+    const sentAs: string[] = [];
 
-      vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
-        Effect.andThen(
-          Effect.sync(() => void sentAs.push(signedIn)),
-          Effect.as(Deferred.await(answered), { keys: [KEPT] }),
-        ),
-      );
+    vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
+      Effect.andThen(
+        Effect.sync(() => void sentAs.push(signedIn)),
+        Effect.as(Deferred.await(answered), { keys: [KEPT] }),
+      ),
+    );
 
-      const save = acts.PROVIDER_KEYS_SAVE({
-        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        key: PROVIDER_KEY,
-      });
+    const save = acts.PROVIDER_KEYS_SAVE({
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      key: PROVIDER_KEY,
+    });
 
-      const first = yield* Effect.forkChild(save);
-      yield* settled;
-      const second = yield* Effect.forkChild(save);
-      yield* settled;
-      signedIn = "user-eve";
-      yield* Deferred.succeed(answered, undefined);
-      yield* Fiber.join(first);
-      const heard = yield* Fiber.join(second);
+    const first = yield* Effect.forkChild(save);
+    yield* settled;
+    const second = yield* Effect.forkChild(save);
+    yield* settled;
+    signedIn = "user-eve";
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(first);
+    const heard = yield* Fiber.join(second);
 
-      assert.deepEqual(sentAs, ["user-dana"]);
-      assert.ok("failure" in heard);
-    }),
+    assert.deepEqual(sentAs, ["user-dana"]);
+    assert.ok("failure" in heard);
+  }),
 );
 
 it.effect(
-  "a GitHub token passes through to the service once and is never answered back, held for the windows as its summary, each write's answer laid where it is held once the repository lists moved",
+  "a GitHub token passes through to the service once and is never answered back, held for the windows as its summary",
   () =>
     Effect.gen(function* () {
-      // The token the windows held as each write's read of the repository lists landed, a turn after it was asked.
-      const movedUnder: unknown[] = [];
-      let held: () => unknown[] = () => [];
-
-      const { acts, asked, githubToken } = yield* subject({
-        repositoriesMoved: Effect.andThen(
-          Effect.yieldNow,
-          Effect.sync(() => void movedUnder.push(held().at(-1))),
-        ),
-      });
-
-      held = githubToken;
+      const { acts, asked, githubToken } = yield* subject();
 
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
@@ -118,20 +109,19 @@ it.effect(
       assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
       assert.ok(!JSON.stringify([githubToken(), saved, removed]).includes(GITHUB_TOKEN));
       assert.deepEqual(asked, ["token", "save-token:the token", "remove-token"]);
-      assert.deepEqual(movedUnder, [read, afterSave], "each write's lists move before its token");
     }),
 );
 
 it.effect(
-  "the provider keys and the GitHub token are kept across a launch only behind Instant surfaces, and only as their summaries, never the key or the token",
+  "the provider keys and the GitHub token are kept across a launch only as their summaries, never the key or the token",
   () =>
     Effect.gen(function* () {
       const held = heldInMemory();
 
-      const launch = (instant: boolean) =>
+      const launch = () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const at = yield* subject({ held, instant });
+            const at = yield* subject({ held });
             yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
             yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
             yield* settled;
@@ -146,11 +136,7 @@ it.effect(
           }),
         );
 
-      yield* launch(false);
-      assert.equal(held.json("providerKeys", "user-dana"), undefined, "nothing kept while off");
-      assert.equal(held.json("githubToken", "user-dana"), undefined);
-
-      yield* launch(true);
+      yield* launch();
       const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
       assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
       assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
@@ -181,7 +167,8 @@ it.effect(
 
       yield* Fiber.join(first);
       const queued = yield* Fiber.join(second);
-      assert.deepEqual(queued, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+      assert.ok("failure" in queued);
+      assert.equal(queued.failure, AGENT_CALL_FAILURE.UNANSWERED);
       assert.deepEqual(
         asked.filter((each) => each.startsWith("add-command")),
         ["add-command:pnpm test"],
@@ -220,5 +207,115 @@ it.effect(
       const told = allowedCommands().at(-1);
       assert.ok(isRecord(told));
       assert.deepEqual(told["user-eli"], { rows: { commands: [] } });
+    }),
+);
+
+it.effect(
+  "a new memory draws at once on its workspace's read alone, unchangeable until it stands as the memory the service kept, and goes where the service refuses it",
+  () =>
+    Effect.gen(function* () {
+      const kept = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
+      const saved = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+      const other = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
+      const { acts, live, memories, answerSaves } = yield* subject();
+
+      const shown = (workspaceId: string) => {
+        const told = memories().at(-1);
+        assert.ok(isRecord(told));
+        const held = told[workspaceId];
+        assert.ok(isRecord(held));
+        const own = held[WORKSPACE_OWN_MEMORIES];
+        assert.ok(isRecord(own) && Array.isArray(own.rows));
+
+        return own.rows.map((memory) => {
+          assert.ok(isRecord(memory));
+
+          return [memory.id, memory.text, memory.forgettable];
+        });
+      };
+
+      live.memories.set({ memories: [] });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: saved });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: other });
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+
+      answerSaves(
+        {
+          outcome: MEMORY_SAVED.KEPT,
+          memory: {
+            id: kept,
+            text: "Run pnpm before a push.",
+            keptBy: { userId: "user-dana", name: "Dana" },
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            source: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+          },
+        },
+        Deferred.await(answered),
+      );
+
+      const saving = yield* Effect.forkChild(
+        acts.MEMORIES_SAVE({ workspaceId: saved, text: "Run pnpm before a push." }),
+      );
+
+      yield* settled;
+      const drawn = shown(saved);
+      const otherDrawn = shown(other);
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
+      yield* settled;
+      const taken = shown(saved);
+
+      answerSaves({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.MEMORIES_SAVE({ workspaceId: saved, text: "Never push on a Friday." });
+      yield* settled;
+
+      assert.deepEqual(
+        drawn,
+        [["made-1", "Run pnpm before a push.", false]],
+        "drawn at once, but with no Edit or Delete on a key the service never knew",
+      );
+      assert.deepEqual(otherDrawn, [], "another workspace's read draws none of it");
+      assert.deepEqual(taken, [[kept, "Run pnpm before a push.", true]]);
+      assert.deepEqual(shown(saved), [[kept, "Run pnpm before a push.", true]], "a refusal goes");
+    }),
+);
+
+it.effect(
+  "a GitHub token save is drawn by its hint the moment it is asked, and taken back where GitHub rejects it, the token itself never drawn",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, githubToken } = yield* subject();
+      const answered = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveGitHubToken").mockImplementation(() =>
+        Effect.as(Deferred.await(answered), {
+          token: null,
+          rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE,
+        }),
+      );
+
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* settled;
+      const drawn = githubToken().at(-1);
+      yield* Deferred.succeed(answered, undefined);
+      const heard = yield* Fiber.join(saving);
+      yield* settled;
+
+      assert.ok(isRecord(drawn));
+      const drawnRead = drawn["user-dana"];
+      assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      const { hint, login, sending } = drawnRead.rows.token;
+      assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
+      assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });
+      assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
+      assert.ok(!JSON.stringify(githubToken()).includes(GITHUB_TOKEN), "never the token");
     }),
 );

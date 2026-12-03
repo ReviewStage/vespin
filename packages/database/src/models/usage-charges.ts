@@ -1,22 +1,9 @@
-/**
- * usage-charges.ts -- the usage ledger's writes and reads: charges recorded once per item, and one workspace's month totalled by kind or by member.
- *
- * A charge is recorded by its kind and the id its source gives the item
- * (`../schemas/usage-charge.ts`); one already recorded is left as it stood,
- * so a source read again over the same items records nothing new. A month is
- * the UTC calendar month, from its first instant to the next month's, and a
- * charge falls in the month its usage happened in. Every month read names
- * its workspace, so none answers another workspace's charges; the charges
- * not yet sent on to be invoiced are read by their row ids, their items'
- * ids, or their sandbox's name, across workspaces, by the usage queues that send them
- * (`@repo/service`'s `billing/usage-queues.ts`), and stamped as sent once
- * they are.
- */
-
-import { and, asc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
 import {
   USAGE_KIND,
@@ -26,11 +13,6 @@ import {
 } from "../usage-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
-/**
- * How many charges one statement writes. Note that a write is cut into
- * statements of this many, because a day's sessions run to thousands and
- * Postgres takes at most 65,535 parameters a statement, nine a charge here.
- */
 const WRITE_CHUNK = 1000;
 
 const ChargeSchema = Schema.Struct({
@@ -43,7 +25,6 @@ const ChargeSchema = Schema.Struct({
   occurredAt: Schema.Date,
 });
 
-/** One billable item as the ledger records it: whose it is, what it was, what it was priced from, and what it cost. */
 export type UsageCharge = typeof ChargeSchema.Type;
 
 const MonthSchema = Schema.Struct({
@@ -54,7 +35,6 @@ const MonthSchema = Schema.Struct({
 
 const KindTotalSchema = Schema.Struct({ kind: usageKindSchema, amountMicroUsd: Schema.Number });
 
-/** What one kind of usage cost a workspace in a month, in micro-dollars. */
 export type UsageKindTotal = typeof KindTotalSchema.Type;
 
 const MemberTotalSchema = Schema.Struct({
@@ -62,8 +42,44 @@ const MemberTotalSchema = Schema.Struct({
   amountMicroUsd: Schema.Number,
 });
 
-/** What a member's usage cost a workspace in a month, in micro-dollars; the usage that was no member's under a null id. */
 export type UsageMemberTotal = typeof MemberTotalSchema.Type;
+
+const MemberMonthSchema = Schema.Struct({
+  ...MonthSchema.fields,
+  member: Schema.NullOr(Schema.String),
+});
+
+const DayTotalSchema = Schema.Struct({
+  day: Schema.String,
+  userId: Schema.NullOr(Schema.String),
+  amountMicroUsd: Schema.Number,
+});
+
+const TOP_AGENTS = 10;
+
+const RepositoryTotalSchema = Schema.Struct({
+  repository: Schema.NullOr(Schema.String),
+  amountMicroUsd: Schema.Number,
+  sessions: Schema.Number,
+  billedMinutes: Schema.Number,
+});
+
+export type UsageRepositoryTotal = typeof RepositoryTotalSchema.Type;
+
+const AgentTotalSchema = Schema.Struct({
+  agentId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  taskId: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+  userId: Schema.String,
+  amountMicroUsd: Schema.Number,
+  sessions: Schema.Number,
+  billedMinutes: Schema.Number,
+});
+
+export type UsageAgentTotal = typeof AgentTotalSchema.Type;
+
+export type UsageDayTotal = typeof DayTotalSchema.Type;
 
 const insertCharges = SqlSchema.findAll({
   Request: Schema.Array(ChargeSchema),
@@ -73,7 +89,6 @@ const insertCharges = SqlSchema.findAll({
       db
         .insert(usageChargeTable)
         .values([...charges])
-        // An item already charged stands as it was first charged.
         .onConflictDoNothing({ target: [usageChargeTable.kind, usageChargeTable.sourceId] })
         .returning({ id: usageChargeTable.id }),
     ),
@@ -87,7 +102,6 @@ const UnsentSchema = Schema.Struct({
   occurredAt: Schema.Date,
 });
 
-/** A charge not yet sent on to be invoiced: its row's id, whose it is, what kind, what it cost, and when it happened. */
 export type UnsentUsageCharge = typeof UnsentSchema.Type;
 
 const findUnsent = SqlSchema.findAll({
@@ -139,7 +153,6 @@ const findUnsentOfSandbox = SqlSchema.findAll({
         .where(
           and(
             eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION),
-            // Note that the expression is spelled as the partial index spells it, so the read uses it.
             sql`(${usageChargeTable.figures} ->> 'sandboxName') = ${sandboxName}`,
             sql`${usageChargeTable.sentAt} is null`,
           ),
@@ -183,7 +196,6 @@ const stampSent = SqlSchema.void({
     ),
 });
 
-/** The workspace's charges that fall in the month. */
 function inMonth(month: typeof MonthSchema.Type) {
   return and(
     eq(usageChargeTable.organizationId, month.organizationId),
@@ -192,8 +204,24 @@ function inMonth(month: typeof MonthSchema.Type) {
   );
 }
 
-/** The month's charges summed, as a number: a bigint's sum is Postgres's numeric, read as text. */
+function inMemberMonth(month: typeof MemberMonthSchema.Type) {
+  return month.member === null
+    ? inMonth(month)
+    : and(inMonth(month), eq(usageChargeTable.userId, month.member));
+}
+
+const UTC_DAY = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
 const SUMMED = sql<string>`coalesce(${sum(usageChargeTable.amountMicroUsd)}, 0)`.mapWith(Number);
+
+const COUNTED = sql<string>`count(*)`.mapWith(Number);
+
+const MINUTES =
+  sql<string>`coalesce(sum((${usageChargeTable.figures} ->> 'billedMinutes')::numeric), 0)`.mapWith(
+    Number,
+  );
+
+const OWNED = eq(sandboxOwnerTable.sandboxName, sql`${usageChargeTable.figures} ->> 'sandboxName'`);
 
 const findKindTotals = SqlSchema.findAll({
   Request: MonthSchema,
@@ -223,7 +251,100 @@ const findMemberTotals = SqlSchema.findAll({
     ),
 });
 
-/** The UTC calendar month the instant falls in: its first instant, and the next month's. */
+const findDayTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: DayTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({ day: UTC_DAY, userId: usageChargeTable.userId, amountMicroUsd: SUMMED })
+        .from(usageChargeTable)
+        .where(inMemberMonth(month))
+        .groupBy(UTC_DAY, usageChargeTable.userId)
+        .orderBy(UTC_DAY, usageChargeTable.userId),
+    ),
+});
+
+const findRepositoryTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: RepositoryTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({
+          repository: agentTable.repository,
+          amountMicroUsd: SUMMED,
+          sessions: COUNTED,
+          billedMinutes: MINUTES,
+        })
+        .from(usageChargeTable)
+        .leftJoin(sandboxOwnerTable, OWNED)
+        .leftJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, sandboxOwnerTable.agentId),
+            eq(agentTable.organizationId, usageChargeTable.organizationId),
+          ),
+        )
+        .where(inMemberMonth(month))
+        .groupBy(agentTable.repository)
+        .orderBy(desc(SUMMED)),
+    ),
+});
+
+const findAgentTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: AgentTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: agentTable.id,
+          title: agentTable.title,
+          taskId: agentTable.taskId,
+          repository: agentTable.repository,
+          userId: agentTable.userId,
+          amountMicroUsd: SUMMED,
+          sessions: COUNTED,
+          billedMinutes: MINUTES,
+        })
+        .from(usageChargeTable)
+        .innerJoin(sandboxOwnerTable, OWNED)
+        .innerJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, sandboxOwnerTable.agentId),
+            eq(agentTable.organizationId, usageChargeTable.organizationId),
+          ),
+        )
+        .where(inMemberMonth(month))
+        .groupBy(agentTable.id)
+        .orderBy(desc(SUMMED), asc(agentTable.id))
+        .limit(TOP_AGENTS),
+    ),
+});
+
+const findEarliest = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, member: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({ occurredAt: Schema.Date }),
+  execute: ({ organizationId, member }) =>
+    Database.use((db) =>
+      db
+        .select({ occurredAt: usageChargeTable.occurredAt })
+        .from(usageChargeTable)
+        .where(
+          member === null
+            ? eq(usageChargeTable.organizationId, organizationId)
+            : and(
+                eq(usageChargeTable.organizationId, organizationId),
+                eq(usageChargeTable.userId, member),
+              ),
+        )
+        .orderBy(asc(usageChargeTable.occurredAt))
+        .limit(1),
+    ),
+});
+
 export function utcMonthOf(instant: Date) {
   const year = instant.getUTCFullYear();
   const month = instant.getUTCMonth();
@@ -231,14 +352,12 @@ export function utcMonthOf(instant: Date) {
   return { from: new Date(Date.UTC(year, month, 1)), to: new Date(Date.UTC(year, month + 1, 1)) };
 }
 
-/** Records the charges, leaving any item already charged as it stood; how many were new. */
 export function recordUsageCharges(charges: readonly UsageCharge[]): AgentStoreEffect<number> {
   return Effect.map(Effect.forEach(Arr.chunksOf(charges, WRITE_CHUNK), insertCharges), (recorded) =>
     recorded.reduce((total, chunk) => total + chunk.length, 0),
   );
 }
 
-/** What each kind of usage cost the workspace in the UTC month the instant falls in; a kind with no charges is left out. */
 export function workspaceMonthTotals(
   organizationId: string,
   instant: Date,
@@ -246,7 +365,6 @@ export function workspaceMonthTotals(
   return findKindTotals({ organizationId, ...utcMonthOf(instant) });
 }
 
-/** What each member's usage cost the workspace in the UTC month the instant falls in, the usage that was no member's under a null id; a member with no charges is left out. */
 export function workspaceMonthMemberTotals(
   organizationId: string,
   instant: Date,
@@ -254,7 +372,37 @@ export function workspaceMonthMemberTotals(
   return findMemberTotals({ organizationId, ...utcMonthOf(instant) });
 }
 
-/** The charges among the row ids named that are not yet sent on, in the order of their ids; one sent or no charge's is left out. */
+export function workspaceMonthDayTotals(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageDayTotal[]> {
+  return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+export function workspaceMonthRepositoryTotals(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageRepositoryTotal[]> {
+  return findRepositoryTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+export function workspaceMonthTopAgents(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageAgentTotal[]> {
+  return findAgentTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+export function earliestWorkspaceUsage(
+  organizationId: string,
+  member: string | null,
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(findEarliest({ organizationId, member }), (rows) => rows[0]?.occurredAt);
+}
+
 export function unsentUsageChargesOf(
   ids: readonly string[],
 ): AgentStoreEffect<readonly UnsentUsageCharge[]> {
@@ -266,7 +414,6 @@ export function unsentUsageChargesOf(
   );
 }
 
-/** The row ids of the charges of the kind whose items are those named that are not yet sent on, whether recorded just now or before. */
 export function unsentChargeIdsOf(
   kind: UsageKind,
   sourceIds: readonly string[],
@@ -281,12 +428,10 @@ export function unsentChargeIdsOf(
   );
 }
 
-/** The row ids of the named sandbox's session charges not yet sent on, however long ago they were recorded. */
 export function unsentSandboxChargeIds(sandboxName: string): AgentStoreEffect<readonly string[]> {
   return Effect.map(findUnsentOfSandbox({ sandboxName }), (rows) => rows.map((row) => row.id));
 }
 
-/** When each of the workspaces' earliest charge not yet sent on happened, at or after `since`; a workspace with none is left out. */
 export function earliestUnsentUsage(
   organizationIds: readonly string[],
   since: Date,
@@ -299,7 +444,6 @@ export function earliestUnsentUsage(
   );
 }
 
-/** Stamps the charges as sent on at the instant; one already stamped keeps its first stamp. */
 export function markUsageChargesSent(ids: readonly string[], sentAt: Date): AgentStoreEffect<void> {
   return ids.length === 0 ? Effect.void : stampSent({ ids, sentAt });
 }

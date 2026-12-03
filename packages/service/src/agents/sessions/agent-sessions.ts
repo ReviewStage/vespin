@@ -65,6 +65,7 @@ export const RUNTIME_REFUSAL = {
   DEVICE_REMOVED: "device_removed",
   DEVICE_AWAY: "device_away",
   MODES_UNSUPPORTED: "modes_unsupported",
+  MODE_REFUSED: "mode_refused",
 } as const;
 
 export type RuntimeRefusal = (typeof RUNTIME_REFUSAL)[keyof typeof RUNTIME_REFUSAL];

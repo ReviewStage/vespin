@@ -37,7 +37,12 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentMachineKind,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -48,7 +53,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_IDLE, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
-import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -91,18 +95,24 @@ import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
-import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
+import {
+  type AfterLimit,
+  machineRoomAfterLimit,
+  roomAfterLimit,
+  soonestResetBeside,
+} from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
-import { TURN_PUBLISH, TurnQueue } from "../coder-host/turn-delivery.js";
+import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
-import { touchAgentSandbox } from "../sandbox-use.js";
+import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
+  limitResetAt,
   NATIVE_MOMENT,
   type NativeHeld,
   type NativeMoment,
@@ -172,6 +182,8 @@ interface Applying {
   readonly payer: AgentPayer | undefined;
   readonly subscriptionId: string | undefined;
   readonly brief: string;
+  readonly machine: AgentMachineKind | undefined;
+  readonly deviceId: string | null | undefined;
 }
 
 const PLAN_ROW: Partial<
@@ -191,7 +203,7 @@ const PLAN_ROW: Partial<
   },
 };
 
-const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+const GEMINI_PLAN_LIMIT_RETRY = Duration.minutes(10);
 
 function unnamedPlanReset(
   payer: AgentPayer | undefined,
@@ -226,7 +238,7 @@ export interface RunnerEnded {
   readonly sessionId: string | undefined;
   readonly sequence: number;
   readonly reason?: RunnerEnd | undefined;
-  readonly launch?: number | undefined;
+  readonly launch: number;
 }
 
 export interface RunnerEventsOptions<R = never> {
@@ -247,7 +259,7 @@ export function sandboxTouched(
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchAgentSandbox(agentSandboxName(sessionId));
+  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target);
 }
 
 export function sandboxAtRunnerEnd(
@@ -268,7 +280,7 @@ export function sandboxAtRunnerEnd(
     }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.flatMap((left) =>
-        left === RUNNER_ENDED.LINES_WAITING ? waitingRepublished(ended) : Effect.void,
+        left === RUNNER_ENDED.LINES_WAITING ? queuedTurnRepublished(ended.target) : Effect.void,
       ),
       Effect.catch((failure) =>
         Effect.logWarning(`runner-events: a launch's end was not handed on: ${failure._tag}`),
@@ -276,16 +288,6 @@ export function sandboxAtRunnerEnd(
     ),
   );
 }
-
-const waitingRepublished = (ended: RunnerEnded) =>
-  Effect.gen(function* () {
-    const { userId, conversationId } = ended.target;
-    const queued = yield* queuedTurnOf(conversationId);
-
-    if (Option.isNone(queued)) return;
-    const queue = yield* TurnQueue;
-    yield* queue.publish({ userId, conversationId, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
-  });
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
@@ -515,11 +517,13 @@ function landWrite(
       if (row === undefined || subscriptionId === undefined) return Effect.void;
       const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
+      const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
+
       return setPlanStatus(
         target.userId,
         row.provider,
         row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
         resetsAt === undefined ? undefined : new Date(resetsAt),
@@ -628,16 +632,43 @@ function endsOnLimit(state: NativeProjection, moments: readonly NativeMoment[]):
   );
 }
 
-interface AfterLimit {
-  readonly moved?: UsageLimitMove | undefined;
-  readonly resetsBeside?: number | undefined;
+function limitResetOf(
+  state: NativeProjection,
+  moments: readonly NativeMoment[],
+  now: number,
+): number | undefined {
+  let named = state.rateLimitResetsAt;
+  let documented: number | undefined;
+
+  for (const moment of moments) {
+    if (moment.kind === NATIVE_MOMENT.RATE_LIMIT && moment.refused) {
+      named = moment.resetsAt ?? named;
+    } else if (moment.kind === NATIVE_MOMENT.PLAN && moment.keyResets !== undefined) {
+      documented = limitResetAt(moment.keyResets, now);
+    }
+  }
+
+  return named ?? documented;
 }
 
-function roomAfterLimitOf(applying: Applying) {
+function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {
   return Effect.gen(function* () {
     const provider = providerModelOf(applying.model)?.provider;
 
     if (provider === undefined || applying.payer === undefined) return {};
+
+    if (applying.machine === AGENT_MACHINE.DEVICE) {
+      const { payer, subscriptionId } = applying;
+      const cutShort = { payer, subscriptionId };
+
+      return yield* machineRoomAfterLimit(
+        applying.target.userId,
+        applying.deviceId,
+        provider,
+        cutShort,
+        loginResetsAt,
+      );
+    }
 
     if (applying.payer !== AGENT_PAYER.API_KEY && PLAN_ROW[applying.payer] === undefined) {
       return {};
@@ -710,7 +741,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       const moments = withCallAccounts(state, applying.read(message, held), accounts);
 
       if (afterLimit === undefined && endsOnLimit(state, moments)) {
-        afterLimit = yield* roomAfterLimitOf(applying);
+        afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
       }
 
       const projected = projectMoments(state, moments, {
@@ -835,7 +866,7 @@ function landedNothing(sequence: number | null): BatchResult {
 function landInOne<R>(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   apply: (
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
@@ -925,7 +956,7 @@ function sayPassedOver(
 function passOver(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -957,7 +988,7 @@ function landEventByEvent(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return Effect.gen(function* () {
     let landed: Landed | undefined;
@@ -983,7 +1014,7 @@ function landBatch(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return landInOne(applying, bearerDigest, launch, (held) =>
     applyBatch(applying, batch, held),
@@ -1085,6 +1116,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     payer: Option.getOrUndefined(routing)?.payer ?? undefined,
     subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    machine: agent.value.machine,
+    deviceId: agent.value.deviceId,
   };
 
   const landed = yield* hostedStoreOrUnavailable(
@@ -1196,6 +1229,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
       target,
       sessionId: runner.runtimeSessionId,
       sequence: applied.idle,
+      launch: runner.launch,
     });
   }
 

@@ -1,4 +1,5 @@
 import { BROWSER_LIVE } from "@repo/features/browser-live-wire";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
 import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
@@ -13,6 +14,7 @@ import {
   PULL_REQUEST_CHAPTERS_FUNCTION,
   PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
 } from "@repo/service/chapters/chapters-function";
+import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
   MAINTENANCE_SWEEP,
@@ -23,10 +25,9 @@ import { MEMBER_MCP_PATH } from "@repo/service/member-mcp/resource";
 import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
+import { SLACK_INBOUND } from "@repo/service/slack/slack-inbound-bounds";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
-
-const WEBSOCKET_FUNCTION_MAX_DURATION_SECONDS = 800;
 
 const API_PREFIX = "/api/";
 
@@ -120,6 +121,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     queueTopic: AGENT_WAKEUP.TOPIC,
   },
   {
+    file: routeKeyOf(DUE_CHECK.PATH),
+    maxDuration: DUE_CHECK.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(DUE_CHECK.PATH)],
+    dispatches: false,
+    queueTopic: DUE_CHECK.TOPIC,
+  },
+  {
     file: routeKeyOf(SANDBOX_RELEASE.PATH),
     maxDuration: SANDBOX_RELEASE.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(SANDBOX_RELEASE.PATH)],
@@ -132,6 +140,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(GITHUB_DELIVERY_READ.PATH)],
     dispatches: false,
     queueTopic: GITHUB_DELIVERY_READ.TOPIC,
+  },
+  {
+    file: routeKeyOf(SLACK_INBOUND.PATH),
+    maxDuration: SLACK_INBOUND.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(SLACK_INBOUND.PATH)],
+    dispatches: false,
+    queueTopic: SLACK_INBOUND.TOPIC,
   },
   {
     file: routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH),
@@ -181,7 +196,7 @@ export function functionDefinitions(routeKeys: readonly string[]): readonly Func
     ...GROUPS.map((group) => ({ ...group, dispatches: true })),
     ...STANDALONE_ROUTES.map((route) => ({
       file: route,
-      maxDuration: WEBSOCKET_FUNCTION_MAX_DURATION_SECONDS,
+      maxDuration: FUNCTION_DURATION_LIMIT_SECONDS,
       routes: [route],
       dispatches: false,
     })),

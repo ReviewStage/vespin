@@ -173,6 +173,7 @@ import {
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-words.js";
+import { useWrite } from "../use-write.js";
 
 const WORDS = {
   CANCEL: "Cancel",
@@ -898,6 +899,10 @@ function EditorForm({
   const repositories = useRepositoryPick(workspace);
   const { slackBot, sentry } = useWorkspaceIntegrations(workspace.id);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const write = useWrite();
+
+  // Note that the sheet takes a beat to go once left, so a second tap meanwhile is held here rather than saving twice.
+  const sentAtOnce = useRef(false);
 
   const [defaults] = useState<DraftDefaults>(() => ({
     timezone: readerZone(),
@@ -979,14 +984,34 @@ function EditorForm({
       return;
     }
 
-    void saving.run(() =>
-      (automation === undefined
+    const sent = () =>
+      automation === undefined
         ? acts[ACT_KIND.AUTOMATIONS_CREATE]({
             ...createRequestOf(draft, workspace.id),
             ...(preset === undefined ? undefined : { preset }),
           })
-        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} })
-      ).then((answer) => {
+        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
+
+    // Note that a save that may mint a webhook's secret still waits, since the secret is shown once, in the sheet that minted it.
+    const mints =
+      draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK &&
+      saved?.triggerKind !== AUTOMATION_TRIGGER.WEBHOOK;
+
+    // Note that the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
+    if (!mints) {
+      if (sentAtOnce.current) return;
+      sentAtOnce.current = true;
+      leave();
+      void write(sent, {
+        refused: (answer) =>
+          "failure" in answer ? AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure] : undefined,
+      });
+
+      return;
+    }
+
+    void saving.run(() =>
+      sent().then((answer) => {
         if ("failure" in answer) return AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure];
 
         if (
@@ -1297,18 +1322,21 @@ export function AutomationEditorScreen() {
   const {
     automation: automationId,
     preset: presetParam,
+    workspace: workspaceParam,
     zone: pickedZone,
     agent: pickedAgent,
   } = useLocalSearchParams<{
     automation?: string;
     preset?: string;
+    workspace?: string;
     zone?: string;
     agent?: string;
   }>();
 
   const preset = Object.values(AUTOMATION_PRESET).find((each) => each === presetParam);
-  const workspace = useTasksWorkspace();
+  const chosen = useTasksWorkspace();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces.find((each) => each.id === workspaceParam) ?? chosen;
   const read = useWorkspaceAutomations(automationId === undefined ? undefined : workspace?.id);
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
@@ -1349,7 +1377,7 @@ export function AutomationEditorScreen() {
       preset={automationId === undefined ? preset : undefined}
       workspace={workspace}
       offersOwner={offersOwner}
-      editorParams={{ automation: automationId, preset: presetParam }}
+      editorParams={{ automation: automationId, preset: presetParam, workspace: workspaceParam }}
       picked={{ zone: pickedZone, agent: pickedAgent }}
     />
   );
@@ -1360,10 +1388,12 @@ export function TimeZoneScreen() {
     zone = "",
     automation,
     preset,
+    workspace,
   } = useLocalSearchParams<{
     zone?: string;
     automation?: string;
     preset?: string;
+    workspace?: string;
   }>();
 
   const router = useRouter();
@@ -1401,7 +1431,7 @@ export function TimeZoneScreen() {
                 options={found.map((each) => ({ id: each, label: zoneLabel(each) }))}
                 picked={zone}
                 onPick={(picked) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { zone: picked }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { zone: picked }))
                 }
               />
             </ListSection>
@@ -1490,7 +1520,7 @@ export function RunsAgentScreen() {
                 options={options}
                 picked={picked ?? FIRST_RUN_AGENT}
                 onPick={(id) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { agent: id }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { agent: id }))
                 }
               />
             </ListSection>

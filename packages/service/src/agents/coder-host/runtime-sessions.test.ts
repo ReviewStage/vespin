@@ -9,7 +9,7 @@ import {
   readAgentRouting,
   recordAgentPayer,
 } from "@repo/database/models/agent-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
@@ -20,6 +20,7 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { type LineSender, storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -41,12 +42,14 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -60,6 +63,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { agentChoiceWritten } from "../agent-change.js";
 import { writesToAgent } from "../agent-reach.js";
 import {
   type KeyRefusal,
@@ -71,7 +75,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { THIS_MAC } from "./agent-runtime-choice.js";
+import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -538,6 +542,66 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
         }),
     );
+
+    it.effect(
+      "a pick of another provider's model answers without ending the old harness's runner, and words sent at once go to the new harness, the runner ended after the answer",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId, workspaceId } = yield* openTeam;
+          yield* setWorkspaceExperiment({
+            organizationId: workspaceId,
+            experiment: EXPERIMENT.HARNESS_SWITCH,
+            on: true,
+            by: owner,
+          });
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, codex, native } = runtimes();
+          const kept = keptAfterResponse();
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onClaudeCode.conversationId },
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+
+          yield* agentChoiceWritten(owner, onClaudeCode, {
+            model: "openai/gpt-5.5",
+            effort: "high",
+          }).pipe(Effect.provide(Layer.merge(native, kept.layer)));
+          const haltedInPick = heard(claudeCode).includes("halt");
+
+          const picked = Option.getOrThrow(yield* readAgent(owner, onClaudeCode.id));
+          const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
+
+          const sent = yield* steerAgent(
+            sessions,
+            storeWriter({ tools: CODER_TOOL_SET }),
+            owner,
+            picked,
+            {
+              text: "Which model are you on now?",
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+            },
+          ).pipe(Effect.provide(Layer.merge(native, kept.layer)));
+
+          yield* kept.run.pipe(Effect.provide(native));
+
+          assert.deepEqual(
+            {
+              haltedInPick,
+              sent,
+              claudeCode: heard(claudeCode),
+              codex: heard(codex),
+            },
+            {
+              haltedInPick: false,
+              sent: STEER_OUTCOME.SENT,
+              claudeCode: ["halt"],
+              codex: ["send"],
+            },
+          );
+        }),
+    );
   },
 );
 
@@ -942,6 +1006,75 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
+        }),
+    );
+
+    it.effect(
+      "a device paused from running agents is refused by name when named and offered to clients as paused, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openStarter(true);
+          const studio = randomUUID();
+          yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
+          const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
+          const model = "anthropic/claude-opus-5.5";
+
+          const task = yield* createTask(owner, {
+            organizationId: workspaceId,
+            name: "Invitations",
+            repository: `${RELAY.owner}/${RELAY.name}`,
+          });
+
+          const { native } = runtimes();
+
+          const layers = Layer.mergeAll(
+            githubReaching(INSTALLATIONS).layer,
+            CATALOG,
+            environment(),
+            native,
+          );
+
+          const start = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.result(
+              startAgent(routedSessions(owner), owner, ask).pipe(Effect.provide(layers)),
+            );
+
+          const runsAt = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.gen(function* () {
+              const started = yield* start(ask);
+              assert.ok(Result.isSuccess(started), JSON.stringify(started));
+              const { machine, deviceId } = started.success.agent;
+
+              return [machine, deviceId ?? null];
+            });
+
+          const offered = Effect.map(macOffers(owner), (offers) =>
+            offers.map((offer) => [offer.deviceId, offer.paused === true]),
+          );
+
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
+
+          // Paused, it is refused when named, offered as paused, and passed over when only its newest agent points there.
+          assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
+          const named = { ...startOn(task.id, model), runsOn: onStudio };
+          assert.deepEqual(
+            yield* start(named),
+            Result.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.PAUSED)),
+          );
+          assert.ok(Option.isNone(yield* readAgentByKey(owner, named.idempotencyKey)));
+          assert.deepEqual(yield* offered, [[studio, true]]);
+          assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
+
+          // Resumed, it runs what it is picked for again.
+          yield* changeMachine(owner, studio, { runsAgents: true });
+          assert.deepEqual(yield* offered, [[studio, false]]);
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
         }),
     );
 

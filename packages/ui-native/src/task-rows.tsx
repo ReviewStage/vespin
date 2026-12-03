@@ -1,5 +1,3 @@
-// task-rows.tsx -- the rows a task's page and the Tasks list draw beside the task rows: a task's head, an agent, a related task, a row that opens somewhere, a place, a version, a failed read, and a description's words.
-
 import {
   HStack,
   Image,
@@ -50,8 +48,14 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import {
+  type GestureResponderEvent,
+  type HostInstance,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
@@ -68,11 +72,13 @@ import {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
+  ROW_HEAD_LOOK,
   ROW_TEST_ID,
   type RowAction,
   type RowFold,
   RowFrame,
   RowHead,
+  type RowHeadLook,
   type RowSubmenu,
   type RowSwipe,
   RowTime,
@@ -103,13 +109,6 @@ import {
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/**
- * The placeholder words of a description while it is read, one declaration
- * its skeleton draws from (`WordsRowSkeleton`): a paragraph's lines, of
- * which only their lengths show under the system's redaction. Note that
- * they are filler no description draws loaded, since SwiftUI still names a
- * redacted text by its words and a flow waits on loaded words' own.
- */
 const WORDS_SKELETON = {
   LINES: [
     "Xxxxx xxx xxxxxx xxxx xxxxxxx xxxx xxx xxxxx xxxxxxx",
@@ -118,31 +117,45 @@ const WORDS_SKELETON = {
   ],
 } as const;
 
-/** No link a placeholder opens. */
 const OPENS_NOTHING = (): void => undefined;
 
-/** What parts the pieces of an agent's line. */
 const LINE_PART = "· ";
 
-/** What an agent row's long-press menu opens its pull request with. */
 const OPEN_PULL_REQUEST = "Open pull request";
 
-/** How a press-through row's words read: the attention ink for what waits on you, or the body's ink for a place or an act, as the panel's quiet New agent and New sub-task stand. */
 export const LINK_ROW_TONE = {
   PLAIN: "plain",
   ATTENTION: "attention",
+  QUIET: "quiet",
 } as const;
 
 export type LinkRowTone = (typeof LINK_ROW_TONE)[keyof typeof LINK_ROW_TONE];
 
-/** The ink a press-through row's words and glyph stand in. */
+export const LINK_ROW_LOOK = {
+  LIST: "list",
+  HOME: "home",
+} as const;
+
+type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
+
+const LINK_HEAD_LOOK = {
+  [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,
+  [LINK_ROW_LOOK.HOME]: ROW_HEAD_LOOK.HOME,
+} as const satisfies Record<LinkRowLook, RowHeadLook>;
+
+const LINK_GLYPH_STYLE = {
+  [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
+  [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
+} as const satisfies Record<LinkRowLook, (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE]>;
+
 function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
+
+  if (tone === LINK_ROW_TONE.QUIET) return colors.TEXT_MUTED;
 
   return colors.TEXT_BODY;
 }
 
-/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures, and on the sidebar's selection in the selection's one ink. */
 function EndWords({
   words,
   ink: given,
@@ -152,7 +165,6 @@ function EndWords({
 }) {
   const colors = useColors();
   const ink = useRowInk(given ?? colors.TEXT_MUTED);
-  // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
   const lines = useAccessibilitySize() ? 2 : 1;
 
   return (
@@ -164,7 +176,6 @@ function EndWords({
   );
 }
 
-/** A row's lead glyph in an ink, at a text style's size, so it grows with Dynamic Type beside the row's words: the muted line's unless the row asks for its title's. */
 function LeadGlyph({
   symbol,
   ink,
@@ -185,23 +196,15 @@ function LeadGlyph({
   );
 }
 
-/**
- * A row's line under its title, in the row line's style, set in to the
- * title's words. At an
- * accessibility size each fact stands on a line of its own, as Mail's rows
- * stack, since side by side they broke mid-word.
- */
 function RowLine({
   past = 0,
   children,
 }: {
-  /** How much more stands before the title's words, such as a parent's fold. */
   readonly past?: number | undefined;
   readonly children: ReactNode;
 }) {
   const stacked = useAccessibilitySize();
   const lead = useScaledSize(MARK_SIZE.LEAD);
-  // Note that the line starts where the title's words do: past the unread dot, its gutter, and the lead's column, each mark as it grows with the reader's text, and past whatever else leads the title.
   const dot = useScaledSize(MARK_SIZE.UNREAD);
   const inset = padding({ leading: dot + ROW_INSET.GUTTER + lead + SPACE.ROW + past });
 
@@ -225,26 +228,14 @@ type TaskHeadProps = {
   readonly name: string;
   readonly status: TaskStatus | undefined;
   readonly priority: TaskPriority | undefined;
-  /** Who it is assigned to, or the words for no one. */
   readonly assignee: Face & { readonly nobody: boolean };
-  /** Who created it and when, the line under its chips: "Created by Ada Lovelace · Oct 5". */
   readonly createdBy?: string | undefined;
-  /** Who follows it, as a chip under its fields; none where it carries no followers. */
   readonly following?: PageFollowing | undefined;
-  /** What a press on each of its chips offers, where the reader may change that field. */
   readonly menus?: StandingMenus | undefined;
-  /** Told whether the head has scrolled wholly under the bar, each time that turns, so the bar may name the task once its heading is out of sight; none where nothing listens. */
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 };
 
-/**
- * Tells `onUnderBar` whether the head stands wholly above where it first
- * stood, at the list's top under the bar, each time that turns. Note that
- * the first frame SwiftUI reports is taken as that place, since the page
- * opens at its top, and a pull down only moves the head below it.
- */
 function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
-  // Note that where the head first stood and whether it is under the bar are kept across frames in one holder of the hook's own, since only a turn is told.
   const [seen] = useState<{ rest: number | undefined; under: boolean }>(() => ({
     rest: undefined,
     under: false,
@@ -264,13 +255,6 @@ function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
   ];
 }
 
-/**
- * A task's head as the first row of its page: its name as the page's
- * heading, its status, priority and assignee as small chips, each opening
- * the menu of its field's values where it carries one, who follows
- * it as a chip that opens them, and who created it. Its path stands in the
- * bar above until it scrolls under the bar (`onUnderBar`).
- */
 export function TaskHead(props: TaskHeadProps) {
   const { name, status, priority, assignee, createdBy, following, menus } = props;
   const watched = useUnderBar(props.onUnderBar);
@@ -299,7 +283,6 @@ export function TaskHead(props: TaskHeadProps) {
   );
 }
 
-/** What an agent is doing, as its line says it: at work, failed, or at rest. */
 export const AGENT_ROW_STATE = {
   WORKING: "working",
   FAILED: "failed",
@@ -309,68 +292,45 @@ export const AGENT_ROW_STATE = {
 export type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
 
 type AgentRowProps = {
-  /** The row's id, which its list's `onSelect` is called with. */
   readonly id: string;
   readonly name: string;
-  /** The provider whose harness it runs in, whose mark its tile wears; the hard hat where it is not known. */
   readonly harness?: ModelProvider | undefined;
-  /** A Manager's face, which leads the row in its tile's place, livelier while it works, as the panel's sidebar row wears it (`ManagerGlyph`); none for any other agent. */
   readonly face?: ManagerFace | undefined;
   readonly state: AgentRowState;
-  /** Where it runs: "Cloud", or the device's name; none where the list does not know it, such as the share page's, read from a snapshot. */
   readonly runsOn?: string | undefined;
-  /** The glyph that leads where it runs, as the panel's row draws it: the cloud's, or its device's. */
   readonly runsOnGlyph?: Glyph | undefined;
-  /** How many of its threads wait on the reader; none said at none. */
   readonly waiting: number;
-  /** The task it works on, named first in its line where the list holds agents of many tasks, as ⌘K's agent rows name it; none on the task's own page. */
   readonly task?: string | undefined;
-  /** The pull request it opened: its state's glyph and number in its line, and Open pull request in its long-press menu. */
   readonly pullRequest?:
     | {
         readonly number: number;
         readonly state: PullRequestState;
-        /** Whether GitHub's merge queue holds it, which its glyph says as the panel's does. */
         readonly queued?: true | undefined;
-        /** The lines it adds and removes, as GitHub last answered the service, which its mark ends with in the complete green and danger's red, as the desktop's task card ends its line. */
         readonly additions: number;
         readonly deletions: number;
         readonly onPress: () => void;
       }
     | undefined;
-  /** What a swipe from the trailing edge reveals, such as Stop or Archive, the first of it on a full swipe. */
   readonly trailingActions?: readonly RowSwipe[] | undefined;
-  /** What a swipe from the leading edge reveals, such as a Manager's Pin, the first of it on a full swipe. */
   readonly leadingActions?: readonly RowSwipe[] | undefined;
-  /** Its long press menu past its fold and its pull request, in the panel's agent menu's groups (`agentMenuGroups`): its links, Rename, Stop and Archive, and last and alone, Permanently delete. Its swipes stand behind the swipe alone. */
   readonly menu?: readonly LongPressGroup[] | undefined;
-  /** What its long press lifts over its menu (`agentPreview`). */
   readonly preview?: RowPreview | undefined;
-  /** What its acts ask first, such as Archive, standing by the row; none where its acts never ask. */
   readonly question?: RowQuestion | undefined;
-  /** How deep it stands nested under the agent that started it, which sets it in from the list's edge; at the top unless said. */
   readonly depth?: number | undefined;
-  /** The fold of the agents it started, where it started any: whether they stand open under it, and what its chevron's press does. Its caller holds it and draws them as rows of their own under it, a level deeper. */
   readonly fold?: RowFold | undefined;
-  /** Where the agents it started stand, at every depth; none where it started none. */
   readonly started?: StartedAgentsStanding | undefined;
-  /** Whether it said something the reader has not read, as a Manager's chat does, which its unread dot says as a task's row says its own; read unless said. */
   readonly unread?: boolean | undefined;
 };
 
-/** What an unread agent's row is heard as first, as a task's row is. */
 const AGENT_UNREAD = "Unread";
 
-/** Whether an agent's row says the agents it started stand open under it, as a task's row says its sub-tasks. */
 const STARTED_SHOWN = "Agents it started shown";
 const STARTED_HIDDEN = "Agents it started hidden";
 
-/** What an agent's fold is heard as, folded and open, naming the agent. */
 function startedFold(name: string): FoldWords {
   return { show: `Show agents started by ${name}`, hide: `Hide agents started by ${name}` };
 }
 
-/** What an agent row is heard as: its name, then where it stands, where it runs, its task, the agents it started, its pull request, what of it needs you, and whether the agents it started stand open. */
 function agentHeard(props: AgentRowProps) {
   const { name, state, runsOn, task, started, pullRequest, waiting, fold, unread } = props;
 
@@ -392,7 +352,6 @@ function agentHeard(props: AgentRowProps) {
   };
 }
 
-/** An agent's pull request in its line: its state's glyph, its number, and the lines it adds and removes, which the row's long-press menu opens. */
 function PullRequestMark({
   pullRequest,
 }: {
@@ -401,7 +360,6 @@ function PullRequestMark({
   const colors = useColors();
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
-  // Note that the mark keeps its whole width ahead of the state's words, so a narrow line, such as the folded Duo's, cuts "Working" beside its mark rather than a count of lines.
   return (
     <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[layoutPriority(1)]}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
@@ -424,7 +382,6 @@ function PullRequestMark({
   );
 }
 
-/** The row's menu act that opens its pull request, its number and state under its words; none without one. */
 function pullRequestActions(pullRequest: AgentRowProps["pullRequest"]): readonly RowAction[] {
   if (pullRequest === undefined) return [];
 
@@ -439,7 +396,6 @@ function pullRequestActions(pullRequest: AgentRowProps["pullRequest"]): readonly
   ];
 }
 
-/** What an agent's line says of a state, its own or the agents' it started: the spinner or the alert, then its words (Working, Failed, "2 working"). */
 function AgentStateWords({
   working,
   words,
@@ -456,9 +412,7 @@ function AgentStateWords({
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
-          // Note that Failed stands muted beside the failed mark, which already carries the red, as the panel marks a failed agent by its glyph alone.
           foregroundStyle(colors.TEXT_MUTED),
-          // Note that the words keep to one line, so where a narrow line, such as the folded Duo's, gives a pull request's mark the room first, they are cut ("Work…") rather than wrapped; at the accessibility sizes each fact stands on a line of its own (`RowLine`), where they wrap rather than cut.
           ...(stacked ? [] : [lineLimit(1)]),
         ]}
       >
@@ -468,16 +422,6 @@ function AgentStateWords({
   );
 }
 
-/**
- * One agent on a task, as a row: its tile, its name with where it runs at
- * the line's end, and under them what it is doing, how many of the agents
- * it started, at every depth, still work and failed, its pull request, and how many of its threads
- * wait on the reader, in the accent, since they want you. An agent that
- * started others leads with the fold a parent task's row leads with, whose
- * press opens them; its caller draws them as rows of their own under it, a
- * level deeper, as a task's sub-tasks stand. One that said something the
- * reader has not read, as a Manager's chat does, leads with the unread dot.
- */
 export function AgentRow(props: AgentRowProps) {
   const { id, name, harness, state, runsOn, waiting, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
@@ -486,14 +430,11 @@ export function AgentRow(props: AgentRowProps) {
   const startedWorking = started?.working ?? 0;
   const startedFailed = started?.failed ?? 0;
   const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
-  // Note that the facts stand one to a line at the accessibility sizes (`RowLine`), where the needs-you count leads its own line with no separator, and the tile grows with the title.
   const stacked = useAccessibilitySize();
   const tile = useScaledSize(MARK_SIZE.LEAD);
-  // Note that each level stands in past the agent that started it, and the words past a fold, by a lead's column, so a nested agent's tile stands under its starter's at every size.
   const column = useNestColumn();
   const folding = startedFold(name);
 
-  // Note that the whole row takes a press, its tile and the room between its pieces included, so a tap on the tile opens the agent as a tap on its name does.
   const row: ReactElement = (
     <VStack
       alignment="leading"
@@ -610,25 +551,16 @@ type RelationRowProps = {
   readonly id: string;
   readonly name: string;
   readonly status: TaskStatus | undefined;
-  /** How the task stands to this one: "Blocked by", "Blocks"; or, in a picker, its key or why it cannot be picked; none where its section says it, as a task's Sub-tasks does. */
   readonly relation?: string | undefined;
-  /** The relation's kind's glyph, which leads its words as the panel's relation pill does, and whether it wants the reader, as a blocker still open does, which draws both in the attention ink. */
   readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
-  /** Whether its words stand muted: a finished task's, as the panel mutes a settled row's name, or one a picker cannot pick, as it dims a task that cannot take the relation. */
   readonly faded?: boolean | undefined;
-  /** What a swipe from the trailing edge reveals, such as Remove relation. */
   readonly trailingActions?: readonly RowSwipe[] | undefined;
-  /** Menus its long press menu holds, such as Change relation. */
   readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
-  /** Its status as a menu its ring opens, as a task's row does (`StatusRing`); none in a picker, or where the task is unknown, where the ring is its mark alone. */
   readonly statusMenu?: RowSubmenu | undefined;
-  /** Its long press menu whole, in the panel's order: a related task's Change relation and Remove relation, then the task's own menu, as its Tasks row holds it; where given, its swipes stand behind the swipe alone and `menuSubmenus` is left out. */
   readonly menu?: readonly LongPressGroup[] | undefined;
-  /** What its menu's acts ask first, standing by the row (`RowAsking`); none where they never ask. */
   readonly question?: RowQuestion | undefined;
 };
 
-/** A task related to the one shown, or one a picker offers: its status ring and name, and at the line's end how it stands to this one, led by its kind's glyph where given, its swipe and long press holding what changes that. */
 export function RelationRow({
   id,
   name,
@@ -697,22 +629,14 @@ export function RelationRow({
 type LinkRowProps = {
   readonly symbol: Glyph;
   readonly label: string;
-  /** Words at the line's end in the muted ink, such as a page's age. */
   readonly detail?: string | undefined;
   readonly tone?: LinkRowTone | undefined;
   readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
-  /** What its long press holds, in the panel's right-click menu's groups for what it opens, such as a page's Copy link; none for a row that acts rather than opens, such as New agent. */
   readonly menu?: readonly LongPressGroup[] | undefined;
+  readonly look?: LinkRowLook | undefined;
 };
 
-/**
- * A row pressed to go somewhere or act, in a row's columns: its glyph, its
- * words, and its detail at the line's end, with no mark of where it goes,
- * as the panel's draw none: Automations, New agent, a page, or the threads
- * that need you. A row that opens something, such as a page, holds the
- * panel's menu for it on a long press (`LongPressMenu`).
- */
 export function LinkRow({
   symbol,
   label,
@@ -721,12 +645,22 @@ export function LinkRow({
   disabled: off = false,
   onPress,
   menu,
+  look: rowLook = LINK_ROW_LOOK.LIST,
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const ink = linkInk(colors, tone);
-  // Note that a held row stands its place in the list on the frame around its menu, as `RowFrame` does, since the menu wraps the button.
-  const placed = menu === undefined ? rowPlacement(colors, inset) : [];
+  const look = LINK_HEAD_LOOK[rowLook];
+
+  const dot = look === ROW_HEAD_LOOK.LIST;
+
+  const placement = rowPlacement(colors, inset, {
+    dot,
+    column: look.column,
+    vertical: look.vertical,
+  });
+
+  const placed = menu === undefined ? placement : [];
 
   const button = (
     <SwiftUIButton
@@ -736,16 +670,16 @@ export function LinkRow({
         ...placed,
         buttonStyle("borderless"),
         accessibilityLabel(label),
-        // Note that the detail is heard after the label, since the label stands for the whole row.
         ...(detail === undefined ? [] : [accessibilityValue(detail)]),
       ]}
     >
-      {/* Note that the shape stands on the row's own stack, the button's label, so a press on the row's blank run past its words still goes, since a borderless button answers only where its label is hit. */}
       <HStack modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}>
         <RowHead
+          look={look}
+          dot={dot}
           unread={false}
           faded={false}
-          lead={<LeadGlyph symbol={symbol} ink={ink} />}
+          lead={<LeadGlyph symbol={symbol} ink={ink} textStyle={LINK_GLYPH_STYLE[rowLook]} />}
           title={label}
           ink={ink}
           end={detail === undefined ? null : <EndWords words={detail} />}
@@ -757,28 +691,37 @@ export function LinkRow({
   if (menu === undefined) return button;
 
   return (
-    <HStack modifiers={rowPlacement(colors, inset)}>
+    <HStack modifiers={placement}>
       <LongPressMenu groups={menu}>{button}</LongPressMenu>
     </HStack>
   );
 }
 
+export function AddRow({
+  label,
+  onPress,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <LinkRow
+      symbol={GLYPH.ADD}
+      label={label}
+      tone={LINK_ROW_TONE.QUIET}
+      onPress={onPress}
+      look={LINK_ROW_LOOK.HOME}
+    />
+  );
+}
+
 type PlaceRowProps = {
-  /** The id its list picks it by, as a row's own id is, so the list stands it selected while its place is in front. */
   readonly id: string;
   readonly symbol: Glyph;
   readonly label: string;
-  /** How many wait there, drawn at the line's end in the attention ink, as the panel's Inbox row counts what waits on you; none at nothing. */
   readonly count?: number | undefined;
 };
 
-/**
- * A place an iPad's sidebar goes to, as the panel's sidebar heads its tasks
- * with Search, Inbox, Tasks and Automations: its glyph, its
- * name, and what waits there. It is picked through its list, as a task's
- * row is, so the place in front stands on the list's selected fill, as
- * Mail's mailboxes stand in its sidebar.
- */
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
@@ -799,26 +742,19 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           }
           title={label}
           ink={colors.TEXT_BODY}
-          end={
-            counted ? (
-              // Note that a selected place's count stands in the selection's one ink (`EndWords`), as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill.
-              <EndWords words={String(count)} ink={colors.ATTENTION} />
-            ) : null
-          }
+          end={counted ? <EndWords words={String(count)} ink={colors.ATTENTION} /> : null}
         />
       }
     />
   );
 }
 
-/** Who wrote a version, by the mark its row leads with: a person, an agent, or the history from before versions were kept. */
 export const VERSION_WRITER = {
   PERSON: "person",
   AGENT: "agent",
   EARLIER: "earlier",
 } as const;
 
-/** A version's writer as its mark draws them: a person by their face, an agent by its tile, name and harness's mark where it is known, and the earlier history by a mark of its own. */
 export type VersionWriter =
   | { readonly kind: typeof VERSION_WRITER.PERSON; readonly face: Face }
   | {
@@ -828,7 +764,6 @@ export type VersionWriter =
     }
   | { readonly kind: typeof VERSION_WRITER.EARLIER };
 
-/** A version's writer's mark at a row's lead, as the panel's version rows lead: a person's face, an agent's tile with its harness's mark, or the history glyph for the history before versions were kept; each grows with Dynamic Type, as a face does. */
 function VersionMark({ writer }: { readonly writer: VersionWriter }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.LEAD);
@@ -844,30 +779,16 @@ function VersionMark({ writer }: { readonly writer: VersionWriter }) {
 }
 
 type VersionRowProps = {
-  /** Who wrote the version, as its mark draws them. */
   readonly writer: VersionWriter;
-  /** The writer as the row names them, such as "You". */
   readonly name: string;
-  /** What the version did, such as "3 changes". */
   readonly summary: string;
-  /** When it was last saved. */
   readonly at: number;
-  /** Whether it is the description as it stands, which its line says first. */
   readonly current: boolean;
-  /** Whether it heads its list, which then draws no hairline over it, as a plain list in Mail or Files begins. */
   readonly first: boolean;
   readonly onPress: () => void;
-  /** What its long press holds, in the panel's version row menu's groups: its links, then Restore this version on any but the description as it stands. */
   readonly menu?: readonly LongPressGroup[] | undefined;
 };
 
-/**
- * A description's version in its history, as the panel's version row stands
- * and as Mail stands a message: the writer's face, their name and the time
- * at the line's end, and what the version did under them on up to two lines,
- * "Current" leading it on the description as it stands. VoiceOver hears it
- * as one element, the writer then what it did and when, the time in words.
- */
 export function VersionRow({
   writer,
   name,
@@ -881,12 +802,10 @@ export function VersionRow({
   const colors = useColors();
   const inset = useRowInset();
   const said = current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
-  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns.
   const now = useAgeWhile(at, useVoiceOver());
 
   const placed = [
     ...rowPlacement(colors, inset),
-    // Note that a headless plain list draws a hairline over its first row, which iOS's own plain lists leave out.
     ...(first ? [listRowSeparator("hidden", "top")] : []),
   ];
 
@@ -894,7 +813,6 @@ export function VersionRow({
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
-        // Note that a held row stands its place in the list on the frame around its menu, as `RowFrame` does, since the menu wraps the button.
         ...(menu === undefined ? placed : []),
         buttonStyle("borderless"),
         accessibilityLabel(name),
@@ -935,24 +853,11 @@ export function VersionRow({
 }
 
 type FailedReadRowProps = {
-  /** What could not be read, such as the description. */
   readonly label: string;
-  /** The act's words, such as Try again. */
   readonly act: string;
   readonly onPress: () => void;
 };
 
-/**
- * A row saying a part of a page could not be read, as `ProblemLine` says
- * every problem in the app: the alert glyph in the attention ink standing
- * where a row's mark does, and the muted words beside it; then its one act at
- * the row's end as the system's small bordered capsule in the ink, as Mail
- * says a message could not be loaded. Note that only the capsule takes a
- * press, so the row reads as a line that says, with the act beside it.
- * While the phone does not reach the service (`ServiceReached`), it draws
- * nothing, so the page keeps what it holds and the app's one offline
- * notice says why, as the panel's line among rows says nothing offline.
- */
 export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -962,7 +867,6 @@ export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
 
   return (
     <HStack spacing={SPACE.ROW} modifiers={rowPlacement(colors, inset)}>
-      {/* Note that the line steps past the unread dot and its gutter, so its glyph stands where a row's lead mark does. */}
       <HStack modifiers={[padding({ leading: MARK_SIZE.UNREAD + ROW_INSET.GUTTER })]}>
         <ProblemLine text={label} />
       </HStack>
@@ -972,90 +876,45 @@ export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   );
 }
 
-/** How many comment threads stand open on a block, and what opens them. */
 type WordsComments = {
   readonly count: number;
-  /** What the count is heard as: "2 comments". */
   readonly heard: string;
   readonly onOpen: () => void;
 };
 
 type WordsRowProps = {
   readonly words: string;
-  /** The task's repository, `owner/name`, whose GitHub pages are its files' chips. */
   readonly repository?: string | null | undefined;
-  /** Opens a link or a chip pressed, by the address it was written as, where the app draws it or in Safari. */
   readonly onOpenLink: (address: string) => void;
-  /** What a long press on the words offers, such as Comment on one block of a description; none where the words are read alone. */
   readonly menuActions?: readonly RowAction[] | undefined;
-  /** The comment threads standing open on the words, counted beside them; none where none stand. */
   readonly comments?: WordsComments | undefined;
-  /** How far under the words the next row stands: a page's gap after the last block, a block's own gap between blocks. */
   readonly last?: boolean | undefined;
-  /** The address a picture is drawn from, by the address its words name it by, such as a description's picture read through the host; each from the address it names where none is given. */
   readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
-  /** The video a picture's address names, played in its place; none where none is given. */
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
-  /** The file a picture's address names, such as a description's PDF, drawn as its chip in its place. */
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
-  /** What GitHub holds of a pull request or issue a chip in the words names, by its page, which the chip says where it stands. */
   readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
-  /** Whether the words are GitHub's, whose raw HTML is read as GitHub's page draws it, every other tag unseen. */
   readonly githubWords?: boolean | undefined;
-  /** How the words stand against the version before them, where they are a version's section, which a bar at their leading edge marks; none where they are read alone. */
   readonly change?: VersionUnit["change"] | undefined;
-  /** Takes a press on the words, by how far in from their start it landed, as a description edited in place puts the caret there; none where the words are read alone. A link or a chip pressed still opens. */
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
-  /** Tells how tall the row stands in its list each time its words are laid out, such as a description's block, whose room the field taking the words' place keeps (`FieldRow`'s `room`); none where nothing takes their place. */
   readonly onRoom?: ((room: number) => void) | undefined;
-  /** Muted words standing in the words' place while they are blank, as a field's placeholder stands, so a press on them starts writing them, as an empty Notion page's prompt does; none leaves blank words blank. */
   readonly placeholder?: string | undefined;
-  /** Where its words start: the screen's edge, or the rows' leading marks'; the screen's edge where none is given. */
   readonly edge?: WordsEdge | undefined;
-  /** Groups its long press menu holds after its acts, such as a pull request description's Add reaction; none where it offers nothing more. */
   readonly menuGroups?: readonly LongPressGroup[] | undefined;
-  /** The reactions the words wear, drawn as pills under them (`ReactionPills`); none where they wear none. */
   readonly reactions?: readonly ReactionPill[] | undefined;
-  /** Whether the words stand cut to their first dozen lines or so, fading into the ground at their foot, as a long pull request description stands until Show more. */
   readonly folded?: boolean | undefined;
-  /** The words comment threads stand on, by offsets into the words, each underlined and opening its thread on a press (`onOpenMarked`); none marks nothing. */
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
-  /** While the words are still read: what VoiceOver hears the row as, the row standing the placeholder lines of words (`WORDS_SKELETON`) under the system's redaction in the words' place (`WordsRowSkeleton`); none once they are read. */
   readonly reading?: string | undefined;
 };
 
-/**
- * A description's words while they are read: their own row (`WordsRow`),
- * standing their placeholder lines under the system's redaction where the
- * words will stand, as Mail and Notes stand a placeholder rather than a
- * spinner where a part of a page that is already drawn is still read; heard
- * as `heard`.
- */
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 
-/**
- * A document's field as a row of a list, as a task's description edited in
- * place stands where its words were read: the field, grown to its words,
- * hosted in the row as the read words are, with the same insets, so the
- * words stand where they stood. Given a `room`, the row stands at least that
- * tall, the field at its top, so the list never shrinks under the reader as
- * the field takes the place of the rows that stood there.
- *
- * Note that the field lays out its words only once it stands, and stood 44
- * pt tall until then, so the list lost the read rows' whole height at once.
- * A list scrolled far down a long description then stood at its top, and
- * on a short window, the folded iPhone Duo's, the field's row stood below
- * the screen, where the list never built it: the field never took the
- * keyboard (STAG-9133).
- */
 export function FieldRow({
   room,
   children,
 }: {
-  /** The least the row stands, in points, insets included, such as the room the rows it takes the place of stood in (`WordsRow`'s `onRoom`); none for its field's own height. */
   readonly room?: number | undefined;
   readonly children: ReactNode;
 }) {
@@ -1081,12 +940,6 @@ export function FieldRow({
   );
 }
 
-/**
- * Where a description's words start: at the screen's edge, as a task's page
- * stands them under its grouped headers, or where a list's rows start their
- * leading marks (`inset.lead`), as a pull request's page stands its heading,
- * its rows, and its words on one edge.
- */
 export const WORDS_EDGE = {
   PAGE: "page",
   ROWS: "rows",
@@ -1094,13 +947,10 @@ export const WORDS_EDGE = {
 
 export type WordsEdge = (typeof WORDS_EDGE)[keyof typeof WORDS_EDGE];
 
-/** How tall folded words stand at the body's size, about twelve of its lines. */
 const FOLDED_HEIGHT = 264;
 
-/** How tall the fade at the foot of folded words stands, about two lines of the body. */
 const FOLD_FADE = 44;
 
-/** The bar a version's section wears by how it changed, as the panel's version page edges one: green for words written, red for words struck, which also stand dimmed. */
 const CHANGE_BAR = {
   [VERSION_CHANGE.ADDED]: { color: "COMPLETE", dimmed: false },
   [VERSION_CHANGE.CHANGED]: { color: "COMPLETE", dimmed: false },
@@ -1110,25 +960,28 @@ const CHANGE_BAR = {
   { readonly color: keyof BrandColors; readonly dimmed: boolean }
 >;
 
-/**
- * How far a struck section's words fade, as the panel draws them in its quiet
- * ink. Note that it fades no further than keeps the body's ink at WCAG's
- * 4.5:1 on the ground, in the light theme and the dark: about 5:1 on white
- * and 6.7:1 on near-black.
- */
 const STRUCK_OPACITY = 0.62;
 
-/** How wide a changed section's bar stands, in points. */
 const CHANGE_BAR_WIDTH = 3;
 
-/**
- * A changed section: its words in the page's own column, set in by the
- * bar's room, and the bar standing in that room the words' whole height.
- * Note that the words never stand in a row beside the bar, because a row
- * the host measured with no width of its own laid them out at their whole
- * length, so a changed section's lines ran past the page cut off rather
- * than wrapping, as an unchanged one's wrap.
- */
+function unlaid(box: DOMRect): boolean {
+  return box.width === 0 && box.height === 0;
+}
+
+function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
+  const { locationX, locationY } = event.nativeEvent;
+  let under: HostInstance["parentElement"] = event.target instanceof Object ? event.target : null;
+
+  while (under !== null && unlaid(under.getBoundingClientRect())) under = under.parentElement;
+
+  if (frame === null || under === null) return { x: locationX, y: locationY };
+
+  const from = frame.getBoundingClientRect();
+  const at = under.getBoundingClientRect();
+
+  return { x: at.left - from.left + locationX, y: at.top - from.top + locationY };
+}
+
 const CHANGED_STYLE = StyleSheet.create({
   words: { paddingLeft: CHANGE_BAR_WIDTH + SPACE.ROW },
   bar: {
@@ -1142,10 +995,6 @@ const CHANGED_STYLE = StyleSheet.create({
   struck: { opacity: STRUCK_OPACITY },
 });
 
-/**
- * A version's section at its leading edge's bar, heard before the words as
- * how the section changed, since the bar itself says nothing to VoiceOver.
- */
 function ChangedWords({
   change,
   children,
@@ -1170,7 +1019,6 @@ function ChangedWords({
   );
 }
 
-/** The count of a block's open comment threads at its trailing edge, as a document's margin marks them, opening them on a press. */
 function CommentCount({ comments }: { readonly comments: WordsComments }) {
   const colors = useColors();
   const rolling = useRollingCount(comments.count);
@@ -1180,8 +1028,6 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
       onPress={comments.onOpen}
       modifiers={[buttonStyle("borderless"), accessibilityLabel(comments.heard)]}
     >
-      {/* Note that the count stands in Apple's least target, the shape on that frame rather than on the button, since a borderless button takes a press only where its label is hit. */}
-      {/* Note that it stands at its target's top, set down a little, so it reads level with the block's first line, a heading's or a paragraph's, rather than 22 pt down the target's middle. */}
       <HStack
         spacing={GLYPH_GAP.COMPACT}
         modifiers={[
@@ -1210,14 +1056,6 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
   );
 }
 
-/**
- * A description's words as a row of a list, read-only and flat on the
- * ground: the Markdown drawn in React Native views hosted in the row, as
- * wide as the list and as tall as the words, since SwiftUI has no piece
- * that draws the panel's Markdown. Given acts, a long press lifts the words
- * over the system's menu of them, as a document's block offers Comment;
- * given comments, their count stands at the words' trailing edge.
- */
 export function WordsRow({
   words,
   repository,
@@ -1245,20 +1083,22 @@ export function WordsRow({
   const colors = useColors();
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
+  const pressed = useRef<HostInstance>(null);
 
-  // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
   const blank = placeholder !== undefined && words.trim() === "";
 
-  // Note that the press on written words is theirs, not VoiceOver's: the words stay read as words, each chip its own action, and the page's ⋯ edits them.
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
       <Pressable
+        ref={pressed}
         accessible={blank}
         accessibilityRole={blank ? "button" : undefined}
         accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
-        onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
-        // Note that the row stands its words with its insets above and below them, and never under the list's least row height.
+        onPress={(event) => {
+          const { x, y } = pressWithin(event, pressed.current);
+          onPressAt?.(x, y);
+        }}
         onLayout={
           onRoom === undefined
             ? undefined
@@ -1292,7 +1132,6 @@ export function WordsRow({
     </HostedViews>
   );
 
-  // Note that words still read stand as their placeholder lines, in the body's style the words are drawn in, under the system's redaction, heard as the read under way; SwiftUI draws them, since the system redacts its own words alone.
   const held =
     reading === undefined ? (
       <LongPressMenu groups={[menuActions, ...menuGroups]}>{host}</LongPressMenu>
@@ -1341,7 +1180,6 @@ export function WordsRow({
             {held}
           </VStack>
         ) : (
-          // Note that folded words are laid out whole and cut by their frame, so a block is never split mid-structure, and their foot fades into the ground rather than cutting a line in half.
           <ZStack alignment="bottom">
             <VStack
               modifiers={[

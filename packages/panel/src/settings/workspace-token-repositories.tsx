@@ -8,12 +8,14 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ANNOUNCE,
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow,
   repositoryMenuRow,
-  SettingsLine,
+  SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_SKELETON_CONTROL,
+  type SettingsRowSkeletonLayout,
+  SettingsRowsSkeleton,
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
@@ -30,30 +32,11 @@ import {
   tokenRepositoriesRetryMutation,
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
-import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AddMenuButton } from "./add-menu-button.js";
 import { ReadFailed } from "./marks.js";
 import { GitHubOwnerRow, repositoryCount } from "./workspace-github-accounts.js";
 
-/**
- * workspace-token-repositories.tsx -- the repositories members added to a workspace on their own GitHub tokens, under GitHub's row on Settings › Workspace.
- *
- * They stand under GitHub's row by owner, after the App's accounts and in
- * order of the owners' logins, each owner the same row every account is
- * (`GitHubOwnerRow`), each repository wearing the Token mark the picker's
- * rows wear, which tells it from the App's.
- * A repository's adder or a workspace's owner or admin removes it; Remove
- * asks first, in the accent rather than red: adding it again undoes it, but
- * its agents stop reaching it for every member meanwhile. One the
- * workspace's App reaches is left out by the service, since the App wins.
- * Add repository offers the repositories the reader's own token may push to
- * that neither the App nor the workspace's list already holds, read as the
- * menu opens from the addable the repository picker's listing answers
- * beside its own.
- */
-
-/** The words the rows and the menu say: labels and facts alone. */
 const WORDS = {
   ADD: "Add repository",
   ADD_SEVERAL: "Add repositories",
@@ -70,31 +53,30 @@ const WORDS = {
   ROWS_NOT_READ: readFailedWords("the token repositories"),
 } as const;
 
-/** Where the workspace's list of token repositories stands: still being read, refused, or read, empty or not. */
 export const TOKEN_REPOSITORIES_READ = {
   READING: "reading",
   FAILED: "failed",
   READY: "ready",
 } as const;
 
+const OWNER_ROW_SKELETON: SettingsRowSkeletonLayout = {
+  described: true,
+  mark: SETTINGS_ROW_MARK_WIDTH,
+  controls: [],
+  end: [SETTINGS_SKELETON_CONTROL.MORE],
+};
+
 type TokenRepositoriesRead = (typeof TOKEN_REPOSITORIES_READ)[keyof typeof TOKEN_REPOSITORIES_READ];
 
-/** The workspace's token repositories as last read, and the change that moves them. */
 export interface TokenRepositories {
-  /** Whether `listed` is still being read or was refused, in which case it stands for nothing. */
   readonly read: TokenRepositoriesRead;
-  /** The error a refused read failed with, which its report reads; none while it stands. */
   readonly error: unknown;
   readonly listed: readonly WorkspaceTokenRepository[];
-  /** Reads the list again after a failure. */
   readonly retry: () => void;
-  /** Adds or removes one, answering what the service refused with, or nothing where it took it. */
   readonly change: (repository: string, added: boolean) => Promise<string | undefined>;
-  /** Removes one at once, as the host draws it on the press, a refusal said in a toast. */
   readonly remove: (repository: string) => void;
 }
 
-/** Where the list stands, by where its query stands: read once it holds rows, refused where it failed before it ever had. */
 function tokenRepositoriesReadOf(
   read: UseQueryResult<readonly WorkspaceTokenRepository[]>,
 ): TokenRepositoriesRead {
@@ -103,15 +85,8 @@ function tokenRepositoriesReadOf(
   return read.isError ? TOKEN_REPOSITORIES_READ.FAILED : TOKEN_REPOSITORIES_READ.READING;
 }
 
-/** No token repositories, while none is read. */
 const NONE_LISTED: readonly WorkspaceTokenRepository[] = [];
 
-/**
- * The workspace's token repositories as the host holds them while the
- * surface draws them (`LIVE_READ.TOKEN_REPOSITORIES`), where each change's
- * own answer lands too. Note that a read that fails says so rather than
- * listing none, because a workspace with none is a list read.
- */
 export function useTokenRepositories(workspaceId: string): TokenRepositories {
   const { mutateAsync: changeTokenRepository } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
@@ -153,13 +128,11 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
   };
 }
 
-/** The repositories the reader's own token may push to that the workspace lists nowhere yet; nothing while unread, and why where the read failed. */
 type Candidates =
   | { readonly kind: "reading" }
   | { readonly kind: "failed" }
   | { readonly kind: "read"; readonly rows: readonly MenuRow[] };
 
-/** What the picker offers, from the workspace's repositories as the host holds them, less those already listed. */
 function candidatesOf(
   list: UseQueryResult<GitHubRepositoriesAnswer>,
   listed: readonly { readonly fullName: string }[],
@@ -170,7 +143,6 @@ function candidatesOf(
   }
 
   const added = new Set(listed.map((one) => one.fullName.toLowerCase()));
-  // A service older than `addable` lists the token's repositories among the picker's own.
   const { addable, repositories } = list.data;
   const offered = addable ?? repositories.filter((one) => one.access === GITHUB_ACCESS.TOKEN);
 
@@ -181,11 +153,6 @@ function candidatesOf(
   return { kind: "read", rows };
 }
 
-/**
- * Add repository and its menu, drawn only while the reader's own GitHub
- * token is saved (`LIVE_READ.GITHUB_TOKEN`), so a reader with none, or whose
- * token is unread, is offered no press.
- */
 export function AddTokenRepository(props: {
   workspaceId: string;
   repositories: TokenRepositories;
@@ -197,7 +164,6 @@ export function AddTokenRepository(props: {
   return token.data?.token ? <AddRepositoryMenu {...props} /> : null;
 }
 
-/** The menu itself, mounted only once a token is saved, so the workspace's repositories are read for no one else. */
 function AddRepositoryMenu({
   workspaceId,
   repositories,
@@ -207,7 +173,6 @@ function AddRepositoryMenu({
   repositories: TokenRepositories;
   onRefused: (refusal: string | undefined) => void;
 }): React.JSX.Element {
-  // Note that the workspace's repositories are held by the host while the picker stands (`LIVE_READ.REPOSITORY_LISTS`).
   const pictures = useRepositoryPictures();
   const list = useQuery(repositoryListsQuery(workspaceId));
   const { mutate: retry } = useMutation(repositoryListsRetryMutation());
@@ -244,18 +209,15 @@ function AddRepositoryMenu({
   );
 }
 
-/** The token repositories of one owner, as their row lists them: the owner as first spelled, and its repositories, newest added first. */
 interface TokenOwner {
   readonly login: string;
   readonly repositories: readonly WorkspaceTokenRepository[];
 }
 
-/** The repository's own name, past its owner's. */
 function nameOf(repository: WorkspaceTokenRepository): string {
   return repository.fullName.slice(repository.fullName.indexOf("/") + 1);
 }
 
-/** The token repositories by owner, each owner keyed as no case spells it, the owners in order of their logins. */
 function tokenOwners(listed: readonly WorkspaceTokenRepository[]): readonly TokenOwner[] {
   const byOwner = new Map<string, { login: string; repositories: WorkspaceTokenRepository[] }>();
 
@@ -273,13 +235,6 @@ function tokenOwners(listed: readonly WorkspaceTokenRepository[]): readonly Toke
   );
 }
 
-/**
- * One owner's token repositories, drawn as every GitHub account under
- * GitHub's row is (`GitHubOwnerRow`), its ⋯ holding Remove for each the
- * reader may remove. The removal takes the name away at once, as the host
- * draws it on the press, so the question lets go with it, and a refusal,
- * its name back, is said in a toast.
- */
 function TokenOwnerRow({
   owner,
   onRemove,
@@ -289,7 +244,6 @@ function TokenOwnerRow({
 }): React.JSX.Element {
   const [asked, setAsked] = useState<WorkspaceTokenRepository>();
 
-  // Note that the question stands only while the repository it names is still listed and removable, so a read that drops it dismisses it.
   const standing =
     asked !== undefined &&
     owner.repositories.some((one) => one.fullName === asked.fullName && one.removable);
@@ -340,21 +294,15 @@ function TokenOwnerRow({
   );
 }
 
-/** Every owner of the workspace's token repositories, a row each, in order of their logins, after the App's accounts. */
 export function TokenOwnerRows({
   repositories,
 }: {
   repositories: TokenRepositories;
 }): React.JSX.Element {
   const reading = repositories.read === TOKEN_REPOSITORIES_READ.READING;
-  useAnnounceShown(ANNOUNCE.POLITE, reading ? WORDS.ROWS_READING : "");
 
   if (reading) {
-    return (
-      <SettingsLine>
-        <span>{WORDS.ROWS_READING}</span>
-      </SettingsLine>
-    );
+    return <SettingsRowsSkeleton label={WORDS.ROWS_READING} rows={[OWNER_ROW_SKELETON]} />;
   }
 
   if (repositories.read === TOKEN_REPOSITORIES_READ.FAILED) {

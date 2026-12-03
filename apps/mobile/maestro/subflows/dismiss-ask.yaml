@@ -1,11 +1,3 @@
-# dismiss-ask.yaml -- puts a confirmation away without its act, and requires its question gone: its Cancel, or a tap off it where it stands none.
-#
-# Note that iOS 26 stands an action sheet no view raised centered with its
-# own Cancel, as `ConfirmAsk` raises a compact window's, and a regular
-# window's alert keeps its Cancel too; an action sheet anchored to a view
-# stands none, a tap off it canceling. The tap off goes only where no Cancel
-# stands, so an alert is never tapped through.
-# `QUESTION` is the confirmation's title as the flow asserted it.
 appId: dev.vespin.ios
 env:
   QUESTION: ${QUESTION}
@@ -16,6 +8,14 @@ env:
     commands:
       - tapOn:
           point: "50%, 20%"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "${QUESTION}"
+      notVisible: "Cancel"
+    commands:
+      - tapOn:
+          point: "50%, 75%"
 - runFlow:
     when:
       visible: "Cancel"

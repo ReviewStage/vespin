@@ -1,5 +1,3 @@
-// cloud-environment.tsx -- Settings' Cloud environment page for the workspace the app works in, in the panel's order and words: its sandbox's size, chosen by an owner or admin; its variables, each by its name and who changed it when, a value never shown, a secret added and a variable deleted, asked first, by an owner or admin; and its install and setup scripts, read whole and never edited here.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   CLOUD_ENVIRONMENT_HEAD,
@@ -23,22 +21,14 @@ import {
 } from "@repo/features/sandbox-size";
 import { agoText } from "@repo/features/time-format";
 import { readingWords } from "@repo/features/words";
-import type {
-  WorkspaceEnvironmentAnswer,
-  WorkspaceVariable,
-} from "@repo/features/workspace-environment-wire";
+import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectWorkspaceExperiment,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import type { AppStateSnapshot, AppWorkspaceVariable } from "@repo/host/app-state";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   askForWords,
   BUZZ,
@@ -56,16 +46,10 @@ import {
   ValueRow,
   WORDS_KIND,
 } from "@repo/ui-native";
-import {
-  type QueryKey,
-  type UseQueryResult,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { cloudSetupKey, sandboxSizeKey, variablesKey } from "../../../cloud-environment-query.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
@@ -75,7 +59,6 @@ import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** What the size's menu says of each size, the one a workspace starts at marked as the default, as the panel's select tags it. */
 const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   id: String(vcpus),
   label:
@@ -84,7 +67,6 @@ const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
       : sandboxSizeWords(vcpus),
 }));
 
-/** Who a variable's line names: you, inside its sentence, for the reader's own change. */
 function changerWords(
   variable: WorkspaceVariable,
   readerId: string | undefined,
@@ -96,15 +78,15 @@ function changerWords(
   return changer.userId === readerId ? "you" : changer.name;
 }
 
-/** The line under a variable's name, as the panel's reads: Added or Updated, when, and by whom where the service names them. */
-function variableLine(variable: WorkspaceVariable, readerId: string | undefined, now: number) {
+function variableLine(variable: AppWorkspaceVariable, readerId: string | undefined, now: number) {
+  if (variable.sending === true) return VARIABLE_WORDS.SAVING;
+
   const said = `${variableChangeWord(variable)} ${agoText(variable.updatedAt, now)}`;
   const who = changerWords(variable, readerId);
 
   return who === undefined ? said : `${said} ${VARIABLE_WORDS.BY} ${who}`;
 }
 
-/** A saved script's line: how it last ran, where it has. */
 function scriptLine(
   saved: {
     readonly updatedAt: number;
@@ -119,28 +101,22 @@ function scriptLine(
     : scriptLastRunWords(run, saved.updatedAt, agoText(run.ranAt, now));
 }
 
-/** A section's read as it draws it: its answer once read, whether its read failed, and its Try again. */
 interface SectionRead<Answer> {
   readonly data: Answer | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
 }
 
-/** A read the page asks of the service itself, as a section draws it. */
-function queriedRead<Answer>(read: UseQueryResult<Answer>): SectionRead<Answer> {
-  return { data: read.data, failed: read.isError, retry: () => void read.refetch() };
-}
-
-/** A read the host holds, as a section draws it: its answer, kept or the service's, or why it holds none. */
 function heldSectionRead<Answer>(read: HeldRead<Answer>, retry: () => void): SectionRead<Answer> {
   return { data: heldValue(read), failed: read.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
-/**
- * A section's rows while its read stands open: the read's words beside the
- * spinner while it is out, its failure in the footer with Try again where
- * it failed, and the rows once it answered.
- */
+function heldVariablesRead(
+  read: SectionRead<readonly AppWorkspaceVariable[]>,
+): SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> {
+  return { ...read, data: read.data === undefined ? undefined : { variables: read.data } };
+}
+
 function ReadSection<Answer>({
   title,
   footer,
@@ -185,7 +161,6 @@ export default function CloudEnvironmentScreen() {
 
   if (chosen === undefined || accountId === undefined) return null;
 
-  // Note that the page is drawn anew for each workspace, so a question never carries into another.
   return <CloudEnvironmentPage key={chosen.id} workspace={chosen} accountId={accountId} />;
 }
 
@@ -197,30 +172,24 @@ function CloudEnvironmentPage({
   readonly accountId: string;
 }) {
   const acts = useHostActs();
-  const queries = useQueryClient();
   const write = useWrite();
   const workspaceId = workspace.id;
   const manages = managesWorkspace(workspace);
   const now = Date.now();
-  // The size a press asked for, drawn until its write settles, so the menu never snaps back meanwhile.
   const [asked, setAsked] = useState<SandboxVcpus | undefined>(undefined);
   const [deleting, setDeleting] = useState<WorkspaceVariable | undefined>(undefined);
   const [addRefusal, setAddRefusal] = useState<string | undefined>(undefined);
   const router = useRouter();
-  const sizeKey = sandboxSizeKey(accountId, workspaceId);
-  const listKey = variablesKey(accountId, workspaceId);
 
-  // Note that under Instant surfaces the size and the scripts are the host's held reads, drawn at once from what the phone kept, asked again as a teammate saves them, and a size chosen drawn the moment it is asked.
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]({ workspaceId: id }),
   );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
-  const heldId = instant ? workspaceId : undefined;
-
-  useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]({ workspaceId: id }));
-  useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }),
+  );
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW]({ workspaceId: id }),
+  );
 
   const heldSize = useHeld(
     useCallback(
@@ -236,68 +205,45 @@ function CloudEnvironmentPage({
     ),
   );
 
-  /** Asks a held read again, as its failed section's Try again does. */
+  const heldVariables = useHeld(
+    useCallback(
+      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_ENVIRONMENT][workspaceId],
+      [workspaceId],
+    ),
+  );
+
   const retried = (retry: Promise<void>) =>
     void retry.catch((cause: unknown) => console.error("Reading it again did not go.", cause));
 
-  const askedSize = useQuery({
-    queryKey: sizeKey,
-    queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]({ workspaceId }),
-    retry: false,
-    enabled: !instant,
-  });
+  const size = heldSectionRead(heldSize, () =>
+    retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
+  );
 
-  const size = instant
-    ? heldSectionRead(heldSize, () =>
-        retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
-      )
-    : queriedRead(askedSize);
+  const environment: SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> =
+    heldVariablesRead(
+      heldSectionRead(heldVariables, () =>
+        retried(acts[ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY]({ workspaceId })),
+      ),
+    );
 
-  const environment = useQuery({
-    queryKey: listKey,
-    queryFn: () => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]({ workspaceId }),
-    retry: false,
-  });
+  const adds = manages && heldVariables.standing === HELD_STANDING.LIVE;
 
-  const askedSetup = useQuery({
-    queryKey: cloudSetupKey(accountId, workspaceId),
-    queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId }),
-    retry: false,
-    enabled: !instant,
-  });
-
-  const setup = instant
-    ? heldSectionRead(heldSetup, () =>
-        retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY]({ workspaceId })),
-      )
-    : queriedRead(askedSetup);
-
-  /** A write's answer drawn over its read, a read still out canceled first so its older answer cannot land over it. */
-  const drawn =
-    <Answer,>(queryKey: QueryKey) =>
-    async (answer: Answer): Promise<Answer> => {
-      await queries.cancelQueries({ queryKey, exact: true });
-      queries.setQueryData(queryKey, answer);
-
-      return answer;
-    };
+  const setup = heldSectionRead(heldSetup, () =>
+    retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY]({ workspaceId })),
+  );
 
   const chooseSize = (id: string) => {
     const vcpus = sandboxVcpusOf(id);
 
     if (vcpus === undefined) return;
     setAsked(vcpus);
-    void write(
-      () => acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]({ workspaceId, vcpus }).then(drawn(sizeKey)),
-      {
-        retry: true,
-        went: BUZZ.SELECTION,
-        subject: { kind: WRITE_SUBJECT.SANDBOX_SIZE, id: workspaceId },
-      },
-    ).then(() => setAsked(undefined));
+    void write(() => acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]({ workspaceId, vcpus }), {
+      retry: true,
+      went: BUZZ.SELECTION,
+      subject: { kind: WRITE_SUBJECT.SANDBOX_SIZE, id: workspaceId },
+    }).then(() => setAsked(undefined));
   };
 
-  // Note that a name is checked before its value's sheet opens, so a name the service would refuse, or one saved already, says why under Variables and asks for nothing typed in vain.
   const addVariable = (saved: readonly WorkspaceVariable[]) =>
     askForWords({
       title: VARIABLE_WORDS.ADD,
@@ -317,13 +263,10 @@ function CloudEnvironmentPage({
     });
 
   const deleteVariable = (name: string) =>
-    void write(
-      () =>
-        acts[ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]({ workspaceId, name }).then(
-          drawn<WorkspaceEnvironmentAnswer>(listKey),
-        ),
-      { retry: true, went: BUZZ.SUCCESS },
-    );
+    void write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]({ workspaceId, name }), {
+      retry: true,
+      went: BUZZ.SUCCESS,
+    });
 
   const saved = environment.data?.variables;
 
@@ -362,7 +305,7 @@ function CloudEnvironmentPage({
           />
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
-            read={queriedRead(environment)}
+            read={environment}
             reading={readingWords("the variables")}
             failed={VARIABLE_WORDS.READ_FAILED}
             footer={({ variables }) =>
@@ -372,10 +315,10 @@ function CloudEnvironmentPage({
                 VARIABLE_WORDS.CAPTION,
               ]
                 .filter((words) => words !== undefined)
-                .join(" ")
+                .join("\n")
             }
             add={
-              manages && saved !== undefined
+              adds && saved !== undefined
                 ? {
                     label: VARIABLE_WORDS.ADD,
                     acts: [

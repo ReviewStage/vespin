@@ -11,14 +11,10 @@ import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-s
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, LineSender } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import {
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentPayer,
-  MANAGER_ROLE,
-} from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentPayer, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import { Effect, Option, type Scope } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -73,9 +69,10 @@ export function controlsAgent(
   userId: string,
   agent: Pick<Agent, "userId" | "githubAccess" | "machine">,
 ): boolean {
-  if (agent.userId === userId) return true;
-
-  return agent.githubAccess !== GITHUB_ACCESS.TOKEN && agent.machine !== AGENT_MACHINE.DEVICE;
+  return controlsQueue(
+    { starterId: agent.userId, machine: agent.machine, githubAccess: agent.githubAccess },
+    userId,
+  );
 }
 
 export function startsFromAgent(

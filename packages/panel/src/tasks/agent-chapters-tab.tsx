@@ -74,9 +74,11 @@ import {
   SCROLL_SIZE,
   ScrollArea,
   SidebarIcon,
+  SKELETON_KIND,
+  Skeleton,
+  SkeletonRegion,
   SPINNER_SIZE,
   Spinner,
-  SpinnerRegion,
   SplitButton,
   STATUS_TONE,
   Stack,
@@ -107,6 +109,7 @@ import {
   AgentChangesTab,
   type ChangesBarHost,
   type ChangesReads,
+  ChangesSkeleton,
   type ChangesThreads,
   type FileReveal,
   type LineComments,
@@ -130,6 +133,7 @@ import { FileTypeIcon } from "./file-type-icon.js";
 import type { TreeShown } from "./file-view.js";
 import { Section } from "./pull-request-section.js";
 import type { PullRequestSource } from "./pull-request-source.js";
+import { repeatKeys } from "./repeat-keys.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 const CHAPTERS_WORDS = {
@@ -224,6 +228,17 @@ interface RailOver {
   readonly toggle: readonly RefObject<HTMLElement | null>[];
 }
 
+/** The chapter's brief under its bar, scrolling on its own within half the chapter's height. */
+function ChapterBriefFrame({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <div className="flex max-h-1/2 min-h-0 flex-initial flex-col border-b border-border">
+      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
+        <div className="chapter-brief pb-list-inset">{children}</div>
+      </ScrollArea>
+    </div>
+  );
+}
+
 function ChapterReading({
   label,
   children,
@@ -235,6 +250,64 @@ function ChapterReading({
     <Fill as={FILL_ELEMENT.SECTION} className="chapter-reading" aria-label={label}>
       {children}
     </Fill>
+  );
+}
+
+/** The chapters' rail while they are read: a row each, its risk's mark, its title, and its line. */
+const CHAPTER_RAIL_SKELETON = [
+  { title: "74%", line: "38%" },
+  { title: "58%", line: "44%" },
+  { title: "66%", line: "32%" },
+] as const;
+
+/** How wide a rail row's risk mark stands: `RiskMark`'s dot. */
+const RISK_MARK_SKELETON = "var(--ui-space-8)";
+
+/** How wide the chapter's title stands in its bar, a length since the bar's cell takes its words' width, and its brief's lines under it. */
+const CHAPTER_SKELETON = { TITLE: "180px", BRIEF: ["94%", "88%", "52%"] } as const;
+
+/**
+ * Chapters while they, or the files they part, are read (`label`): the
+ * rail's rows beside the chapter's bar, its brief, and its files, each in
+ * the box the chapter draws it in, so the chapter lands where its blocks
+ * stood. Note that the rail stands beside it only where the chapter's
+ * would, and only as wide as its strip where it would float
+ * (`.chapters-skeleton`), and that the whole of it waits the settle
+ * delay, because a kept copy of the chapters loads from the device a moment
+ * after the tab opens, while the read still stands never answered.
+ */
+function ChaptersSkeleton({ label }: { label: string }): React.JSX.Element {
+  return (
+    <div className="chapters-skeleton-wait">
+      <SkeletonRegion label={label} delay>
+        <Fill className="chapters-view chapters-skeleton">
+          <ChaptersBody>
+            <ChapterRailFrame>
+              {CHAPTER_RAIL_SKELETON.map(({ title, line }) => (
+                <ListRow
+                  key={title}
+                  ink={LIST_ROW_INK.SIDEBAR}
+                  leading={<Skeleton kind={SKELETON_KIND.CIRCLE} width={RISK_MARK_SKELETON} />}
+                  title={<Skeleton width={title} />}
+                  description={<Skeleton width={line} />}
+                />
+              ))}
+            </ChapterRailFrame>
+            <ChapterReading>
+              <PaneBar detail={<Skeleton width={CHAPTER_SKELETON.TITLE} />} />
+              <ChapterBriefFrame>
+                <div className="chapter-brief-skeleton">
+                  {CHAPTER_SKELETON.BRIEF.map((width) => (
+                    <Skeleton key={width} width={width} />
+                  ))}
+                </div>
+              </ChapterBriefFrame>
+              <ChangesSkeleton bar={false} />
+            </ChapterReading>
+          </ChaptersBody>
+        </Fill>
+      </SkeletonRegion>
+    </div>
   );
 }
 
@@ -371,6 +444,9 @@ function RiskChip({
 
 interface ChapterRow {
   readonly chapter: Chapter;
+  /** What keys the chapter's row and its page, and each of its key changes, from their own words and not their place. */
+  readonly key: string;
+  readonly changeKeys: readonly string[];
   readonly paths: readonly string[];
   readonly counts: {
     readonly additions: number;
@@ -479,7 +555,7 @@ function ChapterRail({
 
         return (
           <ListRow
-            key={index}
+            key={row.key}
             ink={LIST_ROW_INK.SIDEBAR}
             currentLook={LIST_ROW_CURRENT_LOOK.TINT}
             leading={<RiskMark risk={risk} />}
@@ -643,18 +719,20 @@ function ChaptersReading({
   const narrow = useFloatsOver(root, OVER_TOGGLE, BESIDE_TOGGLE);
   const hunks = useMemo(() => chapterHunks(files), [files]);
 
-  const rows = useMemo(
-    () =>
-      chapters.map(
-        (chapter): ChapterRow => ({
-          chapter,
-          paths: chapterPaths(chapter, files),
-          counts: chapterLineCounts(chapter, files),
-          threads: chapterThreadCount(chapter, threads.list, hunks),
-        }),
-      ),
-    [chapters, files, hunks, threads.list],
-  );
+  const rows = useMemo(() => {
+    const keys = repeatKeys(chapters, (chapter) => [chapter.kind, chapter.title]);
+
+    return chapters.map(
+      (chapter, at): ChapterRow => ({
+        chapter,
+        key: keys[at] ?? `${at}`,
+        changeKeys: repeatKeys(chapter.keyChanges, (change) => [change.content]),
+        paths: chapterPaths(chapter, files),
+        counts: chapterLineCounts(chapter, files),
+        threads: chapterThreadCount(chapter, threads.list, hunks),
+      }),
+    );
+  }, [chapters, files, hunks, threads.list]);
 
   const chapter = chapters[at];
   const row = rows[at];
@@ -836,55 +914,47 @@ function ChaptersReading({
                 : undefined
             }
           />
-          <div className="flex max-h-1/2 min-h-0 flex-initial flex-col border-b border-border">
-            <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-              <div className="chapter-brief pb-list-inset">
-                <Section
-                  title={CHAPTERS_WORDS.BRIEF}
-                  fold={{ open: briefOpen, onOpenChange: setBriefOpen }}
-                >
-                  <div className="chapter-brief-body flex max-w-page-measure flex-col gap-section-gap">
-                    <TranscriptWords text={chapter.summary} />
-                    {chapter.keyChanges.length === 0 ? null : (
-                      <section aria-label={CHAPTERS_WORDS.WHAT_TO_REVIEW}>
-                        <Text
-                          as={TEXT_ELEMENT.H4}
-                          variant={TEXT_VARIANT.GROUP}
-                          tone={TEXT_TONE.MUTED}
-                        >
-                          {CHAPTERS_WORDS.WHAT_TO_REVIEW}
-                        </Text>
-                        <ul className="mt-item-gap flex list-none flex-col gap-section-gap p-0">
-                          {chapter.keyChanges.map((change, index) => (
-                            <KeyChangeItem
-                              key={index}
-                              change={change}
-                              paths={row.paths}
-                              onReveal={
-                                stale
-                                  ? undefined
-                                  : (ref) => {
-                                      asks.current += 1;
-                                      setReveal({
-                                        path: ref.path,
-                                        ask: asks.current,
-                                        lines: drawnLines(
-                                          chapterFiles.find((file) => file.path === ref.path),
-                                          ref,
-                                        ),
-                                      });
-                                    }
-                              }
-                            />
-                          ))}
-                        </ul>
-                      </section>
-                    )}
-                  </div>
-                </Section>
+          <ChapterBriefFrame>
+            <Section
+              title={CHAPTERS_WORDS.BRIEF}
+              fold={{ open: briefOpen, onOpenChange: setBriefOpen }}
+            >
+              <div className="chapter-brief-body flex max-w-page-measure flex-col gap-section-gap">
+                <TranscriptWords text={chapter.summary} />
+                {chapter.keyChanges.length === 0 ? null : (
+                  <section aria-label={CHAPTERS_WORDS.WHAT_TO_REVIEW}>
+                    <Text as={TEXT_ELEMENT.H4} variant={TEXT_VARIANT.GROUP} tone={TEXT_TONE.MUTED}>
+                      {CHAPTERS_WORDS.WHAT_TO_REVIEW}
+                    </Text>
+                    <ul className="mt-item-gap flex list-none flex-col gap-section-gap p-0">
+                      {chapter.keyChanges.map((change, index) => (
+                        <KeyChangeItem
+                          key={row.changeKeys[index]}
+                          change={change}
+                          paths={row.paths}
+                          onReveal={
+                            stale
+                              ? undefined
+                              : (ref) => {
+                                  asks.current += 1;
+                                  setReveal({
+                                    path: ref.path,
+                                    ask: asks.current,
+                                    lines: drawnLines(
+                                      chapterFiles.find((file) => file.path === ref.path),
+                                      ref,
+                                    ),
+                                  });
+                                }
+                          }
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
               </div>
-            </ScrollArea>
-          </div>
+            </Section>
+          </ChapterBriefFrame>
           {stale ? (
             <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>
               {CHAPTERS_WORDS.STALE_DIFF}
@@ -893,7 +963,7 @@ function ChaptersReading({
             <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHAPTERS_WORDS.NO_FILES}</EmptyState>
           ) : (
             <AgentChangesTab
-              key={at}
+              key={row.key}
               source={source}
               shown={shown}
               repository={repository}
@@ -920,7 +990,7 @@ function chaptersState(
 ): ReactNode {
   switch (state.kind) {
     case CHAPTERS_SHOWN.READING:
-      return <SpinnerRegion delay label={CHAPTERS_WORDS.READING} />;
+      return <ChaptersSkeleton label={CHAPTERS_WORDS.READING} />;
     case CHAPTERS_SHOWN.FAILED:
       return (
         <ErrorState
@@ -995,7 +1065,7 @@ export function AgentChaptersTab({
   const { answer, out, pullRequest } = changes;
 
   if (answer === undefined || (out && "failure" in answer)) {
-    return <SpinnerRegion delay label={CHANGES_WORDS.READING} />;
+    return <ChaptersSkeleton label={CHANGES_WORDS.READING} />;
   }
 
   if ("failure" in answer) {

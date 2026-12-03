@@ -294,6 +294,7 @@ import {
   usePullRequestWrites,
   WritePlaceProvider,
 } from "./pull-request-writes.js";
+import { repeatKeys } from "./repeat-keys.js";
 import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import {
   THREAD_REVEAL_WORDS,
@@ -653,6 +654,9 @@ function Checks({
   checks: readonly PullRequestCheck[];
   live: boolean;
 }): React.JSX.Element {
+  // Note that a check is keyed by its App and name, so one read again in another place keeps its row.
+  const keys = repeatKeys(checks, (check) => [check.app, check.name]);
+
   const counts = CHECK_ORDER.flatMap((state) => {
     const count = checks.filter((check) => check.state === state).length;
 
@@ -668,7 +672,7 @@ function Checks({
       ) : (
         <CheckList>
           {checks.map((check, at) => (
-            <CheckRow key={`${at}`} pictures={pictures} check={check} live={live} />
+            <CheckRow key={keys[at]} pictures={pictures} check={check} live={live} />
           ))}
         </CheckList>
       )}
@@ -1476,7 +1480,7 @@ interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
-  /** The conversation's older page, read as the reader nears its top; none where it offers none, as with Instant surfaces off. */
+  /** The conversation's older page, read as the reader nears its top; none where it offers none. */
   readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
@@ -3030,18 +3034,6 @@ function PullRequestTabBody({
 
   if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
-  const head = overview?.merging?.headSha;
-  const headSeen = useRef(head);
-  const changesNow = useRef(changes);
-  changesNow.current = changes;
-  useEffect(() => {
-    const was = headSeen.current;
-    headSeen.current = head;
-
-    if (was === undefined || head === undefined || was === head) return;
-
-    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
-  }, [head]);
 
   const chapters = useChaptersRead(
     source,

@@ -7,9 +7,10 @@ import {
   PICTURE_OMISSION,
 } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
+import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-import { keepPictureBytes, keepStoredPictures, sha256Hex } from "../storage/attachment-keeps.js";
+import { keepPictureBytes, keepStoredPictures } from "../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../storage/attachment-uploads.js";
 
 export const RECORDING_WORDS = {

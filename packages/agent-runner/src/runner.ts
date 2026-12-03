@@ -28,7 +28,6 @@ import {
 } from "effect";
 import {
   type Approvals,
-  BASH_TOOL,
   canUseToolOf,
   denyForMessage,
   denyWaiting,
@@ -43,6 +42,7 @@ import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
 import {
+  handedOnHost,
   harnessEnvOf,
   installedSkillsPath,
   type LaunchContext,
@@ -64,6 +64,7 @@ import {
 import {
   APPROVAL_BY,
   type CheckoutSnapshot,
+  CLAUDE_CODE_TOOL,
   CLAUDE_CODE_TOOLS,
   CLAUDE_CODE_UNASKED_TOOLS,
   type ClaudeCodeConfig,
@@ -77,8 +78,11 @@ import {
   INSTALLED_SKILLS,
   type InputLine,
   InputLineSchema,
+  mcpServerRule,
+  mcpToolPrefix,
   PERMISSION_MODE,
   type PermissionMode,
+  PROVIDER_CREDENTIALS,
   RUNNER_CONFIG,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -105,6 +109,9 @@ import { type LaunchTrace, launchTrace, RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
 const CLAUDE_CODE_MCP_STARTUP_WAIT = "CLAUDE_CODE_MCP_STARTUP_WAIT_MS";
+
+/** Claude Code's switch that keeps Anthropic's credentials out of the commands, hooks, and stdio servers it starts. */
+const CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 const PROMPT_CACHE_TTL = {
   MAIN: "CLAUDE_CODE_PROMPT_CACHE_TTL",
@@ -197,13 +204,13 @@ const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
 function allowedCommandRules(allowedCommands: readonly (readonly string[])[]): string[] {
   return allowedCommands.flatMap((prefix) =>
-    Option.isSome(readPrefix(prefix)) ? [`${BASH_TOOL}(${prefix.join(" ")} *)`] : [],
+    Option.isSome(readPrefix(prefix)) ? [`${CLAUDE_CODE_TOOL.BASH}(${prefix.join(" ")} *)`] : [],
   );
 }
 
 function requiredServerRules(servers: readonly McpServer[]): string[] {
   return servers.flatMap((server) =>
-    server.startup === MCP_STARTUP.REQUIRED ? [`mcp__${server.name}`] : [],
+    server.startup === MCP_STARTUP.REQUIRED ? [mcpServerRule(server.name)] : [],
   );
 }
 
@@ -247,7 +254,7 @@ function backgroundServerHooks(
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
   });
 
-  return [{ matcher: `^mcp__(${names.join("|")})__`, hooks: [allow] }];
+  return [{ matcher: `^${mcpToolPrefix(`(${names.join("|")})`)}`, hooks: [allow] }];
 }
 
 const claudeCodeServers = Effect.fn("agent-runner/claudeCodeServers")(function* (
@@ -301,6 +308,8 @@ function queryOptions(
       ...toolEnvOf(env),
       [RUNNER_ENV.BEARER]: undefined,
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
+      // Note that a credential handed on a host is the real one, with no firewall to swap it in, so the agent's own commands never inherit it.
+      ...(handedOnHost(env) ? { [CLAUDE_CODE_SUBPROCESS_ENV_SCRUB]: "1" } : undefined),
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,
       ...(config.promptCacheHour === true
@@ -1045,13 +1054,7 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, [
-    RUNNER_ENV.CLAUDE_TOKEN,
-    RUNNER_ENV.API_KEY,
-    RUNNER_ENV.OPENAI_API_KEY,
-    RUNNER_ENV.CURSOR_API_KEY,
-    RUNNER_ENV.GEMINI_API_KEY,
-  ]);
+  const tokens = valuesOf(input.env, PROVIDER_CREDENTIALS);
 
   const secrets = [bearer, ...tokens];
 

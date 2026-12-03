@@ -1,5 +1,7 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
+import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
   automationAgentBrief,
   CREATE_WITH_AGENT_WORDS,
@@ -11,7 +13,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
-import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
+import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
@@ -51,6 +53,7 @@ import {
   StartPage,
   sectionChoice,
   sectionGlyph,
+  TRY_AGAIN_WORDS,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -83,7 +86,6 @@ import {
   type RepositoryPick,
   runsOnOptions,
   type StartAnswer,
-  startRefusalWords,
   useModelPick,
   useRepositoryPick,
   useRunsOnPick,
@@ -93,10 +95,9 @@ import {
 } from "../tasks/use-start.js";
 import { useTaskPlacing } from "../tasks/use-tasks.js";
 import { type KeptPictures, useAttachedPictures } from "../use-attached-pictures.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
-import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
-import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { type NewAgentTalk, useNewAgentTalk } from "../voice-call.js";
@@ -121,7 +122,7 @@ const WORDS = {
   SECTION: "Section",
   NO_SECTION: "No section",
   NO_REPOSITORIES: "The workspace's GitHub reaches no repository yet.",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   FORK_OF: (agent: string | undefined, fork: AgentFork) => {
     const named = agent ?? AGENT_WORD;
 
@@ -142,11 +143,6 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const JOINED = " · ";
-
-const START_REFUSAL: SuggestionRefusal = (refused) => ({
-  reason: FAILURE_REASON.OTHER,
-  text: startRefusalWords(refused),
-});
 
 const TEST_IDS = {
   NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
@@ -662,12 +658,6 @@ function useClosingStart(
   return { starting: sent, go };
 }
 
-function offeredMentions(offered: MentionsOffered | undefined, skills: SkillsOffered | undefined) {
-  return skills !== undefined || offered === undefined
-    ? undefined
-    : { groups: offered.groups, empty: offered.empty, crumb: offered.crumb, onPick: offered.pick };
-}
-
 function offered(skills: SkillsOffered | undefined) {
   return skills === undefined
     ? undefined
@@ -721,11 +711,11 @@ export function NewAgentScreen({
   const starting = sheet.starting || closing.starting;
   const skills = useSkillOffer(prompt, setPrompt, { taskId: taskId });
 
-  const pillField = usePillField(prompt, setPrompt, pictures);
-
-  const mentions = useMentionOffer(
+  const pills = useComposerPills(
+    { words: prompt, onWords: setPrompt, pictures },
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
-    pillField.mentions,
+    skills === undefined,
+    PRODUCT_KEY_SURFACE.NEW_AGENT,
   );
 
   const startSuggested = async (
@@ -737,7 +727,10 @@ export function NewAgentScreen({
 
     const result = await sendSuggestion(
       { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      START_REFUSAL,
+      (refused) => ({
+        reason: FAILURE_REASON.OTHER,
+        text: startRefusalWords(refused, startsOnId),
+      }),
     );
 
     return "reached" in result
@@ -849,7 +842,6 @@ export function NewAgentScreen({
           onLongPaste: pictures.pasteText,
         }}
         skills={offered(skills)}
-        mentions={offeredMentions(mentions, skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
@@ -864,7 +856,7 @@ export function NewAgentScreen({
             : talk.onTalk
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
-        pills={pillField.pills}
+        pills={pills}
         onStart={start}
         startAsk={startAsk}
         chips={
@@ -1201,11 +1193,11 @@ export function NewTaskScreen({
         : { workspaceId, repository: skillsRepository },
   );
 
-  const pillField = usePillField(prompt, setPrompt, pictures);
-
-  const mentions = useMentionOffer(
+  const pills = useComposerPills(
+    { words: prompt, onWords: setPrompt, pictures },
     { workspaceId, taskId: undefined, repository: skillsRepository },
-    pillField.mentions,
+    skills === undefined,
+    PRODUCT_KEY_SURFACE.NEW_TASK,
   );
 
   const unreached =
@@ -1304,7 +1296,6 @@ export function NewTaskScreen({
           onLongPaste: pictures.pasteText,
         }}
         skills={offered(skills)}
-        mentions={offeredMentions(mentions, skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, unreached, pick.failed)}
         dictation={dictated.dictation}
@@ -1325,7 +1316,7 @@ export function NewTaskScreen({
             : talk.onTalk
         }
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
-        pills={pillField.pills}
+        pills={pills}
         onStart={start}
         startAsk={startAsk}
         chips={

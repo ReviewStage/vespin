@@ -1,4 +1,4 @@
-import { CURSOR_MODEL_CALL } from "@repo/agent-runner/protocol";
+import { CURSOR_MODEL_CALL, parseMcpToolName } from "@repo/agent-runner/protocol";
 import {
   CURSOR_TOOL,
   claudeCodeWorkspaceTool,
@@ -47,9 +47,6 @@ const RESULT_ERROR = "error";
 const MCP_CALL = "mcp";
 
 const CUSTOM_TOOLS_SERVER = "custom-user-tools";
-
-const MCP_TOOL_PREFIX = "mcp__";
-const MCP_SERVER_SEPARATOR = "__";
 
 const TASK_ANSWER_KEYS = [
   "agentId",
@@ -173,8 +170,9 @@ function storedMcpCall(callId: string, args: WireValue | undefined): StoredCall 
     return { name: storedToolName(workspaceTool), input, workspaceTool };
   }
 
-  const server = named === undefined ? providerIdentifier : serverOf(named);
-  const tool = named === undefined ? toolName : toolOf(named);
+  const parsed = named === undefined ? undefined : parseMcpToolName(named);
+  const server = named === undefined ? providerIdentifier : parsed?.server;
+  const tool = named === undefined ? toolName : parsed?.tool;
 
   const integration =
     server === undefined || tool === undefined
@@ -182,22 +180,6 @@ function storedMcpCall(callId: string, args: WireValue | undefined): StoredCall 
       : storedServerCall(server, tool, input, callId);
 
   return integration ?? { name: CURSOR_TOOL.MCP, input: args };
-}
-
-function serverOf(name: string): string | undefined {
-  if (!name.startsWith(MCP_TOOL_PREFIX)) return undefined;
-  const rest = name.slice(MCP_TOOL_PREFIX.length);
-  const separator = rest.indexOf(MCP_SERVER_SEPARATOR);
-
-  return separator < 0 ? undefined : rest.slice(0, separator);
-}
-
-function toolOf(name: string): string | undefined {
-  const server = serverOf(name);
-
-  return server === undefined
-    ? undefined
-    : name.slice(MCP_TOOL_PREFIX.length + server.length + MCP_SERVER_SEPARATOR.length);
 }
 
 function storedCall(callId: string, name: string, args: WireValue | undefined): StoredCall {

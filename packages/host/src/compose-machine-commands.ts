@@ -1,4 +1,5 @@
 import { type HostedMachineCommandClient, MACHINE_COMMAND_CALL_FAILURE } from "@repo/features";
+import { base64Bytes } from "@repo/features/agent-wire";
 import type { DeviceArch, DeviceMachine, DevicePlatform } from "@repo/features/device-agent-wire";
 import { MACHINE_ASKS_READ, machineAsksOfLiveRows } from "@repo/features/machine-ask-live";
 import {
@@ -83,7 +84,7 @@ import {
   type MacApp,
 } from "./contract/index.js";
 import { Environment, Reporter } from "./effect/seams.js";
-import type { ExperimentOn, HeldKeptStore } from "./held-kept.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -187,8 +188,6 @@ export interface MachineCommandsDependencies {
   focus: WindowFocus;
   /** Where the account keeps computer use last read across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in any of the account's workspaces, which keeping computer use stands behind. */
-  instant?: ExperimentOn | undefined;
 }
 
 const joinedAs = (joined: Joined | undefined, userId: string) =>
@@ -468,12 +467,6 @@ interface RecordingOwner {
 interface CursorHolder {
   readonly userId: string;
   readonly agentId: string | undefined;
-}
-
-function base64Bytes(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return (base64.length / 4) * 3 - padding;
 }
 
 const CANNOT_RUN: MachineCommandRefusal = {
@@ -1604,7 +1597,6 @@ export function composeMachineCommands(
       accountId: dependencies.accountId,
       focus: dependencies.focus,
       held: dependencies.held,
-      instant: dependencies.instant,
       tell: liveTold(kernel.emit, MACHINE_COMMAND_FOLLOWS.COMPUTER_USE_STATUS_FOLLOW),
     });
 

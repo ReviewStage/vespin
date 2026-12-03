@@ -57,6 +57,7 @@ import {
   signInStands,
 } from "./integrations-app.js";
 import {
+  bearerCredential,
   listMcpTools,
   MCP_TOOLS_FAILURE,
   type McpTool,
@@ -282,7 +283,7 @@ const providerAccountName = /* @__PURE__ */ Effect.fnUntraced(function* (
       : read.NAME(
           yield* readMcpTool(
             INTEGRATION[provider].MCP_URL,
-            Redacted.value(token),
+            bearerCredential(Redacted.value(token)),
             read.TOOL,
             read.ARGUMENTS,
             ACCOUNT_NAME_TOOL_TIMEOUT,
@@ -762,7 +763,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const definition: IntegrationDefinition = INTEGRATION[provider];
 
   const listed = yield* Effect.result(
-    listMcpTools(definition.MCP_URL, Redacted.value(issued.success)),
+    listMcpTools(definition.MCP_URL, bearerCredential(Redacted.value(issued.success))),
   );
 
   if (Result.isFailure(listed)) {

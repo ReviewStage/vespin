@@ -26,7 +26,6 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
-  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -66,7 +65,7 @@ import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
-import { FindScope } from "../find-in-tab.js";
+import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
@@ -587,6 +586,14 @@ function OwnAgentPage({
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+
+  // Note that the Inbox and Overview panels are each their own find subject,
+  // because the bar closes when the tab changes, as the Messages pane's does.
+  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
+    active: tasks.shown && !sideFocused,
+    subject: { page, at: agent.id },
+  });
+
   const optionKeys = useOptionKeysIn(area);
 
   const openPullRequest = useSteadyDoor((pullRequest: NumberedAddress) =>
@@ -626,7 +633,6 @@ function OwnAgentPage({
     inbox,
     holder,
     managerId: agent.id,
-    workspaceId: agent.workspaceId,
   });
 
   const openThreads = feedOn
@@ -851,16 +857,26 @@ function OwnAgentPage({
                 />
               ) : null}
               {manager && view === MANAGER_VIEW.OVERVIEW ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
                   <ManagerOverview
                     tasks={tasks}
                     manager={agent}
                     threads={threads}
                     staged={staged}
                   />
-                </Fill>
+                </FindScope>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_INBOX)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
                   {feedOn ? (
                     <ManagerInboxFeed
                       tasks={tasks}
@@ -890,7 +906,7 @@ function OwnAgentPage({
                       tabbed
                     />
                   )}
-                </Fill>
+                </FindScope>
               ) : (
                 <Fill
                   id={tabbed ? panels(view).panel : undefined}
@@ -1006,11 +1022,13 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-const CHIEF_OF_STAFF_MISSING = {
-  TITLE: "Your Chief of Staff isn't here yet",
-  DETAIL: "It's set up as you join a workspace. Check back in a moment.",
-} as const;
-
+/**
+ * The workspace's root: the reader's Chief of Staff, opened as soon as the
+ * window holds it. Note that until then it draws the Manager page's
+ * skeleton, never an empty state, because a Chief of Staff the loaded list
+ * holds none of is one still being made (setup's Finish lets the app in
+ * before the service makes it), and none can be archived.
+ */
 export function ChiefOfStaffHome({
   tasks,
   away,
@@ -1033,30 +1051,10 @@ export function ChiefOfStaffHome({
     });
   }, [navigate, chiefId, step]);
 
-  const back = away === undefined ? undefined : null;
-  const missing = chief.read && chief.agent === undefined;
-
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
       <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
-        {missing ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <EmptyState
-              icon={<GLYPH.MANAGER />}
-              title={CHIEF_OF_STAFF_MISSING.TITLE}
-              replayUnmasked
-            >
-              {CHIEF_OF_STAFF_MISSING.DETAIL}
-            </EmptyState>
-          </>
-        ) : (
-          <ManagerPageSkeleton back={back} />
-        )}
+        <ManagerPageSkeleton back={away === undefined ? undefined : null} />
       </Fill>
     </div>
   );

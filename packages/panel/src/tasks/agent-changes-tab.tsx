@@ -27,6 +27,8 @@ import {
   BUTTON_SIZE,
   Button,
   Checkbox,
+  DISCLOSURE_FILL,
+  DisclosureFrame,
   DownloadIcon,
   EmptyState,
   ERROR_STATE_PLACEMENT,
@@ -38,9 +40,11 @@ import {
   IconButton,
   INSET,
   LAYOUT_ELEMENT,
+  PaneBar,
   type PaneBarMenu,
   type ScrollOverscroll,
-  SpinnerRegion,
+  Skeleton,
+  SkeletonRegion,
   Stack,
   TabNotice,
   TextButton,
@@ -80,6 +84,8 @@ import {
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import {
+  agentTurnChangesQuery,
+  agentTurnChangesRetryMutation,
   readHeld,
   repositoryFileQuery,
   repositoryPullRequestChangesQuery,
@@ -87,13 +93,8 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useRegained } from "../use-regained.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-import {
-  agentTurnChangesQueryOptions,
-  ChangesFailed,
-  pullRequestChangesQueryOptions,
-} from "./agent-reads.js";
+import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { agentTurnChangesQueryOptions, pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
   FileHead,
@@ -166,6 +167,7 @@ import { PullRequestWriteNote, type ReadAgain } from "./pull-request-writes.js";
 import { landable, type ThreadLanding, ThreadLandingProvider } from "./thread-reveal.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { useViewedFiles, type ViewedFiles } from "./viewed-files.js";
+import { CODE_LINE_WIDTHS, CodeLinesSkeleton } from "./whole-file.js";
 
 const UNANSWERED: RepositoryChangesAnswerView = {
   failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.UNANSWERED,
@@ -1463,8 +1465,6 @@ type ChangesPullRequest = Extract<
 
 export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
-  /** Whether the host asks the files again itself as the pull request's head moves, so the tab asks nothing of its own then. */
-  readonly headFollowed: boolean;
   readonly refreshFailed: boolean;
   readonly out: boolean;
   readonly ask: () => void;
@@ -1473,67 +1473,34 @@ export interface ChangesReads {
   readonly viewedFiles: ViewedFiles;
 }
 
-/** What Files changed draws of its read, however it is read. */
+/** What Files changed draws of its read. */
 type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
-
-/** The changed files read in the window's own query, asked as the tab first shows, on Try again, and as the window comes back while the read is out or failed; nothing is asked where `on` is not. */
-function useQueriedChanges(source: PullRequestSource, shown: boolean, on: boolean): ChangesRead {
-  const changes = useQuery({
-    ...pullRequestChangesQueryOptions(source.pullRequest),
-    enabled: false,
-  });
-
-  const { refetch, isFetching: out, data: good, error } = changes;
-  const ask = useCallback(() => void refetch(), [refetch]);
-
-  const asked = useRef(false);
-
-  useEffect(() => {
-    if (!on || !shown || asked.current) return;
-    asked.current = true;
-    ask();
-  }, [on, shown, ask]);
-
-  const failure =
-    error instanceof ChangesFailed ? error.answer : error === null ? undefined : UNANSWERED;
-
-  useRegained(() => {
-    if (on && shown && (out || failure !== undefined)) ask();
-  });
-  const answer: RepositoryChangesAnswerView | undefined = good ?? failure;
-  const refreshFailed = good !== undefined && failure !== undefined;
-
-  return { answer, refreshFailed, out, ask };
-}
 
 /**
  * The changed files as the host holds them (`LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES`),
- * held from the tab's first showing while `on`: what the device kept drawn
- * at once, asked again as the head moves and on Try again, and a failed
+ * held from the tab's first showing: what the device kept drawn at once,
+ * asked again as the head moves and on Try again, and a failed
  * refresh leaving what stands. Note that each answer is laid in the
  * window's own query too, which the people a pull request's row names read
  * (`changes-people.ts`).
  */
-function useHeldChanges(source: PullRequestSource, shown: boolean, on: boolean): ChangesRead {
+function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead {
   const [asked, setAsked] = useState(false);
 
-  if (on && shown && !asked) setAsked(true);
-
-  const held = useHeld(
-    repositoryPullRequestChangesQuery(on && asked ? source.pullRequest : undefined),
-  );
+  if (shown && !asked) setAsked(true);
+  const held = useHeld(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();
   const { workspaceId, repository, number } = source.pullRequest;
 
   useEffect(() => {
-    if (!on || value === undefined || "failure" in value) return;
+    if (value === undefined || "failure" in value) return;
     client.setQueryData(
       pullRequestChangesQueryOptions({ workspaceId, repository, number }).queryKey,
       value,
     );
-  }, [on, value, client, workspaceId, repository, number]);
+  }, [value, client, workspaceId, repository, number]);
 
   const { mutateAsync: retry, isPending: out } = useMutation(
     repositoryPullRequestPartRetryMutation(),
@@ -1553,14 +1520,7 @@ function useHeldChanges(source: PullRequestSource, shown: boolean, on: boolean):
 }
 
 export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
-  const instant = useWorkspaceExperiment(
-    source.pullRequest.workspaceId,
-    EXPERIMENT.INSTANT_SURFACES,
-  );
-
-  const queried = useQueriedChanges(source, shown, !instant);
-  const held = useHeldChanges(source, shown, instant);
-  const { answer, refreshFailed, out, ask } = instant ? held : queried;
+  const { answer, refreshFailed, out, ask } = useHeldChanges(source, shown);
 
   const reads = useRef<{ readonly of: unknown; readonly count: number }>({
     of: undefined,
@@ -1577,7 +1537,6 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
 
   return {
     answer,
-    headFollowed: instant,
     refreshFailed,
     out,
     ask,
@@ -1597,6 +1556,72 @@ export interface ChangesBarHost {
   readonly tools: HTMLElement | null;
   readonly end: HTMLElement | null;
   readonly view: HTMLElement | null;
+}
+
+/** How wide a file's fold stands in its header: its chevron's. */
+const CHANGES_SKELETON_FOLD = "var(--ui-space-16)";
+
+/**
+ * The files a list of changes stands while it is read: each a card, its
+ * header's fold and path over a few of its lines, as Pierre draws a list's
+ * files, the widths those of a file's lines (`CODE_LINE_WIDTHS`).
+ */
+const CHANGES_SKELETON_FILES = [
+  { path: "44%", lines: CODE_LINE_WIDTHS.slice(0, 6) },
+  { path: "32%", lines: CODE_LINE_WIDTHS.slice(5) },
+] as const;
+
+/**
+ * Files changed while its files are read (`label`, none where a region
+ * around it says it): the bar the files' view stands under where `bar`, as
+ * `FileViewBar` draws it, over the files' cards, so the list lands where
+ * the blocks stood. Note that the cards wait the settle delay, because a
+ * kept copy of the files loads from the device a moment after the tab opens,
+ * while the read still stands never answered, and must not flash them.
+ */
+export function ChangesSkeleton({
+  label,
+  bar,
+}: {
+  label?: string | undefined;
+  bar: boolean;
+}): React.JSX.Element {
+  const files = <ChangedFilesSkeleton />;
+
+  return (
+    <Fill className="file-view">
+      {bar ? <PaneBar /> : null}
+      {label === undefined ? (
+        files
+      ) : (
+        <SkeletonRegion label={label} delay>
+          {files}
+        </SkeletonRegion>
+      )}
+    </Fill>
+  );
+}
+
+/** The changed files' cards on their way, each its header over its lines. */
+function ChangedFilesSkeleton(): React.JSX.Element {
+  return (
+    <div className="changes-skeleton">
+      {CHANGES_SKELETON_FILES.map(({ path, lines }) => (
+        <div key={path} className="changes-skeleton-file">
+          <div className="changes-skeleton-head">
+            <DisclosureFrame
+              fill={DISCLOSURE_FILL.ACTIONS}
+              lead={<Skeleton width={CHANGES_SKELETON_FOLD} />}
+              actions={<Skeleton width={path} />}
+            >
+              {null}
+            </DisclosureFrame>
+          </div>
+          <CodeLinesSkeleton widths={lines} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function AgentChangesTab({
@@ -1740,7 +1765,7 @@ export function AgentChangesTab({
   }, [revealGone, revealAsk]);
 
   if (answer === undefined || (out && "failure" in answer)) {
-    return <SpinnerRegion delay label={CHANGES_WORDS.READING} />;
+    return <ChangesSkeleton label={CHANGES_WORDS.READING} bar={!phone && host === undefined} />;
   }
 
   const unkept = refreshFailed && !out && (pullRequest === null || shownFile === undefined);
@@ -1879,6 +1904,66 @@ const UNANSWERED_TURN_CHANGES: AgentTurnChangesAnswerView = {
   failure: AGENT_CALL_FAILURE.UNANSWERED,
 };
 
+const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
+
+/** What Turn changes draws of its read, however it is read: the answer, none while it is out, and its Try again. */
+interface TurnChangesRead {
+  readonly answer: AgentTurnChangesAnswerView | undefined;
+  readonly retry: () => void;
+}
+
+/** A turn's changed files read in the window's own query, asked as the tab shows while `on`, as before they were kept. */
+function useQueriedTurnChanges(
+  agentId: string,
+  messageId: string,
+  shown: boolean,
+  on: boolean,
+): TurnChangesRead {
+  const changes = useQuery({
+    ...agentTurnChangesQueryOptions(agentId, messageId),
+    enabled: on && shown,
+  });
+
+  const { refetch } = changes;
+  const retry = useCallback(() => void refetch(), [refetch]);
+
+  return {
+    answer: changes.data ?? (changes.error === null ? undefined : UNANSWERED_TURN_CHANGES),
+    retry,
+  };
+}
+
+/**
+ * A turn's changed files as the host holds them (`LIVE_READ.AGENT_TURN_CHANGES`),
+ * held from the tab's first showing while `on`: what the device kept drawn
+ * at once after a relaunch, asked again as the window comes forward and on
+ * Try again, and a failed refresh leaving the files drawn.
+ */
+function useHeldTurnChanges(
+  agentId: string,
+  messageId: string,
+  shown: boolean,
+  on: boolean,
+): TurnChangesRead {
+  const [asked, setAsked] = useState(false);
+
+  if (on && shown && !asked) setAsked(true);
+
+  const held = useHeld(agentTurnChangesQuery(on && asked ? agentId : undefined, messageId));
+  const { mutateAsync } = useMutation(agentTurnChangesRetryMutation());
+
+  const retry = useCallback(
+    () => void mutateAsync({ agentId, messageId }).catch(() => undefined),
+    [mutateAsync, agentId, messageId],
+  );
+
+  const answer =
+    heldValue(held) ??
+    (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED_TURN_CHANGES : undefined);
+
+  return { answer, retry };
+}
+
 export function TurnChangesTab({
   agentId,
   messageId,
@@ -1890,12 +1975,11 @@ export function TurnChangesTab({
   shown: boolean;
   tree: TreeShown;
 }): React.JSX.Element {
-  const changes = useQuery({ ...agentTurnChangesQueryOptions(agentId, messageId), enabled: shown });
-
-  const answer: AgentTurnChangesAnswerView | undefined =
-    changes.data ?? (changes.error === null ? undefined : UNANSWERED_TURN_CHANGES);
-
-  const retry = () => void changes.refetch();
+  // Note that a tab restored after the account turned Turn changes off reads as before, so the service's refusal stands rather than files kept while it was on.
+  const kept = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
+  const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
+  const held = useHeldTurnChanges(agentId, messageId, shown, kept);
+  const { answer, retry } = kept ? held : queried;
   const files = answer !== undefined && "files" in answer ? answer.files : NO_TURN_FILES;
 
   const changed = useMemo(() => {
@@ -1941,7 +2025,8 @@ export function TurnChangesTab({
       : undefined,
   );
 
-  if (answer === undefined) return <SpinnerRegion delay label={TURN_CHANGES_WORDS.READING} />;
+  if (answer === undefined)
+    return <ChangesSkeleton label={TURN_CHANGES_WORDS.READING} bar={!phone} />;
 
   if ("failure" in answer) {
     if (answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING) {

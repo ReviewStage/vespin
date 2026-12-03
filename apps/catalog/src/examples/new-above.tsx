@@ -1,7 +1,3 @@
-/**
- * new-above.tsx -- a feed that keeps the card being read where it stood as cards land above it, with the "↑ N new" pill that counts them: scroll down, land a card, and the card read stays put while the pill says what came.
- */
-
 import {
   AVATAR_SIZE,
   Avatar,
@@ -23,7 +19,6 @@ import { useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The places the feed's first cards stand for, first to last. */
 const PLACES = [
   "Expire invitations after a week",
   "Release manager",
@@ -35,7 +30,6 @@ const PLACES = [
 
 const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />;
 
-/** One card of the feed, standing for `place`, its key worn on its box as the feed reads it. */
 function Card({ place }: { place: string }): React.JSX.Element {
   return (
     <div data-place-key={place}>
@@ -48,7 +42,6 @@ function Card({ place }: { place: string }): React.JSX.Element {
   );
 }
 
-/** A feed in a short scroller, and a press that lands a card at its top. */
 function Feed(): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const [places, setPlaces] = useState(PLACES);
@@ -76,10 +69,8 @@ function Feed(): React.JSX.Element {
   );
 }
 
-/** A list's first rows, first to last, many enough that it scrolls. */
 const ROWS = Array.from({ length: 40 }, (_, at) => `Thread ${String(40 - at)}`);
 
-/** A long list read from its top, drawing only the rows near the view, in a short scroller its frame floats "↑ N new" over, and a press that lands a row at its top. */
 function Rows(): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState(ROWS);
@@ -138,6 +129,27 @@ function NewAbove(): React.JSX.Element {
         <div className="catalog-frame">
           <div className="catalog-new-above-frame catalog-new-above-frame-short">
             <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={3} onShow={() => {}} />
+          </div>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="new-above-pill-named"
+        title="The pills naming where they go: replies landed on two threads above, and on one below"
+      >
+        <div className="catalog-frame">
+          <div className="catalog-new-above-frame catalog-new-above-frame-pair">
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.UP}
+              count={2}
+              subject="Release manager"
+              onShow={() => {}}
+            />
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.DOWN}
+              count={1}
+              subject="Move billing to the 1st"
+              onShow={() => {}}
+            />
           </div>
         </div>
       </CatalogSection>

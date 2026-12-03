@@ -6,6 +6,8 @@ import type { EventSink } from "./events.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
+  PROVIDER_CREDENTIALS,
+  type ProviderCredential,
   RUNNER_ENV,
   RUNNER_PLACE,
   type RunnerEnd,
@@ -31,28 +33,41 @@ export function runsOnHost(env: Readonly<Record<string, string | undefined>>): b
   return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
-const ACCOUNT_CREDENTIALS: readonly string[] = [
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-  RUNNER_ENV.GEMINI_API_KEY,
-];
+// Note that on a host a provider credential reaches the runner only as the service handed it for this one launch, sealed in
+// its launch line, since the host hands its runner no variable of its own of those names: a credential of the account's a
+// machine's own login stood aside for at its limit.
+export function handedOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (
+    runsOnHost(env) &&
+    PROVIDER_CREDENTIALS.some((name) => env[name] !== undefined && env[name] !== "")
+  );
+}
 
+// Note that a credential handed for the launch goes to its own provider alone, so the machine's own LLM gateway, its
+// address and its credentials alike, is set aside for that launch rather than sent it.
 export function harnessEnvOf(
   env: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, string | undefined>> {
-  if (!runsOnHost(env)) return env;
+  if (!handedOnHost(env)) return env;
 
-  return Object.fromEntries(
-    Object.entries(env).filter(([name]) => !ACCOUNT_CREDENTIALS.includes(name)),
-  );
+  const gateway: ReadonlySet<string> = new Set(Object.values(GATEWAY_ENV));
+
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !gateway.has(name)));
+}
+
+// Note that `kept` is the credentials a harness leaves in its environment, which may be a workspace variable of that
+// name as often as one the launch handed it, so a harness hides exactly what it hid before and no more. The runner's
+// bearer is no provider's: a harness withholds it itself, or keeps it where its MCP servers read it.
+export function withheldExcept(kept: readonly ProviderCredential[]): Record<string, undefined> {
+  const names = PROVIDER_CREDENTIALS.filter((name) => !kept.includes(name));
+
+  return Object.fromEntries(names.map((name) => [name, undefined]));
 }
 
 export function withUserGateway(env: Readonly<Record<string, string | undefined>>) {
   const home = env.HOME;
 
-  if (!runsOnHost(env) || home === undefined || home === "") return env;
+  if (!runsOnHost(env) || handedOnHost(env) || home === undefined || home === "") return env;
   let text: string;
 
   try {

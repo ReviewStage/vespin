@@ -10,7 +10,7 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MainTabsControl } from "../tasks/use-main-tabs.js";
 import type { AddEntry, HeldTranscripts } from "./strip-tabs.js";
 
-export const AGENTS_SECTION = "Agents";
+const AGENTS_SECTION = "Agents";
 
 export function agentEntries(
   main: Pick<MainTabsControl, "tab" | "onChoose">,

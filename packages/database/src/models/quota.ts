@@ -4,18 +4,10 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { hostedUsage } from "../schemas/usage.js";
 
-/** The UTC day a moment falls on, as the usage table's YYYY-MM-DD key. */
 export function utcDayKey(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
-/**
- * The day's count as the conflicting row already has it, counted up. This is
- * the one conflicting update that cannot set what the insert carried: the new
- * value is a function of the standing row rather than of the values offered,
- * so the column is named through the builder's own reference to it and the
- * increment is a fragment inside the one rendered statement.
- */
 const ONE_MORE_CALL = sql`${hostedUsage.calls} + 1`;
 
 const DictationUsageWriteSchema = Schema.Struct({
@@ -24,12 +16,6 @@ const DictationUsageWriteSchema = Schema.Struct({
   seconds: Schema.Number,
 });
 
-/**
- * One dictated clip on the account's day: one more call, and its seconds
- * added to the day's dictated seconds. Both are functions of the standing
- * row, so the conflicting update names each column through the builder's
- * own reference, as `ONE_MORE_CALL` does.
- */
 const spendDictationUsage = SqlSchema.void({
   Request: DictationUsageWriteSchema,
   execute: (write) =>
@@ -47,12 +33,6 @@ const spendDictationUsage = SqlSchema.void({
     ),
 });
 
-/**
- * Counts one transcribed clip against the account's UTC day: a call, as
- * every hosted operation is, and its seconds of audio beside it. It is taken
- * once the transcription answered, since the seconds are what the model
- * billed, and nothing is refused on it, as nothing is on the calls.
- */
 export function spendDictationMeter(input: {
   readonly userId: string;
   readonly seconds: number;
@@ -71,7 +51,6 @@ const VoiceUsageWriteSchema = Schema.Struct({
   seconds: Schema.Number,
 });
 
-/** One finished voice call on the account's day: one more call, and its seconds added to the day's voice seconds, each counted up as `spendDictationUsage` counts its own. */
 const spendVoiceUsage = SqlSchema.void({
   Request: VoiceUsageWriteSchema,
   execute: (write) =>
@@ -89,12 +68,6 @@ const spendVoiceUsage = SqlSchema.void({
     ),
 });
 
-/**
- * Counts one finished voice call against the account's UTC day: a call, and
- * its seconds beside it, as the caller's panel timed them, since the call ran
- * between the panel and OpenAI and never through the service. Nothing is
- * refused on it, as nothing is on dictation's.
- */
 export function spendVoiceMeter(input: {
   readonly userId: string;
   readonly seconds: number;

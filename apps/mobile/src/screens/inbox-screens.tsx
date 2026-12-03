@@ -19,6 +19,7 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
+  INBOX_FEED_EMPTY,
   INBOX_MEDIA,
   INBOX_NOT_READ,
   INBOX_READ_MARK,
@@ -71,6 +72,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -87,7 +89,6 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
-  readingWords,
   SELECTION_WORDS,
   selectedWords,
   TERM,
@@ -105,6 +106,7 @@ import {
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
+  ChipPullRequestsProvider,
   EmptyState,
   GLYPH,
   GlassDock,
@@ -137,6 +139,7 @@ import {
   StackSubtitle,
   type ThreadMessage,
   ThreadPage,
+  TRY_AGAIN_WORDS,
   taskLead,
   threadPreview,
   useChipMarkOf,
@@ -209,14 +212,13 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
-import { useFeedPagesLead } from "../place-standing.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
 import {
   SPLIT_TAB,
   STAYS_PAGE,
@@ -231,6 +233,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -258,19 +261,13 @@ import { useRemind } from "./inbox-remind.js";
 
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
-const INBOX_TITLE = "Activity";
-
-const READING_ACTIVITY = `${readingWords("your activity")}…`;
-
-const ACTIVITY_NOT_READ = "Activity could not be read.";
-
-const SEARCH_ACTIVITY = "Search activity";
+const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
 const LIST_WORDS = {
-  ACTIVITY: {
-    reading: READING_ACTIVITY,
-    notRead: ACTIVITY_NOT_READ,
-    search: SEARCH_ACTIVITY,
+  INBOX: {
+    reading: READING_INBOX,
+    notRead: INBOX_NOT_READ,
+    search: SEARCH_INBOX,
     glyph: GLYPH.ACTIVITY,
   },
   AGENT_INBOX: {
@@ -282,10 +279,6 @@ const LIST_WORDS = {
 } as const;
 
 type ListWords = (typeof LIST_WORDS)[keyof typeof LIST_WORDS];
-
-const AGENT_INBOX_WORDS = "Inbox";
-
-const TRY_AGAIN = "Try again";
 
 const THREAD_NOT_FOUND = "This thread isn't in your inbox";
 
@@ -670,7 +663,7 @@ function InboxEmpty({
   onRetry,
   onShow,
   whose,
-  words = LIST_WORDS.ACTIVITY,
+  words = LIST_WORDS.INBOX,
 }: {
   readonly words?: ListWords;
   readonly show: InboxShow;
@@ -691,7 +684,7 @@ function InboxEmpty({
         title={words.notRead}
         symbol={GLYPH.FAILED}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }
@@ -955,8 +948,8 @@ export function threadRouteBar(rail: boolean) {
 
 /**
  * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the experiment is off or the thread
- * carries every message it holds, and its words gone once every earlier
+ * as the panel's says it: none where the thread carries every message it
+ * holds, and its words gone once every earlier
  * message is read, the first message still standing alone.
  */
 function olderLine(
@@ -1290,6 +1283,8 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  const chipPullRequests = useChipPullRequests(task?.id);
+
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
   const askDoors: OptionMediaDoors = {
@@ -1301,13 +1296,14 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
+  // Note that a chip naming a pull request one of the thread's task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
       ownerId={item.id}
       kind={PRODUCT_PICTURE_KIND.INBOX}
     >
-      {node}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
     </PicturesProvider>
   );
 
@@ -1415,15 +1411,15 @@ function ThreadNotDrawn({
   readonly onRetry: () => void;
 }) {
   if (feed === INBOX_FEED.READING)
-    return <EmptyState title={READING_ACTIVITY} symbol={GLYPH.INBOX} loading />;
+    return <EmptyState title={READING_INBOX} symbol={GLYPH.INBOX} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
     return (
       <EmptyState
-        title={ACTIVITY_NOT_READ}
+        title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }
@@ -1560,8 +1556,9 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const rail = useSideRail();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
-  const feedLead = useFeedPagesLead();
+  const pageLead = useShowSidebarAct();
 
   const {
     show,
@@ -1579,7 +1576,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   } = useInboxScreen(held, SCOPE_LOOK.SEGMENTED);
 
   const { field, placement } = useListSearchField(search, setSearch);
-  const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
+  const words = heading === undefined ? LIST_WORDS.INBOX : LIST_WORDS.AGENT_INBOX;
   useOpenDrawnCount(
     held.agent === undefined ? undefined : PRODUCT_SURFACE.INBOX,
     listing.listed.length > 0,
@@ -1606,7 +1603,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       </Stack.Screen>
       {heading === undefined || choosing !== undefined ? null : (
         <StackSubtitle
-          words={AGENT_INBOX_WORDS}
+          words={INBOX_TITLE}
           leading={regular}
           face={{
             title: heading.title,
@@ -1618,14 +1615,14 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       )}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
-          {feedLead === undefined ? null : (
+          {pageLead === undefined ? null : (
             <Stack.Toolbar.Button
-              {...(feedLead.symbol === undefined ? {} : { icon: glyphSymbol(feedLead.symbol) })}
+              {...(pageLead.symbol === undefined ? {} : { icon: glyphSymbol(pageLead.symbol) })}
               tintColor={colors.TEXT}
-              accessibilityLabel={feedLead.label}
-              onPress={feedLead.onPress}
+              accessibilityLabel={pageLead.label}
+              onPress={pageLead.onPress}
             >
-              {feedLead.label}
+              {pageLead.label}
             </Stack.Toolbar.Button>
           )}
           <Stack.Toolbar.Button
@@ -1640,6 +1637,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
         <SettingsBarButton switcher={switcher} />
       ) : null}
       <Stack.Toolbar placement="right">
+        {choosing === undefined && held.agent === undefined ? railSwitcher : null}
         {choosing !== undefined ? (
           <Stack.Toolbar.Button variant="plain" onPress={choosing.done.onPress}>
             {choosing.done.label}
@@ -1798,7 +1796,7 @@ function inboxListColumn(
         ? {
             title: INBOX_TITLE,
             menu,
-            search: { placeholder: SEARCH_ACTIVITY, text: search, onChange: setSearch },
+            search: { placeholder: SEARCH_INBOX, text: search, onChange: setSearch },
           }
         : {
             title: choosing.title,
@@ -1841,6 +1839,8 @@ function InboxSplitScreen({
       <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
     );
 
+  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
+
   const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
 
   const first = useListColumn(list);
@@ -1860,13 +1860,6 @@ const FEED_LIST_WORDS = {
   [FEED_LIST.NEEDS_YOU]: "Needs you",
   [FEED_LIST.UNREAD]: "Unread",
   [FEED_LIST.ALL]: "All",
-} as const;
-
-const FEED_EMPTY = {
-  ALL: "No activity yet",
-  UNREADS: "No unread threads",
-  CAUGHT_UP: "You're all caught up",
-  SHOW_ALL: "Show all",
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -1945,7 +1938,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
   const { standing, retry } = screen.shown;
   const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
-  const words = LIST_WORDS.ACTIVITY;
+  const words = LIST_WORDS.INBOX;
 
   if (standing === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
@@ -1957,8 +1950,24 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
         symbol={GLYPH.FAILED}
         readFailed
         action={{
-          label: TRY_AGAIN,
+          label: TRY_AGAIN_WORDS,
           onPress: retry,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
+  // Note that a feed standing empty while its older Manager threads failed to read offers them again, since nothing else on it would.
+  if (screen.shown.retryOlder !== undefined) {
+    return (
+      <EmptyState
+        title={words.notRead}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: screen.shown.retryOlder,
           look: BUTTON_LOOK.BORDERED,
         }}
       />
@@ -1970,11 +1979,11 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 
     return (
       <EmptyState
-        title={FEED_EMPTY.CAUGHT_UP}
+        title={INBOX_FEED_EMPTY.CAUGHT_UP}
         symbol={GLYPH.MARK_ALL_READ}
         action={
           unreads === 0
-            ? { label: FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
+            ? { label: INBOX_FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
             : {
                 label: showUnreadWords(unreads),
                 onPress: () => screen.chooseList(FEED_LIST.UNREAD),
@@ -1986,7 +1995,11 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 
   return (
     <EmptyState
-      title={screen.list === FEED_LIST.UNREAD ? FEED_EMPTY.UNREADS : FEED_EMPTY.ALL}
+      title={
+        screen.list === FEED_LIST.UNREAD
+          ? INBOX_FEED_EMPTY.NOTHING_UNREAD
+          : INBOX_FEED_EMPTY.NOTHING
+      }
       symbol={words.glyph}
     />
   );
@@ -2011,6 +2024,7 @@ function feedView(
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      onAtEnd={shown.onAtEnd}
     />
   );
 }
@@ -2044,6 +2058,7 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
 
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
@@ -2054,6 +2069,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         {stackBarMenu(screen.menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button

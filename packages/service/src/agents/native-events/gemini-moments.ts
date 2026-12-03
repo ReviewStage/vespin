@@ -15,14 +15,14 @@ import {
 } from "@repo/features/agent-tools";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
-import { Option, Schema } from "effect";
+import { DateTime, Duration, Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
 import {
+  LIMIT_RESET,
   NATIVE_MOMENT,
   type NativeHeld,
   type NativeMoment,
   PLAN_STATUS,
-  type PlanStatus,
 } from "./native-moments.js";
 import {
   blocksAnswer,
@@ -63,15 +63,38 @@ const STOP_REFUSAL = "refusal";
 
 const STOP_DONE: ReadonlySet<string> = new Set(["end_turn"]);
 
-const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly status: PlanStatus }> = [
+const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
+
+const ROLLING_LIMIT = Duration.minutes(10);
+
+type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
+
+const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
+  { said: /\blimit:\s*0\b/, refusal: { status: PLAN_STATUS.INELIGIBLE } },
   {
-    said: /RESOURCE_EXHAUSTED|\bError 429\b|"code":\s*429\b|exceeded your current quota/i,
-    status: PLAN_STATUS.LIMIT_REACHED,
+    said: /payment_required|\b(?:Error|HTTP|code|status)\W{0,3}402\b|credit balance is depleted/i,
+    refusal: { status: PLAN_STATUS.LIMIT_REACHED },
   },
-  { said: /API_KEY_INVALID|API key not valid|API key expired/i, status: PLAN_STATUS.INVALID },
+  {
+    said: /PERMISSION_DENIED|\b(?:Error|HTTP|code|status)\W{0,3}403\b/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
+  {
+    said: /API_KEY_INVALID|API key not valid|API key expired/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
 ];
 
+const LIMITED =
+  /RESOURCE_EXHAUSTED|quota_exceeded|rate_limit_exceeded|too_many_requests|\b(?:Error|HTTP|code|status)\W{0,3}429\b|exceeded your current quota/i;
+
+const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
+
+const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
+
 const MCP_TOOL_PREFIX = "mcp_";
+
+const CALL_MCP_TOOL = "call_mcp_tool";
 
 const TOOL_SUMMARY = "toolSummary";
 
@@ -157,6 +180,14 @@ const readCommandOutput = Schema.decodeUnknownOption(
 
 const readCommandInput = Schema.decodeUnknownOption(Schema.Struct({ CommandLine: Schema.String }));
 
+const readLazyMcpInput = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ServerName: Schema.String,
+    ToolName: Schema.String,
+    Arguments: Schema.optionalKey(WireValueSchema),
+  }),
+);
+
 const readPlan = Schema.decodeUnknownOption(
   Schema.Struct({
     entries: Schema.Array(Schema.Struct({ content: Schema.String, status: Schema.String })),
@@ -233,9 +264,25 @@ function diffsOf(call: ToolCall): readonly WireValue[] {
   );
 }
 
+function lazyMcpCall(call: ToolCall): StoredCall | undefined {
+  if ((call.name ?? call.title) !== CALL_MCP_TOOL) return undefined;
+  const read = readLazyMcpInput(call.rawInput);
+
+  if (Option.isNone(read)) return undefined;
+  const { ServerName, ToolName, Arguments } = read.value;
+
+  return storedMcpCall(
+    call.toolCallId,
+    `${MCP_TOOL_PREFIX}${ServerName}_${ToolName}`,
+    mcpArguments(Arguments),
+  );
+}
+
 function storedCall(call: ToolCall): StoredCall {
   const name = call.name ?? call.title ?? "";
-  const mcp = storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
+
+  const mcp =
+    lazyMcpCall(call) ?? storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
 
   if (mcp !== undefined) return mcp;
   const tool = KIND_TOOL.get(call.kind ?? "");
@@ -474,28 +521,42 @@ function promptEndedMoments(
   ];
 }
 
-function keyRefusalOf(message: WireValue): PlanStatus | undefined {
+function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
   if (detail === undefined) return undefined;
 
-  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return PLAN_STATUS.INVALID;
+  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return { status: PLAN_STATUS.INVALID };
 
-  return KEY_REFUSALS.find(({ said }) => said.test(detail))?.status;
+  const refused = KEY_REFUSALS.find(({ said }) => said.test(detail))?.refusal;
+
+  if (refused !== undefined || !LIMITED.test(detail)) return refused;
+
+  const delay = RETRY_DELAY.exec(detail)?.[1];
+
+  return {
+    status: PLAN_STATUS.LIMIT_REACHED,
+    keyResets: DAILY.test(detail)
+      ? { kind: LIMIT_RESET.MIDNIGHT, timeZone: QUOTA_DAY_ZONE }
+      : {
+          kind: LIMIT_RESET.AFTER,
+          after: delay === undefined ? ROLLING_LIMIT : Duration.seconds(Number(delay)),
+        },
+  };
 }
 
 function withKeyRefusal(
   message: WireValue,
   moments: readonly NativeMoment[],
 ): readonly NativeMoment[] {
-  const status = keyRefusalOf(message);
+  const refusal = keyRefusalOf(message);
 
-  if (status === undefined) return moments;
+  if (refusal === undefined) return moments;
   const at = moments.findIndex((moment) => moment.kind === NATIVE_MOMENT.ENDED);
 
   return at < 0
     ? moments
-    : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, status }, ...moments.slice(at)];
+    : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, ...refusal }, ...moments.slice(at)];
 }
 
 function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly NativeMoment[] {

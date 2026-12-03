@@ -3,6 +3,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type DrawnSection,
@@ -10,7 +11,6 @@ import {
   sectionOfAgent,
   unplaceWrite,
 } from "@repo/features/task-sections-model";
-import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -41,15 +41,11 @@ import {
   SidebarPlaces,
   SidebarRule,
   STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   useMenu,
   useResizeEdge,
   useRovingKeys,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -86,7 +82,6 @@ import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { ManagerGlyph } from "../tasks/tab-look.js";
 import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -113,6 +108,7 @@ import {
 import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
+  ChiefOfStaffGroup,
   MANAGERS_DROP_ZONE,
   OTHER_AGENTS_FOLD,
   OtherAgents,
@@ -141,8 +137,6 @@ import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switch
 const WORK_RESERVE = 360;
 
 const RUNNING_NOUN = "running";
-
-const CHIEF_OF_STAFF = "Chief of Staff";
 
 function useSidebarEdge(
   sidebar: SidebarCollapse,
@@ -307,42 +301,6 @@ function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-function SidebarChiefOfStaffRow({
-  agent,
-  current,
-  disabled,
-  onOpen,
-  onOpenInTab,
-}: {
-  agent: ListedAgent | undefined;
-  current: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-  onOpenInTab: (() => void) | undefined;
-}): React.JSX.Element {
-  const icon =
-    agent?.face === undefined ? (
-      <GLYPH.MANAGER />
-    ) : (
-      <ManagerGlyph face={agent.face} status={agent.status} />
-    );
-
-  return (
-    <NavItem
-      icon={icon}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      unread={agent !== undefined && managerChatUnread(agent)}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.HOME)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />}
-      disabled={disabled}
-      onClick={onOpen}
-      onOpenInTab={onOpenInTab}
-    >
-      {CHIEF_OF_STAFF}
-    </NavItem>
-  );
-}
-
 function SidebarTasksRow({
   current,
   disabled,
@@ -408,7 +366,6 @@ function SidebarAutomationsRow({
   );
 }
 
-const HeldChiefOfStaffRow = memo(SidebarChiefOfStaffRow);
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
 const HeldAutomationsRow = memo(SidebarAutomationsRow);
@@ -441,7 +398,9 @@ function SidebarDoors({
 }
 
 function walkedAgents(
-  lists: Pick<SidebarAgentLists, "pinned" | "sections" | "other" | "groups">,
+  lists: Pick<SidebarAgentLists, "pinned" | "sections" | "other" | "groups"> & {
+    readonly chief: ListedAgent | undefined;
+  },
   managers: readonly ListedAgent[],
   folds: FoldedGroups,
 ): readonly ListedAgent[] {
@@ -455,6 +414,7 @@ function walkedAgents(
     ).map(({ agent }) => agent);
 
   return [
+    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
@@ -647,20 +607,19 @@ function SidebarColumn({
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
-  const openManager = (agentId: string) => arriveFor(() => tasks.agentView.onOpen(agentId));
 
+  const openManager = (agentId: string, home?: string) =>
+    arriveFor(() => tasks.agentView.onOpen(agentId, home));
+
+  const phone = room === SHELL_ROOM.NARROW;
+
+  // Note that a phone heads no list with the Chief of Staff, its bar opening it instead, so there its agents stand under Other agents.
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
-    tasks.signedIn,
+    tasks.signedIn && !phone,
     tasks.agentsCarried,
   ).agent;
-
-  const openChief = () =>
-    chief === undefined ? arriveFor(() => tasks.onGoHome()) : openManager(chief.id);
-
-  const atChief =
-    onTasks && (tasks.atHome || (chief !== undefined && tasks.agentView.agentId === chief.id));
 
   const { chosen } = overlay;
 
@@ -685,6 +644,7 @@ function SidebarColumn({
     marking,
     staged: sidebar.staged,
     sectionsShown,
+    chief,
     onOpen: openAgent,
   });
 
@@ -694,11 +654,12 @@ function SidebarColumn({
   const walked = useMemo(
     () =>
       walkedAgents(
-        { pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        managerTops.sorted,
+        { chief, pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
+        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
+        managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),
-    [pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
+    [chief, pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
   );
 
   const sectionDialogs = useSectionDialogs(tasks, tasks.shown && overlay.inSight);
@@ -766,8 +727,6 @@ function SidebarColumn({
     if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
   };
 
-  const phone = room === SHELL_ROOM.NARROW;
-
   const listedStep =
     tasks.workspace === undefined ? undefined : (tasks.workspace.slug ?? tasks.workspace.id);
 
@@ -775,8 +734,6 @@ function SidebarColumn({
     listedStep === undefined ? undefined : openInTabOf(linkOf(place, listedStep));
 
   const placeDoors = useSteadyDoors({
-    onHome: chosen(openChief),
-    onHomeInTab: inTab({ kind: LINK_DESTINATION.HOME }),
     onInbox: chosen(openInbox),
     onInboxInTab: inTab({ kind: LINK_DESTINATION.INBOX }),
     onBoard: chosen(openBoard),
@@ -791,13 +748,6 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        <HeldChiefOfStaffRow
-          agent={chief}
-          current={atChief}
-          disabled={!tasks.signedIn}
-          onOpen={placeDoors.onHome}
-          onOpenInTab={placeDoors.onHomeInTab}
-        />
         {inboxOn ? (
           <HeldInboxRow
             count={inboxCount}
@@ -862,15 +812,8 @@ function SidebarColumn({
               />
             ) : null
           }
-          title={
-            <Text
-              as={TEXT_ELEMENT.H1}
-              variant={TEXT_VARIANT.TOOLBAR_TITLE}
-              className="ui-toolbar-title"
-            >
-              Agents
-            </Text>
-          }
+          title="Agents"
+          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
@@ -895,6 +838,13 @@ function SidebarColumn({
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
               >
                 {places}
+                <ChiefOfStaffGroup
+                  chief={chief}
+                  tasks={tasks}
+                  drops={drops}
+                  inSight={overlay.inSight}
+                  runs={runsPlace}
+                />
                 {listUnread}
                 {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                   <PinnedSection

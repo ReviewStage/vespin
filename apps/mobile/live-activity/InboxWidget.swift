@@ -1,18 +1,3 @@
-// InboxWidget.swift -- the Inbox widget: how many threads wait on the member in the chosen workspace, and the newest of them, on the Home Screen and the Lock Screen.
-//
-// It draws only the snapshot the app keeps in the App Group
-// (`InboxWidgetSnapshot.swift`), which the app writes whenever its Inbox
-// moves and the Notification Service Extension moves on a push, each then
-// asking WidgetKit to draw it again, so its timeline holds one entry and
-// never asks on its own. The small and Lock Screen sizes open the Inbox; the
-// medium's rows each open their thread, its compose New task, and the rest
-// of it the Inbox, by the app's own `vespin://` routes. Copper (`Attention`) marks only what wants
-// the member: the count while any waits, and each ask's glyph. Rows are
-// privacy-sensitive, so iOS redacts them on a locked phone as the member's
-// settings say. The colors are the brand's, written into this target's
-// asset catalog by `app.config.ts`, with Lucide's Split for a decide, as the
-// app's Inbox row draws it. Every size has a preview at the end of the file.
-
 import SwiftUI
 import WidgetKit
 
@@ -29,27 +14,21 @@ struct InboxWidget: Widget {
   }
 }
 
-// MARK: - Timeline
-
 struct InboxEntry: TimelineEntry {
   let date: Date
-  /// The snapshot kept, or none while no account is signed in.
   let snapshot: InboxWidgetSnapshot?
 
-  /// How strongly a Smart Stack should turn to the widget: by how many threads need the member, and not at all while none does.
   var relevance: TimelineEntryRelevance? {
     guard let waiting = snapshot?.waiting, waiting > 0 else { return nil }
     return TimelineEntryRelevance(score: Float(waiting))
   }
 }
 
-/// One entry, the snapshot as it stands; the app and the push reload the widget whenever it moves.
 struct InboxTimeline: TimelineProvider {
   func placeholder(in context: Context) -> InboxEntry {
     InboxEntry(date: .now, snapshot: .sample)
   }
 
-  // The widget gallery draws the member's own Inbox, or the sample before the app wrote one.
   func getSnapshot(in context: Context, completion: @escaping (InboxEntry) -> Void) {
     let kept = InboxWidgetSnapshot.read()
     completion(InboxEntry(date: .now, snapshot: context.isPreview ? kept ?? .sample : kept))
@@ -60,8 +39,6 @@ struct InboxTimeline: TimelineProvider {
     completion(Timeline(entries: [entry], policy: .never))
   }
 }
-
-// MARK: - Sizes
 
 struct InboxWidgetView: View {
   @Environment(\.widgetFamily) private var family
@@ -84,7 +61,6 @@ struct InboxWidgetView: View {
     }
   }
 
-  /// The brand's ground on the Home Screen, the system's own behind the Lock Screen's circle, and none beside.
   @ViewBuilder private var background: some View {
     switch family {
     case .systemSmall, .systemMedium: Color("Ground")
@@ -94,7 +70,6 @@ struct InboxWidgetView: View {
   }
 }
 
-/// The small size: the count, what it counts, and the newest thread's title.
 struct SmallInbox: View {
   let snapshot: InboxWidgetSnapshot?
 
@@ -103,7 +78,6 @@ struct SmallInbox: View {
       InboxHeading(snapshot: snapshot, inline: false)
       Spacer(minLength: 4)
       if let snapshot {
-        // Note that the newest thread's title is the first to go where the count and its words leave it no room, as at the larger text sizes.
         ViewThatFits(in: .vertical) {
           SmallCount(snapshot: snapshot, newest: snapshot.rows.first)
           SmallCount(snapshot: snapshot, newest: nil)
@@ -116,7 +90,6 @@ struct SmallInbox: View {
   }
 }
 
-/// The small size's count, its words, and the newest thread's title under them, where one is given.
 struct SmallCount: View {
   let snapshot: InboxWidgetSnapshot
   let newest: InboxWidgetSnapshot.Row?
@@ -135,7 +108,6 @@ struct SmallCount: View {
   }
 }
 
-/// The medium size: the heading and the count over up to three threads, each opening its own.
 struct MediumInbox: View {
   let snapshot: InboxWidgetSnapshot?
 
@@ -152,7 +124,6 @@ struct MediumInbox: View {
             .widgetAccentable()
             .lineLimit(1)
         }
-        // Note that New task's compose ends the heading, as ChatGPT's and Claude's widgets offer New chat, so a new agent is a press away from the Home Screen.
         Link(destination: InboxRoute.newTask) {
           Image("SquarePen").ink(muted: true)
         }
@@ -181,7 +152,6 @@ struct MediumInbox: View {
   }
 }
 
-/// The Lock Screen's circle: the Inbox's glyph over the count.
 struct CircularInbox: View {
   let snapshot: InboxWidgetSnapshot?
 
@@ -199,7 +169,6 @@ struct CircularInbox: View {
   }
 }
 
-/// The Lock Screen's rectangle: the count, and the newest thread's title under it.
 struct RectangularInbox: View {
   let snapshot: InboxWidgetSnapshot?
 
@@ -219,9 +188,6 @@ struct RectangularInbox: View {
   }
 }
 
-// MARK: - Parts
-
-/// "Inbox", with the chosen workspace's name small under it, or beside it on one line.
 struct InboxHeading: View {
   let snapshot: InboxWidgetSnapshot?
   let inline: Bool
@@ -245,7 +211,6 @@ struct InboxHeading: View {
   }
 }
 
-/// The count, large, in copper while anything waits.
 struct CountFigure: View {
   let waiting: Int
 
@@ -261,7 +226,6 @@ struct CountFigure: View {
   }
 }
 
-/// One thread: the ask's glyph and its title, which takes the row's width, its task left to the thread's page.
 struct InboxRowLine: View {
   let row: InboxWidgetSnapshot.Row
   let compact: Bool
@@ -279,7 +243,6 @@ struct InboxRowLine: View {
   }
 }
 
-/// The glyph the app's Inbox row leads an ask with, in copper; a notice leads with none.
 struct AskGlyph: View {
   let ask: String?
 
@@ -298,7 +261,6 @@ struct AskGlyph: View {
   }
 }
 
-/// What the widget says while no account is signed in on the phone.
 struct SignedOutLine: View {
   var body: some View {
     Text("Open Vespin to sign in")
@@ -308,20 +270,15 @@ struct SignedOutLine: View {
   }
 }
 
-// MARK: - Words and routes
-
 extension InboxWidgetSnapshot {
-  /// The count in the panel's words (`NEEDS_YOU` in `@repo/features/inbox-list-model`), as the Lock Screen says it: "1 needs you", "3 need you".
   var countText: String {
     guard waiting > 0 else { return Self.nothingWaiting }
     return "\(waiting) \(waiting == 1 ? "needs" : "need") you"
   }
 
-  /// What the widget says while nothing needs the member.
   static let nothingWaiting = "Nothing needs you"
 }
 
-/// The brand's ink in full color, else the system's primary or secondary, so a tinted or clear Home Screen and the Lock Screen tint the words as they tint the system's own.
 struct Ink: ViewModifier {
   @Environment(\.widgetRenderingMode) private var mode
   let muted: Bool
@@ -336,11 +293,9 @@ struct Ink: ViewModifier {
 }
 
 extension View {
-  /// The words' ink, by the rendering mode (`Ink`).
   func ink(muted: Bool = false) -> some View { modifier(Ink(muted: muted)) }
 }
 
-/// The app's routes the widget opens: the Inbox, and a thread on it.
 enum InboxRoute {
   static let inbox = URL(string: "vespin://inbox")!
   static let newTask = URL(string: "vespin://start-task")!
@@ -354,10 +309,7 @@ enum InboxRoute {
   }
 }
 
-// MARK: - Previews
-
 extension InboxWidgetSnapshot {
-  /// What the gallery and the previews draw before the app wrote a snapshot.
   static let sample = InboxWidgetSnapshot(
     workspace: "Acme",
     waiting: 3,

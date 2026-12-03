@@ -10,7 +10,7 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
-  INSTANT_SURFACES: "instant-surfaces",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -55,14 +55,13 @@ export interface ExperimentEntry {
 
 export const EXPERIMENTS = [
   {
-    key: EXPERIMENT.INSTANT_SURFACES,
+    key: EXPERIMENT.CUSTOM_MCP_SERVERS,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Instant surfaces",
-    detail:
-      "Every list and page draws at once from what the device kept, takes only what changed, and shows your changes before the server answers.",
+    listed: false,
+    name: "Custom MCP servers",
+    detail: "Add any remote MCP server as your own integration, for your agents to use.",
     owner: "Charles",
-    since: "2026-12-02",
+    since: "2026-12-03",
   },
   {
     key: EXPERIMENT.GEMINI,

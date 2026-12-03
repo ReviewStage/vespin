@@ -1,7 +1,3 @@
-/**
- * messages.tsx -- a chat's bubbles in runs, and a turn of a conversation, the line over a received one naming who sent it and what they did, and the line under every one: when, then its actions, or, where a sent one did not go, Not delivered before when and a red alert beside it, flush with an agent's words where they stand on no bubble, the actions hidden until the pointer rests on the turn or the keyboard is on one of them, and on a touch screen shown by a tap on the turn.
- */
-
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -51,7 +47,6 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The other side's face beside its run, as a Manager's chat stands it: beside the run's last bubble, its room kept beside the others. */
 const MANAGER_AVATAR = (
   <ManagerFace
     face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
@@ -59,10 +54,8 @@ const MANAGER_AVATAR = (
   />
 );
 
-/** Oct 14, 2026, 3:42 PM, on the viewer's own clock. */
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
-/** A sender as the transcript names one: their face and name, one wash target. */
 const ADA = (
   <InlineRef
     look={INLINE_REF_LOOK.WASH}
@@ -72,10 +65,8 @@ const ADA = (
   />
 );
 
-/** One sender's run of short messages, as a chat stands them together. */
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
-/** A turn's Copy, drawn once the turn's first frame has painted or the pointer comes onto it, a box of its size standing in until then. */
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
@@ -167,7 +158,7 @@ function Messages(): React.JSX.Element {
               <MessageFailedMark
                 label="Not delivered"
                 reason="No answer came back."
-                groups={[[{ label: "Retry", icon: <RetryIcon />, onSelect: () => {} }]]}
+                groups={[[{ label: "Try again", icon: <RetryIcon />, onSelect: () => {} }]]}
                 failure={CATALOG_FAILURE}
               />
             </div>
@@ -323,7 +314,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-not-sent"
-        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+        title="A channel's message that did not go: its words faded, and under them Not sent, why, and Try again and Delete in words"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -336,7 +327,7 @@ function Messages(): React.JSX.Element {
                 label="Not sent"
                 reason="No answer came back."
                 acts={[
-                  { label: "Retry", onPress: () => {} },
+                  { label: "Try again", onPress: () => {} },
                   { label: "Delete", onPress: () => {} },
                 ]}
                 failure={CATALOG_FAILURE}

@@ -19,6 +19,7 @@ import {
   refreshChatGptAccess,
 } from "./chatgpt-credentials.js";
 import { asPlan, rereadPlanUsage } from "./chatgpt-usage.js";
+import { readWithinWait } from "./plan-usage-refresh.js";
 
 const CONSUME_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 
@@ -117,9 +118,10 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
       subscriptionId,
     ),
   );
+  // Note that the usage is read before the waiting turns go on, since their launch chooses the plan by it, waiting a bounded time so a slow read never holds them.
+  yield* readWithinWait(rereadPlanUsage(userId, ring, plan));
   const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));
   yield* hostedStoreOrUnavailable(handWaitedTurnsOn(released));
-  yield* rereadPlanUsage(userId, ring, plan);
 
   return outcome;
 });

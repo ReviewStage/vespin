@@ -8,12 +8,14 @@ import type {
 } from "@repo/features";
 import { DEVICE_BEAT } from "@repo/features/agent-wire";
 import {
-  CHECKOUT_IDENTITY_SCRIPT,
+  CHECKOUT_IDENTITY_EXIT,
+  CHECKOUT_IDENTITY_KEPT_SCRIPT,
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { CHECKOUT_RESTORE_SCRIPT, checkoutRestoreEnv } from "@repo/features/checkout-restore";
 import {
+  DEVICE_AGENT_BOUNDS,
   DEVICE_AGENT_LINE_KIND,
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -68,7 +70,9 @@ import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-firs
 import {
   agentPlaces,
   answeredLocalAgentRequest,
-  sharedFilesPrivate,
+  type HostAnchors,
+  sharedFilesOwned,
+  writtenAgentFile,
 } from "./local-agent-requests.js";
 import {
   forgetOwnedAgent,
@@ -95,7 +99,7 @@ const REREAD = Duration.seconds(2);
 
 const KILL_GRACE = Duration.seconds(3);
 
-const WORKTREE_DEADLINE = Duration.minutes(25);
+const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
 const RESTORE_DEADLINE = Duration.minutes(2);
 
@@ -260,11 +264,14 @@ export function composeLocalAgents(
 
     const layoutIn = (home: string, agentId: string) => deviceAgentLayoutIn(rootsOf(home), agentId);
 
+    /** The folders an agent's places stand under that the host trusts as they resolve. */
+    const anchorsOf = (home: string): HostAnchors => [home, kernel.stateRoot, platform.tempFolder];
+
     const sharedFilesSecured = (layout: DeviceAgentLayout) =>
       Effect.gen(function* () {
         yield* fileSystem.makeDirectory(layout.sharedFiles, { recursive: true, mode: 0o700 });
 
-        if (!(yield* sharedFilesPrivate(layout))) return false;
+        if (!(yield* sharedFilesOwned(layout))) return false;
 
         for (const place of [path.dirname(layout.sharedFiles), layout.sharedFiles]) {
           yield* fileSystem.chmod(place, 0o700);
@@ -496,12 +503,19 @@ export function composeLocalAgents(
             return Number(finished.value) === 0;
           }).pipe(Effect.orElseSucceed(() => false));
 
-        const identitySet = (layout: DeviceAgentLayout, identity: CheckoutIdentity) => {
+        // Note that the checkout keeps the identity it was made with, the one its launch carries set only where it holds none.
+        const identityKept = (
+          layout: DeviceAgentLayout,
+          identity: CheckoutIdentity | undefined,
+        ) => {
           const run = agentOnBox(
             {
               command: "/bin/bash",
-              args: ["-c", CHECKOUT_IDENTITY_SCRIPT],
-              env: { ...shellVariables, ...checkoutIdentityEnv(identity) },
+              args: ["-c", CHECKOUT_IDENTITY_KEPT_SCRIPT],
+              env: {
+                ...shellVariables,
+                ...(identity === undefined ? undefined : checkoutIdentityEnv(identity)),
+              },
             },
             platform.clis.paths.gh,
           );
@@ -520,8 +534,8 @@ export function composeLocalAgents(
               (handle) => handle.exitCode,
             ),
           ).pipe(
-            Effect.map((code) => Number(code) === 0),
-            Effect.orElseSucceed(() => false),
+            Effect.map(Number),
+            Effect.orElseSucceed(() => undefined),
           );
         };
 
@@ -602,7 +616,7 @@ export function composeLocalAgents(
               agentId,
               layout,
               repository,
-              payload.value.startBranch,
+              payload.value.startBranch ?? payload.value.defaultBranch ?? null,
               stepReported(agentScope, line.id, DEVICE_LAUNCH_STEP.FETCHING),
             );
 
@@ -619,13 +633,15 @@ export function composeLocalAgents(
 
             const runnerScope = yield* Scope.fork(agentScope);
 
-            if (
-              withRepository &&
-              identity !== undefined &&
-              !(yield* identitySet(layout, identity))
-            ) {
+            const kept = withRepository ? yield* identityKept(layout, identity) : undefined;
+
+            if (withRepository && kept !== 0) {
               yield* Scope.close(runnerScope, Exit.void);
-              report("a local agent's commit identity could not be set in its repository");
+              report(
+                kept === CHECKOUT_IDENTITY_EXIT.UNSET
+                  ? "a local agent's repository holds no commit identity and its launch carried none, so its launch was not started"
+                  : "a local agent's commit identity could not be set in its repository",
+              );
 
               return yield* notStarted(line.id);
             }
@@ -797,19 +813,11 @@ export function composeLocalAgents(
             let wroteAll = true;
 
             for (const file of files.value.files) {
-              const target = path.normalize(file.path);
+              const fresh = { name: kernel.createId(), write: platform.freshFile };
 
-              if (!agentPlaces(layout).some((place) => target.startsWith(`${place}/`))) {
+              if (!(yield* writtenAgentFile(layout, anchorsOf(folder), file, fresh))) {
                 wroteAll = false;
-                continue;
               }
-
-              yield* fileSystem.makeDirectory(path.dirname(target), {
-                recursive: true,
-                mode: 0o700,
-              });
-              yield* fileSystem.writeFile(target, file.contents, { mode: file.mode });
-              yield* fileSystem.chmod(target, file.mode);
             }
 
             return wroteAll;
@@ -1007,6 +1015,7 @@ export function composeLocalAgents(
 
             const answer = yield* answeredLocalAgentRequest(
               layout,
+              anchorsOf(folder),
               { env: shellVariables, gh: platform.clis.paths.gh },
               claimed,
             ).pipe(Effect.provideContext(services));
