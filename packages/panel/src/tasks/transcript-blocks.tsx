@@ -974,6 +974,7 @@ const CALL_ICON = {
   [CALL_KIND.WORKSPACE_MEMBERS]: LayoutListIcon,
   [CALL_KIND.SLACK_READ]: ScrollTextIcon,
   [CALL_KIND.SLACK_REACT]: SmilePlusIcon,
+  [CALL_KIND.MCP_SERVER_DRAFT]: PlugIcon,
   [CALL_KIND.START_AGENT]: PlayIcon,
   [CALL_KIND.ADD_SUGGESTION]: CornerDownRightIcon,
   [CALL_KIND.ARCHIVE_AGENT]: ArchiveIcon,
