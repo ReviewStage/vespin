@@ -27,6 +27,8 @@ const AT_TOP = 1;
 
 const DRIFT = 0.5;
 
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
 function newWords(count: number): string {
   return `${count} new`;
 }
@@ -55,6 +57,16 @@ interface Held {
 export interface NewAbove {
   readonly count: number;
   readonly onShow: () => void;
+}
+
+export interface KeptPlace {
+  readonly held: Held | undefined;
+  readonly top: number;
+}
+
+export interface PlaceKeeping {
+  readonly from: KeptPlace | undefined;
+  readonly onKeep: (place: KeptPlace) => void;
 }
 
 function placesIn(box: HTMLElement): HTMLElement[] {
@@ -112,16 +124,26 @@ export function useNewAbove({
   keys,
   narrowing,
   holding,
+  keeping,
 }: {
   scroller: RefObject<HTMLElement | null>;
   keys: readonly string[];
   narrowing: unknown;
   holding?: RefObject<boolean> | undefined;
+  keeping?: PlaceKeeping | undefined;
 }): NewAbove {
   const held = useRef<Held | undefined>(undefined);
   const heard = useRef<ResizeObserver | undefined>(undefined);
   const before = useRef({ keys, narrowing });
+  const stood = useRef<KeptPlace | undefined>(undefined);
+  const seeking = useRef(false);
+  const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
+  const from = keeping?.from;
+
+  useLayoutEffect(() => {
+    onKeep.current = keeping?.onKeep;
+  });
 
   const keepPlace = useCallback(() => {
     const box = scroller.current;
@@ -148,6 +170,15 @@ export function useNewAbove({
     if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
   }, [scroller, holding]);
 
+  const keeps = keeping !== undefined;
+
+  // Note that a list keeping its place seeks it again as it is shown after it was hidden, because its cards may have drawn other heights meanwhile.
+  useLayoutEffect(() => {
+    if (!keeps) return;
+    seeking.current = held.current !== undefined;
+    keepPlace();
+  }, [keeps, keepPlace]);
+
   useEffect(() => {
     const box = scroller.current;
     const content = box?.firstElementChild;
@@ -157,18 +188,37 @@ export function useNewAbove({
     box.style.overflowAnchor = "none";
 
     const read = () => {
-      if (box.scrollTop < AT_TOP) {
-        held.current = undefined;
-        setCounted((was) => (was.size === 0 ? was : new Set()));
+      // Note that a place sought is held until the reader moves the list themselves, because a list still drawing its cards stops a scroll short of it, and the router's own restore scrolls it by pixels.
+      if (seeking.current) {
+        keepPlace();
 
         return;
       }
 
-      held.current = heldAt(box);
+      if (box.scrollTop < AT_TOP) {
+        held.current = undefined;
+        setCounted((was) => (was.size === 0 ? was : new Set()));
+      } else {
+        held.current = heldAt(box);
+      }
+
+      // Note that a list drawn hidden has no place to keep, and would keep its top over the reader's.
+      if (box.getClientRects().length > 0) {
+        onKeep.current?.({ held: held.current, top: box.scrollTop });
+      }
+    };
+
+    const letGo = () => {
+      seeking.current = false;
     };
 
     read();
     box.addEventListener("scroll", read, { passive: true });
+
+    for (const kind of READER_MOVES) {
+      document.addEventListener(kind, letGo, { capture: true, passive: true });
+    }
+
     const sizes = new ResizeObserver(keepPlace);
     heard.current = sizes;
     sizes.observe(box, { box: "border-box" });
@@ -181,6 +231,8 @@ export function useNewAbove({
       sizes.disconnect();
       heard.current = undefined;
       box.removeEventListener("scroll", read);
+
+      for (const kind of READER_MOVES) document.removeEventListener(kind, letGo, { capture: true });
     };
   }, [scroller, keepPlace]);
 
@@ -216,6 +268,25 @@ export function useNewAbove({
     if (box !== null)
       for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
   }, [keys, narrowing, keepPlace, scroller]);
+
+  // Note that a kept place whose card has gone stands the reader as far down as they were instead.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+
+    if (box === null || from === undefined || stood.current === from) return;
+    stood.current = from;
+    const place = from.held;
+
+    if (place === undefined || !placesIn(box).some((each) => placeKeyOf(each) === place.key)) {
+      box.scrollTop = from.top;
+
+      return;
+    }
+
+    held.current = place;
+    seeking.current = true;
+    keepPlace();
+  }, [from, scroller, keepPlace]);
 
   const onShow = useCallback(() => {
     const box = scroller.current;
