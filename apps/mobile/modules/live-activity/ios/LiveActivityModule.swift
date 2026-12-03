@@ -261,39 +261,58 @@ public final class LiveActivityModule: Module {
   /// Follows the push-to-start token and every activity's update token and end, for the module's life.
   @MainActor private func watch() {
     watchers.append(
-      Task { @MainActor [weak self] in
-        for await data in Activity<AgentsActivityAttributes>.pushToStartTokenUpdates {
-          self?.took(startToken: Self.hex(data))
-        }
+      Self.iterate({ Activity<AgentsActivityAttributes>.pushToStartTokenUpdates }) { [weak self] data in
+        self?.took(startToken: Self.hex(data))
+        return true
       })
+    for activity in Activity<AgentsActivityAttributes>.activities where !superseded.contains(activity.id) {
+      follow(activity.id)
+    }
     watchers.append(
-      Task { @MainActor [weak self] in
-        for activity in Activity<AgentsActivityAttributes>.activities
-        where self?.superseded.contains(activity.id) == false {
-          self?.follow(activity)
-        }
-        for await activity in Activity<AgentsActivityAttributes>.activityUpdates {
-          self?.keepNewest(preferring: activity.id)
-          guard self?.superseded.contains(activity.id) == false else { continue }
-          self?.follow(activity)
-        }
+      Self.iterate({ Activity<AgentsActivityAttributes>.activityUpdates.map { $0.id } }) { [weak self] id in
+        guard let self else { return false }
+        self.keepNewest(preferring: id)
+        if !self.superseded.contains(id) { self.follow(id) }
+        return true
       })
   }
 
-  @MainActor private func follow(_ activity: Activity<AgentsActivityAttributes>) {
+  /// Follows the update token and end of the activity whose id is `id`.
+  @MainActor private func follow(_ id: String) {
     watchers.append(
-      Task { @MainActor [weak self] in
-        for await data in activity.pushTokenUpdates {
-          self?.took(activity: activity.id, token: Self.hex(data))
-        }
+      Self.iterate({ Self.standing(id)?.pushTokenUpdates }) { [weak self] data in
+        self?.took(activity: id, token: Self.hex(data))
+        return true
       })
     watchers.append(
-      Task { @MainActor [weak self] in
-        for await state in activity.activityStateUpdates where state == .ended || state == .dismissed {
-          self?.ended(activity: activity.id)
-          return
-        }
+      Self.iterate({ Self.standing(id)?.activityStateUpdates.map { $0 == .ended || $0 == .dismissed } }) {
+        [weak self] gone in
+        guard gone else { return true }
+        self?.ended(activity: id)
+        return false
       })
+  }
+
+  /// The agents' activity whose id is `id`, while it stands.
+  private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {
+    Activity<AgentsActivityAttributes>.activities.first { $0.id == id }
+  }
+
+  /// Iterates the sequence `updates` makes, where it makes one, off the main actor, handing each element to `take` on it until `take` answers false.
+  ///
+  /// Note that no ActivityKit sequence is made or iterated on the main actor, because entering one can hold ActivityKit's own lock while it waits on its push token queue, as that queue, handing a token on, waits on the same lock: on the main actor that froze the app at launch. Off it, that wait holds this task alone. An activity never crosses to the main actor, since ActivityKit's `Activity` isn't marked `Sendable`: only its id, a token's bytes, or whether it ended do, and the module's state still moves on the main actor alone, in `take`.
+  private static func iterate<Updates: AsyncSequence>(
+    _ updates: @escaping @Sendable () -> Updates?,
+    _ take: @escaping @MainActor @Sendable (Updates.Element) -> Bool
+  ) -> Task<Void, Never> where Updates.Element: Sendable {
+    Task.detached {
+      guard let sequence = updates() else { return }
+      do {
+        for try await element in sequence {
+          guard await take(element) else { return }
+        }
+      } catch {}
+    }
   }
 
   /// Ends every agents' activity but the newest at once, so a push-to-start the service sent twice never stands two activities on the phone. The newest is the one whose stale date lies furthest ahead, and `preferred`, the one that just appeared, where they tie.
