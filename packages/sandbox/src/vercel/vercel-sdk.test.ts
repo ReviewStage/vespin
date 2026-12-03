@@ -98,12 +98,10 @@ it.effect(
 it.effect("a deployment's prefix never pushes a drive name past Vercel's limit", () =>
   Effect.gen(function* () {
     const prefixed = `pv52c6a7-agent-workspace-drive-${"0".repeat(32)}`;
-    const drives = "/api/v2/sandboxes/drives/";
     const asked: string[] = [];
 
     const api = yield* apiOver((url) => {
-      const { pathname } = new URL(url);
-      const drive = pathname.startsWith(drives) ? pathname.slice(drives.length) : "";
+      const drive = new URL(url).pathname.split("/drives/")[1] ?? "";
       asked.push(drive);
 
       return drive.length > DRIVE_NAME_MOST
