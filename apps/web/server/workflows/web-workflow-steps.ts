@@ -40,5 +40,5 @@ installWorkflowSteps({
     driveStep(builder.workspaceId, driveRoundStarted(builder, round)),
   driveRoundPolled: (builder, round) =>
     driveStep(builder.workspaceId, driveRoundPolled(builder, round)),
-  driveBuildClosed: (builder) => driveStep(builder.workspaceId, driveBuildClosed(builder)),
+  driveBuildClosed: (workspaceId) => driveStep(workspaceId, driveBuildClosed(workspaceId)),
 });

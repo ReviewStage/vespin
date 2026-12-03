@@ -1,5 +1,5 @@
 /**
- * workspace-drive-reconcile-app.ts -- the daily call that asks for a build of every workspace drive, so a drive whose build was lost or whose repositories failed to copy is brought whole again.
+ * workspace-drive-reconcile-app.ts -- the daily call that asks for a build of every workspace's drive that connects a repository, so a drive whose build was lost or whose repositories failed to copy is brought whole again.
  *
  * A drive's build is asked for as its workspace's repositories change and at
  * a launch that finds it missing one (`../agents/workspace-drive.ts`); this
@@ -10,7 +10,7 @@
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
-import { workspacesWithDrives } from "@repo/database/models/workspace-drive-repositories";
+import { workspacesWithRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { Effect } from "effect";
 import { WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import type { HostedEnvironment } from "../environment.js";
@@ -19,7 +19,7 @@ import { WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 
 const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(function* () {
-  const workspaces = yield* workspacesWithDrives();
+  const workspaces = yield* workspacesWithRepositories();
   const builds = yield* WorkspaceDriveBuilds;
   yield* Effect.forEach(workspaces, builds.started, { discard: true });
   yield* Effect.logInfo(`workspace drive builds asked for: ${workspaces.length}`);

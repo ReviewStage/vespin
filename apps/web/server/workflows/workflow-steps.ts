@@ -18,7 +18,7 @@ export interface WorkflowSteps {
   readonly driveBuildOpened: (workspaceId: string) => Promise<DriveBuilder | null>;
   readonly driveRoundStarted: (builder: DriveBuilder, round: number) => Promise<DriveRound | null>;
   readonly driveRoundPolled: (builder: DriveBuilder, round: DriveRound) => Promise<DriveRound>;
-  readonly driveBuildClosed: (builder: DriveBuilder) => Promise<void>;
+  readonly driveBuildClosed: (workspaceId: string) => Promise<void>;
 }
 
 declare global {

@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 import {
   COPY_OUTCOME,
+  COPY_STATE,
   copiesStarted,
   copyProgress,
   type RepositoryCopy,
@@ -138,9 +139,9 @@ it.effect(
 
       yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies);
       yield* sandbox.ended;
-      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1", copies);
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
 
-      expect(progress.done).toBe(true);
+      expect(progress.state).toBe(COPY_STATE.DONE);
       expect(
         progress.outcomes
           .map(({ folder, outcome }) => ({ folder, outcome }))

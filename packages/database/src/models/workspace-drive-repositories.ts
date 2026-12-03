@@ -12,10 +12,13 @@
  */
 
 import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { union } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { githubInstallation } from "../schemas/github-installation.js";
 import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const RepositoriesRequestSchema = Schema.Struct({
@@ -68,10 +71,20 @@ const findWorkspaces = SqlSchema.findAll({
   Result: Schema.Struct({ organizationId: Schema.String }),
   execute: () =>
     Database.use((db) =>
-      db
-        .selectDistinct({ organizationId: workspaceDriveRepository.organizationId })
-        .from(workspaceDriveRepository)
-        .orderBy(asc(workspaceDriveRepository.organizationId)),
+      union(
+        db
+          .select({ organizationId: workspaceDriveRepository.organizationId })
+          .from(workspaceDriveRepository),
+        db
+          .select({
+            organizationId: sql<string>`${githubInstallation.organizationId}`.as("organization_id"),
+          })
+          .from(githubInstallation)
+          .where(isNotNull(githubInstallation.organizationId)),
+        db
+          .select({ organizationId: workspaceTokenRepository.organizationId })
+          .from(workspaceTokenRepository),
+      ),
     ),
 });
 
@@ -201,7 +214,7 @@ export function forgetWorkspaceDriveRepositories(
   return deleteRepositories({ organizationId, repositories: names });
 }
 
-/** Every workspace whose drive a build has recorded a repository on, landed or failed, in id order. */
-export function workspacesWithDrives(): AgentStoreEffect<readonly string[]> {
+/** Every workspace that connects a repository, through an installation or a member's own token, or whose drive a build recorded one on, each once. */
+export function workspacesWithRepositories(): AgentStoreEffect<readonly string[]> {
   return Effect.map(findWorkspaces(undefined), (rows) => rows.map((row) => row.organizationId));
 }

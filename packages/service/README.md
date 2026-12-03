@@ -2849,8 +2849,8 @@ schedule runs only on production unless it is enabled on a Preview branch by han
 
 Once a day, at 08:00 UTC, the `workspace-drive-reconcile` schedule calls
 `apps/web/server/routes/maintenance/workspace-drives.ts` under the same
-`CRON_SECRET`. It only asks: a build of each workspace's drive a build has
-recorded a repository on (`src/maintenance/workspace-drive-reconcile-app.ts`),
+`CRON_SECRET`. It only asks: a build of the drive of each workspace that
+connects a repository (`src/maintenance/workspace-drive-reconcile-app.ts`),
 so a drive whose build was lost, or whose repositories failed to copy, is
 brought whole again. A build is a run of the drive's Vercel Workflow
 (`apps/web/server/workflows/workspace-drive-build.ts`), at most one a

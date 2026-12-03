@@ -5,9 +5,10 @@
  * here waits on a clone: the workflow sleeps durably between short polls,
  * each a step that records what landed, for as long as the copy takes. A
  * round copies what the drive misses as it then stands, so the next round
- * tries again what one failed, and one connected meanwhile. The builder is
- * closed however the rounds end, so the drive is ready again even after a
- * step failed past its retries. Each step is `@repo/service`'s
+ * tries again what one failed, and one connected meanwhile. A builder that
+ * stopped ends the build. The builder is closed however the build ends, its
+ * opening failed included, so the drive is ready again even after a step
+ * failed past its retries. Each step is `@repo/service`'s
  * (`agents/workspace-drive-build.ts`), run through the steps the Workflow
  * function installed (`workflow-steps.ts`); this body only orders them, as
  * a workflow must, with no I/O of its own.
@@ -43,21 +44,21 @@ async function driveRoundPolled(builder: DriveBuilder, round: DriveRound): Promi
   return workflowSteps().driveRoundPolled(builder, round);
 }
 
-async function driveBuildClosed(builder: DriveBuilder): Promise<void> {
+async function driveBuildClosed(workspaceId: string): Promise<void> {
   "use step";
 
-  return workflowSteps().driveBuildClosed(builder);
+  return workflowSteps().driveBuildClosed(workspaceId);
 }
 
 /** A workspace's drive built: nothing where it holds what the workspace connects, and otherwise copied in rounds and its builder closed. */
 export async function workspaceDriveBuild(workspaceId: string): Promise<void> {
   "use workflow";
 
-  const builder = await driveBuildOpened(workspaceId);
-
-  if (builder === null) return;
-
   try {
+    const builder = await driveBuildOpened(workspaceId);
+
+    if (builder === null) return;
+
     for (let round = 1; round <= ROUNDS; round += 1) {
       let copying = await driveRoundStarted(builder, round);
 
@@ -67,8 +68,10 @@ export async function workspaceDriveBuild(workspaceId: string): Promise<void> {
         await sleep(pollDelay(poll));
         copying = await driveRoundPolled(builder, copying);
       }
+
+      if (copying.builderGone) return;
     }
   } finally {
-    await driveBuildClosed(builder);
+    await driveBuildClosed(workspaceId);
   }
 }

@@ -153,6 +153,43 @@ const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(function* (wo
   );
 });
 
+const UNREACHED = "the workspace's GitHub no longer reaches it";
+
+/**
+ * Each repository's read token, minted now; those GitHub would not mint
+ * answered apart with why, each alone, so one repository GitHub would not
+ * answer for leaves the rest to copy.
+ */
+export const credentialsOf = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
+  Effect.gen(function* () {
+    const app = yield* GitHubApp;
+
+    const minted = yield* Effect.forEach(
+      repositories,
+      (each) =>
+        app.repositoryReadToken(workspaceId, each.fullName, each.member).pipe(
+          Effect.map((token) =>
+            Option.isSome(token)
+              ? { each, token: token.value, why: undefined }
+              : { each, token: undefined, why: UNREACHED },
+          ),
+          Effect.catch((failure) =>
+            Effect.succeed({
+              each,
+              token: undefined,
+              why: `GitHub could not be read for it: ${failure._tag}`,
+            }),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    );
+
+    return {
+      reached: minted.flatMap(({ each, token }) => (token === undefined ? [] : [{ each, token }])),
+      unreached: minted.flatMap(({ each, why }) => (why === undefined ? [] : [{ each, why }])),
+    };
+  });
+
 interface WorkspaceDriveBuildsService {
   /** A build of the workspace's drive started, unless one runs already. */
   readonly started: (workspaceId: string) => Effect.Effect<void>;

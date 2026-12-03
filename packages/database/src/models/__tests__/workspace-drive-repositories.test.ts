@@ -14,6 +14,7 @@ import {
   recordWorkspaceDriveRepositories,
   workspaceDriveFailures,
   workspaceDriveRepositories,
+  workspacesWithRepositories,
 } from "../workspace-drive-repositories.js";
 
 const BUILT = new Date("2026-12-03T12:00:00Z");
@@ -57,6 +58,7 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
           "acme/relay",
         ]);
         assert.deepEqual(yield* workspaceDriveFailures(workspace, BUILT), []);
+        assert.ok((yield* workspacesWithRepositories()).includes(workspace));
       }),
   );
 });
