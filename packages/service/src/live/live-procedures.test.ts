@@ -131,7 +131,19 @@ import {
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -2252,10 +2264,16 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
   );
 });
 
-/** A page's comments asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), its parts decoded. */
-const askComments = (bearer: string, taskId: string, pageId: string, sync?: string) =>
+/** A page's comments asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on `hub` where one is named, its parts decoded. */
+const askComments = (
+  bearer: string,
+  taskId: string,
+  pageId: string,
+  sync?: string,
+  hub?: SyncService,
+) =>
   Effect.map(
-    askHeld(bearer, `/api/live/task-comments?id=${taskId}&page=${pageId}`, sync),
+    askHeld(bearer, `/api/live/task-comments?id=${taskId}&page=${pageId}`, sync, hub),
     (body) => Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(body).queries,
   );
 
@@ -2459,6 +2477,68 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const kept = yield* Fiber.join(owner);
         assert.equal(kept.threads.sync?.past, danaPast, "answered past its id, not whole");
         assert.deepEqual(idsOf(kept.threads), []);
+      }),
+  );
+
+  it.effect(
+    "a held reader whom the task's GitHub access shuts out in the window its threads move is answered whole, with no thread, comment, or id gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+
+        const {
+          taskId,
+          workspaceId,
+          pages: [shown],
+        } = yield* taskWithPages(dana, ["Invite funnel"]);
+
+        assert.ok(shown !== undefined);
+        yield* joinWorkspace(workspaceId, eli);
+        const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
+        const whole = yield* askComments(eli, taskId, shown, "");
+        const past = whole.threads.sync?.next ?? assert.fail("no sync id");
+        // A hub that says when the held read waits after a look, and wakes it only when told.
+        const waiting = yield* Queue.unbounded<void>();
+        const wake = yield* Deferred.make<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Deferred.await(wake), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askComments(eli, taskId, shown, past, hub));
+        yield* Queue.take(waiting);
+        // The task moves onto its starter's own GitHub token, which the teammate has none of, and its threads move with it.
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        const added = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+
+        yield* actOnDescriptionCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+          taskId,
+          deleted,
+          { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
+        );
+        yield* Deferred.succeed(wake, undefined);
+        const answered = yield* Fiber.join(held);
+
+        assert.equal(answered.threads.sync?.past, undefined, "answered whole");
+
+        for (const part of Object.values(answered)) {
+          assert.deepEqual([...idsOf(part), ...(part.gone ?? [])], [], JSON.stringify(part));
+        }
+
+        assert.ok(!JSON.stringify(answered).includes(added));
       }),
   );
 });
