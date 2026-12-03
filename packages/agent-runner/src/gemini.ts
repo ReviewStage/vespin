@@ -101,11 +101,11 @@ const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 const STOP_CANCELED = "cancelled";
 
 /**
- * How agy opens a line it writes as the agent's own words when its model
- * call failed (a provider's quota or rate refusal, a key it refused), then
- * ends the prompt as if the agent had answered.
+ * How agy opens the words it writes as the agent's own when its model call
+ * failed (a provider's quota or rate refusal, a key it refused), then ends
+ * the prompt as if the agent had answered.
  */
-const EXECUTOR_ERROR = /(?:^|\n)⚠ agent executor error:/u;
+const EXECUTOR_ERROR = "⚠ agent executor error:";
 
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
@@ -560,16 +560,18 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
 });
 
 /**
- * The error agy wrote as the agent's last words of the prompt, from its
- * mark to the end; none where the agent ended on words of its own. Note
- * that agy ends such a prompt as answered, so the turn would settle with the
- * refusal as the agent's reply, and the service, which reads a provider's
- * refusal off a failed end (`gemini-moments.ts`), would never see it.
+ * The error agy wrote in the agent's place, where it is the whole of the
+ * agent's words in the prompt; none where the agent said anything of its
+ * own, so a reply quoting such an error (explaining a 429, say) is never
+ * read as one, and a working key is never marked refused. Note that agy
+ * ends such a prompt as answered, so the turn would settle with the refusal
+ * as the agent's reply, and the service, which reads a provider's refusal
+ * off a failed end (`gemini-moments.ts`), would never see it.
  */
 function executorErrorOf(said: string): string | undefined {
-  const at = said.search(EXECUTOR_ERROR);
+  const words = said.trim();
 
-  return at === -1 ? undefined : said.slice(at).trim();
+  return words.startsWith(EXECUTOR_ERROR) ? words : undefined;
 }
 
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
