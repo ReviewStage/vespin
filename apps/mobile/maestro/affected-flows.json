@@ -153,6 +153,10 @@
       "flows": ["agent", "page-comment"]
     },
     {
+      "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
+      "flows": ["manager-chat-dock"]
+    },
+    {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
     },
