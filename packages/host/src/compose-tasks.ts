@@ -1138,6 +1138,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           heldHistories.forget(taskId),
           heldPageReads.forget(new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: taskId })),
           comments.forget(new CommentSubjectKey({ taskId, pageId: undefined })),
+          repositoryFiles.forgetTask(taskId),
         ],
         { discard: true },
       ),

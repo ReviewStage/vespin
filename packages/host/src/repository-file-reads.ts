@@ -42,7 +42,7 @@ import type {
   RepositoryFileFollow,
   RepositoryFolderFollow,
 } from "@repo/features/tasks-view";
-import { Data, Effect, Option, Schema, type Scope } from "effect";
+import { Data, Effect, MutableHashSet, Option, Schema, type Scope } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   type AppState,
@@ -223,6 +223,8 @@ export interface RepositoryFileReads {
   readonly files: HeldFetch<RepositoryFileKey, RepositoryFileAnswer>;
   readonly folders: HeldFetch<RepositoryFolderKey, TaskTreeAnswer>;
   readonly paths: HeldFetch<RepositoryPathsKey, TaskTreeAnswer>;
+  /** Lets go of every file, folder, and path list read through the task this session, held and kept, as a task deleted or moved out of the account's reach asks. */
+  readonly forgetTask: (taskId: string) => Effect.Effect<void>;
 }
 
 /** Whether an answer is a refusal that may pass with time, GitHub not answering. */
@@ -380,13 +382,27 @@ export function repositoryFileReads(
 
     const keeping = keptReads(dependencies.held, dependencies.keeps);
 
+    // Note that every key asked this session is noted, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
+    const asked = {
+      files: MutableHashSet.empty<RepositoryFileKey>(),
+      folders: MutableHashSet.empty<RepositoryFolderKey>(),
+      paths: MutableHashSet.empty<RepositoryPathsKey>(),
+    };
+
+    const noted = <Key>(set: MutableHashSet.MutableHashSet<Key>, key: Key) => {
+      MutableHashSet.add(set, key);
+    };
+
     const files = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
       kept: keeping.files,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.ref, key.path],
       gate,
       focus,
-      fetch: (key) => Effect.flatMap(fileOf(key), laid(key)),
+      fetch: (key) =>
+        Effect.flatMap(fileOf(key), laid(key)).pipe(
+          Effect.ensuring(Effect.sync(() => noted(asked.files, key))),
+        ),
       tell: dependencies.tellFiles,
     });
 
@@ -396,7 +412,10 @@ export function repositoryFileReads(
       path: (key) => [key.owner, key.repository, key.path],
       gate,
       focus,
-      fetch: (key) => Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)),
+      fetch: (key) =>
+        Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)).pipe(
+          Effect.ensuring(Effect.sync(() => noted(asked.folders, key))),
+        ),
       tell: dependencies.tellFolders,
     });
 
@@ -407,10 +426,36 @@ export function repositoryFileReads(
       gate,
       focus,
       fetch: (key) =>
-        Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)),
+        Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)).pipe(
+          Effect.ensuring(Effect.sync(() => noted(asked.paths, key))),
+        ),
       tell: dependencies.tellPaths,
     });
 
-    return { files, folders, paths };
+    /** Lets go of each key in `set` read through `taskId`, in `read`. */
+    const forgetIn = <Key extends KeyPlace>(
+      set: MutableHashSet.MutableHashSet<Key>,
+      read: Pick<HeldFetch<Key, unknown>, "forget">,
+      taskId: string,
+    ) =>
+      Effect.suspend(() => {
+        const gone = [...set].filter((key) => key.task && key.owner === taskId);
+
+        for (const key of gone) MutableHashSet.remove(set, key);
+
+        return Effect.forEach(gone, (key) => read.forget(key), { discard: true });
+      });
+
+    const forgetTask = (taskId: string) =>
+      Effect.all(
+        [
+          forgetIn(asked.files, files, taskId),
+          forgetIn(asked.folders, folders, taskId),
+          forgetIn(asked.paths, paths, taskId),
+        ],
+        { discard: true },
+      );
+
+    return { files, folders, paths, forgetTask };
   });
 }
