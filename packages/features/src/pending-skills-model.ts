@@ -9,7 +9,9 @@
  * nothing to open, edit or delete, and is left out in the very read that
  * carries the skill it became, by its id once the service answered or by its
  * scope and name, which no two skills share, before that, so the new row
- * takes its slot rather than standing beside it.
+ * takes its slot rather than standing beside it. Each is the account's that
+ * asked, and drawn for that account alone, so another signed in on the same
+ * device never sees it.
  *
  * Only a form whose list fields pass the checks the service makes of them is
  * drawn early (`skillDrawsAtOnce`), as the host draws a skill's save, so words
@@ -68,6 +70,8 @@ export function skillDrawsAtOnce(form: SkillForm): boolean {
 export interface PendingSkill {
   /** The create's own key, which its row is known by until the skill it made lands. */
   readonly key: string;
+  /** The account that asked, whose lists alone draw it. */
+  readonly accountId: string;
   /** The workspace a workspace skill was made in; none for a personal one, which every workspace's list holds. */
   readonly workspaceId: string | undefined;
   readonly scope: InstalledSkillScope;
@@ -156,14 +160,22 @@ function carries(skills: readonly InstalledSkillSummary[], pending: PendingSkill
   );
 }
 
-/** `skills` of `workspaceId`'s list with a row for each of its pending skills, a personal one's in every workspace's, they do not carry yet. */
+/** Whose list a pending skill is drawn in: the account reading, in one of its workspaces. */
+export interface PendingSkillsReader {
+  readonly accountId: string;
+  readonly workspaceId: string;
+}
+
+/** `skills` of the reader's workspace with a row for each of the reader's own pending skills, a personal one's in every workspace's, they do not carry yet. */
 export function skillsWithPending(
   skills: readonly InstalledSkillSummary[],
   pending: readonly PendingSkill[],
-  workspaceId: string,
+  reader: PendingSkillsReader,
 ): SkillsWithPending {
   const mine = pending.filter(
-    (each) => each.scope === INSTALLED_SKILL_SCOPE.PERSONAL || each.workspaceId === workspaceId,
+    (each) =>
+      each.accountId === reader.accountId &&
+      (each.scope === INSTALLED_SKILL_SCOPE.PERSONAL || each.workspaceId === reader.workspaceId),
   );
 
   if (mine.length === 0) return { skills, carried: [] };

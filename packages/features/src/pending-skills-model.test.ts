@@ -26,8 +26,13 @@ const LISTED: InstalledSkillSummary = {
   updatedAt: 1,
 };
 
+const ACCOUNT_ID = "account-1";
+
+const READER = { accountId: ACCOUNT_ID, workspaceId: WORKSPACE_ID };
+
 const ASKED: PendingSkill = {
   key: "create-1",
+  accountId: ACCOUNT_ID,
   workspaceId: WORKSPACE_ID,
   scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
   name: "release-notes",
@@ -37,7 +42,7 @@ const ASKED: PendingSkill = {
 
 it("a skill asked for stands as its own row in its workspace until the list carries the skill it became, and is left out in that very read", () => {
   const asked = pendingSkillAsked([], ASKED);
-  const going = skillsWithPending([LISTED], asked, WORKSPACE_ID);
+  const going = skillsWithPending([LISTED], asked, READER);
   const row = going.skills.find(isPendingSkill);
 
   expect([row?.id, row?.name, row?.description]).toEqual([
@@ -45,13 +50,15 @@ it("a skill asked for stands as its own row in its workspace until the list carr
     "release-notes",
     "Write the release notes",
   ]);
-  expect(skillsWithPending([LISTED], asked, "workspace-2").skills).toEqual([LISTED]);
+  expect(
+    skillsWithPending([LISTED], asked, { ...READER, workspaceId: "workspace-2" }).skills,
+  ).toEqual([LISTED]);
 
   const made = pendingSkillMade(asked, "create-1", "6f2e3d4c-5b6a-4798-8b2c-3d4e5f607182");
-  expect(skillsWithPending([LISTED], made, WORKSPACE_ID).skills.some(isPendingSkill)).toBe(true);
+  expect(skillsWithPending([LISTED], made, READER).skills.some(isPendingSkill)).toBe(true);
 
   const notes = { ...LISTED, id: "6f2e3d4c-5b6a-4798-8b2c-3d4e5f607182", name: "release-notes" };
-  const carried = skillsWithPending([LISTED, notes], made, WORKSPACE_ID);
+  const carried = skillsWithPending([LISTED, notes], made, READER);
 
   expect(carried.skills).toEqual([LISTED, notes]);
   expect(carried.carried.map((each) => each.key)).toEqual(["create-1"]);
@@ -59,20 +66,23 @@ it("a skill asked for stands as its own row in its workspace until the list carr
 
 it("a skill the list carries before the service's answer reaches the client takes the pending row's place by its scope and name", () => {
   const notes = { ...LISTED, id: "6f2e3d4c-5b6a-4798-8b2c-3d4e5f607182", name: "release-notes" };
-  const carried = skillsWithPending([LISTED, notes], pendingSkillAsked([], ASKED), WORKSPACE_ID);
+  const carried = skillsWithPending([LISTED, notes], pendingSkillAsked([], ASKED), READER);
 
   expect(carried.skills).toEqual([LISTED, notes]);
   expect(carried.carried.map((each) => each.key)).toEqual(["create-1"]);
 });
 
-it("a personal skill asked for stands in every workspace's list, as the skill it becomes does", () => {
+it("a personal skill asked for stands in every workspace's list of the account that asked, and in no other account's", () => {
   const personal = pendingSkillAsked([], {
     ...ASKED,
     workspaceId: undefined,
     scope: INSTALLED_SKILL_SCOPE.PERSONAL,
   });
 
-  expect(skillsWithPending([], personal, "workspace-2").skills.map((each) => each.name)).toEqual([
-    "release-notes",
-  ]);
+  expect(
+    skillsWithPending([], personal, { ...READER, workspaceId: "workspace-2" }).skills.map(
+      (each) => each.name,
+    ),
+  ).toEqual(["release-notes"]);
+  expect(skillsWithPending([], personal, { ...READER, accountId: "account-2" }).skills).toEqual([]);
 });

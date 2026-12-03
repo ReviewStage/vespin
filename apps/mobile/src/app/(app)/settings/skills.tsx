@@ -85,7 +85,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
   });
 
   // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
-  const skills = useWithPendingSkills(workspaceId, held?.skills?.rows);
+  const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
 
   // Note that a question does not outlive its subject: a skill deleted elsewhere meanwhile lets its Delete go.
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {

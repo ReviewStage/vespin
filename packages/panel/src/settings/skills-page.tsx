@@ -488,6 +488,8 @@ function ShownSkills({
   const held = useQuery(installedSkillsQuery(workspace.id));
   const retry = useMutation(installedSkillsRetryMutation());
   const [adding, setAdding] = useState(false);
+  // Each opening of the form, which keys it, so one opened while the last still fades out starts afresh rather than on the last one's fields and scope.
+  const [opening, setOpening] = useState(0);
 
   // Note that whom the form creates for outlives its closing, so its fade shows the choice it was opened on.
   const [addingFor, setAddingFor] = useState<SkillFormSubject>({
@@ -500,7 +502,7 @@ function ShownSkills({
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
   // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
-  const skills = useWithPendingSkills(workspace.id, held.data);
+  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
 
   // Note that a skill made lights its own row, once; the host draws it.
   const created = useCallback((made: InstalledSkillSummary) => {
@@ -511,6 +513,7 @@ function ShownSkills({
   const editAgain = useCallback(
     ({ scope, form }: { readonly scope: InstalledSkillScope; readonly form: SkillForm }) => {
       setAddingFor({ scope, left: form });
+      setOpening((was) => was + 1);
       setAdding(true);
     },
     [],
@@ -546,6 +549,7 @@ function ShownSkills({
       icon={<PlusIcon />}
       onClick={() => {
         setAddingFor({ scope });
+        setOpening((was) => was + 1);
         setAdding(true);
       }}
     >
@@ -593,8 +597,10 @@ function ShownSkills({
       )}
       {added.drawn ? (
         <SkillFormDialog
+          key={opening}
           open={adding}
           workspace={workspace}
+          readerId={readerId}
           subject={addingFor}
           onWritten={created}
           onEditAgain={editAgain}

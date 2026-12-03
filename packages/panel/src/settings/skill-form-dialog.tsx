@@ -288,6 +288,7 @@ function Instructions({
 export function SkillFormDialog({
   open,
   workspace,
+  readerId,
   subject,
   onWritten,
   onEditAgain,
@@ -297,6 +298,8 @@ export function SkillFormDialog({
   /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
   workspace: Workspace;
+  /** The signed-in account's id, whose own a create drawn at once is; none draws it, and the create waits. */
+  readerId?: string | undefined;
   subject: SkillFormSubject;
   /** The skill the form created or changed. */
   onWritten: (skill: InstalledSkillSummary) => void;
@@ -408,12 +411,13 @@ export function SkillFormDialog({
    * service made, and a refusal lets it go and says why in a toast whose
    * Edit opens the form again as it was left.
    */
-  const createAtOnce = (sent: SkillForm, left: SkillForm) => {
+  const createAtOnce = (accountId: string, sent: SkillForm, left: SkillForm) => {
     const key = crypto.randomUUID();
     const { name, description } = skillListFields(sent);
     onClose();
     skillAsked({
       key,
+      accountId,
       workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
       scope,
       name,
@@ -421,6 +425,7 @@ export function SkillFormDialog({
       at: Date.now(),
     });
 
+    // Note that a refusal is said in the app's own words for it and reported by its reason alone, never the skill's name the service may name.
     const refusedWith = (words: string, cause: unknown) => {
       skillLetGo(key);
       toast({
@@ -443,7 +448,8 @@ export function SkillFormDialog({
     void sendCreate({ workspaceId: workspace.id, scope, form: sent }).then(
       (answer) => {
         if ("failure" in answer) {
-          refusedWith(failureLine(answer), answer);
+          const reason = { failure: answer.failure };
+          refusedWith(failureLine(reason), reason);
 
           return;
         }
@@ -482,8 +488,13 @@ export function SkillFormDialog({
     // Note that a create's skill stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service as before.
     const createInstant = scope === INSTALLED_SKILL_SCOPE.PERSONAL ? instantAccount : instant;
 
-    if (editing === undefined && createInstant && skillDrawsAtOnce(sent)) {
-      createAtOnce(sent, form);
+    if (
+      editing === undefined &&
+      readerId !== undefined &&
+      createInstant &&
+      skillDrawsAtOnce(sent)
+    ) {
+      createAtOnce(readerId, sent, form);
 
       return;
     }

@@ -1,5 +1,6 @@
 // skill-edit.tsx -- Settings' Create skill and Edit skill, the panel's form drawn natively: a box for an npx skills command or GitHub link and its Fill, then a skill's name, its description, whether agents use it on their own, and its instructions, which a pasted SKILL.md fills in, then whom it is for and Create, or Save.
 
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import type {
   InstalledSkillContent,
   InstalledSkillSummary,
@@ -36,6 +37,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
+  selectAccount,
   selectExperimentInAnyWorkspace,
   selectWorkspaceExperiment,
   selectWorkspaces,
@@ -281,9 +283,14 @@ function SkillForms({
   const write = useWrite();
   const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
 
-  // A refused create's fields, which a new Create skill in its workspace opens on, once.
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const readerId = account === undefined ? undefined : signedInAccountId(account);
+
+  // A refused create's fields, which the next Create skill of the same account in its workspace opens on, once.
   const [leftOver] = useState(() =>
-    editing === undefined ? skillLeftIn(workspace.id) : undefined,
+    editing === undefined && readerId !== undefined
+      ? skillLeftIn(readerId, workspace.id)
+      : undefined,
   );
 
   useEffect(() => {
@@ -389,12 +396,13 @@ function SkillForms({
    * service made, and a refusal lets it go, keeps the fields for the next
    * Create skill, and says why in the failure notice.
    */
-  const createAtOnce = (sent: SkillForm) => {
+  const createAtOnce = (accountId: string, sent: SkillForm) => {
     const key = randomUUID();
     const { name, description } = skillListFields(sent);
-    const refused = { workspaceId: workspace.id, scope, form };
+    const refused = { accountId, workspaceId: workspace.id, scope, form };
     skillAsked({
       key,
+      accountId,
       workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
       scope,
       name,
@@ -424,7 +432,9 @@ function SkillForms({
           },
         ),
       {
-        refused: (answer) => ("failure" in answer ? failureLine(answer) : undefined),
+        // Note that the notice says the refusal in the app's own words for it, never the skill's name the service may name.
+        refused: (answer) =>
+          "failure" in answer ? failureLine({ failure: answer.failure }) : undefined,
         unanswered: failureLine(UNANSWERED),
         went: BUZZ.SUCCESS,
       },
@@ -444,8 +454,8 @@ function SkillForms({
     // Note that a create stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service as before.
     const instant = scope === INSTALLED_SKILL_SCOPE.PERSONAL ? instantAnywhere : instantHere;
 
-    if (editing === undefined && instant && skillDrawsAtOnce(sent)) {
-      createAtOnce(sent);
+    if (editing === undefined && readerId !== undefined && instant && skillDrawsAtOnce(sent)) {
+      createAtOnce(readerId, sent);
 
       return;
     }

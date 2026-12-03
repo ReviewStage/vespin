@@ -2,7 +2,8 @@
  * pending-skills.ts -- a new skill still on its way behind Instant surfaces, in the panel: the form closes on Create, and the skill stands in Settings › Skills as Saving… until the list carries the skill the service made, which takes its slot (`@repo/features/pending-skills-model`).
  *
  * Note that what stands is held in this window's memory alone, its name and
- * description, and never written to disk.
+ * description, and never written to disk, and is drawn for the account that
+ * asked alone.
  */
 
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
@@ -35,16 +36,20 @@ export function skillLetGo(key: string): void {
   pending.setState((was) => pendingSkillLetGo(was, key));
 }
 
-/** `skills` of `workspaceId` with a row for each skill still on its way that they do not carry yet; one they carry is let go of after the render that drew it in its row's place. */
+/** `skills` of `workspaceId` read by `accountId` with a row for each skill still on its way that they do not carry yet; one they carry is let go of after the render that drew it in its row's place. */
 export function useWithPendingSkills(
+  accountId: string | undefined,
   workspaceId: string,
   skills: readonly InstalledSkillSummary[] | undefined,
 ): readonly InstalledSkillSummary[] | undefined {
   const all = useSelector(pending, (state) => state);
 
   const drawn = useMemo(
-    () => (skills === undefined ? undefined : skillsWithPending(skills, all, workspaceId)),
-    [skills, all, workspaceId],
+    () =>
+      skills === undefined || accountId === undefined
+        ? undefined
+        : skillsWithPending(skills, all, { accountId, workspaceId }),
+    [skills, all, accountId, workspaceId],
   );
 
   const carried = drawn?.carried ?? NONE_CARRIED;
