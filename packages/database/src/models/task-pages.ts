@@ -10,20 +10,28 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { pageReadableBy, reachableTask } from "./workspace-store.js";
+import {
+  agentOfMemberWorkspace,
+  pageReadableBy,
+  pageRevisableIn,
+  reachableTask,
+} from "./workspace-store.js";
 
-const OwnerKeySchema = Schema.Struct({
-  userId: Schema.String,
-  owner: Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
-});
+const OwnerSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.AGENT), agentId: Schema.String }),
+]);
+
+const OwnerKeySchema = Schema.Struct({ userId: Schema.String, owner: OwnerSchema });
 
 const PageLineRowSchema = Schema.Struct({
   pageId: Schema.String,
@@ -42,7 +50,11 @@ const PAGE_LINE_COLUMNS = {
 };
 
 function ownedBy(owner: PageOwner): SQL {
-  return eq(taskPageVersion.taskId, owner.taskId);
+  if (owner.kind === PAGE_OWNER.TASK) return eq(taskPageVersion.taskId, owner.taskId);
+
+  return (
+    and(isNull(taskPageVersion.taskId), eq(taskPageVersion.agentId, owner.agentId)) ?? sql`false`
+  );
 }
 
 const lockTask = SqlSchema.findOneOption({
@@ -58,25 +70,53 @@ const lockTask = SqlSchema.findOneOption({
     ),
 });
 
+const findAgentWorkspace = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ workspaceId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: agentTable.organizationId })
+        .from(agentTable)
+        .where(agentOfMemberWorkspace(userId, agentId)),
+    ),
+});
+
 const findNewestVersion = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    owner: Schema.NullOr(OwnerKeySchema.fields.owner),
-    pageId: Schema.String,
-  }),
+  Request: Schema.Struct({ userId: Schema.String, pageId: Schema.String }),
   Result: Schema.Struct({ version: Schema.Number }),
-  execute: ({ userId, owner, pageId }) =>
+  execute: ({ userId, pageId }) =>
     Database.use((db) =>
       db
         .select({ version: taskPageVersion.version })
         .from(taskPageVersion)
-        .where(
-          and(
-            owner === null ? undefined : ownedBy(owner),
-            eq(taskPageVersion.pageId, pageId),
-            pageReadableBy(userId),
-          ),
-        )
+        .where(and(eq(taskPageVersion.pageId, pageId), pageReadableBy(userId)))
+        .orderBy(desc(taskPageVersion.version))
+        .limit(1),
+    ),
+});
+
+const findRevisable = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    pageId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    version: Schema.Number,
+    taskId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ userId, workspaceId, pageId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          version: taskPageVersion.version,
+          taskId: taskPageVersion.taskId,
+          agentId: taskPageVersion.agentId,
+        })
+        .from(taskPageVersion)
+        .where(and(eq(taskPageVersion.pageId, pageId), pageRevisableIn(userId, workspaceId)))
         .orderBy(desc(taskPageVersion.version))
         .limit(1),
     ),
@@ -85,7 +125,7 @@ const findNewestVersion = SqlSchema.findOneOption({
 const insertVersion = SqlSchema.findOne({
   Request: Schema.Struct({
     workspaceId: Schema.String,
-    taskId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
     pageId: Schema.String,
     version: Schema.Number,
@@ -149,6 +189,7 @@ const findPageById = SqlSchema.findOneOption({
     html: Schema.String,
     workspaceId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, pageId, version }) =>
     Database.use((db) =>
@@ -156,11 +197,11 @@ const findPageById = SqlSchema.findOneOption({
         .select({
           ...PAGE_LINE_COLUMNS,
           html: taskPageVersion.html,
-          workspaceId: sql<string>`coalesce(${taskPageVersion.workspaceId}, ${task.organizationId})`,
+          workspaceId: taskPageVersion.workspaceId,
           taskId: taskPageVersion.taskId,
+          agentId: taskPageVersion.agentId,
         })
         .from(taskPageVersion)
-        .leftJoin(task, eq(task.id, taskPageVersion.taskId))
         .where(
           and(
             eq(taskPageVersion.pageId, pageId),
@@ -187,41 +228,96 @@ function agentOf(shownBy: PageShower): string | null {
   return shownBy.kind === PAGE_SHOWER.AGENT ? shownBy.agentId : null;
 }
 
+function homeOf(columns: {
+  readonly taskId: string | null;
+  readonly agentId: string | null;
+}): PageOwner | null {
+  if (columns.taskId !== null) return { kind: PAGE_OWNER.TASK, taskId: columns.taskId };
+
+  return columns.agentId === null ? null : { kind: PAGE_OWNER.AGENT, agentId: columns.agentId };
+}
+
+function columnsOf(home: PageOwner | null, shownBy: PageShower) {
+  if (home === null) return { taskId: null, agentId: null };
+
+  return home.kind === PAGE_OWNER.TASK
+    ? { taskId: home.taskId, agentId: agentOf(shownBy) }
+    : { taskId: null, agentId: home.agentId };
+}
+
+function homeWorkspace(userId: string, home: PageOwner) {
+  return home.kind === PAGE_OWNER.TASK
+    ? Effect.map(
+        lockTask({ userId, taskId: home.taskId }),
+        Option.map((locked) => locked.workspaceId),
+      )
+    : readPagesAgentWorkspace(userId, home.agentId);
+}
+
+interface NextVersion {
+  readonly version: number;
+  readonly home: PageOwner | null;
+}
+
+function nextVersionOf(userId: string, workspaceId: string, pageId: string) {
+  return Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    yield* client`select pg_advisory_xact_lock(hashtextextended(${pageId}, 0))`;
+    const newest = yield* findRevisable({ userId, workspaceId, pageId });
+
+    if (Option.isNone(newest)) return Option.none<NextVersion>();
+    const home = homeOf(newest.value);
+
+    if (home?.kind === PAGE_OWNER.TASK) {
+      const locked = yield* lockTask({ userId, taskId: home.taskId });
+
+      if (Option.isNone(locked)) return Option.none<NextVersion>();
+    }
+
+    return Option.some<NextVersion>({ version: newest.value.version + 1, home });
+  });
+}
+
+export interface WrittenPage extends PageLine {
+  readonly home: PageOwner | null;
+}
+
 export function writePage(
   userId: string,
-  owner: PageOwner,
+  home: PageOwner,
   write: PageWrite,
   shownBy: PageShower,
-): TaskStoreEffect<Option.Option<PageLine>> {
+): TaskStoreEffect<Option.Option<WrittenPage>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const admitted = yield* Schema.decodeUnknownEffect(pageWriteSchema)(write);
-        const locked = yield* lockTask({ userId, taskId: owner.taskId });
+        const workspace = yield* homeWorkspace(userId, home);
 
-        if (Option.isNone(locked)) return Option.none<PageLine>();
+        if (Option.isNone(workspace)) return Option.none<WrittenPage>();
+        const workspaceId = workspace.value;
+        const pageId = admitted.pageId ?? randomUUID();
 
-        const newest =
+        const next =
           admitted.pageId === undefined
-            ? Option.some({ version: 0 })
-            : yield* findNewestVersion({ userId, owner, pageId: admitted.pageId });
+            ? Option.some<NextVersion>({ version: 1, home })
+            : yield* nextVersionOf(userId, workspaceId, pageId);
 
-        if (Option.isNone(newest)) return Option.none<PageLine>();
+        if (Option.isNone(next)) return Option.none<WrittenPage>();
         const at = yield* DateTime.nowAsDate;
 
         const row = yield* insertVersion({
-          workspaceId: locked.value.workspaceId,
-          taskId: owner.taskId,
-          agentId: agentOf(shownBy),
-          pageId: admitted.pageId ?? randomUUID(),
-          version: newest.value.version + 1,
+          workspaceId,
+          ...columnsOf(next.value.home, shownBy),
+          pageId,
+          version: next.value.version,
           title: admitted.title,
           html: admitted.html,
           shownBy,
           at,
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
-        return Option.some(lineOf(row));
+        return Option.some({ ...lineOf(row), home: next.value.home });
       }),
     ),
   );
@@ -243,9 +339,20 @@ export function readPageVersion(
   );
 }
 
+export function readPagesAgentWorkspace(
+  userId: string,
+  agentId: string,
+): TaskStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAgentWorkspace({ userId, agentId }),
+    Option.map((found) => found.workspaceId),
+  );
+}
+
 export interface FoundPage {
   readonly workspaceId: string;
   readonly taskId: string | null;
+  readonly home: PageOwner | null;
   readonly page: PageVersion;
   readonly newestVersion: number;
 }
@@ -259,12 +366,13 @@ export function readPageById(
     const found = yield* findPageById({ userId, pageId, version: version ?? null });
 
     if (Option.isNone(found)) return Option.none();
-    const { workspaceId, taskId, html, ...line } = found.value;
-    const newest = yield* findNewestVersion({ userId, owner: null, pageId });
+    const { workspaceId, taskId, agentId, html, ...line } = found.value;
+    const newest = yield* findNewestVersion({ userId, pageId });
 
     return Option.some({
       workspaceId,
       taskId,
+      home: homeOf({ taskId, agentId }),
       page: { ...lineOf(line), html },
       newestVersion: Option.match(newest, {
         onNone: () => line.version,
