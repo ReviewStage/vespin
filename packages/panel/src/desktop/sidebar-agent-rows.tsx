@@ -334,7 +334,6 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              // Note that a Manager still on its way names no Manager yet, so it is dropped nowhere.
               if (entry !== undefined && !isPendingManager(entry.agent)) {
                 onDropOut(entry.agent, zone, at);
               }

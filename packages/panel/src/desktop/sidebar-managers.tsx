@@ -135,7 +135,6 @@ export function useManagerTops(
 ): ManagerTops {
   const held = useListedManagers(tasks);
   const { listed } = held;
-  // Note that a Manager still on its way stands among them as Starting, sorted as the one it becomes is.
   const managers = useWithPendingManagers(tasks.workspace?.id, held.managers);
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
