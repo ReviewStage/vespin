@@ -3,20 +3,11 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * name-value-rows.tsx -- NameValueRows as Add variables draws it: masked
- * values as secrets, plain values as configs, a line whose name is wrong, a
- * line whose name replaces a saved one, and a `.env` pasted into a name
- * spread a pair to a line.
- */
-
-/** One variable a `.env` line sets. */
 interface Pair {
   readonly name: string;
   readonly value: string;
 }
 
-/** A `.env` line read as a pair, its `export` and quotes dropped. */
 function pairOf(line: string): Pair {
   const bare = line.replace(/^export\s+/u, "");
   const at = bare.indexOf("=");
@@ -32,7 +23,6 @@ function pairOf(line: string): Pair {
 
 let nextKey = 0;
 
-/** Lines the example holds, as Add variables holds its drafts. */
 function Held({
   secret,
   start,

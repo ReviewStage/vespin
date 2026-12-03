@@ -1,7 +1,3 @@
-/**
- * side-splits.tsx -- a view with a pane opened beside it, parted by the edge it is dragged by, and the pane alone the box's whole width where the box is too narrow for both, as a Manager's thread stands beside its chat.
- */
-
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -20,10 +16,8 @@ import { CatalogSection } from "../section";
 
 const BOUNDS = { MIN: 160, MAX: 320, DEFAULT: 200 } as const;
 
-/** The least the view keeps beside the pane before it hides. */
 const MAIN_MIN = 200;
 
-/** A view and a pane in a box `narrow` or not, the pane open until its close, and opened again by the view's press. */
 function SplitBox({ narrow }: { narrow: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(true);
   const [width, setWidth] = useState<number>(BOUNDS.DEFAULT);
