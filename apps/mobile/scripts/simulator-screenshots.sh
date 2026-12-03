@@ -318,6 +318,16 @@ warm_notifications() {
     set_notifications "$1" unset
 }
 
+# Note that each Maestro run starts on an empty log, an earlier run's set
+# aside, since the notification flows run one after another into one output
+# and the watcher reads the log's age as Maestro's silence: so a Maestro that
+# never writes it reads as quiet from its start, not as never begun.
+fresh_log() {
+    mkdir -p "$1/debug"
+    [[ ! -s "$1/debug/maestro.log" ]] || mv "$1/debug/maestro.log" "$1/debug/maestro.$(date +%s).log"
+    : >"$1/debug/maestro.log"
+}
+
 run_maestro() {
     maestro --udid "$1" test \
         --config "$APP_DIRECTORY/maestro/config.yaml" \
@@ -333,6 +343,7 @@ run_maestro() {
 
 run_watched() {
     local maestro watcher status=0
+    fresh_log "$2"
     run_maestro "$1" "$2" "$3" >&2 &
     maestro=$!
     watch_suite "$maestro" "$2" "$1" &
@@ -373,6 +384,7 @@ run_suite() {
     fi
     mkdir -p "$2"
     warm_app "$1"
+    fresh_log "$2"
     {
         maestro --udid "$1" test \
             ${config[@]+"${config[@]}"} \
@@ -433,36 +445,21 @@ stop_suite() {
     done
 }
 
-# Note that the watcher reads only what Maestro logged after it began, since
-# the notification flows run one after another into one output, and counts a
-# log not yet written as quiet from its start, so a Maestro that never logs
-# is stopped too.
 watch_suite() {
     local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
-    local began skip size said hung
-    began=$(date +%s)
-    skip=$(stat -f %z "$log" 2>/dev/null || echo 0)
     while kill -0 "$1" 2>/dev/null; do
         sleep 10
-        size=$(stat -f %z "$log" 2>/dev/null || echo 0)
-        ((size >= skip)) || skip=0
-        said=""
-        quiet=$(($(date +%s) - began))
-        if ((size > skip)); then
-            said=$(tail -c "+$((skip + 1))" "$log" | grep -E 'Running flow |Device became unreachable' || true)
-            quiet=$(($(date +%s) - $(stat -f %m "$log")))
-        fi
-        current=$(grep -o 'Running flow .*' <<<"$said" | tail -n 1 || true)
+        [[ -f "$log" ]] || continue
+        current=$(grep -o 'Running flow .*' "$log" | tail -n 1 || true)
         if [[ "$current" != "$flow" ]]; then
             flow=$current
             started=$SECONDS
         fi
-        if grep -q 'Device became unreachable' <<<"$said" ||
+        quiet=$(($(date +%s) - $(stat -f %m "$log")))
+        if grep -q 'Device became unreachable' "$log" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
-            hung=${flow#Running flow }
-            hung=${hung:-"Maestro's start"}
-            printf '%s\n' "$hung" >"$2/hung"
-            echo "==> Maestro hung in $hung on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            printf '%s\n' "${flow#Running flow }" >"$2/hung"
+            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
             stop_suite "$1" "$3" "$2"
             return 0
         fi
