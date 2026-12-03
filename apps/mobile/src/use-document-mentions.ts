@@ -24,6 +24,9 @@ export function useDocumentMentions(
 ): DocumentMentions {
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
 
+  // Note that the word is let go once the field stops listening, because the next session's field is a new one that tells only a change from no word, so a word kept from the last session would stand offered under a caret on words with no `@`.
+  if (!listening && atWord !== undefined) setAtWord(undefined);
+
   const offered = useMentionOffer(place, {
     word: listening ? atWord : undefined,
     pick: (pill) => field.current?.pick(pill),

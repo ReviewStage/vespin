@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-", "tasks-search-open", "sender"],
+        "flows": ["duo-", "tasks-search-open", "sender", "description-edit"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-ports.yaml",
@@ -355,6 +355,7 @@
       "paths": [
         "apps/mobile/src/tasks/use-description-",
         "apps/mobile/src/tasks/use-inline-description.ts",
+        "apps/mobile/src/use-document-mentions.ts",
         "apps/mobile/src/screens/description-edit-screens.tsx",
         "apps/mobile/src/app/(app)/edit-description/",
         "packages/ui-native/src/document-"
