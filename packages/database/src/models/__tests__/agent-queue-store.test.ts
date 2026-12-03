@@ -6,7 +6,7 @@ import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, startTask } from "../../testing/index.js";
 import {
   claimQueuedMessage,
@@ -16,6 +16,7 @@ import {
   holdQueuedMessage,
   pauseAgentQueue,
   queueAgentMessage,
+  queueSentLine,
   readAgentQueue,
   releaseQueuedMessage,
   reorderAgentQueue,
@@ -93,6 +94,34 @@ it.layer(getTestDB())("an agent's queue", (it) => {
         const taken = Option.getOrThrow(yield* takeQueuedMessage(userId, agentId, first.id));
         assert.equal(Option.getOrThrow(taken).id, key);
         assert.deepEqual(yield* wordsOf(userId, agentId), ["Third", "Second, reworded"]);
+      }),
+  );
+
+  it.effect(
+    "a new order names only the messages a reader lists, and one under an unlisted key keeps its place ahead of them",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agentId } = yield* openAccount;
+        const line = { sender: { kind: MESSAGE_SENDER.APP } };
+        yield* queueSentLine(agentId, userId, {
+          id: randomUUID(),
+          sendKey: "intro",
+          text: "Kickoff",
+          line,
+        });
+        yield* queueAgentMessage(userId, agentId, { id: randomUUID(), text: "First" });
+        yield* queueAgentMessage(userId, agentId, { id: randomUUID(), text: "Second" });
+
+        const [, first, second] = Option.getOrThrow(
+          yield* readAgentQueue(userId, agentId),
+        ).messages;
+
+        assert.ok(first !== undefined && second !== undefined);
+        assert.deepEqual(
+          yield* reorderAgentQueue(userId, agentId, [second.id, first.id], new Set(["intro"])),
+          Option.some(true),
+        );
+        assert.deepEqual(yield* wordsOf(userId, agentId), ["Kickoff", "Second", "First"]);
       }),
   );
 

@@ -355,6 +355,24 @@ index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..5dd6fdf102f0f3999347ad37881c0e82
          children: children
      });
  }
+diff --git a/build/swift-ui/ScrollView/index.d.ts b/build/swift-ui/ScrollView/index.d.ts
+index 9e0ebc2bd9876dc7f5b5f0d9598519012c7eec70..0b1d2cbe5084438c747cbcca3c25096854293f87 100644
+--- a/build/swift-ui/ScrollView/index.d.ts
++++ b/build/swift-ui/ScrollView/index.d.ts
+@@ -22,6 +22,13 @@ export type ScrollGeometry = {
+     contentWidth: number;
+     /** Total height of the scrollable content, in points. */
+     contentHeight: number;
++    /** The insets SwiftUI applies to the content, the safe area and a bar over it included, in points; at its top the list stands at `contentOffsetY === -contentInsets.top`. */
++    contentInsets: {
++        top: number;
++        leading: number;
++        bottom: number;
++        trailing: number;
++    };
+ };
+ export interface ScrollViewProps extends CommonViewModifierProps {
+     children: React.ReactNode;
 diff --git a/build/swift-ui/Toolbar/index.d.ts b/build/swift-ui/Toolbar/index.d.ts
 index aeb1191459d01444aadc4ccbc78d77592347a02b..a338ed8bcff89448528ff11efd8dfb79187e7865 100644
 --- a/build/swift-ui/Toolbar/index.d.ts
@@ -815,6 +833,43 @@ index a9e0dac9d371043fa9a99c1b7b6b9a0916dfbd50..a890f4f4ec8e5e27f26b918ca7f87a61
        return font
      }
  
+diff --git a/ios/Modifiers/ScrollObservationModifiers.swift b/ios/Modifiers/ScrollObservationModifiers.swift
+index 46d8585e2886489f2af7d7c8b523769d691e126c..b22aa5687fbbbfe29bab822b92f21265df18def2 100644
+--- a/ios/Modifiers/ScrollObservationModifiers.swift
++++ b/ios/Modifiers/ScrollObservationModifiers.swift
+@@ -79,6 +79,7 @@ internal struct ScrollGeometryPayload: Equatable {
+   let containerHeight: CGFloat
+   let contentWidth: CGFloat
+   let contentHeight: CGFloat
++  let contentInsets: EdgeInsets
+ 
+   var dictionary: [String: Any] {
+     [
+@@ -87,7 +88,13 @@ internal struct ScrollGeometryPayload: Equatable {
+       "containerWidth": containerWidth,
+       "containerHeight": containerHeight,
+       "contentWidth": contentWidth,
+-      "contentHeight": contentHeight
++      "contentHeight": contentHeight,
++      "contentInsets": [
++        "top": contentInsets.top,
++        "leading": contentInsets.leading,
++        "bottom": contentInsets.bottom,
++        "trailing": contentInsets.trailing
++      ]
+     ]
+   }
+ }
+@@ -101,7 +108,8 @@ extension ScrollGeometryPayload {
+       containerWidth: geometry.containerSize.width,
+       containerHeight: geometry.containerSize.height,
+       contentWidth: geometry.contentSize.width,
+-      contentHeight: geometry.contentSize.height
++      contentHeight: geometry.contentSize.height,
++      contentInsets: geometry.contentInsets
+     )
+   }
+ }
 diff --git a/ios/Modifiers/View+ModifierArray.swift b/ios/Modifiers/View+ModifierArray.swift
 index c88003a444c8f5bd75b505cedf1d9abdb4c927e7..36f294f1ddc05b21b8c69665d23c5a00da083df6 100644
 --- a/ios/Modifiers/View+ModifierArray.swift

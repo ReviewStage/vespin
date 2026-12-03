@@ -41,7 +41,7 @@ function metaOf(html: string): ReadonlyMap<string, string> {
   );
 }
 
-export function headProblems(page: string, html: string): readonly string[] {
+function headProblems(page: string, html: string): readonly string[] {
   const problems: string[] = [];
   const icons = linksOf(html).filter((link) => link.rel.includes("icon"));
   const expected = ICONS.map(({ rel, href }) => `${rel} ${href}`).join(", ");
@@ -60,7 +60,7 @@ const TWITTER_TWINS = [
 
 const LEADING_SITE_NAME = /^Vespin\s*[:|\-–—]\s*/u;
 
-export function cardProblems(page: string, html: string): readonly string[] {
+function cardProblems(page: string, html: string): readonly string[] {
   const tags = metaOf(html);
   if (![...tags.keys()].some((key) => key.startsWith("og:") || key.startsWith("twitter:")))
     return [];
@@ -80,7 +80,7 @@ export function cardProblems(page: string, html: string): readonly string[] {
   return problems;
 }
 
-export function unfurlProblems(app: string, landing: string): readonly string[] {
+function unfurlProblems(app: string, landing: string): readonly string[] {
   const tags = metaOf(app);
   const card = metaOf(landing);
   const problems: string[] = [];
@@ -156,7 +156,7 @@ function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
   );
 }
 
-export function framedPageProblems(html: string, policy: string | undefined): readonly string[] {
+function framedPageProblems(html: string, policy: string | undefined): readonly string[] {
   const problems: string[] = [];
   const digests = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gu)].map(
     ([, style = ""]) => `'sha256-${createHash("sha256").update(style).digest("base64")}'`,
@@ -177,7 +177,7 @@ export function framedPageProblems(html: string, policy: string | undefined): re
   return problems;
 }
 
-export function themeImportProblems(file: string, sheet: string): readonly string[] {
+function themeImportProblems(file: string, sheet: string): readonly string[] {
   const css = sheet.replace(/\/\*[\s\S]*?\*\//gu, "");
   const tailwind = TAILWIND_UTILITIES.exec(css);
   if (tailwind === null) return [];
@@ -189,7 +189,7 @@ export function themeImportProblems(file: string, sheet: string): readonly strin
   );
 }
 
-export function textSizeProblems(file: string, sheet: string): readonly string[] {
+function textSizeProblems(file: string, sheet: string): readonly string[] {
   const css = sheet.replace(/\/\*[\s\S]*?\*\//gu, "");
   const root = /(?:^|\})\s*:root\s*\{([^}]*)\}/u.exec(css)?.[1] ?? "";
   const declared = new Map(

@@ -115,7 +115,7 @@ export function TasksPage({
   const filterAsk = useMenuAsk();
   const optionsAsk = useMenuAsk();
   // A phone heads the page as it heads every place (`phone-head.tsx`): its start corner empty where the places bar
-  // holds New task (`mobile-bar.tsx`), the title centered, and a ⋯ holding
+  // stands (`mobile-bar.tsx`), the title centered, and a ⋯ holding
   // the view's switch and opening the Filter's and View options' own menus where it stands.
   const phone = room === SHELL_ROOM.NARROW;
 

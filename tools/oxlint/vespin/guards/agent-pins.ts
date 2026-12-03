@@ -30,7 +30,7 @@ interface HostCliPin {
   readonly archive: string;
 }
 
-export interface AgentPins {
+interface AgentPins {
   readonly runnerSdkDependency: string | undefined;
   readonly pinnedSdk: string;
   readonly pinnedClaude: string;
@@ -48,7 +48,7 @@ export interface AgentPins {
   readonly imageArgs: Readonly<Record<string, string>>;
 }
 
-export function pinProblems(pins: AgentPins): readonly string[] {
+function pinProblems(pins: AgentPins): readonly string[] {
   const problems: string[] = [];
   const differ = (what: string, left: string | undefined, right: string): void => {
     if (left !== right) problems.push(`${what}: ${left ?? "nothing"} against ${right}`);

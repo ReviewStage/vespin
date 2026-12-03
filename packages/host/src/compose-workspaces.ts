@@ -27,6 +27,7 @@ import {
   type TasksWorkspaceAnswer,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
+  type TasksWorkspaceInviteParams,
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
@@ -38,6 +39,7 @@ import {
   type TasksWorkspaceTokenRepositorySetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
+import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
@@ -50,8 +52,10 @@ import {
 } from "@repo/features/workspace-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
+  EXPERIMENT,
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
+  experimentOn,
   experimentScope,
   isExperiment,
 } from "@repo/settings";
@@ -77,6 +81,7 @@ import {
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
 import { type AppTokenRepositories, type AppWorkspacePhotos, NO_KEYS_HELD } from "./app-state.js";
+import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
@@ -197,7 +202,7 @@ export interface TasksForWorkspaces {
 }
 
 export interface WorkspacesDependencies {
-  kernel: Pick<HostKernel, "emit" | "now"> & {
+  kernel: Pick<HostKernel, "emit" | "now" | "createId"> & {
     runMode: Pick<RunMode, "sendsNetwork">;
   };
   account: Pick<AccountComposer, "capabilitiesActive">;
@@ -249,6 +254,14 @@ function workspaceRefused(
       ...(sentence === undefined ? undefined : { sentence }),
       ...(cause === undefined ? undefined : { cause }),
     }),
+  );
+}
+
+/** Whether the workspace draws its writes at once, as its Instant surfaces experiment asks; each waits on the service where not. */
+function instantIn(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
+  return experimentOn(
+    workspaceExperimentChoices(dependencies.tasks.view().workspaces, workspaceId),
+    EXPERIMENT.INSTANT_SURFACES,
   );
 }
 
@@ -1075,6 +1088,29 @@ function workspacePeopleActs(
         : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
 
+  const invited = invitationsReads.invite<
+    { readonly invitation: WorkspaceInvitation } | { readonly failure: WorkspaceCallFailure }
+  >(({ workspaceId, email, role }) =>
+    gate()
+      ? Effect.map(served(client.workspaces.invite(workspaceId, email, role)), (made) =>
+          made.ok
+            ? { answer: { invitation: made.answer }, made: made.answer }
+            : { refused: { failure: made.failure } },
+        )
+      : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
+  );
+
+  // Note that the pending invitation is drawn under an id minted as it is asked, and the instant it was asked, which its expiry is drawn from.
+  const invitedAtOnce = declaredWrite(dependencies.pool, invited, {
+    read: (invite: TasksWorkspaceInviteParams) =>
+      Effect.sync(() => ({
+        ...invite,
+        drawnId: dependencies.kernel.createId(),
+        askedAt: dependencies.kernel.now(),
+      })),
+    answered: workspaceAnswered("invitation"),
+  });
+
   return {
     WORKSPACE_MEMBER_REMOVE: declaredWrite(dependencies.pool, memberRemoved, {
       answered: workspaceAnswered("members"),
@@ -1082,16 +1118,22 @@ function workspacePeopleActs(
     WORKSPACE_MEMBER_ROLE: declaredWrite(dependencies.pool, memberRoleChanged, {
       answered: workspaceAnswered("members"),
     }),
-    WORKSPACE_INVITE: ({ workspaceId, email, role }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const made = yield* served(client.workspaces.invite(workspaceId, email, role));
+    WORKSPACE_INVITE: (invite) =>
+      Effect.suspend(() =>
+        instantIn(dependencies, invite.workspaceId)
+          ? invitedAtOnce(invite)
+          : Effect.gen(function* () {
+              const { workspaceId, email, role } = invite;
 
-        if (!made.ok) return yield* workspaceRefused(made.failure);
-        yield* invitationsReads.made(workspaceId, made.answer);
+              if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
+              const made = yield* served(client.workspaces.invite(workspaceId, email, role));
 
-        return made.answer;
-      }),
+              if (!made.ok) return yield* workspaceRefused(made.failure);
+              yield* invitationsReads.made(workspaceId, made.answer);
+
+              return made.answer;
+            }),
+      ),
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),

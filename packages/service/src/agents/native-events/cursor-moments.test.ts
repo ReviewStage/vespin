@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { CURSOR_MODEL_CALL, RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import { dockedTodos, newestTodos, taskTodos } from "@repo/features/agent-todos";
+import { CURSOR_TOOL } from "@repo/features/agent-tools";
+import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { TOOL_BLOCK } from "@repo/features/tool-call-block";
+import { todosListView } from "@repo/features/tool-call-model";
 import { RUN_EVENT, type RunEvent } from "@repo/features/turn-run";
-import type { WireValue } from "@repo/wire";
+import { MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
 import { test } from "vitest";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { cursorMoments } from "./cursor-moments.js";
@@ -215,6 +220,47 @@ test("a Cursor run reads as one turn: its tokens joined into whole reasoning and
     outputTokens: 368,
     cachedInputTokens: 10048,
     cacheWriteTokens: 0,
+  });
+});
+
+test("keeps Cursor's latest checklist without counting a canceled item as done", () => {
+  const cursorWrite = (toolCallId: string, todos: readonly WireRecord[]) => ({
+    type: `tool-${CURSOR_TOOL.UPDATE_TODOS}`,
+    toolCallId,
+    state: "output-available",
+    input: { todos },
+    output: { todos, totalCount: todos.length },
+  });
+
+  const message: AgentTranscriptMessage = {
+    id: "turn",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      cursorWrite("older", [
+        { content: "Add tests", status: "inProgress" },
+        { content: "Capture an optional screenshot", status: "pending" },
+      ]),
+      cursorWrite("final", [
+        { content: "Add tests", status: "completed" },
+        { content: "Capture an optional screenshot", status: "cancelled" },
+      ]),
+    ],
+  };
+
+  const standing = newestTodos([message], taskTodos([message]));
+  assert.deepEqual(standing, {
+    callId: "final",
+    todos: [
+      { content: "Add tests", status: "done" },
+      { content: "Capture an optional screenshot", status: "canceled" },
+    ],
+  });
+  assert.equal(dockedTodos(standing, true), undefined);
+  const view = todosListView(standing.todos);
+  assert.equal(view.subject, "1 of 2 done");
+  assert.deepEqual(view.input, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "- [x] Add tests\n- Capture an optional screenshot (canceled)",
   });
 });
 

@@ -64,11 +64,18 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
+import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import type { DescriptionRevisionsAnswer, TaskSummary } from "@repo/features/task-wire";
+import type {
+  DescriptionRevisionsAnswer,
+  TaskSummary,
+  TaskTreeAnswer,
+} from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
   type HeldTask,
+  type RepositoryFileAnswer,
+  type RepositoryPathsFollow,
   type TaskListParts,
   type TasksView,
 } from "@repo/features/tasks-view";
@@ -239,6 +246,22 @@ export interface AppTranscript {
   readonly failure?: AppTranscriptFailure;
   readonly sending?: readonly SendingMessage[];
   readonly read?: AppTranscriptRead;
+  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid after them (`transcript-follow.ts`); none while the messages held run unbroken. */
+  readonly gaps?: readonly AppTranscriptGap[];
+  /** Where the newest page told begins, by its oldest message's id, and where the page older than it is read below, which a launch after keeps the window from (`transcript-follow.ts`); none before a newest page was told. */
+  readonly newest?: AppTranscriptNewest;
+}
+
+/** Where a transcript's newest page told begins: its oldest message, and where older than it is read below; none where nothing older stands. */
+interface AppTranscriptNewest {
+  readonly from: string;
+  readonly before?: string;
+}
+
+/** A run of a transcript's messages not read: newer than the message `below` names, the newest held under it, and older than those held over it, whose next page is read below `before`. */
+export interface AppTranscriptGap {
+  readonly before: string;
+  readonly below: string;
 }
 
 export interface AppTranscriptRead {
@@ -356,8 +379,11 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
+/** A pending invitation as the windows draw it, `sending` while an invite drawn at once waits on the service to make it. */
+export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
+
 export type AppWorkspaceInvitations = Readonly<
-  Record<string, AppHostRead<readonly WorkspaceInvitation[]>>
+  Record<string, AppHostRead<readonly AppWorkspaceInvitation[]>>
 >;
 
 export interface AppThisMacHost {
@@ -397,7 +423,15 @@ export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer
 
 export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
 
-export type AppProviderKeyList = Pick<ProviderKeysAnswer, "keys" | "subscriptions">;
+/** A row a Settings write drew at once, `sending` until the service's answer replaces it, so nothing acts on it by an id the service never made. */
+export type AppSending<Row> = Row & { readonly sending?: true };
+
+export interface AppProviderKeyList {
+  readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly subscriptions?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
+  >[];
+}
 
 export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKeyList>>>;
 
@@ -411,9 +445,46 @@ type AppLinkStandings = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppLinkStanding>>>>
 >;
 
+type AppReplyButtons = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<ReplyButtonView>>>>
+>;
+
 export type AppRepositoryLists = Readonly<Record<string, AppHostRead<GitHubRepositoriesAnswer>>>;
 
 export const EVERY_WORKSPACE = "every-workspace";
+
+export type RepositoryReadPlace = RepositoryPathsFollow;
+
+export const NO_REPOSITORY = "";
+
+export const AT_HEAD = "";
+
+export function repositoryPlaceIds(place: RepositoryReadPlace): readonly [string, string] {
+  return "taskId" in place
+    ? [place.taskId, place.repository ?? NO_REPOSITORY]
+    : [place.workspaceId, place.repository];
+}
+
+export function repositoryPlaceIn(follow: RepositoryReadPlace): RepositoryReadPlace {
+  if (!("taskId" in follow))
+    return { workspaceId: follow.workspaceId, repository: follow.repository };
+
+  return follow.repository === undefined
+    ? { taskId: follow.taskId }
+    : { taskId: follow.taskId, repository: follow.repository };
+}
+
+type AppRepositoryHeld<Below> = Readonly<Record<string, Readonly<Record<string, Below>>>>;
+
+type AppRepositoryPaths = AppRepositoryHeld<AppHostRead<TaskTreeAnswer>>;
+
+type AppRepositoryFolders = AppRepositoryHeld<
+  Readonly<Record<string, AppHostRead<TaskTreeAnswer>>>
+>;
+
+export type AppRepositoryFiles = AppRepositoryHeld<
+  Readonly<Record<string, Readonly<Record<string, AppHostRead<RepositoryFileAnswer>>>>>
+>;
 
 export interface AppGitHubToken {
   token: GitHubTokenSummary | null;
@@ -422,7 +493,7 @@ export interface AppGitHubToken {
 export type AppGitHubTokens = Readonly<Record<string, AppHostRead<AppGitHubToken>>>;
 
 export interface AppAllowedCommandList {
-  commands: readonly AllowedCommand[];
+  commands: readonly AppSending<AllowedCommand>[];
 }
 
 export type AppAllowedCommands = Readonly<Record<string, AppHostRead<AppAllowedCommandList>>>;
@@ -451,6 +522,14 @@ export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
 
 export interface AppManagerChat extends ManagerChatPageView {
   readonly sending?: readonly ManagerChatSending[];
+  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid over them (`manager-chat-follow.ts`); none while the messages held run unbroken. */
+  readonly gaps?: readonly ManagerChatGap[];
+}
+
+/** A run of a chat's messages not read: newer than `below`, the newest held under it, and older than `above`, the oldest held over it, which the gap's next page is read before. */
+export interface ManagerChatGap {
+  readonly above: number;
+  readonly below: number;
 }
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
@@ -493,11 +572,15 @@ export interface AppHostReads {
   [LIVE_READ.INTEGRATIONS]: IntegrationStatusesAnswer;
   [LIVE_READ.INTEGRATION_TOOLS]: IntegrationToolsAnswer;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStanding;
+  [LIVE_READ.REPLY_BUTTONS]: ReplyButtonView;
   [LIVE_READ.MEMORIES]: readonly MemorySummary[];
   [LIVE_READ.MODELS]: ModelsAnswer;
   [LIVE_READ.PAGES]: readonly PageLine[];
   [LIVE_READ.PROVIDER_KEYS]: AppProviderKeyList;
   [LIVE_READ.REPOSITORY_LISTS]: GitHubRepositoriesAnswer;
+  [LIVE_READ.REPOSITORY_FILE]: RepositoryFileAnswer;
+  [LIVE_READ.REPOSITORY_FOLDER]: TaskTreeAnswer;
+  [LIVE_READ.REPOSITORY_PATHS]: TaskTreeAnswer;
   [LIVE_READ.GITHUB_TOKEN]: AppGitHubToken;
   [LIVE_READ.ALLOWED_COMMANDS]: AppAllowedCommandList;
   [LIVE_READ.BROWSER_TABS]: readonly AgentBrowserTab[];
@@ -514,7 +597,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINES]: readonly MachineLine[];
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
-  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly WorkspaceInvitation[];
+  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;
@@ -582,11 +665,15 @@ export interface AppState {
   [LIVE_READ.INTEGRATIONS]: AppIntegrations;
   [LIVE_READ.INTEGRATION_TOOLS]: AppIntegrationTools;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStandings;
+  [LIVE_READ.REPLY_BUTTONS]: AppReplyButtons;
   [LIVE_READ.MEMORIES]: AppMemories;
   [LIVE_READ.MODELS]: AppModels;
   [LIVE_READ.PAGES]: AppPages;
   [LIVE_READ.PROVIDER_KEYS]: AppProviderKeys;
   [LIVE_READ.REPOSITORY_LISTS]: AppRepositoryLists;
+  [LIVE_READ.REPOSITORY_FILE]: AppRepositoryFiles;
+  [LIVE_READ.REPOSITORY_FOLDER]: AppRepositoryFolders;
+  [LIVE_READ.REPOSITORY_PATHS]: AppRepositoryPaths;
   [LIVE_READ.GITHUB_TOKEN]: AppGitHubTokens;
   [LIVE_READ.ALLOWED_COMMANDS]: AppAllowedCommands;
   [LIVE_READ.BROWSER_TABS]: AppBrowserTabs;
@@ -657,6 +744,7 @@ export const READ_KEYS = {
   ONE: "one",
   TWO: "two",
   THREE: "three",
+  FOUR: "four",
   PARTS: "parts",
 } as const;
 
@@ -664,6 +752,7 @@ export const READ_KEY_DEPTH = {
   [READ_KEYS.ONE]: 1,
   [READ_KEYS.TWO]: 2,
   [READ_KEYS.THREE]: 3,
+  [READ_KEYS.FOUR]: 4,
   [READ_KEYS.PARTS]: 1,
 } as const satisfies Record<(typeof READ_KEYS)[keyof typeof READ_KEYS], number>;
 
@@ -717,7 +806,11 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPLY_BUTTONS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_FILE]: { keys: READ_KEYS.FOUR, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_FOLDER]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_PATHS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.GITHUB_TOKEN]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.ALLOWED_COMMANDS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.PULL_REQUEST_PUBLISHED]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -788,11 +881,13 @@ export const HOST_READ_SLICE = {
 export type HostReadSlice = keyof typeof HOST_READ_SLICE;
 
 export type HostReadKeyPath<Slice extends HostReadSlice> =
-  (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.THREE
-    ? readonly [outer: string, middle: string, id: string]
-    : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.TWO
-      ? readonly [kind: string, id: string]
-      : readonly [id: string];
+  (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.FOUR
+    ? readonly [outer: string, upper: string, lower: string, id: string]
+    : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.THREE
+      ? readonly [outer: string, middle: string, id: string]
+      : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.TWO
+        ? readonly [kind: string, id: string]
+        : readonly [id: string];
 
 const HOST_READ_SLICES: readonly HostReadSlice[] = EffectRecord.keys(HOST_READ_SLICE);
 

@@ -64,7 +64,7 @@ import { workspaceAgentSearchQueryOptions } from "./workspace-agent-search.js";
  *
  * New task's composer hands what a place no task holds offers through
  * `tasklessMentions`: its workspace's repository's files once one is chosen
- * on its chip (`new-task-composer.tsx`), its skills, and the servers, with
+ * on its chip, its skills, and the servers, with
  * no description's sections, since there is no task; an automation's
  * prompt hands the same. Each
  * hands the workspace's coding agents too, the newest as the task list

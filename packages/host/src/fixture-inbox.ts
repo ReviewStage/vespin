@@ -1366,8 +1366,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
   },
 ];
 
+const CHIEF_OF_STAFF_INTRO_TURN = "5b0e2c4a-7d3f-4e91-a6b8-0c1d2e3f4a5b";
+
 const CHIEF_OF_STAFF: AgentSummary = {
   ...agentOn(AGENT.CHIEF_OF_STAFF, "", "Chief of Staff", AGENT_STATUS.COMPLETED, 4 * DAY),
+  turnId: CHIEF_OF_STAFF_INTRO_TURN,
   taskId: null,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
@@ -2559,6 +2562,41 @@ const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT
 
 const MANAGER_TURN = "fixture-manager-turn";
 
+function chiefIntroMessage(seq: number, id: string, text: string) {
+  return {
+    id,
+    clientKey: `fixture-chief-of-staff-chat-${id}`,
+    seq,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Chief of Staff",
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: CHIEF_OF_STAFF_INTRO_TURN,
+    lineId: null,
+    createdAt: LANDED - 4 * DAY + MINUTE + seq * 1_000,
+    editedAt: null,
+  };
+}
+
+const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
+  messages: [
+    chiefIntroMessage(
+      3,
+      "e4a1c27f",
+      "How should I get started? I can look through ada/relay and ada/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
+    ),
+    chiefIntroMessage(
+      2,
+      "e4a1c27e",
+      "I'll be in charge of setting up the team's Managers, handing work to them, and checking in on how things are going.",
+    ),
+    chiefIntroMessage(1, "e4a1c27d", "Hi, I'm your Chief of Staff."),
+  ],
+};
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
     {
@@ -3242,7 +3280,7 @@ export function inboxAppState(
             ? LONG_MANAGER_CHAT
             : reactedManagerChat(),
       },
-      [AGENT.CHIEF_OF_STAFF]: { rows: { messages: [] } },
+      [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {

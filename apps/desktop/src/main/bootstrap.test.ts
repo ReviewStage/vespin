@@ -37,7 +37,6 @@ test("the account override is read in a development run and never in a packaged 
     showMenuBar: () => undefined,
     initializeCrashReporting: () => undefined,
     appLinks: appLinkInbox(),
-    endToEndBuild: false,
   });
 
   assert.equal(development.hostedServiceBaseUrl, "https://example.invalid");
@@ -47,7 +46,7 @@ test("the account override is read in a development run and never in a packaged 
     argv: [],
     environment: {
       APP_ACCOUNT_BASE_URL: "http://127.0.0.1:4317/api/auth",
-      APP_STATE_ROOT: "/tmp/e2e-profile",
+      APP_STATE_ROOT: "/tmp/elsewhere",
     },
     resourceDirectory: "/tmp/resources",
     report: () => undefined,
@@ -56,63 +55,9 @@ test("the account override is read in a development run and never in a packaged 
     showMenuBar: () => undefined,
     initializeCrashReporting: () => undefined,
     appLinks: appLinkInbox(),
-    endToEndBuild: false,
   });
 
   assert.equal(packaged.hostedServiceBaseUrl, "https://vespin.dev");
   assert.equal(packaged.stateRoot, "/tmp/appData/Vespin Test");
   assert.equal(packaged.runMode.sendsNetwork, true);
-});
-
-test("a packaged end-to-end build takes a loopback service and a state root of its own, and no service on the web", () => {
-  const launch = (environment: NodeJS.ProcessEnv) =>
-    bootstrapDesktop({
-      app: recordingApp([], true),
-      argv: [],
-      environment,
-      resourceDirectory: "/tmp/resources",
-      report: () => undefined,
-      openExternal: async () => undefined,
-      quit: () => undefined,
-      showMenuBar: () => undefined,
-      initializeCrashReporting: () => undefined,
-      appLinks: appLinkInbox(),
-      endToEndBuild: true,
-    });
-
-  const local = launch({
-    APP_ACCOUNT_BASE_URL: "http://127.0.0.1:4317/api/auth",
-    APP_STATE_ROOT: "/tmp/e2e-profile",
-  });
-
-  assert.equal(local.hostedServiceBaseUrl, "http://127.0.0.1:4317");
-  assert.equal(local.stateRoot, "/tmp/e2e-profile");
-  const web = launch({ APP_ACCOUNT_BASE_URL: "https://example.invalid/api/auth" });
-  assert.equal(web.hostedServiceBaseUrl, "https://vespin.dev");
-});
-
-test("a named development instance keeps its state apart, and a packaged build has none", () => {
-  const launch = (packaged: boolean, environment: NodeJS.ProcessEnv) =>
-    bootstrapDesktop({
-      app: recordingApp([], packaged),
-      argv: [],
-      environment,
-      resourceDirectory: "/tmp/resources",
-      report: () => undefined,
-      openExternal: async () => undefined,
-      quit: () => undefined,
-      showMenuBar: () => undefined,
-      initializeCrashReporting: () => undefined,
-      appLinks: appLinkInbox(),
-      endToEndBuild: false,
-    });
-
-  const plain = launch(false, {});
-  const named = launch(false, { APP_INSTANCE: "preview" });
-  assert.equal(plain.instance, undefined);
-  assert.equal(named.instance, "preview");
-  assert.notEqual(named.stateRoot, plain.stateRoot);
-  const packaged = launch(true, { APP_INSTANCE: "preview" });
-  assert.equal(packaged.instance, undefined);
-  assert.equal(packaged.stateRoot, launch(true, {}).stateRoot);
 });

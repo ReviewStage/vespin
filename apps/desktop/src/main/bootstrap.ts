@@ -32,51 +32,13 @@ export interface BootstrapDependencies {
   quit: () => void;
   showMenuBar: (change?: MenuBarChange) => void;
   appLinks: AppLinkInbox;
-  endToEndBuild: boolean;
   initializeCrashReporting: (runMode: RunMode, environment: SentryEnvironment) => void;
-}
-
-const END_TO_END_HOSTNAME = "127.0.0.1";
-
-declare const PACKAGED_FOR_E2E: boolean | undefined;
-
-export function buildForEndToEnd(): boolean {
-  try {
-    // SAFETY: esbuild replaces this free identifier on every bundle build.
-    return PACKAGED_FOR_E2E === true;
-  } catch {
-    return false;
-  }
 }
 
 function argumentValue(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(name);
 
   return index >= 0 ? argv[index + 1] : undefined;
-}
-
-interface EndToEndOverrides {
-  readonly accountBaseUrl?: string;
-  readonly stateRoot?: string;
-}
-
-function endToEndOverrides(
-  packaged: boolean,
-  endToEndBuild: boolean,
-  environment: NodeJS.ProcessEnv,
-): EndToEndOverrides {
-  if (!packaged || !endToEndBuild) return {};
-  const requested = environment.APP_ACCOUNT_BASE_URL;
-
-  const accountBaseUrl =
-    requested !== undefined && URL.parse(requested)?.hostname === END_TO_END_HOSTNAME
-      ? requested
-      : undefined;
-
-  return {
-    ...(accountBaseUrl === undefined ? undefined : { accountBaseUrl }),
-    ...(environment.APP_STATE_ROOT ? { stateRoot: environment.APP_STATE_ROOT } : undefined),
-  };
 }
 
 export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopConfig {
@@ -97,8 +59,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
 
   const appName = resolveAppName({ ...identity, instance });
   app.setName(appName);
-  const overrides = endToEndOverrides(app.isPackaged, dependencies.endToEndBuild, environment);
-  const stateRoot = overrides.stateRoot ?? path.join(app.getPath("appData"), appName);
+  const stateRoot = path.join(app.getPath("appData"), appName);
   app.setPath("userData", stateRoot);
   app.setPath("sessionData", stateRoot);
 
@@ -113,8 +74,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
   const commit = buildCommit();
 
   const accountBaseUrl =
-    (app.isPackaged ? overrides.accountBaseUrl : environment.APP_ACCOUNT_BASE_URL) ??
-    `${LINK_ORIGIN}/api/auth`;
+    (app.isPackaged ? undefined : environment.APP_ACCOUNT_BASE_URL) ?? `${LINK_ORIGIN}/api/auth`;
 
   return {
     stateRoot,

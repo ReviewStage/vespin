@@ -18,7 +18,7 @@ export function isDoorFile(repositoryPath: string): boolean {
   return repositoryPath.startsWith(DOOR_DIRECTORY);
 }
 
-export function parseBaseline(text: string): ReadonlyMap<string, number> {
+function parseBaseline(text: string): ReadonlyMap<string, number> {
   const parsed: unknown = JSON.parse(text);
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("lucide-baseline.json must hold an object of repository paths and counts");

@@ -20,7 +20,7 @@ function nameOf(name: { kind: string; name: string | null }): string {
   return name.kind === "Name" && name.name !== null ? name.name : "*";
 }
 
-export function moduleRecord(file: string, source: string): ModuleRecord {
+function moduleRecord(file: string, source: string): ModuleRecord {
   const parsed = parseSync(file, source);
   const imports = parsed.module.staticImports.map((one) => ({
     specifier: one.moduleRequest.value,
