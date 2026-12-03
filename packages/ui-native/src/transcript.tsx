@@ -3248,9 +3248,8 @@ export function AgentTranscript({
   // The row the reader last opened or closed, or a reveal last brought into view, held where they pressed it or the reveal lands it until they move the list themselves or it is moved for them (a send, Jump to latest, another reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
-  // How far the list stood from its end as it last moved, none known before it first moves, and how tall its view stood, so a reveal whose row already stands whole in view at the end keeps following it.
+  // How far the list stood from its end as it last moved, none known before it first moves, so a reveal whose row already stands whole in view at the end keeps following it.
   const endsAt = useRef(Number.POSITIVE_INFINITY);
-  const viewHeight = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
@@ -3460,7 +3459,6 @@ export function AgentTranscript({
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrolledTo.current = event.nativeEvent.contentOffset.y;
     endsAt.current = fromEnd(event.nativeEvent);
-    viewHeight.current = event.nativeEvent.layoutMeasurement.height;
     setAway(endsAt.current > LATEST_REACH);
     const pages = olderNow.current;
 
@@ -3521,17 +3519,24 @@ export function AgentTranscript({
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
     const newest = itemsNow.current.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 
-    // Note that a row standing whole in view at the list's end, as a waiting call's, needs no scroll, so the list stays at its end and keeps following it; a row its rows not yet measured stand over is taken as out of view.
+    // Note that a row standing whole in view at the list's end, as a waiting call's, needs no scroll, so the list stays at its end and keeps following it; a row not yet measured is taken as out of view. Where the list stands is read from FlashList itself, since the list's own scroll events pause for a moment after FlashList moves it to keep the rows in view as a page lands over them, as a thread's earlier replies do.
+    const from = list.current?.getAbsoluteLastScrollOffset();
+    const view = list.current?.getWindowSize().height;
+
     const wholeAtEnd =
       endsAt.current < ANCHOR_REACH &&
       top !== undefined &&
       height !== undefined &&
-      top >= scrolledTo.current &&
-      top + height <= scrolledTo.current + viewHeight.current - footNow.current;
+      from !== undefined &&
+      view !== undefined &&
+      top >= from &&
+      top + height <= from + view - footNow.current;
 
-    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end, as a scroll settling there would.
-    if (wholeAtEnd) anchored.current = true;
-    else if (index < newest) setFollowsEnd(false);
+    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end and following it, as a scroll settling there would.
+    if (wholeAtEnd) {
+      anchored.current = true;
+      setFollowsEnd(true);
+    } else if (index < newest) setFollowsEnd(false);
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3555,7 +3560,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setFollowsEnd]);
 
   // Note that the keyboard rising under a reader at the newest row brings the row up with it, as Messages' does, rather than leaving it behind the keyboard; the list's inset has already grown for it, so its end is the row clear of the bar.
   useEffect(() => {
