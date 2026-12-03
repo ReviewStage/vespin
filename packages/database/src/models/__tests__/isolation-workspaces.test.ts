@@ -1279,7 +1279,7 @@ it.layer(getTestDB())(
 
           const made = yield* ensureChiefOfStaff({ userId: stranger, workspaceId }, CHOICE);
 
-          assert.equal(made, false);
+          assert.ok(Option.isNone(made));
           assert.deepEqual(yield* ownedAgents(stranger), []);
         }),
       );
