@@ -5,7 +5,7 @@ import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -49,6 +49,13 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       abandon: () => Effect.void,
     });
   });
+
+/** An installation reaching the agent's repository, connected to its task's workspace, each test its own; GitHub itself answers nothing here. */
+const relayInstallation = (id: number) => ({
+  id,
+  login: "Acme",
+  repositories: [{ owner: "Acme", name: "Relay", defaultBranch: "trunk" }],
+});
 
 const NO_REACH = Layer.mergeAll(
   NO_GITHUB,
@@ -100,6 +107,46 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
       }),
+    );
+
+    it.effect.each([
+      {
+        host: "a Mac that keeps its checkout's own launches, its line carrying none",
+        installation: 31,
+        keepsIdentity: true,
+        launches: true,
+        lines: [false],
+      },
+      {
+        host: "an older Mac, which sets what it is handed at every launch, is refused the launch",
+        installation: 32,
+        keepsIdentity: false,
+        launches: false,
+        lines: [],
+      },
+    ])(
+      "with GitHub out of reach for the commit identity, $host",
+      ({ installation, keepsIdentity, launches, lines }) =>
+        Effect.gen(function* () {
+          const opened = yield* openLocalAgent({
+            installation: relayInstallation(installation),
+            keepsIdentity,
+          });
+
+          const ended = yield* Effect.exit(launched(opened));
+          const db = yield* Database;
+
+          const queued = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.agentId, opened.agent.id));
+
+          assert.equal(Exit.isSuccess(ended), launches);
+          assert.deepEqual(
+            queued.map((line) => Object.hasOwn(Object(line.payload), "identity")),
+            lines,
+          );
+        }),
     );
   },
 );

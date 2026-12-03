@@ -61,7 +61,7 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
-import { agentCommitIdentity, type CheckoutServices } from "../coder-host/checkout.js";
+import { type CheckoutServices, launchCommitIdentity } from "../coder-host/checkout.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -477,8 +477,12 @@ function deviceMachineOver(
           if (Option.isNone(agent) || !hasRepository(agent.value))
             return { agent, identity: Exit.succeed(undefined) };
           const target = { userId: pin.userId, conversationId: agent.value.conversationId };
+          const keepsIdentity = yield* registered(pin, DEVICE_CAPABILITY.KEEPS_IDENTITY);
 
-          return { agent, identity: yield* Effect.exit(agentCommitIdentity(target, agent.value)) };
+          return {
+            agent,
+            identity: yield* Effect.exit(launchCommitIdentity(target, agent.value, keepsIdentity)),
+          };
         });
 
         const [, ready, { agent, identity }, ring] = yield* Effect.all(

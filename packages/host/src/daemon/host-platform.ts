@@ -66,6 +66,7 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
       DEVICE_CAPABILITY.RESTORE_CHECKOUT,
       DEVICE_CAPABILITY.DIFF_CHECKOUT,
       DEVICE_CAPABILITY.GITHUB_SIGN_IN,
+      DEVICE_CAPABILITY.KEEPS_IDENTITY,
     ],
     deviceArch: options.arch,
     worktreeScript: ({ home, repository, worktree, agentId, branch }) =>

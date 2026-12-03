@@ -5,6 +5,11 @@ import { readFileSync } from "node:fs";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { DeviceAgentClaimedLine, DeviceAgentDevice, DeviceAgentUpdate } from "@repo/features";
+import {
+  CHECKOUT_IDENTITY_EXIT,
+  CHECKOUT_IDENTITY_KEPT_SCRIPT,
+  CHECKOUT_IDENTITY_VARIABLE,
+} from "@repo/features/checkout-identity";
 import { CHECKOUT_RESTORE_SCRIPT } from "@repo/features/checkout-restore";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -119,6 +124,7 @@ const followingDevice = (
     readonly worktreeStands?: boolean;
     readonly switchedOn?: Stream.Stream<boolean>;
     readonly restoreExits?: number;
+    readonly identityUnset?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -180,6 +186,9 @@ const followingDevice = (
 
       if (program === "/bin/bash" && args[1] === CHECKOUT_RESTORE_SCRIPT)
         return { exitCode: options.restoreExits ?? 0 };
+
+      if (program === "/bin/bash" && args[1] === CHECKOUT_IDENTITY_KEPT_SCRIPT)
+        return { exitCode: options.identityUnset === true ? CHECKOUT_IDENTITY_EXIT.UNSET : 0 };
 
       if (program === "/bin/bash" && args[1] === "exit 0")
         return {
@@ -367,6 +376,30 @@ it.effect(
         assert.equal(claims[1], claims[0], "the retry is the same claim");
         assert.equal(spawned.filter((each) => each.program === RUNNER).length, 1);
         assert.deepEqual(settled, [{ id: LINE_ID, exitCode: 0 }]);
+      }),
+    ),
+);
+
+it.effect(
+  "a launch that read no commit identity still runs the identity step, and where its repository holds none, is not started and runs no agent",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { identity: _carried, ...payload } = LAUNCH.line.payload;
+        const unread = { ...LAUNCH, line: { ...LAUNCH.line, payload } };
+
+        const { spawned, settled } = yield* followingDevice(() => Effect.void, {
+          claim: () => Effect.succeed(unread),
+          identityUnset: true,
+        });
+
+        yield* until(() => settled.some((each) => each.id === LINE_ID));
+        const step = spawned.find((each) => each.args[1] === CHECKOUT_IDENTITY_KEPT_SCRIPT);
+
+        assert.equal(step?.cwd, LAYOUT.checkoutPath);
+        assert.equal(step?.env?.[CHECKOUT_IDENTITY_VARIABLE.EMAIL], undefined);
+        assert.deepEqual(settled, [{ id: LINE_ID, exitCode: 1 }]);
+        assert.equal(spawned.filter((each) => each.program === RUNNER).length, 0);
       }),
     ),
 );
