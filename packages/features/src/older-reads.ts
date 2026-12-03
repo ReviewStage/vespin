@@ -20,8 +20,9 @@
  * `use-thread-older.ts`, the iOS app's transcript reads in `use-agent.ts`)
  * keeps one, hands it the host's act to ask by, and draws what it says. The
  * panel's transcript keeps its ask on a mutation, so two surfaces showing
- * one transcript share it, and reads it through `olderAnswerStanding` and
- * `olderAskHeldOff` alone.
+ * one transcript share it, and reads it through `olderAskedStanding` and
+ * `olderAskHeldOff` alone, as the Manager chat's older pages and thread
+ * replies read theirs.
  */
 
 /** Where an older read stands: out, or failed until Try again. */
@@ -54,6 +55,28 @@ export function olderAnswerStanding(
   if ("failure" in answer) return OLDER_READ.FAILED;
 
   return answer.landed ? OLDER_READ.READING : undefined;
+}
+
+/** A transcript's older read as a client holds it while the host answers: whether it is out, whether the call threw, and the answer once it came. */
+export interface OlderAsked {
+  readonly pending: boolean;
+  readonly threw: boolean;
+  readonly answer: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
+}
+
+/**
+ * Where an older read stands as a client holds it, as the panel's
+ * mutations do: out while the host has not answered, failed where the call
+ * threw, and as its answer says once it came (`olderAnswerStanding`), so a
+ * page the service refused offers Try again however the client holds it;
+ * nothing before one was asked.
+ */
+export function olderAskedStanding(asked: OlderAsked): OlderReadStanding | undefined {
+  if (asked.pending) return OLDER_READ.READING;
+
+  if (asked.threw) return OLDER_READ.FAILED;
+
+  return asked.answer === undefined ? undefined : olderAnswerStanding(asked.answer);
 }
 
 /** The surface's ask: its subject, such as the thread or the agent, the cursor it reads below, and where it stands. */

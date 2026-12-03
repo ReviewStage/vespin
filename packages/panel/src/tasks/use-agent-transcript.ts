@@ -22,7 +22,7 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
-import { OLDER_READ, olderAnswerStanding, olderAskHeldOff } from "@repo/features/older-reads";
+import { OLDER_READ, olderAskedStanding, olderAskHeldOff } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -389,18 +389,12 @@ export function useAgentTranscript(input: {
   const askedHere =
     asked !== undefined && sameTranscript(asked, transcript) && asked.before === before;
 
-  // Note that an older read that landed stays out until the page it laid arrives, so it is never asked for twice (`olderAnswerStanding`).
+  // Note that an older read that landed stays out until the page it laid arrives, so it is never asked for twice (`olderAskedStanding`).
   const answer = olderRead.data;
 
-  const standing = !askedHere
-    ? undefined
-    : olderRead.isPending
-      ? OLDER_READ.READING
-      : olderRead.isError
-        ? OLDER_READ.FAILED
-        : answer === undefined
-          ? undefined
-          : olderAnswerStanding(answer);
+  const standing = askedHere
+    ? olderAskedStanding({ pending: olderRead.isPending, threw: olderRead.isError, answer })
+    : undefined;
 
   const loadingOlder = standing === OLDER_READ.READING;
   const olderFailed = standing === OLDER_READ.FAILED;
