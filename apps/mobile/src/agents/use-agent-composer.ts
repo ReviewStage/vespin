@@ -24,6 +24,7 @@ import {
   type AgentStatus,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
@@ -273,6 +274,7 @@ export function useAgentComposer(
     { words, onWords: setWords, pictures },
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
     skills === undefined,
+    thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
   );
 
   const mounted = useRef(true);

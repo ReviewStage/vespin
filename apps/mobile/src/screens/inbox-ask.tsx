@@ -1,3 +1,4 @@
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import {
   ASK_PRESS,
@@ -796,6 +797,7 @@ export function ThreadComposer({
     { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
     { ...place, agentId: item.agentId },
     skills === undefined,
+    PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 
   const asks = skills === undefined && controlsStand(item) && !asNew;
