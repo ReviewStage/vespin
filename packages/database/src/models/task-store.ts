@@ -20,7 +20,6 @@ import {
   isTaskSettled,
   TASK_BLOCK_RELATION,
   TASK_MODE,
-  TASK_PRIORITY,
   TASK_STATUS,
   type Task,
   type TaskManagerRef,
@@ -32,6 +31,7 @@ import {
   type TaskSummary,
   taskModeSchema,
   taskPrioritySchema,
+  taskStartDefaults,
   taskStatusSchema,
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
@@ -1338,24 +1338,24 @@ const nameUntitled = SqlSchema.findOneOption({
 const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const named = started.name?.trim() ?? "";
+    const defaults = taskStartDefaults(started);
     const brief = started.brief?.trim() ?? "";
 
     return {
       ...(started.id === undefined ? undefined : { id: started.id }),
       userId,
       organizationId: started.organizationId,
-      name: named.length > 0 ? named : UNTITLED_TASK_NAME,
-      repository: started.repository ?? null,
+      name: defaults.name,
+      repository: defaults.repository,
       githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
       parentTaskId: started.parentTaskId ?? null,
       description: started.text ?? "",
       brief: brief.length > 0 ? brief : null,
       mode: TASK_MODE.AGENT,
-      status: started.status ?? TASK_STATUS.TODO,
-      priority: started.priority ?? TASK_PRIORITY.NONE,
-      assigneeId: started.assigneeId ?? null,
-      managerAgentId: started.managerAgentId ?? null,
+      status: defaults.status,
+      priority: defaults.priority,
+      assigneeId: defaults.assigneeId,
+      managerAgentId: defaults.managerAgentId,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       number: yield* nextTaskNumber(started.organizationId),
