@@ -77,7 +77,9 @@ export function ReactionChip({
 }: ReactionChipProps): React.JSX.Element {
   const face = (
     <>
-      <span aria-hidden="true">{emoji}</span>
+      <span className="font-emoji" aria-hidden="true">
+        {emoji}
+      </span>
       <span className="tabular-nums" aria-hidden="true">
         {formatCount(count)}
       </span>
