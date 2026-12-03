@@ -349,6 +349,15 @@ function shownByShowMedia(pictureId: string) {
   );
 }
 
+/** The columns a copy of a picture beside a transcript reads: its type, where its bytes stand, and where its copy for a phone stands. */
+const copiedColumns = {
+  contentType: attachment.contentType,
+  bytes: attachment.bytes,
+  blobKey: attachment.blobKey,
+  mp4Bytes: attachment.mp4Bytes,
+  phoneBlobKey: attachment.phoneBlobKey,
+};
+
 const findShownAgentPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -359,13 +368,7 @@ const findShownAgentPicture = SqlSchema.findOneOption({
   execute: ({ userId, organizationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select({
-          contentType: attachment.contentType,
-          bytes: attachment.bytes,
-          blobKey: attachment.blobKey,
-          mp4Bytes: attachment.mp4Bytes,
-          phoneBlobKey: attachment.phoneBlobKey,
-        })
+        .select(copiedColumns)
         .from(attachment)
         .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
         .where(
@@ -408,13 +411,7 @@ const findShownConversationPicture = SqlSchema.findOneOption({
   execute: ({ conversationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select({
-          contentType: attachment.contentType,
-          bytes: attachment.bytes,
-          blobKey: attachment.blobKey,
-          mp4Bytes: attachment.mp4Bytes,
-          phoneBlobKey: attachment.phoneBlobKey,
-        })
+        .select(copiedColumns)
         .from(attachment)
         .where(
           and(
@@ -423,6 +420,18 @@ const findShownConversationPicture = SqlSchema.findOneOption({
             shownByShowMedia(pictureId),
           ),
         ),
+    ),
+});
+
+const findOwnConversationPicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, pictureId: Schema.String }),
+  Result: ShownAgentPictureSchema,
+  execute: ({ conversationId, pictureId }) =>
+    Database.use((db) =>
+      db
+        .select(copiedColumns)
+        .from(attachment)
+        .where(and(eq(attachment.id, pictureId), eq(attachment.conversationId, conversationId))),
     ),
 });
 
@@ -440,6 +449,29 @@ export function readShownConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findShownConversationPicture({ conversationId, pictureId }),
+    Option.map((row) => ({
+      contentType: row.contentType,
+      body: attachmentBodyOf(row),
+      phone: phoneBodyOf(row),
+    })),
+  );
+}
+
+/**
+ * Any picture, recording, or clip kept beside the conversation under the
+ * id, as a copy kept beside that same conversation is made: one its
+ * `show_media` showed, and a browser's screenshot, a Mac's window, or a
+ * file a line handed it alike; nothing otherwise, another conversation's
+ * among them. The caller has settled that the copy stays beside the
+ * conversation, on the terms its transcript keeps it on, so none of them
+ * reaches anyone the transcript does not.
+ */
+export function readOwnConversationPicture(
+  conversationId: string,
+  pictureId: string,
+): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
+  return Effect.map(
+    findOwnConversationPicture({ conversationId, pictureId }),
     Option.map((row) => ({
       contentType: row.contentType,
       body: attachmentBodyOf(row),
