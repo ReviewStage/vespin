@@ -126,6 +126,7 @@ export function TasksPage({
         place="tasks"
         start={null}
         title={TASKS}
+        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Task list"

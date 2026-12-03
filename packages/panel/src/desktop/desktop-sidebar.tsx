@@ -864,6 +864,7 @@ function SidebarColumn({
             ) : null
           }
           title="Agents"
+          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
