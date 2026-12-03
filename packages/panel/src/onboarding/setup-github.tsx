@@ -94,7 +94,7 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
 const WORDS = {
   TABS: "How agents reach your repositories",
   APP: "GitHub App",
-  TOKEN: "Token",
+  TOKEN: "Personal access token",
   INSTALL: "Install on GitHub",
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
