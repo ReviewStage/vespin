@@ -10,7 +10,6 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
-  UNIFIED_SURFACES: "unified-surfaces",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -54,15 +53,6 @@ export interface ExperimentEntry {
 }
 
 export const EXPERIMENTS = [
-  {
-    key: EXPERIMENT.UNIFIED_SURFACES,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Unified surfaces",
-    detail: "Screens and actions that were built twice behave one way everywhere.",
-    owner: "Charles",
-    since: "2026-12-03",
-  },
   {
     key: EXPERIMENT.GEMINI,
     scope: EXPERIMENT_SCOPE.WORKSPACE,

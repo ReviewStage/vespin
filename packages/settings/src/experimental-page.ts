@@ -42,12 +42,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
   },
-  [EXPERIMENT.UNIFIED_SURFACES]: {
-    on: (workspace: string) =>
-      `Makes the screens and actions in ${workspace} that were built twice behave one way everywhere.`,
-    off: (workspace: string) =>
-      `Returns the screens and actions in ${workspace} that were built twice to their earlier behavior on each surface.`,
-  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

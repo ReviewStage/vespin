@@ -478,6 +478,7 @@ export const PRODUCT_EXPERIMENT = {
   GEMINI: "gemini",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   INSTANT_SURFACES: "instant-surfaces",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   UNIFIED_SURFACES: "unified-surfaces",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",

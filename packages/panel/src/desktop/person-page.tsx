@@ -1,12 +1,7 @@
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
-import {
-  automationOwner,
-  automationRunStanding,
-  automationTriggerText,
-} from "@repo/features/automation-list-model";
+import { automationOwner } from "@repo/features/automation-list-model";
 import { AUTOMATION_SCOPE, type AutomationSummary } from "@repo/features/automation-wire";
-import { automationNextText } from "@repo/features/automation-words";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
@@ -37,7 +32,6 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppPersonPage } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -57,10 +51,7 @@ import {
   NOTE_LINE_LOOK,
   NoteLine,
   NotFound,
-  OneLine,
   PAGE_FRAME,
-  RowHint,
-  RowHintOptions,
   ShowMoreRow,
   STATUS_TONE,
   Stack,
@@ -90,10 +81,10 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor, YouBadge } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { LinkWorkspaceProvider, linkItems, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { LinkWorkspaceProvider, linkItems } from "../copy-link-item.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
@@ -112,12 +103,10 @@ import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyList } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { HOME_ROW_CONTEXT, HOME_ROW_META, HOME_ROW_PICTURE } from "../tasks/home-row.js";
 import { InboxItemRows } from "../tasks/inbox-item-rows.js";
 import { InboxListSkeleton } from "../tasks/inbox-list.js";
 import { DeviceStandingGlyph, STANDING_WORDS } from "../tasks/runs-on.js";
@@ -131,13 +120,11 @@ import {
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { useManagerAgents, useWorkspaceManagers } from "../tasks/workspace-managers.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { usePersonRoute } from "../workspace-routes.js";
-import { ActionMenu, type MenuAction, rowMenu } from "./action-menu.js";
+import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { useAgentsSelection } from "./agents-selection.js";
 import { AutomationListRow } from "./automation-list-row.js";
-import { STANDING_GLYPH } from "./automation-runs-panel.js";
 import { ManagerRow } from "./manager-row.js";
 
 import {
@@ -214,8 +201,6 @@ function PersonSection({
 }
 
 const ITEMS_NOT_READ = "Some inbox items could not be read.";
-
-const AUTOMATION_THING = "Automation";
 
 const AUTOMATION_NOUN = { one: "automation", many: "automations" } as const satisfies Noun;
 
@@ -588,67 +573,6 @@ function usePersonAutomations(workspaceId: string | undefined, userId: string): 
   return { ...none, automations: theirs };
 }
 
-function AutomationRow({
-  automation,
-  workspaceName,
-  now,
-  onOpen,
-}: {
-  automation: AutomationSummary;
-  workspaceName: string | undefined;
-  now: number;
-  onOpen: () => void;
-}): React.JSX.Element {
-  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
-  const state = STANDING_GLYPH[automationRunStanding(automation.lastRun)];
-  const nextWords = automationNextText(automation, now);
-  const links = useLinkItems()({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id });
-
-  const openInTab = useOpenInTab()({
-    kind: LINK_DESTINATION.AUTOMATION,
-    automationId: automation.id,
-  });
-
-  const coarse = useCoarsePointer();
-
-  return (
-    <RowHintOptions card={<AutomationCard automation={automation} workspaceName={workspaceName} />}>
-      <ListRow
-        leading={
-          <span className={HOME_ROW_PICTURE}>
-            <ActorMark actor={automationActor(automation)} />
-          </span>
-        }
-        title={automation.name}
-        titleReplayMasked
-        meta={
-          <span className={HOME_ROW_META}>
-            <OneLine className={HOME_ROW_CONTEXT} words={trigger}>
-              <ReplayMask>{trigger}</ReplayMask>
-            </OneLine>
-            {stateEndMark(state, true)}
-            {nextWords === undefined ? null : (
-              <Text
-                as={TEXT_ELEMENT.SPAN}
-                variant={TEXT_VARIANT.CAPTION}
-                tone={TEXT_TONE.MUTED}
-                truncate
-              >
-                <ReplayUnmask>{nextWords}</ReplayUnmask>
-              </Text>
-            )}
-          </span>
-        }
-        hint={{ Hint: RowHint, label: automation.name }}
-        onPress={onOpen}
-        onOpenInTab={openInTab}
-        menu={links.length === 0 ? undefined : rowMenu(AUTOMATION_THING, [links], undefined, true)}
-        more={!coarse}
-      />
-    </RowHintOptions>
-  );
-}
-
 function ListedAutomationRows({
   automations,
   tasks,
@@ -695,28 +619,11 @@ function AutomationRows({
   now: number;
 }): React.JSX.Element {
   const door = useAutomationsDoor(tasks);
-  const unified = useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.UNIFIED_SURFACES);
 
   const open = (automation: AutomationSummary) =>
     door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id });
 
-  if (unified) {
-    return <ListedAutomationRows automations={automations} tasks={tasks} now={now} onOpen={open} />;
-  }
-
-  return (
-    <>
-      {automations.map((automation) => (
-        <AutomationRow
-          key={automation.id}
-          automation={automation}
-          workspaceName={tasks.workspace?.name}
-          now={now}
-          onOpen={() => open(automation)}
-        />
-      ))}
-    </>
-  );
+  return <ListedAutomationRows automations={automations} tasks={tasks} now={now} onOpen={open} />;
 }
 
 const MACHINES_TITLE = "Machines";
