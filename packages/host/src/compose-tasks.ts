@@ -1211,6 +1211,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listedBefore: TaskListDrawn | undefined;
 
+  // Note that the task list is one list of every workspace's tasks, kept and drawn whole, so whether it is kept together and said to stand on kept rows reads Instant surfaces on in any of the account's workspaces.
   const instantSurfaces = (): boolean => dependencies.instant?.() === true;
 
   const openTaskList = Effect.gen(function* () {

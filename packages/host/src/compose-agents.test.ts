@@ -2306,49 +2306,71 @@ it.effect(
     }),
 );
 
-it.effect(
-  "with Instant surfaces on, a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
-      vi.spyOn(harness.client, "markRead").mockReturnValue(Deferred.await(refusal));
+/** The workspace Instant surfaces is on in, of the account's two, and the other, where it is off. */
+const INSTANT_WORKSPACE = "workspace-instant";
+const OTHER_WORKSPACE = "workspace-other";
 
-      const marking = yield* Effect.forkChild(
-        harness.acts.AGENTS_MARK_READ({
-          agentId: AGENT_ID,
-          readMark: READ_MARK.READ,
-          thread: "root-101",
-        }),
-      );
+/** A launch whose account is in two workspaces, Instant surfaces on in `INSTANT_WORKSPACE` alone, whose Manager stands in `managerWorkspace`. */
+function twoWorkspaces(managerWorkspace: string) {
+  return subject({
+    instantSurfaces: true,
+    instantIn: (workspaceId) => workspaceId === INSTANT_WORKSPACE,
+    agentListed: () => ({ ...AGENT, workspaceId: managerWorkspace }),
+  });
+}
 
-      yield* settled;
-      const unread = () => harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.unread;
-      const drawn = unread();
+it.effect.each([
+  {
+    name: "on in its Manager's workspace, a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
+    managerWorkspace: INSTANT_WORKSPACE,
+    expected: { drawn: false, polled: false, refused: true },
+  },
+  {
+    name: "on in another workspace alone, a thread's mark is written as with it off, which no refusal takes back over the threads",
+    managerWorkspace: OTHER_WORKSPACE,
+    expected: { drawn: false, polled: false, refused: false },
+  },
+])("with Instant surfaces $name", ({ managerWorkspace, expected }) =>
+  Effect.gen(function* () {
+    const harness = yield* twoWorkspaces(managerWorkspace);
+    harness.live.managerThreads.set(threadsRows([[101, 101]]));
+    yield* harness.open;
+    yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+    yield* settled;
+    const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
+    vi.spyOn(harness.client, "markRead").mockReturnValue(Deferred.await(refusal));
 
-      // A page the service read before it took the mark lands while the write stands.
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-      const polled = unread();
-      yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      const answered = yield* Fiber.join(marking);
+    const marking = yield* Effect.forkChild(
+      harness.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-101",
+      }),
+    );
 
-      assert.deepEqual(
-        { drawn, polled, refused: unread(), answered },
-        { drawn: false, polled: false, refused: true, answered: { failure: "not-found" } },
-      );
-    }),
+    yield* settled;
+    const unread = () => harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.unread;
+    const drawn = unread();
+
+    // A page the service read before it took the mark lands while the write stands.
+    harness.live.managerThreads.set(threadsRows([[101, 101]]));
+    yield* nextPoll;
+    const polled = unread();
+    yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+    const answered = yield* Fiber.join(marking);
+
+    assert.deepEqual(
+      { drawn, polled, refused: unread(), answered },
+      { ...expected, answered: { failure: "not-found" } },
+    );
+  }),
 );
 
 it.effect(
   "with Instant surfaces on, a mark the service took on a thread below the newest page stands once the read next answers without it",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject({ instantSurfaces: true });
+      const harness = yield* twoWorkspaces(INSTANT_WORKSPACE);
       harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
