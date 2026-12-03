@@ -2661,6 +2661,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
+  // Note that a kept-only read never asks the service, so where nothing is kept, or its workspace keeps no pages, it answers unanswered and the live read beside it draws the page.
+  const keptPageRead = (read: {
+    readonly taskId: string;
+    readonly pageId: string;
+  }): Effect.Effect<TasksPageAnswer> =>
+    Effect.gen(function* () {
+      if (!kernel.runMode.sendsNetwork || pagesKept === undefined || !gate()) {
+        return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      }
+
+      return (yield* pagesKept.standing(read)) ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+    });
+
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {
     TASKS_REFRESH: () =>
       Effect.gen(function* () {
@@ -2825,8 +2838,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (answer): TasksPageSourceAnswer =>
           "page" in answer ? { lines: pageSourceLines(answer.page.html) } : answer,
       ),
-    TASKS_PAGE_HTML: ({ version, ...read }) =>
-      version === undefined ? newestPageRead(read) : pageRead({ ...read, version }),
+    TASKS_PAGE_HTML: ({ version, kept: keptOnly, ...read }) =>
+      keptOnly === true
+        ? keptPageRead(read)
+        : version === undefined
+          ? newestPageRead(read)
+          : pageRead({ ...read, version }),
     TASKS_PICTURE_READ: (read) =>
       gate()
         ? kept.answer(

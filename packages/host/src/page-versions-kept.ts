@@ -9,7 +9,10 @@
  * page keeps the version last read of it, one ask for another version
  * reading the service and keeping that one in its place; a kept copy at
  * another version, or one that no longer decodes, is none, and the
- * service is read as it was before anything was kept.
+ * service is read as it was before anything was kept. A read of the newest
+ * asks the service, but the version kept stands to be drawn meanwhile
+ * (`standing`), so a page opens drawn after a launch and its newest takes its
+ * place when it lands.
  *
  * The store is the account's own (`held-kept.ts`), deleted with it at
  * sign-out. Note that only the pages of a task whose workspace has
@@ -57,6 +60,13 @@ interface PageVersionsKept {
     version: number | undefined,
     served: Effect.Effect<TasksPageAnswer>,
   ) => Effect.Effect<TasksPageAnswer>;
+  /**
+   * The version of `asked` kept, read through its task, without asking the
+   * service, so a newest read draws it at once and swaps in the service's
+   * answer when that lands; none where none is kept, or its task's
+   * workspace keeps no pages.
+   */
+  readonly standing: (asked: PageAsked) => Effect.Effect<TasksPageAnswer | undefined>;
 }
 
 /** The pages kept in `store`, read and kept only for a task `keeps` names. */
@@ -88,7 +98,19 @@ export function pageVersionsKept(
     return true;
   };
 
+  /** The page kept of `pageId`, where it was kept through `taskId`. */
+  const keptThrough = (taskId: string, pageId: string) =>
+    Effect.map(kept.loaded(pageId), (standing) =>
+      standing?.taskId === taskId && standing.page.id === pageId ? standing.page : undefined,
+    );
+
   return {
+    standing: ({ taskId, pageId }) =>
+      keeps(taskId)
+        ? Effect.map(keptThrough(taskId, pageId), (page) =>
+            page === undefined ? undefined : { page },
+          )
+        : Effect.undefined,
     read: ({ taskId, pageId }, version, served) =>
       Effect.gen(function* () {
         if (!keeps(taskId)) return yield* served;
@@ -96,16 +118,12 @@ export function pageVersionsKept(
         const ask = asked;
 
         if (version !== undefined) {
-          const standing = yield* kept.loaded(pageId);
+          const standing = yield* keptThrough(taskId, pageId);
 
-          if (
-            standing?.taskId === taskId &&
-            standing.page.version === version &&
-            standing.page.id === pageId
-          ) {
+          if (standing?.version === version) {
             stands(pageId, ask);
 
-            return { page: standing.page };
+            return { page: standing };
           }
         }
 
