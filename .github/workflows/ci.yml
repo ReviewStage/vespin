@@ -40,6 +40,12 @@ jobs:
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # Note that each package's `tu-select-js vitest` proves which repository asks Turnstile Select with this token.
+      id-token: write
+    env:
+      TURNSTILE_SELECT_URL: https://select.withturnstile.com
     strategy:
       fail-fast: false
       matrix:

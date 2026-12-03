@@ -326,6 +326,9 @@ importers:
       '@oxlint/plugins':
         specifier: 1.95.0
         version: 1.95.0
+      '@withturnstile/select':
+        specifier: 0.1.2
+        version: 0.1.2
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -6550,6 +6553,11 @@ packages:
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
 
+  '@withturnstile/select@0.1.2':
+    resolution: {integrity: sha512-edIJaqWYoDBfe4+pf8CXwYe6iYxtcMmaljz6oi/DqyOvdLx5pZVKqG2TodI7S+ZWPallvz+zzKDkxlZTRoxH+Q==}
+    engines: {node: '>=18.17'}
+    hasBin: true
+
   '@workflow/serde@4.1.0':
     resolution: {integrity: sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ==}
 
@@ -10903,6 +10911,11 @@ packages:
   type-is@2.1.0:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
 
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
@@ -15712,6 +15725,10 @@ snapshots:
   '@vitest/spy@5.1.2': {}
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
+
+  '@withturnstile/select@0.1.2':
+    dependencies:
+      typescript: 5.9.3
 
   '@workflow/serde@4.1.0': {}
 
@@ -20846,6 +20863,8 @@ snapshots:
       content-type: 2.1.0
       media-typer: 1.1.1
       mime-types: 3.0.2
+
+  typescript@5.9.3: {}
 
   typescript@6.0.3: {}
 

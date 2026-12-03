@@ -210,7 +210,7 @@
     "db:generate": "NODE_OPTIONS='--import tsx' drizzle-kit generate",
     "migrations:convert": "tsx scripts/convert-journal-migrations.ts",
     "sync:render": "tsx scripts/render-sync.ts",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

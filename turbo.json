@@ -22,7 +22,13 @@
     },
     "test:vitest": {
       "dependsOn": ["^transit"],
-      "env": ["CI"],
+      "env": ["CI", "GITHUB_EVENT_NAME"],
+      "passThroughEnv": [
+        "TURNSTILE_SELECT_*",
+        "ACTIONS_ID_TOKEN_REQUEST_*",
+        "GITHUB_EVENT_PATH",
+        "GITHUB_JOB"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/test-shards.mjs",
