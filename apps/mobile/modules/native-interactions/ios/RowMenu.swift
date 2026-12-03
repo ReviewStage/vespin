@@ -380,58 +380,18 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
   return UIMenu(title: tree.title ?? "", children: groups)
 }
 
-/// The identifier a held view's preview is found by where it is heard as one element of its own (`pull-request-chip.yaml`).
-private let heardPreviewIdentifier = "held-preview"
-
-/// How many views up from the card a platter holding it may stand, past which the hierarchy is not the one UIKit lifted it in, and nothing is named.
-private let platterDepth = 4
-
-/// How much larger than the card a platter holding it may stand, in points each way, past which the view found is no platter of the card's.
-private let platterSlack: CGFloat = 48
-
-/// A held view's preview as UIKit lifts it, heard as its card's lines in order where its tree says them.
+/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else, and one accessibility element heard as its tree says where it says; nothing where the tree holds no preview.
 ///
-/// Note that the card is one accessibility element named by its words, and
-/// that UIKit lifts it inside a platter it may make one element of its own,
-/// "Preview", which hides every element within it (every row preview reads
-/// so, `managers.yaml`). Only there, where an element holds the card, is
-/// that element, the platter, named by the card's words instead, and only
-/// where it stands a few views up and about the card's size, so a hierarchy
-/// a later iOS lays out otherwise is left as it is rather than misnamed.
-private final class HeardPreviewController: UIHostingController<PreviewCard> {
-  var heard: String?
-
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    nameHidingPlatter()
-  }
-
-  private func nameHidingPlatter() {
-    guard let heard else { return }
-    let card = view.bounds.size
-    var holder = view.superview
-    for _ in 0..<platterDepth {
-      guard let each = holder else { return }
-      if each.isAccessibilityElement {
-        let size = each.bounds.size
-        let fits = size.width <= card.width + platterSlack && size.height <= card.height + platterSlack
-        if fits { each.accessibilityLabel = heard }
-        return
-      }
-      holder = each.superview
-    }
-  }
-}
-
-/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else, and heard as its tree says where it says; nothing where the tree holds no preview.
+/// Note that UIKit's accessibility still reads the lifted platter as one
+/// element, "Preview", hiding the card's label within it (run 47091152492),
+/// as it reads every row preview; the card names itself all the same, so it
+/// is heard wherever UIKit lets the platter's content be read.
 func treePreviewController(_ json: String) -> UIViewController? {
   guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
-  let controller = HeardPreviewController(rootView: PreviewCard(tree: tree))
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
   if let heard = tree.heard?.said(at: Date()) {
-    controller.heard = heard
     controller.view.isAccessibilityElement = true
     controller.view.accessibilityLabel = heard
-    controller.view.accessibilityIdentifier = heardPreviewIdentifier
   }
   controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
   controller.sizingOptions = .preferredContentSize

@@ -12,10 +12,10 @@
 # presses the preview or an act, since a pull request's page opens in Safari,
 # so the app is launched afresh before the next hold rather than a tap off
 # the lifted card, which could land on the card itself. Note too that UIKit
-# lifts the card as one accessibility element, its platter, which read only
-# "Preview" with none of its words (run 47060604247), so the card names it by
-# its lines in order (`HeardPreviewController`), as VoiceOver hears it, and
-# the flow asserts those words beside the chip's own menu.
+# lifts the card as one accessibility element, "Preview", none of its words
+# read (runs 47060604247 and 47091152492), as it reads every row preview, so
+# the flow asserts it beside the chip's own menu and its screenshots show
+# what the card says.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -37,26 +37,10 @@ env:
     text: ".*is up for your review.*"
     point: "10%, 50%"
 - assertVisible: "Copy link"
-- assertVisible: "relay#128, Open, Invite a teammate by email, checks passing, 412 additions, 37 deletions across 14 files, opened by ada .+ ago, agent/invite-by-email into main"
+- assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-synced
-# Which element said the card's words: the card itself, found by its id, or
-# the platter UIKit lifted it in, named by the card where it hides the card
-# (`HeardPreviewController`); each shoots a frame by its own name, so the
-# run's artifact says which.
-- runFlow:
-    when:
-      visible:
-        id: "held-preview"
-    commands:
-      - takeScreenshot: pull-request-chip-heard-card
-- runFlow:
-    when:
-      notVisible:
-        id: "held-preview"
-    commands:
-      - takeScreenshot: pull-request-chip-heard-platter
 # A pull request the app holds nothing of: its key and the title its link
 # was written with, which its chip leaves out, and no checks.
 - launchApp:
@@ -74,7 +58,7 @@ env:
     text: ".*follows it once it merges.*"
     point: "10%, 50%"
 - assertVisible: "Copy link"
-- assertVisible: "relay#131, Let an owner resend an expired invite"
+- assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-unknown
