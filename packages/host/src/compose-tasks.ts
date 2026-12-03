@@ -1052,6 +1052,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             );
           }),
       ).pipe(Effect.ignore);
+      // Note that a stream that ended, a poll refused among them, says nothing more of the account's reach until it is read again, so no version kept is drawn meanwhile.
+      historiesAnswered.delete(taskId);
 
       return true;
     });
@@ -2716,12 +2718,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   /** A revision as the history followed now names it: none where the service has not answered the history this session, or where its task's name is not held. */
   const revisionStanding = ({ taskId, seq }: { readonly taskId: string; readonly seq: number }) => {
     if (!historiesAnswered.has(taskId)) return undefined;
-    const line = heldHistories.rowsOf(taskId)?.revisions.find((each) => each.seq === seq);
+    const revisions = heldHistories.rowsOf(taskId)?.revisions ?? [];
+    const line = revisions.find((each) => each.seq === seq);
     const name = view.tasks.find((task) => task.id === taskId)?.name;
+    const edited = documents.heldTask(taskId)?.lastEdit?.at;
 
-    return line === undefined || name === undefined
-      ? undefined
-      : { seq, at: line.lastEdit.at, name };
+    if (line === undefined || name === undefined) return undefined;
+
+    // Note that a history behind the description's own last save may name its newest revision as it stood before a save that rewrote it, so that one is read from the service until the history catches up.
+    if (line === revisions[0] && edited !== undefined && line.lastEdit.at < edited)
+      return undefined;
+
+    return { seq, at: line.lastEdit.at, name };
   };
 
   const pageRead = (read: TasksPageParams): Effect.Effect<TasksPageAnswer> =>

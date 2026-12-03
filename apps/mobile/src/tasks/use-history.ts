@@ -5,7 +5,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectTaskHistory } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -74,7 +74,8 @@ export function useTaskHistory(taskId: string): TaskHistory {
   };
 
   const latest = useRef({ readOlder, older, before: page?.earlier });
-  useEffect(() => {
+  // Note that it is laid as the frame commits, before the list's rows hear their end in their own effects, so a row that tells its end as the history moves reads where the history now stands.
+  useLayoutEffect(() => {
     latest.current = { readOlder, older, before: page?.earlier };
   });
   /** The cursor of the page last read from the list's end, so the end told again before that page lands asks it no second time. */

@@ -795,10 +795,24 @@ it.effect(
       delete service.revisions[1];
       assert.equal(yield* launch.version(1), "# Invites");
 
-      // A save that follows closely rewrites the revision under the same seq, at a later edit.
+      // A save that follows closely rewrites the revision under the same seq, at a later edit, which the description names before its history does.
       service.revisions[1] = versionOf(1, "# Invites, rewritten");
+      const [invites] = service.tasks;
+      assert.ok(invites !== undefined);
+      const rewrite = { actor: DESCRIPTION_ACTOR.DEVELOPER, at: 2_000, duringCall: false };
+      service.tasks = [{ ...invites, lastEdit: rewrite }];
+      yield* launch.holdDescription(INVITES);
+      yield* followSettled;
+      assert.equal(yield* launch.version(1), "# Invites, rewritten");
+
       yield* answered(() => history.set({ revisions: [historyRow(1, 2_000)] }));
       assert.equal(yield* launch.version(1), "# Invites, rewritten");
+
+      // A poll the service refuses ends the history's stream, and nothing kept is drawn while it reads again.
+      delete service.revisions[1];
+      history.refuse(NOT_FOUND_LIVE);
+      yield* followSettled;
+      assert.equal(yield* launch.version(1), undefined);
     }),
 );
 
