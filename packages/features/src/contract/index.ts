@@ -8,6 +8,7 @@ import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
+import { customMcpServersContract } from "./custom-mcp-servers.js";
 import { descriptionCommentsContract } from "./description-comments.js";
 import { deviceAgentsContract } from "./device-agents.js";
 import { dictationContract } from "./dictation.js";
@@ -71,6 +72,7 @@ export type HostedContract = {
   agents: typeof agentsContract;
   automations: typeof automationsContract;
   billing: typeof billingContract;
+  customMcpServers: typeof customMcpServersContract;
   dictation: typeof dictationContract;
   events: typeof eventsContract;
   github: typeof githubContract;
@@ -119,6 +121,7 @@ export const hostedContract: HostedContract = {
   agents: agentsContract,
   automations: automationsContract,
   billing: billingContract,
+  customMcpServers: customMcpServersContract,
   dictation: dictationContract,
   events: eventsContract,
   github: githubContract,
