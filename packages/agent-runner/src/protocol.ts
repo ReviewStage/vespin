@@ -462,6 +462,7 @@ export const GeminiConfigSchema = Schema.Struct({
   warmForMs: Schema.optionalKey(Schema.Number),
   permissionMode: Schema.optionalKey(PermissionModeSchema),
   allowedCommands: Schema.optionalKey(AllowedCommandsSchema),
+  plan: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export type GeminiConfig = typeof GeminiConfigSchema.Type;
@@ -675,6 +676,9 @@ export const GEMINI_UNANSWERED = {
 export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
+
+export const GEMINI_PLAN_SIGNED_OUT_DETAIL =
+  "Gemini could not sign in to your Google AI plan. Reconnect it in Settings › Agents.";
 
 export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's session.";
 

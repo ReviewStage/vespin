@@ -153,7 +153,7 @@ const scriptSafe = (json: string) => json.replaceAll("<", "\\u003c");
  * the guide as an `Article` with its days, and its FAQ as a `FAQPage`, each
  * a JSON-LD block for the page's head. A guide with no FAQ has no `FAQPage`.
  */
-export function guideStructuredData(guide: Guide): readonly string[] {
+function guideStructuredData(guide: Guide): readonly string[] {
   const url = `${LINK_ORIGIN}${guidePath(guide.slug)}`;
 
   const article = {

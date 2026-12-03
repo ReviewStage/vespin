@@ -1,18 +1,3 @@
-/**
- * use-managers.ts -- the chosen workspace's Managers as the DMs tab and Search list them, and the reader's looks at a Manager's chat and at each of its threads while its page stands open.
- *
- * A Manager is an agent on no task that its workspace shares, which the
- * task list's live read carries beside the tasks' agents, so the list is
- * the host's listed agents narrowed to the workspace's unarchived Managers,
- * in the account's sort for the workspace, newest started first until one is
- * chosen (`@repo/features/workspace-managers-model`, `manager-sort.ts`), as
- * the desktop's sidebar lists them. It moves as the live read
- * hears a Manager made, renamed, archived, or at work. New Manager makes one
- * (`useCreateManager`), as the desktop's card does. Its chat heads each
- * message with its sender's face and name (`useChatFaces`), and a thread's
- * page stands New where the reader left off (`useThreadNewLine`).
- */
-
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
@@ -47,35 +32,23 @@ import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 
-/** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
-/** No reply, while a thread holds none. */
 const NO_REPLIES: readonly ManagerChatLine[] = [];
 
-/** Says on the console a look the host refused, which the next delivery of the document corrects. */
 function lookRefused(cause: unknown): void {
   console.error("The look at a Manager's chat did not go.", cause);
 }
 
-/**
- * The unarchived Managers of `workspaceId`, in the account's sort for it
- * (`manager-sort.ts`), newest started first until one is chosen. Note that
- * the live query holds the workspace's unarchived Managers alone, as the
- * panel's sidebar reads them, so a step of any other agent's turn tells it
- * nothing.
- */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
   return useWorkspaceManagersRead(workspaceId).managers;
 }
 
-/** A workspace's Managers as a list draws them, and whether their window has read, before which none listed says nothing of the workspace. */
 export interface WorkspaceManagersRead {
   readonly managers: readonly ListedAgent[];
   readonly read: boolean;
 }
 
-/** The workspace's Managers as `useWorkspaceManagers` lists them, and whether their window has read (`WorkspaceManagersRead`). */
 export function useWorkspaceManagersRead(workspaceId: string | undefined): WorkspaceManagersRead {
   const window = useAgentWindowRead(
     workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
@@ -95,27 +68,20 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   return { managers, read: window.status !== WINDOW_READ.READING };
 }
 
-/** What a Manager's page reads of the reader's mark: where New stands, and Mark as unread from one of its messages. */
 export interface ManagerChatMark {
-  /** The instant New stands after: the mark the page found as it opened where the chat then read unread, or the one Mark as unread left; none where nothing stood unread. */
   readonly newAfter: number | undefined;
-  /** Whether New may stand over the reader's own message, as it does where they marked the chat unread from it; else it skips their own. */
   readonly newOverOwn: boolean;
-  /** Moves the reader's mark back to just before the message, by its id and when it was sent, and holds it there while the page stands; none for an agent that is no Manager. */
   readonly markUnread: ((messageId: string, sentAt: number) => void) | undefined;
 }
 
-/** One stay on a Manager's page: the agent, where New stands, and whether it may stand over the reader's own message. */
 interface ChatStay {
   readonly agentId: string | undefined;
   readonly newAfter: number | undefined;
   readonly newOverOwn: boolean;
 }
 
-/** The reader's mark of the chat as its row carries it, and when the Manager last said something. */
 type ChatMarkRead = Pick<ListedAgent, "saidAt" | "readThrough" | "markedUnread">;
 
-/** A stay as the page opens on the agent: New after the mark it finds, where the reader marked the chat unread, over their own message too, or where it said something after the mark. */
 function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined): ChatStay {
   const said =
     mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough;
@@ -129,18 +95,6 @@ function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined)
   };
 }
 
-/**
- * Moves the reader's mark of a Manager's chat while its page stands open, as
- * the panel's page does (`manager-chat-looks.ts`): read through as it opens,
- * seen as it is left, and seen again whenever the chat says something while
- * it stands open, so the unread dot its row draws is one the phone clears;
- * and offers Mark as unread, which moves the mark back to just before any
- * message of the chat, marks it unread by hand, and holds the mark there
- * for the rest of the stay, so the chat stays unread, New over that
- * message, until the reader opens it again. Nothing for an agent that is no
- * Manager. Note that each look goes quietly, whatever comes back, since no
- * person pressed for it.
- */
 export function useManagerChatLooks(
   agent: Pick<ListedAgent, "id" | "kind" | "saidAt" | "readThrough" | "markedUnread"> | undefined,
 ): ManagerChatMark {
@@ -150,10 +104,8 @@ export function useManagerChatLooks(
   const saidAt = agent?.saidAt;
   const [stay, setStay] = useState(() => openedStay(agentId, agent));
 
-  // Note that a page opening on another agent is a stay of its own, found before its first look moves the mark.
   if (stay.agentId !== agentId) setStay(openedStay(agentId, agent));
 
-  // Note that the closing look reads whether the reader marked the chat unread as it runs, after the stay's last render.
   const markedUnread = useRef(false);
 
   useEffect(() => {
@@ -170,7 +122,6 @@ export function useManagerChatLooks(
     return () => look(READ_MARK.SEEN);
   }, [acts, agentId]);
 
-  // Note that what the chat said as the page opened is read by the look opening it, so only a message during the stay is a look of its own.
   const seen = useRef<{ agentId: string; saidAt: number | undefined } | undefined>(undefined);
 
   useEffect(() => {
@@ -206,7 +157,6 @@ export function useManagerChatLooks(
       ).then((went) => {
         if (went) return;
 
-        // Note that a mark the service did not take is let go, as the host lets its drawn mark go, back to the stay as it stood: one marked unread earlier in it stays held, and one that held nothing catches the looks it held up by one.
         markedUnread.current = held;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
@@ -226,7 +176,6 @@ export function useManagerChatLooks(
   };
 }
 
-/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
 function threadLineMessage(
   message: ManagerChatLiveMessage,
   readerId: string | undefined,
@@ -238,22 +187,6 @@ function threadLineMessage(
   };
 }
 
-/**
- * The id of the reply a thread's page stands New over, as the panel's thread
- * tab does (`manager-chat-tab.tsx`): the first reply someone else wrote past
- * the reader's own mark of the thread, as their Manager threads carry it, or
- * the first of theirs where the thread holds no mark of its own, never its
- * root (`paneNewLineOf`), as it stood when the page came to the front with
- * the thread and its mark read. It weighs every reply the chat or the
- * threads read holds, so one the threads read delivers first still takes
- * New, which stands over it once the chat draws it. It holds there while
- * the page stays in front, so the page's own looks moving the mark
- * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
- * under it, as Slack's New line stands; the page come back to weighs it
- * afresh. None where nothing stood new, or the reader's threads do not hold
- * it. Note that the page calls it before its looks, so that coming to the
- * front takes the line before the look moves the mark.
- */
 export function useThreadNewLine(
   agentId: string,
   root: string,
@@ -269,10 +202,8 @@ export function useThreadNewLine(
   const replies = view?.threads.get(root) ?? NO_REPLIES;
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
   const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
-  // Note that the line waits on the service's own page, never the one the device kept, since the reader's mark may have moved on another device since, and the line taken first holds for the stay.
   const ready = rootLine !== undefined && standing === HELD_STANDING.LIVE;
 
-  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
   const delivered = [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map((reply) =>
     threadLineMessage(reply, readerId),
   );
@@ -284,7 +215,6 @@ export function useThreadNewLine(
       })
     : null;
 
-  // Note that coming to the front takes the line from the page as last drawn, before the look that coming to the front sends moves the mark.
   const latest = useRef({ ready, fresh });
   const [holds, setHolds] = useState(newLineHolds);
 
@@ -305,30 +235,12 @@ export function useThreadNewLine(
   return at === undefined ? undefined : replies[at]?.message.id;
 }
 
-/**
- * Moves the reader's own mark of one thread of a Manager's chat, the one
- * rooted at `root`, while its page stands in front, as the panel's thread
- * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
- * which takes back a mark of it as unread, and seen each time a message of
- * it lands while it stands there (`newestAt` moving), so what it showed the
- * reader, and nothing after, is read. Nothing while `agentId` names none,
- * as before the thread's root is read. Note that a page pushed over the
- * thread leaves its effects running beneath (`tab-stack.tsx`), so the front
- * is heard through its focus, and a reply landing while it is covered is
- * read only once the reader comes back to it; on an iPad's inspector, which
- * stands under no page of its own, its chat closes the thread as it leaves
- * the front (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
- * one, is what the Inbox reads it by over the whole chat's, so only a look
- * at the thread itself reads it, and that each look goes quietly, since no
- * person pressed for it.
- */
 export function useManagerThreadLooks(
   agentId: string | undefined,
   root: string,
   newestAt: number | undefined,
 ): void {
   const acts = useHostActs();
-  // Note that focus is kept in a ref, heard through `useFocusEffect`, rather than read with `useIsFocused`, because a read of focus draws the whole thread again as a page is pushed over it.
   const focused = useRef(false);
 
   useFocusEffect(
@@ -340,14 +252,12 @@ export function useManagerThreadLooks(
         lookRefused,
       );
 
-      // Note that leaving sends no look, because a look reads through the service's own clock, past a reply on its way that the reader never saw; each message that landed while it stood in front was seen as it landed.
       return () => {
         focused.current = false;
       };
     }, [acts, agentId, root]),
   );
 
-  // Note that what the thread held as it came to the front, its messages landing after the look too, is read by that look, so only a message landing while it stands there is a look of its own.
   const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
 
   useEffect(() => {
@@ -365,7 +275,6 @@ export function useManagerThreadLooks(
   }, [acts, agentId, root, newestAt]);
 }
 
-/** What New Manager makes: its name, its repositories, the first its checkout, or none, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
 export interface ManagerAsk {
   readonly name: string;
   readonly repositories: readonly string[];
@@ -374,10 +283,8 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
 }
 
-/** What a New Manager's Create came to: the Manager made, or why it was not. */
 export type ManagerMade = { readonly agentId: string } | { readonly refused: string };
 
-/** Whether two asks name the same Manager, so a Create sent again unchanged makes one. */
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
     one.name === other.name &&
@@ -390,15 +297,6 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   );
 }
 
-/**
- * New Manager's Create in `workspaceId` (`AGENTS_CREATE_MANAGER`), as the
- * desktop's card sends it, wearing the face picked, or the service's pick
- * where none is: under one
- * key while what it names stands, so a Create sent again after no answer
- * makes one Manager, and a new key once anything it names changed. A
- * refusal says why in the desktop's words for a Manager's Create, else a
- * Start's.
- */
 export function useCreateManager(
   workspaceId: string | undefined,
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
@@ -422,7 +320,6 @@ export function useCreateManager(
       runsOn: runsOnOf(ask.runsOn),
       model: ask.choice.model,
       effort: ask.choice.effort,
-      // Note that a face is sent only once picked, so one left alone is the service's pick, as the desktop's card sends it.
       ...(ask.face === undefined ? undefined : { face: ask.face }),
     }).catch((cause: unknown) => {
       console.error("The Manager's Create did not go.", cause);
@@ -438,19 +335,12 @@ export function useCreateManager(
   };
 }
 
-/** What a Manager's chat heads its messages with: its faces, and the names of the Manager and the reader, whose messages on their way carry none of their own yet. */
 export interface ChatFaces {
   readonly faces: MessageFaces;
   readonly managerName: string;
   readonly readerName: string | undefined;
 }
 
-/**
- * The faces and names a Manager's chat (`manager`) heads its messages
- * with, as the panel's channel heads them: the Manager's face, and each
- * person's picture as the members of its workspace hold it; none for an
- * agent that is no Manager.
- */
 export function useChatFaces(
   manager: FollowedAgent | undefined,
   readerId: string | undefined,

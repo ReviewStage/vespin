@@ -1,5 +1,3 @@
-// use-chat-ask-drawing.tsx -- what an agent's page, a Manager's chat and its threads' pages draw of the asks its messages and calls carry: an open ask waiting on the reader as its own card answered in place, under the chat's message or in the place of the call that posted it; an ask waiting on another member held under its message with whom it waits on; and on a thread's page each member's message on an ask's Inbox thread laid among the thread's own, its answer's card checked at its head.
-
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
@@ -33,14 +31,6 @@ import { useOnOwnTab } from "../tab-route.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
 
-/**
- * The open ask of the thread `itemId` that waits on the reader, as its own
- * card answered in place (`InPlaceAsk`), set in its place by `frame`, read
- * whole as the thread's page reads it, its options' media read under the
- * thread's own item (`files`), on the ask its row's digest carries while
- * its messages load; `fallback` while the thread is not yet found, or once
- * its ask no longer waits on the reader.
- */
 function InPlaceThreadAsk({
   itemId,
   files,
@@ -80,41 +70,20 @@ function InPlaceThreadAsk({
   return frame(files.scope === undefined ? card : files.scope(card));
 }
 
-/** A card set as it stands, where what holds it already frames it, as a chat message's ask slot does. */
 const AS_IT_STANDS = (card: ReactNode) => card;
 
-/** What an agent's page hands its transcript of the asks its messages and calls carry. */
 export interface ChatAskDrawing {
-  /** The Inbox threads of the asks the thread's messages carry, which its items lay among its own (`managerThreadItems`); in the chat, which draws no answer, every message's ask with its thread, read whole where the phone keeps it, whose answers each thread's summary counts and faces (`managerChatItems`). */
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
-  /** What a member's message laid in from one of those threads is drawn from, by its item and its id. */
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
-  /** The ask a chat message carries, under its words, by the message's id: answered in place while it waits on the reader in the chat, and held while it waits on another member. */
   readonly chatAsk: (messageId: string) => ReactNode;
-  /** What stands in the place of the call that posted the open ask of the Inbox thread `threadId`: its card answered in place, set by `frame`, while it waits on the reader, and the call's `row` otherwise. */
   readonly threadAsk: (
     threadId: string,
     row: ReactNode,
     frame: (card: ReactNode) => ReactNode,
   ) => ReactNode;
-  /** The agent's Inbox threads whose open ask waits on the reader, by id, whose posting call's fold stands open so the card stays drawn (`askingThreads`). */
   readonly askingThreads: ReadonlySet<string>;
 }
 
-/**
- * What the agent `agentId`'s page draws of the asks its chat's messages and
- * its calls carry, read off its own Inbox items as its rows hold them
- * (`useManagerAskRows`, `useAskingRows`): an ask that waits on the reader as
- * its own card answered in place (`InPlaceAsk`), under the chat message it
- * stands on and in the place of the call that posted it, but on a thread's
- * page, whose box holds it; an ask that waits on another member held under
- * the message it stands on (`heldChatAsk`), in the chat and its threads
- * alike; and, where `thread` names the messages of the thread a page stands on,
- * each member's message on those messages' asks' Inbox threads, its files
- * read under that ask's own item and its answer's card checked at its head
- * (`rowMessageParts`), as a feed's card draws them. `managerName` names the
- * Manager's own messages on those threads.
- */
 export function useChatAskDrawing({
   agentId,
   thread,
@@ -123,19 +92,16 @@ export function useChatAskDrawing({
   links,
   workspaceId,
 }: {
-  /** The agent whose page it is, a Manager's chat or thread included. */
   readonly agentId: string | undefined;
   readonly thread: ReadonlySet<string> | undefined;
   readonly readerId: string | undefined;
   readonly managerName: string;
   readonly links: RowMessageLinks;
-  /** The Manager's workspace, which a link to one of its asks' threads names. */
   readonly workspaceId: string | undefined;
 }): ChatAskDrawing {
   const rows = useManagerAskRows(agentId);
   const asking = useAskingRows(agentId, readerId);
 
-  // The thread's asks, by their items, whose Inbox threads it lays among its own messages, each read whole where the phone keeps it, so an answer stays laid in however many messages came after it.
   const threadAsks = useMemo(
     () =>
       thread === undefined
@@ -146,7 +112,6 @@ export function useChatAskDrawing({
 
   const kept = useThreadsMessages(useMemo(() => threadAsks.map(({ id }) => id), [threadAsks]));
 
-  // Each ask's files the page draws: its laid-in messages' on its thread, and an ask held for another member's options' media, in the chat and the thread alike.
   const asked = useMemo(() => {
     const laid = threadAsks.map((item) => {
       const messages = inboxThreadOfRow(item.digest, kept.get(item.id));
@@ -157,7 +122,6 @@ export function useChatAskDrawing({
 
     const laidIds = new Set(laid.map(({ itemId }) => itemId));
 
-    // Note that an ask the reader answers in place, in the chat or in a call's place, draws its options' media on its card too, read under its own item.
     const carded = new Map([...rows.values(), ...asking.values()].map((item) => [item.id, item]));
 
     const held = [...carded.values()].flatMap((item) => {
@@ -178,7 +142,6 @@ export function useChatAskDrawing({
     };
   }, [threadAsks, kept, rows, asking, managerName, readerId]);
 
-  // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
   const pending = useCallback(
     (itemId: string, attachmentId: string) =>
       pendingThreadFile(
@@ -191,7 +154,6 @@ export function useChatAskDrawing({
 
   const filesOf = useThreadsMedia(asked.threads, pending);
 
-  // Note that a video the system's player cannot read opens its ask's Inbox thread on vespin.dev in Safari, which plays it, as the thread's own page does.
   const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
   const openPage = useOpenOptionPage(workspaceId, links.openLink);
 
@@ -224,7 +186,6 @@ export function useChatAskDrawing({
     [asked, links, rowFiles],
   );
 
-  // Note that the chat's thread summaries count and face the answers its asks were given, each ask's Inbox thread read whole where the phone keeps it, else as much as its row carries, as the thread's page reads them.
   const chatKept = useThreadsMessages(
     useMemo(
       () => (thread === undefined ? [...rows.values()].map(({ id }) => id) : []),
@@ -260,7 +221,6 @@ export function useChatAskDrawing({
     [rowFiles, openPage, links],
   );
 
-  // Note that the chat answers an ask that waits on the reader in place under its message, while a thread's page leaves it to its box.
   const chatAsk = useCallback(
     (messageId: string) => {
       const row = rows.get(messageId);

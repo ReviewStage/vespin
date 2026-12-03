@@ -1,20 +1,3 @@
-/**
- * run-actions.ts -- the run action a call names, as one of an agent's repository's, found only for a cloud agent with a repository, where the action may run in the cloud, and that action run or stopped in the agent's sandbox.
- *
- * A repository's run actions are kept with its cloud setup
- * (`workspace-sandbox-setup-wire.ts`), and a member runs one in a cloud
- * agent's sandbox from the Run button over its tabs, ⌘K, or a phone's ⋯. With the
- * experiment off, an agent on a Mac, an agent with no repository, an id
- * that is not one of the repository's actions, or an action kept to local
- * agents, the action is not found, so nothing is run that the workspace has
- * not chosen and listed for the cloud. An agent on a Mac runs its actions
- * there, through the host on that Mac (`@repo/host`'s
- * `mac-shell-procedures.ts`), never through here. The hosted
- * procedures (`agents.runAction`, `agents.stopRunAction`) and the member MCP
- * tools (`run_action`, `stop_run_action`) run and stop one through here, as
- * the member, by the Terminal tab's rule (`terminal/sandbox-reach.ts`).
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -42,14 +25,12 @@ import {
   startedWaking,
 } from "./terminal/sandbox-reach.js";
 
-/** What of an agent names its run actions: where it runs, its workspace, and its repository. */
 interface RunActionAgent {
   readonly machine?: string | undefined;
   readonly organizationId: string;
   readonly repository: string | null;
 }
 
-/** The agent's repository, where it has run actions at all: a cloud agent with one; not found otherwise. */
 const runActionRepositoryOf = /* @__PURE__ */ Effect.fnUntraced(function* (agent: RunActionAgent) {
   const repository = agent.repository;
 
@@ -60,7 +41,6 @@ const runActionRepositoryOf = /* @__PURE__ */ Effect.fnUntraced(function* (agent
   return repository;
 });
 
-/** The run action `actionId` names among the agent's repository's, or not found. */
 const runActionOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: RunActionAgent,
   actionId: string,
@@ -85,11 +65,6 @@ const runActionOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/**
- * One of the agent's repository's run actions run in its sandbox, as the
- * member, with the workspace's variables, answering its shell; a stopped
- * sandbox is resumed first (`startedWaking`).
- */
 export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   userId: string,
   agentId: string,
@@ -107,13 +82,11 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   const sandbox = yield* AgentSandbox;
   const sandboxName = agentSandboxName(sessionId);
 
-  // Note that the action's shell, a Terminal tab like any other, holds the sandbox before it starts, so a stop as a turn ends never takes the sandbox from under it.
   yield* recordedTerminalOpened(sandboxName, action.id);
 
   const ran = yield* sandboxOrUpstream(
     startedWaking(
       sessionId,
-      // Note that the action's shell is started under the action's own id, so two presses at once start one shell, never two.
       sandbox.run(sessionId, action.id, {
         actionId: action.id,
         label: action.label,
@@ -129,19 +102,11 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
     return yield* Effect.fail(shellRefusal(ran.failure));
   }
 
-  // Note that the hold is written again under the shell's own id once it stands, so a list that read before it started, and pruned it, never leaves it unheld.
   yield* recordedTerminalOpened(sandboxName, ran.success.id);
 
   return { terminal: ran.success };
 });
 
-/**
- * What one of the agent's run actions' shell runs stopped, as the member,
- * the shell left standing; answers the shells as they stand after. Note
- * that the action need not still be saved, because one removed from the
- * list while it runs must still be stoppable; the sandbox stops only a
- * shell started for that action's id, and finds none for any other.
- */
 export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
   userId: string,
   agentId: string,

@@ -35,49 +35,22 @@ import { SUMMARY_GLYPH } from "./agent-archive.js";
 import { agentEntries } from "./agent-entries.js";
 import type { AddEntry, HeldTranscripts } from "./strip-tabs.js";
 
-/**
- * agent-history.tsx -- History at the end of the task's agents' tab bar: the task's agents whose tabs are closed, and those archived, in a searchable panel that opens them again.
- *
- * The button hangs a panel under it (`PopoverIconButton`), a search field at
- * its head over two groups, Closed and Archived, each the newest started
- * first, a group drawn only while it holds a row. A closed agent is one of
- * the task's agents not archived whose tab the column does not hold open.
- * Every row, a closed agent's and an archived one's alike, wears its tab's
- * look and hangs its tab's card (`agentEntries`), a right-click, a long
- * press, or the menu key opening the agent's menu as its tab's does, which
- * offers an archived agent's Unarchive, an archived row muted and a
- * finger's row drawing no ⋯, as the archived agents' fold draws them
- * (`agent-archive.tsx`); a press opens its tab again and
- * chooses it, as its tab's own press does, an archived agent's read only,
- * since looking at an agent never unarchives it. Each press puts the
- * panel away. An agent whose tab stands open is in the bar already, so it
- * is not listed; ⌘K still finds every agent. While nothing is closed or
- * archived the button stands nowhere, since it would open nothing.
- */
-
-/** What the button and its panel are called. */
 const HISTORY_LABEL = "Agent history";
 
-/** What the search field says and is called. */
 const SEARCH_LABEL = "Search agents";
 
-/** What the panel says when the search matches nothing. */
 const NO_MATCH = "No agents match";
 
-/** The groups' headings, each also its list's name for a reader moving between lists. */
 const HISTORY_GROUP = { CLOSED: "Closed", ARCHIVED: "Archived" } as const;
 
-/** What a row's menu names its agent, an archived one's or another's. */
 const ROW_THING = { AGENT: "Agent", ARCHIVED: "Archived agent" } as const;
 
-/** Whether an agent's name holds the search, whatever its case; every agent for no search. */
 function matches(agent: AgentSummary, models: AgentsControl["models"], query: string): boolean {
   const asked = query.trim().toLowerCase();
 
   return asked === "" || agentName(agent, models).toLowerCase().includes(asked);
 }
 
-/** An agent's row, closed or archived: its tab's glyph, name, and failure mark, hanging its tab's card, opening its tab on a press, and the agent's menu on a right-click. */
 function HistoryAgentRow({
   entry,
   agent,
@@ -93,8 +66,6 @@ function HistoryAgentRow({
 }) {
   const { row, endMark, card } = entry;
 
-  // The agent's menu over the doors a row has, as the sidebar's agent rows offer it, but Rename,
-  // since the row draws no name's field; its tab and its sidebar row rename it.
   const actions = useAgentActions(agent, agents, {
     label: row.label,
     shown,
@@ -132,7 +103,6 @@ function HistoryAgentRow({
 
 type HistoryAgentsResult = { closed: readonly AgentSummary[]; archived: readonly AgentSummary[] };
 
-/** The task's closed and archived agents, newest first, as History lists them for the search given. */
 function historyAgents(
   main: Pick<MainTabsControl, "openAgents">,
   agents: Pick<AgentsControl, "agents" | "archived" | "models">,
@@ -140,7 +110,6 @@ function historyAgents(
 ): HistoryAgentsResult {
   const open = main.openAgents ?? [];
   const listed = (each: AgentSummary) => matches(each, agents.models, query);
-  // An agent whose tab is open is in the bar already, an archived one's among them.
   const inHistory = (each: AgentSummary) => !open.includes(each.id) && listed(each);
   const closed = (agents.agents ?? []).filter(inHistory);
   const archived = (agents.archived ?? []).filter(inHistory);
@@ -148,7 +117,6 @@ function historyAgents(
   return { closed: closed.toReversed(), archived: archived.toReversed() };
 }
 
-/** The panel History hangs: the search field, then the groups that hold a row, or a note that nothing matches. */
 function HistoryPanel({
   main,
   agents: source,
@@ -166,12 +134,10 @@ function HistoryPanel({
   onOpenAgent: (agentId: string) => void;
   onPicked: () => void;
 }): React.JSX.Element {
-  // Note that the panel reads the agents' rows while it stands open, so a step of a turn draws its button nothing.
   const agents = useTaskAgents(source);
   const [query, setQuery] = useState("");
   const { closed, archived } = historyAgents(main, agents, query);
   const directory = useMemberDirectory();
-  // Note that every row takes its look and card from the "+" rows' one builder, so a row and its tab say the same.
   const entries = agentEntries(main, agents, directory, held, closed);
   const archivedEntries = agentEntries(main, agents, directory, held, archived);
 
@@ -244,7 +210,6 @@ function HistoryPanel({
   );
 }
 
-/** History's button and the panel it hangs; see the module's head. */
 export function AgentHistory({
   main,
   agents,
@@ -255,21 +220,16 @@ export function AgentHistory({
   main: MainTabsControl;
   agents: AgentsSource;
   held: HeldTranscripts;
-  /** Whether the task's page is on screen, for the panel and an archived row's menu not to outlive it. */
   shown: boolean;
-  /** Opens an agent's tab in the column, a closed one's or an archived one's. */
   onOpenAgent: (agentId: string) => void;
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement | null>(null);
-  // Note that the button stands on the agents' ids alone, which a step of a turn never moves, and its panel reads their rows.
   const ids = agentIdsOf(agents);
   const inHistory = (agentId: string) => main.openAgents?.includes(agentId) !== true;
   const closed = ids.standing?.filter(inHistory) ?? [];
   const archived = ids.archived?.filter(inHistory) ?? [];
 
-  // Note that the button goes with its last row, putting its panel away so it never comes back
-  // open, and the panel goes with the page it hangs from.
   if (closed.length === 0 && archived.length === 0) {
     if (open) setOpen(false);
 

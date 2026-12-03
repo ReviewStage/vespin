@@ -54,7 +54,7 @@ export const CONNECT_BOUND_MS = 30 * 60 * 1000;
 const LANDING = crypto.randomUUID();
 
 /** How a landing page goes back to the app. */
-export const CONNECT_RETURN = {
+const CONNECT_RETURN = {
   /** The app's tab that started the connect answered: this tab is its, and goes. */
   APP: "app",
   /** The app's tab came here itself: the address it left from is offered. */
@@ -160,7 +160,7 @@ export function forgetReturn(): void {
 }
 
 /** How this landing page goes back to the app before any tab has answered. */
-export function connectReturn(): ConnectReturn {
+function connectReturn(): ConnectReturn {
   const left = leftAddress();
 
   return left === undefined

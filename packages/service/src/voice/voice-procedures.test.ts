@@ -42,20 +42,6 @@ import {
 } from "./voice-call-lease.js";
 import { voiceProcedures } from "./voice-procedures.js";
 
-/**
- * A voice call opened by the hosted oRPC router the way the web route
- * answers it, over a real dialect and OpenAI faked at its HTTP door: the
- * panel's offer goes to GPT-Live on the caller's own OpenAI key, never ours,
- * with the panel's data channel cut down to audio's own events, and only the
- * call's id and the SDP answer come back, the call's row standing and its
- * first lease published. A caller with no key of their own, one outside the
- * agent's workspace, and a teammate on an agent only its starter drives are
- * each refused before OpenAI is called; a call whose lease the queue did not
- * take is refused and leaves no row.
- *
- * Synthetic accounts, bearers, offers, and keys throughout.
- */
-
 const ORIGIN = "https://app.test";
 const SESSIONS_URL = "https://api.openai.com/v1/live/sessions";
 const LIVE_SESSION_ID = "live_test";
@@ -63,10 +49,8 @@ const LIVE_SESSION_ID = "live_test";
 const OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\n";
 const ANSWER = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\ns=answer\r\n";
 
-/** GPT-Live answers a created session with 201. */
 const CREATED = 201;
 
-/** How the fake GPT-Live answers: a created session with its SDP answer, or a status of its own. */
 type LiveAnswer = { readonly created: true } | { readonly status: number };
 
 function liveResponse(answer: LiveAnswer): Response {
@@ -80,16 +64,13 @@ function liveResponse(answer: LiveAnswer): Response {
   );
 }
 
-/** What a conversation holds, oldest first: each row's role, words, and metadata. */
 type Said = readonly (
   | readonly [typeof MESSAGE_ROLE.USER, string, UserMessageMetadata]
   | readonly [typeof MESSAGE_ROLE.ASSISTANT, string, AssistantMessageMetadata]
 )[];
 
-/** A line the developer typed. */
 const TYPED: UserMessageMetadata = { channel: MESSAGE_CHANNEL.TYPED };
 
-/** A call already held: the developer's spoken line, the voice's retelling of it, and the agent's reply. */
 const CALL_HELD: Said = [
   [
     MESSAGE_ROLE.USER,
@@ -104,7 +85,6 @@ const CALL_HELD: Said = [
   [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
 ];
 
-/** An agent of the owner's on a task named "Flaky tests", running on Claude Code, in our sandbox or on the owner's own Mac, its conversation holding what was said; its id. */
 const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = CALL_HELD) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -146,7 +126,6 @@ const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = C
     return agentId;
   });
 
-/** The router with GPT-Live answering as given and the queue taking leases unless told otherwise, and every request it sent, lease it published, and line it logged kept for the test to read. */
 const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true }) => {
   const model = recordingHttpClient(() => liveResponse(live));
   const logged: string[] = [];
@@ -229,7 +208,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         assert.deepEqual(answered.body, { callId, sdp: ANSWER });
         assert.equal(sdp, ANSWER);
 
-        // The session's id stays with the service, on the call's row, and the call's first lease names the epoch the row opened at.
         const call = Option.getOrThrow(yield* readVoiceCall(ownerId, callId));
         assert.equal(call.liveSessionId, LIVE_SESSION_ID);
         assert.equal(call.agentId, agentId);
@@ -248,10 +226,8 @@ it.layer(getTestDB())("the voice routes", (it) => {
         assert.deepEqual(sent.session.delegation, { type: "client" });
         assert.equal(sent.session.store, false);
         assert.deepEqual(sent.session.audio, { output: { voice: LIVE_VOICE.CEDAR } });
-        // A silent call goes to standby after ten seconds, and the caller's speech wakes it.
         assert.deepEqual(sent.session.wake_policy, { type: "speech" });
         assert.equal(sent.session.idle_timeout_s, 10);
-        // The panel may only mute, unmute, and end the call, and hears only its start, its close, and the mute acknowledgments.
         assert.deepEqual(sent.session.client, {
           data_channel: {
             allowed_client_events: [
@@ -268,7 +244,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
           },
         });
         assert.ok(sent.session.instructions.includes("Task: Flaky tests"));
-        // The developer's spoken line and the agent's reply open the session as its history, never in its instructions; the voice's own retelling is left out.
         assert.deepEqual(sent.session.input, [
           {
             type: "message",
@@ -286,7 +261,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
       }),
   );
 
-  // OpenAI's bounds on the history are 128 messages and 8,192 tokens, a message's text counted at its bytes and its framing at 4 tokens.
   it.effect.each([
     {
       bound: "128 messages: the newest 128 of 130",
@@ -306,7 +280,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         [MESSAGE_ROLE.ASSISTANT, "b".repeat(5_000), { author: MESSAGE_AUTHOR.MODEL }],
         [MESSAGE_ROLE.USER, "c".repeat(5_000), TYPED],
       ] as const,
-      // 8,192 - (5,000 + 4) leaves 3,188 tokens; less 4 of framing, 3,184 bytes, which hold 3,181 letters and the 3-byte "…".
       opened: [
         { role: "assistant", text: `${"b".repeat(3_181)}…` },
         { role: "user", text: "c".repeat(5_000) },

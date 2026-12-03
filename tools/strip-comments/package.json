@@ -6,7 +6,6 @@
   "description": "Strips code comments from the repository's files by the ranges each language's own parser reports, keeping the ones a tool reads",
   "scripts": {
     "strip": "node src/cli.ts",
-    "test:vitest": "vitest run",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
@@ -21,7 +20,6 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+    "typescript": "catalog:"
   }
 }

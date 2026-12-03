@@ -21,6 +21,7 @@ import {
   agentFaceParamsSchema,
   agentGitHubImageParamsSchema,
   agentGitHubImageViewSchema,
+  agentInstructionsParamsSchema,
   agentListAnswerViewSchema,
   agentListParamsSchema,
   agentMarkReadParamsSchema,
@@ -366,6 +367,15 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
+  AGENTS_INSTRUCTIONS: hostAct({
+    input: agentInstructionsParamsSchema,
+    output: agentAgentAnswerSchema,
+    refusal: "Could not change the Manager's instructions on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: AGENT_UNANSWERED,
+    byHand: true,
+  }),
   AGENTS_FOLLOWERS: hostAct({
     input: agentFollowersParamsSchema,
     output: agentFollowersAnswerViewSchema,
@@ -666,6 +676,13 @@ export const AGENT_FOLLOWS = liveFollows({
       name: "AGENTS_ORIGIN_RETRY",
       refusal: "Could not read the run that started the agent again on this system.",
     },
+  }),
+  AGENTS_REPLY_BUTTON_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPLY_BUTTONS,
+    hold: HOLD.WINDOW,
+    key: replyButtonParamsSchema,
+    refusal: "Could not follow the suggestion on this system.",
+    panelOnly: true,
   }),
   AGENTS_MODELS_FOLLOW: liveFollow({
     slice: LIVE_READ.MODELS,

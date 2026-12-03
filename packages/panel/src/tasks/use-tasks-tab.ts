@@ -76,7 +76,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
-import { type InboxAt, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { type InboxAt, keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
   historyQuery,
@@ -116,7 +116,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -521,7 +521,7 @@ export interface TasksControl {
   /** The same move, as a question asking it first holds its own mutation over it. */
   moveTask: TaskMoveMutation;
   onRetryList: () => void;
-  /** New task: the presses that open it, its dialog, and a start under way (`use-new-task.ts`). */
+  /** What a start reads beside its task: the workspaces, their repositories, and the models (`use-new-task.ts`). */
   newTask: NewTask;
   /** Leaves the open task for the workspace's root, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a call on it stands, as opening another task leaves one. */
   onLeaveTask: () => void;
@@ -710,7 +710,7 @@ function readInboxItemHome(
 /**
  * The Tasks tab as the window holds it: the control handed to its parts,
  * steady while what they read holds, and what of New task moves, which the
- * window provides apart (`NewTaskShownContext`) so a press of New task draws
+ * window provides apart (`NewTaskShownContext`) so a read of the models draws
  * its readers alone.
  */
 export interface TasksTab {
@@ -2259,35 +2259,11 @@ export function useTasksTab(input: {
     mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
   };
 
-  // New task's flow, handed where the window stands and the moves a start makes there, each read as it stands at the call.
+  // New task's reads: the workspaces, their repositories, and the models, which other starts read.
   const { newTask, shown: newTaskShown } = useNewTask({
-    shown,
     workspaceId: listedWorkspace?.id,
-    typedNames: drafts,
-    // The open document stands for its task where the list read did not land, as its menu reads it.
-    taskOf: (taskId) =>
-      listedRows.task(taskId) ??
-      (region.kind === TASK_REGION.READY && region.task.id === taskId ? region.task : undefined),
-    place: {
-      arrivals,
-      keepPressedOver: (moved) => pressedOverNow.current(true, moved),
-      standStartPage: () => {
-        const moved = standTask.current(homeNow.current.boundFor);
-
-        if (moved) input.startStands();
-
-        return moved;
-      },
-      standBound: () => {
-        standTask.current(homeNow.current.boundFor);
-      },
-      // Note that Open goes to the task first, which asks while a page stands unsaved work, as the sidebar's press does.
-      openStarted: (taskId) => arriveAt(taskId, () => openUnpinned(taskId)),
-      showMention: (mention) => arriveOnMention(mention),
-    },
     agents,
     modelsRead,
-    showTab: mainTabs.onShow,
   });
 
   // A description's version history opens over the task, so another task opens first.
@@ -2758,12 +2734,15 @@ export function useTasksTab(input: {
   };
 
   /**
-   * An Inbox item opened by its id alone, as a link written so names it: the
-   * service says where it stands, its agent, task, and workspace, for an item
-   * the account may read, and it then opens as a link under its agent does;
-   * one it may not read, or that does not exist, opens on the Inbox saying it
-   * is missing. Note that the workspace is the service's, never the link's
-   * slug, which may name a workspace by a slug it has since given up.
+   * An Inbox item opened by its id alone, as a link written so names it, or a
+   * notification of a thread on no task: at once where the Inbox's kept rows
+   * hold it and the list carries its task, or its agent on no task, under
+   * that task, in its workspace; else the service says where it stands, its
+   * agent, task, and workspace, for an item the account may read, and it then opens as a link
+   * under its agent does; one it may not read, or that does not exist, opens
+   * on the Inbox saying it is missing. Note that the workspace is the task's,
+   * the agent's, or the service's, never the link's slug, which may name a
+   * workspace by a slug it has since given up.
    */
   const openInboxItemById = (place: InboxItemPlace) => {
     // Note that the item the Inbox already stands on, once asked after, stands again at once, so the door keeps it standing rather than waiting on the service while the window leaves it;
@@ -2776,6 +2755,29 @@ export function useTasksTab(input: {
       standInbox(at, { ...standing, opened: true });
 
       if ("taskId" in standing) return;
+    }
+
+    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+
+    // Note that a kept row names no workspace, so it opens at once only where the list carries its task, or its agent for a thread on no task; one that aged out of the list asks the service, as an Inbox of another workspace would drop it.
+    const keptHome =
+      kept === undefined
+        ? undefined
+        : kept.taskId === null
+          ? listedAgentIn(listCollections, kept.agentId)?.workspaceId
+          : listedRows.task(kept.taskId)?.workspaceId;
+
+    if (kept !== undefined && keptHome !== undefined) {
+      const found = {
+        kind: LINK_DESTINATION.INBOX_ITEM,
+        agentId: kept.agentId,
+        itemId: place.itemId,
+      };
+
+      // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
+      openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
+
+      return;
     }
 
     const current = linkRead();

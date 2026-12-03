@@ -30,7 +30,7 @@
 import { scrubbedUrl } from "./sentry-addresses.js";
 
 /** One script a long frame ran, as the browser's `PerformanceScriptTiming` says it, in milliseconds. */
-export interface LongFrameScript {
+interface LongFrameScript {
   readonly duration: number;
   readonly forcedStyleAndLayoutDuration: number;
   readonly invoker: string;

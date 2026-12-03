@@ -1,18 +1,5 @@
 name: Release host
 
-# Builds Vespin's host daemon (apps/host) for linux-x64, linux-arm64, and
-# darwin-arm64 and publishes the three tarballs, each with its .sha256, to a
-# GitHub release of their own, tagged host-v<version> to match
-# apps/host/package.json. A manual dispatch is a rehearsal: it builds and
-# keeps the tarballs as artifacts, and publishes nothing.
-#
-# The release is never marked latest, because the desktop's download link and
-# its updater read releases/latest (scripts/release/publish-github.sh). It
-# stays a draft until every tarball has uploaded, so the install script never
-# names a release with one missing. Once it is published, HOST_RELEASE in
-# packages/features/src/host-release.ts moves to its version and the digests
-# the .sha256 files carry, which is what the served install.sh checks.
-
 on:
   push:
     tags:
@@ -54,7 +41,6 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Build the daemon and the runner
-        # The daemon reports to Sentry under the DSN its build writes in.
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
@@ -108,14 +94,12 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Build the daemon and the runner
-        # The daemon reports to Sentry under the DSN its build writes in.
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           pnpm --filter @repo/agent-runner build
           pnpm --filter @repo/host-daemon build
 
-      # package.ts writes the tarball with GNU tar, which a Mac has as gtar.
       - name: Make sure GNU tar is installed
         run: command -v gtar || brew install gnu-tar
 

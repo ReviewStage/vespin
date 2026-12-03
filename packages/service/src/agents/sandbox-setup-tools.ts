@@ -1,17 +1,3 @@
-/**
- * sandbox-setup-tools.ts -- the tools a cloud agent reads its workspace's cloud setup by, and saves the install script, its repository's setup script, and its repository's run actions by, for its starter.
- *
- * `read_sandbox_setup`, `edit_sandbox_setup`, and `edit_run_action` are
- * doors over the one setup operation (`../workspace-sandbox-setup/workspace-sandbox-setup.ts`)
- * that Settings › Cloud environment and the member MCP server's tools of
- * the same names run too, as the agent's starter: any member reads, and only
- * an owner or an admin saves, so an agent saves nothing its starter's own
- * Settings would refuse. A call names no workspace and no repository: it
- * acts on the agent's own, which the catalog offers it only for a cloud
- * agent with a repository (`./tool-catalog/catalog.ts`). Every answer is the
- * setup as it then stands, data the model reads, never a credential.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { workspaceInstallScriptPutRequestSchema } from "@repo/features/workspace-sandbox-setup-wire";
@@ -38,7 +24,6 @@ import {
 import { agentToolRejected } from "./agent-tools.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
-/** Why a call read or saved nothing, in words the model can act on. */
 const SETUP_TOOL_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
   NOT_FOUND: "Not run: the member who started you is no longer in your workspace.",
@@ -54,7 +39,6 @@ const SETUP_TOOL_REFUSAL = {
     "made again.",
 } as const;
 
-/** Which script a save replaces. */
 const SETUP_SCRIPT_TARGET = {
   INSTALL: "install",
   SETUP: "setup",
@@ -75,13 +59,11 @@ const EDIT_SANDBOX_SETUP_INPUT = Schema.Struct({
   ),
 });
 
-/** Note that the edit is nested under `edit`, because a tool's input must be an object at its top, and an object may not be a union there. */
 const EDIT_RUN_ACTION_INPUT = Schema.Struct({ edit: RUN_ACTION_EDIT_INPUT });
 
 const readSaveAsked = Schema.decodeUnknownResult(EDIT_SANDBOX_SETUP_INPUT);
 const readEditAsked = Schema.decodeUnknownResult(EDIT_RUN_ACTION_INPUT);
 
-/** The tools as every cloud agent with a repository is offered them: each its name, its words, and its input schema. */
 export const READ_SANDBOX_SETUP_TOOL = {
   name: AGENT_TOOL.READ_SANDBOX_SETUP,
   description:
@@ -119,20 +101,17 @@ export const EDIT_RUN_ACTION_TOOL = {
   inputSchema: EDIT_RUN_ACTION_INPUT,
 } as const;
 
-/** The agent a call acts for: its starter, its workspace, and its repository. */
 export interface SetupReach {
   readonly userId: string;
   readonly workspaceId: string;
   readonly repository: string;
 }
 
-/** Each refusal of the setup operation in the words above; any other is the setup unavailable. */
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.NOT_FOUND, SETUP_TOOL_REFUSAL.NOT_FOUND],
   [HOSTED_API_ERROR.NOT_PERMITTED, SETUP_TOOL_REFUSAL.NOT_PERMITTED],
 ]);
 
-/** What a tool answers: the operation's answer, accepted where it saved, or its refusal in words, `refused` naming a refusal of its own first. */
 function answered<A extends WireRecord>(
   operation: Effect.Effect<A, HostedRefusal, DatabaseServices>,
   saved: boolean,
@@ -152,14 +131,12 @@ function answered<A extends WireRecord>(
   );
 }
 
-/** One call of `read_sandbox_setup`: the workspace's setup as the agent's starter reads it. */
 export function runReadSandboxSetup(
   reach: SetupReach,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return answered(readSandboxSetup(reach.userId, reach.workspaceId), false);
 }
 
-/** One call of `edit_sandbox_setup`: the install script or the repository's setup script saved as the agent's starter. */
 export function runEditSandboxSetup(
   reach: SetupReach,
   input: UnparsedWireValue,
@@ -180,13 +157,11 @@ export function runEditSandboxSetup(
   );
 }
 
-/** Each refusal of a run action's edit in its own words, before a save's: the operation answers an action it cannot find as it answers a workspace. */
 const RUN_ACTION_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.NOT_FOUND, SETUP_TOOL_REFUSAL.NO_ACTION],
   [HOSTED_API_ERROR.INVALID_REQUEST, RUN_ACTIONS_FULL],
 ]);
 
-/** One call of `edit_run_action`: one of the repository's run actions added, changed, or removed as the agent's starter. */
 export function runEditRunAction(
   reach: SetupReach,
   input: UnparsedWireValue,

@@ -312,10 +312,13 @@ function SignedInRow({
   email,
   grant,
   onSignedOut,
+  onRefused,
 }: {
   email: string;
   grant: McpClient;
   onSignedOut: () => void;
+  /** Hears that a sign-out drawn at once was refused, so the command stands signed in again. */
+  onRefused: () => void;
 }): React.JSX.Element {
   // Note that the row is never drawn revoked: it leaves the section once its grant does.
   const { rejection, confirm } = useMcpClientRevoke(
@@ -323,6 +326,7 @@ function SignedInRow({
     PAGE_LINE.SIGN_OUT_REFUSED,
     onSignedOut,
     false,
+    onRefused,
   );
 
   return (
@@ -414,6 +418,7 @@ export function CliSection(): React.JSX.Element {
             email={email}
             grant={grant}
             onSignedOut={() => setSignedOutAt(grant.allowedAt)}
+            onRefused={() => setSignedOutAt(undefined)}
           />
           <InstallRow installs={installs} />
         </>

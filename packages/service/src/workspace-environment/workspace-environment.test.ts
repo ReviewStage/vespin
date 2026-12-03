@@ -1,7 +1,3 @@
-/**
- * workspace-environment.test.ts -- a workspace's environment variables to an account outside it, over the test's own database: its list, put, save, and delete are each refused as not found, and the owner's variables stand as they were. Synthetic accounts, workspaces, keys, and values throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
