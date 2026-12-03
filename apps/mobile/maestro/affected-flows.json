@@ -98,6 +98,7 @@
           "apps/mobile/maestro/managers.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/message-menu.yaml",
+          "apps/mobile/maestro/navigation.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",

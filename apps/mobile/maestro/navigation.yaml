@@ -63,6 +63,22 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - takeScreenshot: ipad-tabs-task-portrait
+      # Turned upright, the page stands alone at the window's whole width,
+      # no list beside it, so its bar's Show Sidebar stands at the screen's
+      # leading edge, and a press there brings an overlay over the page,
+      # which steps out of reach under it. Note that the press is a point,
+      # since a page left at the frame it had beside the list stood at
+      # x 341 pt with an empty column at its leading side (run 47146946286),
+      # where its own Show Sidebar was found by name all the same.
+      - assertNotVisible: "Pinned"
+      - tapOn:
+          point: "4%, 4%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Created by .*"
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd
+      - assertVisible: "Created by .*"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
