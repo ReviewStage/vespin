@@ -2980,7 +2980,7 @@ function PullRequestTabBody({
 
     if (was === undefined || head === undefined || was === head) return;
 
-    if (askedYet(changesNow.current)) changesNow.current.ask();
+    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
   }, [head]);
 
   const chapters = useChaptersRead(

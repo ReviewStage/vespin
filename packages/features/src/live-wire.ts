@@ -135,6 +135,8 @@ export const LIVE_READ = {
   REPOSITORY_PULL_REQUEST_CONVERSATION: "repositoryPullRequestConversation",
   REPOSITORY_PULL_REQUEST_PUBLISHED: "repositoryPullRequestPublished",
   REPOSITORY_PULL_REQUEST_VIEWED: "repositoryPullRequestViewed",
+  /** A pull request's changed files by its workspace, repository, and number, held while Files changed shows them under Instant surfaces and asked again as its head moves. */
+  REPOSITORY_PULL_REQUEST_CHANGES: "repositoryPullRequestChanges",
   REPOSITORY_REVIEW_OPTIONS: "repositoryReviewOptions",
   DESCRIPTION_COMMENTS: "taskComments",
   HISTORY: "taskHistory",
