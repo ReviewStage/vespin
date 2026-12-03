@@ -1,8 +1,12 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "381cf114-d441-4620-9236-24d14e1d6802",
-  "prevIds": ["484bee6d-1648-4ec7-890c-fff6200e6db7"],
+  "id": "a351cf80-cb88-42d0-b43d-8107f128a736",
+  "prevIds": [
+    "2123ec40-7925-4175-932f-347794e93541",
+    "bd75d138-7162-438e-ae6e-0a623b6582e5",
+    "d9825020-bc51-417c-9cb7-2e8f34477df1"
+  ],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -295,6 +299,12 @@
     {
       "isRlsEnabled": false,
       "name": "claude_session_mark_scan",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "custom_mcp_server",
       "entityType": "tables",
       "schema": "public"
     },
@@ -7112,6 +7122,201 @@
       "name": "id",
       "entityType": "columns",
       "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "name",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "url",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "auth",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "status",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "key_version",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_data_key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_credential",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state_issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "tools",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "tools_listed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
       "table": "description_comment"
     },
     {
@@ -7890,6 +8095,19 @@
       "generated": null,
       "identity": null,
       "name": "is_default",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "device"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agents_paused_at",
       "entityType": "columns",
       "schema": "public",
       "table": "device"
@@ -13195,6 +13413,32 @@
       "generated": null,
       "identity": null,
       "name": "start_ts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_agent_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "chat_root",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_agent_thread"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "chat_root_at",
       "entityType": "columns",
       "schema": "public",
       "table": "slack_agent_thread"
@@ -18711,6 +18955,55 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "name",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "custom_mcp_server_user_name_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "custom_mcp_server_state_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "thread_id",
           "isExpression": false,
           "asc": true,
@@ -20432,6 +20725,34 @@
       "method": "btree",
       "concurrently": false,
       "name": "slack_agent_thread_agent_id",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "slack_agent_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "chat_root",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"chat_root\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "slack_agent_thread_chat_root",
       "entityType": "indexes",
       "schema": "public",
       "table": "slack_agent_thread"
@@ -22608,6 +22929,19 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "custom_mcp_server_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "custom_mcp_server"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["thread_id"],
       "schemaTo": "public",
       "tableTo": "description_comment_thread",
@@ -24291,7 +24625,7 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "task_page_version_task_id_task_id_fkey",
+      "name": "plan_page_version_plan_id_plan_id_fk",
       "entityType": "fks",
       "schema": "public",
       "table": "task_page_version"
@@ -25388,6 +25722,14 @@
       "name": "claude_session_mark_scan_pkey",
       "schema": "public",
       "table": "claude_session_mark_scan",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "custom_mcp_server_pkey",
+      "schema": "public",
+      "table": "custom_mcp_server",
       "entityType": "pks"
     },
     {

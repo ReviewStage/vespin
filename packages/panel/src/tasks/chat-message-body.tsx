@@ -13,11 +13,6 @@ import { TranscriptWords } from "./transcript-blocks.js";
 
 const NONE_SHOWN: readonly ShownPicture[] = [];
 
-/**
- * The Manager's words drawn: a page's link alone, as `show_page` writes a
- * page into the chat, as the page's card (`lone-link-card.tsx`), which opens
- * it beside the chat; any other words as the transcript draws them.
- */
 function managerWords(text: string): ReactNode {
   const words = <TranscriptWords text={text} />;
   const link = readMarkdownLink(text);

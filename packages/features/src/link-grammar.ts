@@ -1019,10 +1019,8 @@ export function markdownLink(label: string, target: string): string {
   return `[${escapedLabel(label)}](${linkTarget(target)})`;
 }
 
-/** Words that are one Markdown link and nothing else, as `markdownLink` writes one: its label escaped, its target unbroken. */
 const MARKDOWN_LINK_ALONE = /^\[((?:\\[[\]\\]|[^[\]\\\n])+)\]\(([^()<>\s]+)\)$/u;
 
-/** The label, its escapes read, and the target of words that are one Markdown link alone, as `markdownLink` writes one; none for any other words. */
 export function readMarkdownLink(
   words: string,
 ): { readonly label: string; readonly target: string } | undefined {
