@@ -44,7 +44,7 @@ import type {
 import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -565,6 +565,9 @@ export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnC
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
+/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread (Instant surfaces). */
+export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
+
 /** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
@@ -676,6 +679,7 @@ export interface AppHostReads {
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
   [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
+  [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
@@ -782,6 +786,7 @@ export interface AppState {
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
+  [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
@@ -912,6 +917,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_TURN_CHANGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

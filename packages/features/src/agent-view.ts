@@ -1252,6 +1252,24 @@ export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.T
 export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   before: EffectSchema.NonEmptyString,
+  /** The thread's workspace, whose Instant surfaces gates the read and whose held pages (`LIVE_READ.INBOX_THREAD_OLDER`) the page is laid on; none reads it account-wide and lays it nowhere, as a build before the pages were held asks. */
+  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  /** The top of the held pages the page continues below as the window drew them, which says it continues them from their oldest rather than starting them afresh, so a late copy of a page another window already laid lays nothing; none starts the pages afresh below `before`. */
+  continues: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+/** A thread's earlier pages as a window holds them: its workspace, whose Instant surfaces gates them, and the thread. */
+export const agentInboxThreadOlderKeySchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  itemId: EffectSchema.NonEmptyString,
+});
+
+/** The messages a thread's carried run let go as it slid on (`inboxThreadOlderSlid`), laid among its held earlier pages where they still stand below `from`, which `top` then takes the place of. */
+export const agentInboxThreadOlderSlidParamsSchema = EffectSchema.Struct({
+  ...agentInboxThreadOlderKeySchema.fields,
+  from: EffectSchema.NonEmptyString,
+  top: EffectSchema.NonEmptyString,
+  messages: EffectSchema.Array(inboxMessageSchema),
 });
 
 /** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
