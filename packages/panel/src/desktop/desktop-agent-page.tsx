@@ -595,6 +595,7 @@ function OwnAgentPage({
     inbox,
     holder,
     managerId: agent.id,
+    workspaceId: agent.workspaceId,
   });
 
   const openThreads = feedOn
