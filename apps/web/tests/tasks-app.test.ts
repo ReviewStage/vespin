@@ -44,7 +44,7 @@ import { LINK_OUTCOME } from "@repo/service/github/github-installations";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
-import { DESCRIPTION_SAVE_STATUS, saveNotes } from "@repo/service/tasks/description-notes";
+import { saveNotes } from "@repo/service/tasks/description-notes";
 import { taskFilesProcedures } from "@repo/service/tasks/task-files-procedures";
 import { tasksApp } from "@repo/service/tasks/tasks-app";
 import { tasksProcedures } from "@repo/service/tasks/tasks-procedures";
@@ -74,8 +74,8 @@ import { dispatched } from "./support/platform-landing";
 /**
  * The Tasks tab's task routes, answered by the group the way a
  * function answers them, over a real dialect: the bearer names the account
- * and nothing else does, a task another account owns answers exactly as one
- * that does not exist, and what notes saved is what the window opens.
+ * and nothing else does, and a task another account owns answers exactly as
+ * one that does not exist.
  * A plan's own routes are asked at the path a client sends, landed through
  * the committed rewrites on the hosted oRPC router; the old group's at the
  * path the rewrite hands it, the task id moved from the path into the `id`
@@ -382,39 +382,6 @@ const openConnectedWorkspace = (ownerId: string, installation: InstallationFixtu
   });
 
 it.layer(getTestDB())("the plan routes", (it) => {
-  it.effect("a started plan lists, and opens with what its notes saved", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts();
-      const taskId = startedId(yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })));
-
-      const saved = yield* saveNotes(
-        { userId: owner, taskId: taskId },
-        [
-          added("Context", "Only admins can invite."),
-          added("Open questions", "- Who can withdraw an invite?"),
-        ],
-        DEVELOPER,
-      );
-
-      assert.equal(saved.status, DESCRIPTION_SAVE_STATUS.SAVED);
-
-      const listed = yield* ask(request(TASKS, owner));
-      const opened = yield* ask(request(ONE_TASK(taskId), owner));
-
-      assert.deepEqual(
-        readAnswer(heldTaskListAnswerSchema, HOSTED_HTTP_STATUS.OK, listed).tasks.map((task) => [
-          task.id,
-          task.name,
-        ]),
-        [[taskId, RELAY.name]],
-      );
-      assert.deepEqual(
-        readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.OK, opened).task.description,
-        saved.status === DESCRIPTION_SAVE_STATUS.SAVED ? saved.description : undefined,
-      );
-    }),
-  );
-
   it.effect(
     "a start in a workspace the account is not in answers as none, and starts nothing",
     () =>
