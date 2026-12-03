@@ -1645,3 +1645,28 @@ export const taskSkillsAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TaskSkillsAnswer = typeof taskSkillsAnswerSchema.Type;
+
+/** Where a read of a description's history or of one of its versions stands. */
+export const HISTORY_READ = {
+  READING: "reading",
+  READY: "ready",
+  FAILED: "failed",
+} as const;
+
+/** The root of a version's read key, which a window lets go of with the account. */
+export const TASK_REVISION_KEY_ROOT = "task-revision";
+
+/**
+ * The key one description version's read is held under. A version never
+ * changes, but its content is formatted under the task's name and a save moves
+ * the plan it is drawn against, so the plan's last edit and its name are in the
+ * key, and a rename or an edit reads the version drawn again.
+ */
+export function taskRevisionKey(
+  taskId: string | undefined,
+  seq: number | undefined,
+  editedAt: number | undefined,
+  name: string | undefined,
+) {
+  return [TASK_REVISION_KEY_ROOT, taskId, seq, editedAt ?? null, name ?? null] as const;
+}
