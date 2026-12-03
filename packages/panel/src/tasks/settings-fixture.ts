@@ -997,6 +997,16 @@ const ANSWERS: StagedAnswers = {
     includedMicroUsd: 10_000_000,
     owedMicroUsd: 2_400_000,
   }),
+  // The same $12.40 by member: three of Acme's team, Priya none, and a drive's fill that was no member's.
+  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
+    live: true,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, amountMicroUsd: 6_100_000 },
+      { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000 },
+      { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
+      { userId: null, amountMicroUsd: 250_000 },
+    ],
+  }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };

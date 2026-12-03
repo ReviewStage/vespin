@@ -1,4 +1,7 @@
-import { billingStatusAnswerSchema } from "@repo/features/billing-wire";
+import {
+  billingMemberUsageAnswerSchema,
+  billingStatusAnswerSchema,
+} from "@repo/features/billing-wire";
 import {
   githubRepositoriesAnswerSchema,
   workspaceTokenRepositorySchema,
@@ -312,6 +315,13 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceParamsSchema,
     output: billingStatusAnswerSchema,
     refusal: "Could not read that workspace's billing on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_MEMBERS: hostAct({
+    input: tasksWorkspaceParamsSchema,
+    output: billingMemberUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by member on this system.",
     panelOnly: true,
     door: ACT.READ,
   }),

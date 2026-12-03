@@ -18,6 +18,24 @@ export const billingStatusAnswerSchema = EffectSchema.Struct({
 
 export type BillingStatusAnswer = typeof billingStatusAnswerSchema.Type;
 
+/**
+ * What each member's usage cost the workspace this month, as the ledger
+ * totals it: every member's to an owner or admin, the usage that was no
+ * member's (a drive's fill) under a null id, and the reader's own alone to
+ * any other member, so the rows an owner reads sum to the month's total.
+ */
+export const billingMemberUsageAnswerSchema = EffectSchema.Struct({
+  live: EffectSchema.Boolean,
+  members: EffectSchema.Array(
+    EffectSchema.Struct({
+      userId: EffectSchema.NullOr(EffectSchema.String),
+      amountMicroUsd: EffectSchema.Number,
+    }),
+  ),
+});
+
+export type BillingMemberUsageAnswer = typeof billingMemberUsageAnswerSchema.Type;
+
 export const billingSessionRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

@@ -2,9 +2,10 @@
  * billing.ts -- a workspace's billing as the panel reads it: whether billing is on, set up, or blocked, and this month's usage, asked of the service through the host.
  *
  * Billing is on or off for every workspace at once, as the service's
- * deployment says, so the Billing page stands only while the status answers
- * that it is on, read at runtime, for a workspace the reader manages; turning
- * billing on needs no client release.
+ * deployment says, so the Billing page stands only while the service answers
+ * that it is on, read at runtime: from the status for a workspace the reader
+ * manages, and from the usage by member for any other, which answers a
+ * member their own month alone; turning billing on needs no client release.
  */
 
 import type { BillingStatusAnswer } from "@repo/features/billing-wire";
@@ -29,6 +30,15 @@ export function billingStatusQuery(workspaceId: string) {
     retry: false,
     // Note that the shared client turns focus refetches off, but a member returns from Stripe's page to this window, so it reads the status again as it regains focus.
     refetchOnWindowFocus: true,
+  });
+}
+
+/** The workspace's usage this month by member, every member's to an owner or admin and the reader's own to a member, read as Billing opens. */
+export function billingMembersQuery(workspaceId: string) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_MEMBERS, workspaceId],
+    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_MEMBERS, { workspaceId }),
+    retry: false,
   });
 }
 
@@ -59,9 +69,9 @@ export function billingIsLive(status: BillingStatusAnswer | undefined): boolean 
 }
 
 /**
- * Whether the Billing page stands for the workspace: the reader is an owner
- * or admin of it and the service answers that billing is on. A member never
- * asks, since the service answers a member only a refusal.
+ * Whether the Billing page stands for the workspace: the service answers
+ * that billing is on, through the status for an owner or admin, and through
+ * the usage by member for a member, whom the status answers only a refusal.
  */
 export function useBillingShown(workspace: Workspace | undefined): boolean {
   const manages = workspace !== undefined && managesWorkspace(workspace);
@@ -72,7 +82,12 @@ export function useBillingShown(workspace: Workspace | undefined): boolean {
     enabled: manages && !instant,
   });
 
-  return manages && billingIsLive(instant ? heldValue(held) : status.data);
+  const own = useQuery({
+    ...billingMembersQuery(workspace?.id ?? ""),
+    enabled: workspace !== undefined && !manages,
+  });
+
+  return manages ? billingIsLive(instant ? heldValue(held) : status.data) : own.data?.live === true;
 }
 
 /**
