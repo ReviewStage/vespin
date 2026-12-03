@@ -29,6 +29,7 @@ import type { HeldKeptStore } from "./held-kept.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { PLAN } from "./task-list-collections.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
@@ -717,7 +718,7 @@ function coldLaunch(directory: string, service: FakeService, instant: boolean) {
         ?.tasks.map((each) => each.name)
         .toSorted();
 
-    return { ...launch, names, quit: Scope.close(quit, Exit.void) };
+    return { ...launch, pool, names, quit: Scope.close(quit, Exit.void) };
   });
 }
 
@@ -786,6 +787,28 @@ it.effect(
       yield* after.settled;
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a mark of a settled task opened outside the list stands down once the service takes it, since the list's follow never answers that task",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const launch = yield* coldLaunch(directory, service, false);
+      // A write woke the list once, so from then on it hands a wait for a write's transaction, which its follow alone settles.
+      service.live.list.set({}, ["41"]);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.call("TASKS_LOAD", { taskId: BILLING });
+      yield* launch.settled;
+      service.markTxid = "42";
+
+      yield* launch.call("TASKS_MARK_READ", { taskId: BILLING, readMark: READ_MARK.READ });
+      yield* launch.settled;
+
+      assert.equal(launch.pool.standing(PLAN)?.pending.has(BILLING), false);
+      yield* launch.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

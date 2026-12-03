@@ -139,6 +139,56 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+/** A read whose wait for a write's transaction never settles, as one whose follow can never show it. */
+function waitingForever(pool: EntityPool, adopts = false) {
+  return pool.stand(ROW, {
+    redraw: () => Effect.void,
+    confirmation: () => () => Effect.never,
+    kept: ephemeral(NOT_KEPT.HOLDER),
+    ...(adopts ? { adopts: () => true } : undefined),
+  });
+}
+
+/** A rename the service takes at once, in transaction 7. */
+const RENAMES: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+  kind: ROW,
+  keys: (row) => [row.id],
+  change: (row) => () => ({ name: row.name }),
+  send: () => Effect.succeed({ answer: "renamed", txid: "7" }),
+};
+
+it.effect(
+  "a write that leaves the row as the read holding it shows it stands down at once, since that read could never show it",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* waitingForever(pool);
+      const triage = { id: "1", name: "Triage", runs: 0 };
+      yield* list.answer([triage]);
+
+      yield* pool.write(RENAMES, triage);
+      yield* settled;
+
+      assert.equal(pool.standing(ROW)?.pending.has("1"), false);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a read that shows every row a write makes waits on no write to a row another read holds",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const elsewhere = yield* standing(pool);
+      yield* waitingForever(pool, true);
+      yield* elsewhere.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+
+      yield* pool.write(RENAMES, { id: "1", name: "Triage issues", runs: 0 });
+      yield* settled;
+
+      assert.equal(pool.standing(ROW)?.pending.has("1"), false);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("an answer read at an older sync id never replaces a row taken at a newer one", () =>
   Effect.gen(function* () {
     const pool = yield* entityPool();
