@@ -15,7 +15,6 @@ export function packageAssetPaths({ appRoot }) {
   const hostRoot = path.join(appRoot, ".build", "host");
   const hostRelease = path.join(hostRoot, "release");
 
-  // Vespin's host daemon, readied by `package-host.mjs` from the host's own release layout.
   const host = {
     launcher: path.join(appRoot, ".build", "native", BUNDLED_HOST.launcher.binary),
     release: hostRelease,
@@ -24,10 +23,6 @@ export function packageAssetPaths({ appRoot }) {
     plist: path.join(hostRoot, path.basename(BUNDLED_HOST.plistPath)),
   };
 
-  // The app's icon is the Icon Composer bundle the iOS app ships too, which
-  // electron-builder compiles with Xcode's actool into the Assets.car macOS 26
-  // and later draw in each icon appearance (Default, Dark, Clear, Tinted), and
-  // into the `.icns` an earlier macOS reads.
   const iconPath = path.join(BRAND_ASSETS_DIRECTORY, "ios", "Vespin.icon");
   const licensePath = path.join(appRoot, ".build", LICENSE_RESOURCE_NAME);
   const noticePath = path.join(appRoot, ".build", NOTICE_RESOURCE_NAME);
@@ -56,8 +51,6 @@ export function preparePackageAssets({ repoRoot, paths }) {
   const { launcher, node, lib, plist } = paths.host;
 
   for (const helperPath of [...paths.helperPaths, launcher, node, lib, plist]) {
-    // A helper missing here is a feature missing at runtime with no other sign of
-    // it, so the package fails rather than shipping without one.
     if (!fs.existsSync(helperPath)) {
       throw new Error(`macOS helper is missing: ${helperPath}`);
     }

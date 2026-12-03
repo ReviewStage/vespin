@@ -67,22 +67,18 @@ export interface AgentChanges {
 
 class AgentChangeLost extends Data.TaggedError("AgentChangeLost") {}
 
-/** A pick its caller read as one of the agent's own harness, whose harness a switch moved before the pick's lock was taken; nothing written. */
 export class ChoiceOffHarness extends Data.TaggedError("ChoiceOffHarness") {}
 
-/** A choice no harness the agent may move to runs, as `runtimeChoiceRefusal` names it on the harness it runs on; nothing written. */
 export class ChoiceRefused extends Data.TaggedError("ChoiceRefused")<{
   readonly runtime: AgentRuntime | undefined;
   readonly refusal: RuntimeChoiceRefusal;
 }> {}
 
-/** How a choice of model reaches the agent: written on the harness it runs on, or by a switch to the harness the model runs on. */
 export const CHOICE_ROUTE = {
   PICK: "pick",
   SWITCH: "switch",
 } as const;
 
-/** A choice's way to the agent, with the harness that will run it and, for a pick, the payer that harness runs on. */
 type ChoiceRoute =
   | {
       readonly kind: typeof CHOICE_ROUTE.PICK;
@@ -115,7 +111,6 @@ function settingsMoved(agent: Agent, choice: ModelChoice) {
   ];
 }
 
-/** The changes written in one transaction, with a pick of model first where one is given (`agentChoiceWritten`), re-checked under the conversation's lock; one the store drops rolls them all back. */
 const writtenChanges = (
   userId: string,
   agent: Agent,
@@ -178,22 +173,12 @@ const writtenChanges = (
     ),
   );
 
-/** The changes written as `writtenChanges` writes them; none where the agent is gone. */
 const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choice?: ModelChoice) =>
   writtenChanges(userId, agent, changes, choice).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
   );
 
-/**
- * The agent's changes but its model written, in one transaction, as above;
- * none where the agent is gone. A model goes through `agentChoiceWritten`.
- * A change of its permission mode hands the agent's queued turn on again
- * once it commits (`queuedTurnRepublished`), for a launch in the mode that
- * stands, since the turn's last delivery may have been acknowledged for a
- * launch on the mode before, which takes no message that starts a turn. A
- * publish that fails is said in the log, and the change stands.
- */
 export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
   Effect.tap(changesOrGone(userId, agent, changes), (changed) =>
     Option.isSome(changed) && changes.permissionMode !== undefined
@@ -207,13 +192,6 @@ export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges
       : Effect.void,
   );
 
-/**
- * The way a choice of model reaches the agent, read off its conversation's
- * route: a pick where the harness it runs on runs the model
- * (`runtimeChoiceRefusal`), a switch where another provider's harness runs
- * it and the agent's workspace has the switch on for that harness, and
- * refused otherwise, with what the harness it runs on refuses it for.
- */
 export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   choice: Pick<ModelChoice, "model" | "contextWindow">,
@@ -239,11 +217,6 @@ export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* new ChoiceRefused({ runtime: route?.runtime, refusal });
 });
 
-/**
- * The pick written on the harness the agent runs on with the other changes
- * given, in one transaction (`writtenChanges`), handed to its runner, and
- * counted; none where the agent is gone.
- */
 const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
@@ -266,20 +239,6 @@ const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   return written;
 });
 
-/**
- * The agent given the model chosen, by the one way any caller writes an
- * agent's model, so its model and its conversation's harness never
- * disagree (`switch.ts`): written as a pick where the harness it runs on
- * runs it, re-checked under the conversation's lock; moved by a switch to
- * the model's harness where another provider's runs it, at once or at the
- * end of the turn under way; refused otherwise, as `choiceRouteOf` reads
- * it. The other changes given are written with a pick in its transaction,
- * and after a switch, as a switch is written apart. Answers the agent as it
- * then stands, none where it is gone.
- * `[check: scripts/repository-checks.sh]` nothing outside this module and
- * `switch.ts` imports the store's writes of an agent's model or its
- * conversation's harness.
- */
 export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
   account: string,
   agent: Agent,
@@ -297,7 +256,6 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* changedAgent(account, switched, changes);
 });
 
-/** A change answered in the hosted vocabulary: a choice refused or overtaken by a switch as an invalid request, a store failure as an outage, and a refusal of the switch's as it is. */
 export function hostedChange<A, R>(
   change: Effect.Effect<A, StoreFailure | ChoiceOffHarness | ChoiceRefused | HostedRefusal, R>,
 ): Effect.Effect<A, HostedRefusal, R> {

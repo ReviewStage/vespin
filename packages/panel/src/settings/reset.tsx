@@ -26,48 +26,35 @@ import { keepWrite, type RowDoors, type UndoWrite } from "../undo-stack.js";
 import { appStateIn, selectAppSettingsView } from "../use-app-state.js";
 import type { SettingsWrites } from "./writes.js";
 
-/** What the toast says once a page's reset landed, by the group it reset. */
 const RESET_NOTES = {
   [SETTINGS_RESET_SCOPE.APPEARANCE]: "Appearance settings reset",
 } as const satisfies Record<SettingsResetScope, string>;
 
-/** What the page's reset says. */
 const RESET_LABEL = "Reset to defaults";
 
-/** What the toast says when an Undo could not write a setting back. */
 const UNDO_REFUSED_NOTE = "The settings could not be put back. Try again.";
 
-/** What the toast says when ⇧⌘Z could not reset the settings an Undo put back. */
 const REDO_REFUSED_NOTE = "The settings could not be reset again. Try again.";
 
-/** One setting as it stood, which an Undo writes back. */
 type HeldSetting = readonly [AppSettingField, AppSettingValue<AppSettingField>];
 
-/** One setting a reset changed: as it stood before, and as the reset left it. */
 interface ResetField {
   readonly field: AppSettingField;
   readonly before: AppSettingValue<AppSettingField>;
   readonly after: AppSettingValue<AppSettingField>;
 }
 
-/**
- * A page's reset that landed: the settings it changed, and the page's
- * writes, which its Undo sends on, since a page's control is gone once its
- * reset lands.
- */
 interface SettingsReset {
   readonly changed: readonly ResetField[];
   readonly writes: SettingsWrites;
 }
 
-/** A reset's or its Undo's answer: kept, or refused, with what refused it and what ⌘Z's toast says. */
 type ResetAnswer =
   | { readonly kept: true }
   | { readonly kept: false; readonly cause: unknown; readonly note: string };
 
 const RESET_KEPT: ResetAnswer = { kept: true };
 
-/** Whether two readings of a setting say the same, a chord compared by its keys rather than by which object carries them. */
 function sameSetting(
   a: AppSettingValue<AppSettingField>,
   b: AppSettingValue<AppSettingField>,
@@ -75,14 +62,6 @@ function sameSetting(
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/**
- * The group's settings the reset changed, as they stood before it and as it left them: each
- * whose reading before differs from the store's answer after. Note that
- * the answer is what decides, not the defaults, because a setting the file
- * never held is read as what the launch resolved, and the reset leaves it
- * reading the same, so an
- * Undo writing it back would make it the file's own.
- */
 function changedBy(
   before: AppSettingsView,
   after: AppSettingsView,
@@ -99,7 +78,6 @@ function changedBy(
   });
 }
 
-/** Of the settings a reset changed, those `settings` still read as `side` names; none before the first read. */
 function standing(
   settings: AppSettingsView | undefined,
   changed: readonly ResetField[],
@@ -110,11 +88,6 @@ function standing(
   return changed.filter((each) => sameSetting(settings[each.field], each[side]));
 }
 
-/**
- * Writes each setting back as it stood, one after another so a chord
- * written back is checked against the one before it, answering whether
- * every write was taken, with what refused the one that was not.
- */
 function writeBack(writes: SettingsWrites, held: readonly HeldSetting[]): Promise<Kept> {
   return held.reduce<Promise<Kept>>(
     (before, [field, value]) =>
@@ -133,15 +106,6 @@ function writeBack(writes: SettingsWrites, held: readonly HeldSetting[]): Promis
   );
 }
 
-/**
- * A page's reset as ⌘Z takes it back and ⇧⌘Z puts it back, which asks
- * nothing first since an Undo writes back what it changed. Note that each
- * setting is taken back only while it still reads as the reset left it,
- * and reset again only while it still reads as the Undo put it, because a
- * setting changed since, in this window or another, was chosen anew, as
- * the stack leaves a row changed since alone. Its words name the group it
- * reset.
- */
 const resetWrite = (
   scope: SettingsResetScope,
 ): UndoWrite<
@@ -156,7 +120,6 @@ const resetWrite = (
   unmasked: () => true,
   kind: ACT_KIND.SETTINGS_RESET,
   read: (_settings, reset) => reset,
-  // Note that the reset keeps every field of its group but those it takes back, so nothing else moves.
   act: (send, { changed }, settings) => {
     const due = standing(settings, changed, "before").map(({ field }) => field);
 
@@ -186,26 +149,6 @@ const resetWrite = (
   surface: FAILURE_SURFACE.SETTINGS_RESET,
 });
 
-/**
- * The one control that returns a whole page to its defaults, drawn only
- * while the page holds something to return — until then it could only offer
- * to change nothing, the same reason a shortcut's own reset waits for a
- * chord. It ends the page's title line, quiet as a note's own act is, since
- * the title is what names the group it resets. One press is one ask of the
- * store; the control rests until the store answers, and a refusal is said
- * in a toast held as a failure is, since the page's title line has no row
- * under it to say it in.
- * A reset that landed takes the control away with what it reset, so it is
- * said in a toast with an Undo, which writes back what the page held, kept
- * on the undo stack so ⌘Z takes it back too (`resetWrite`).
- * The control is `@repo/ui`'s quiet `Button`, its glyph in the button's icon
- * slot; on a phone, whose page ends its bar rather than its title line, it is
- * a glyph-alone `IconButton` in the bar's end corner, resting as the button would.
- *
- * The page resets only the rows it draws: it names the group's rows it
- * leaves out, Zoom in a browser, and the store keeps them inside the one
- * write, so nothing the reader could not see changes.
- */
 function ResetPageButton({
   scope,
   settings,
@@ -222,7 +165,6 @@ function ResetPageButton({
   const toast = useToast();
   const client = useQueryClient();
 
-  // Note that the Undo reads the window's settings as they stand, through the client, because the control is gone once its reset lands.
   const now = () => {
     const state = appStateIn(client);
 
@@ -254,7 +196,6 @@ function ResetPageButton({
         return result;
       }
 
-      // Note that a kept row never enters the Undo, because another window may have changed it since this page read it.
       const changed = changedBy(before, appSettingsView(result.settings), asked).filter(
         ({ field }) => !unseen.includes(field),
       );
@@ -265,10 +206,8 @@ function ResetPageButton({
     });
   };
 
-  // Note that the reset is a mutation of the page's writes (`useSettingsWrites`), so the control rests while one by its key is out.
   const busy = useIsMutating({ mutationKey: actMutation(ACT_KIND.SETTINGS_RESET).mutationKey }) > 0;
 
-  // Note that a reset that never answered is said as a refused one is, since the control has no row to say it under.
   const run = (asked: SettingsResetScope) => {
     void reset(asked).catch((cause: unknown) =>
       toast({
@@ -279,7 +218,6 @@ function ResetPageButton({
     );
   };
 
-  // Note that a phone's bar holds the reset as a glyph alone, since a ⋯ over its one item would only hide it.
   if (more !== undefined) {
     return (
       <IconButton
@@ -306,19 +244,15 @@ function ResetPageButton({
   );
 }
 
-/** Which page carries which group's reset. */
 const PAGE_RESET: Partial<Record<SettingsView, SettingsResetScope>> = {
   [SETTINGS_VIEW.APPEARANCE]: SETTINGS_RESET_SCOPE.APPEARANCE,
 };
 
-/** The reset a page's title line carries, or a phone's ⋯ holding it; absent while the page stands at its defaults. */
 export function pageResetControl(
   view: SettingsView,
   settings: AppSettingsView | undefined,
   writes: SettingsWrites,
-  /** Which rows the page draws, so a change only to a row it leaves out, Zoom in a browser, offers no reset. */
   rows: SettingsRowsInput | undefined,
-  /** On a phone, whose bar ends with a ⋯ in its place, the page the ⋯ names ("Appearance actions"); none draws the button. */
   more?: string | undefined,
 ): React.JSX.Element | undefined {
   const scope = PAGE_RESET[view];
@@ -327,7 +261,6 @@ export function pageResetControl(
 
   if (!settings || !rows || !settingsScopeChanged(settings, scope, rows)) return undefined;
 
-  // Keyed to the page, so a press out on one page does not rest the next one's.
   return (
     <ResetPageButton
       key={scope}

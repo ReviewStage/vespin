@@ -5,30 +5,8 @@ import { modelChoiceSchema } from "@repo/features/models-wire";
 import type { WireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
-/**
- * switch-pending.ts -- a switch of a coding agent to another provider's harness picked while its turn runs, as its conversation's row keeps it until that turn ends (`switch.ts`).
- *
- * It waits on `native_handed` (`@repo/database/models/handed-switch`), which
- * every read of the conversation's routing and runtime already reads, so a
- * send, a turn's end, and a summary tell it at no read of their own. The
- * agent's own row keeps the model its harness runs until the switch
- * applies, so nothing of the old harness ever reads the new model; only the
- * agent's summary answers the choice at once, as the model it runs on
- * (`asSummaryReads`). One that does not read is no switch, so a key a later
- * build wrote another way is ignored.
- */
-
-/** A harness by its id, as the switch names the one it goes to. */
 const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
 
-/**
- * A switch waiting on the turn under way: the harness it goes to, the
- * model, effort, and window picked there, and the account that picked it,
- * which it is counted under. Note that its history is measured as it
- * applies (`switch.ts`), so a compaction during that turn is handed on;
- * `olderSteps` is written as 0 and read by nothing here, kept only so a
- * service rolled back to a build that requires it still reads the pick.
- */
 export const PendingSwitchSchema = Schema.Struct({
   to: HarnessSchema,
   choice: modelChoiceSchema,
@@ -40,18 +18,15 @@ export type PendingSwitch = typeof PendingSwitchSchema.Type;
 
 const readPending = Schema.decodeUnknownOption(PendingSwitchSchema);
 
-/** The switch the row's key holds; none where it holds none, or one that does not read. */
 export function pendingSwitchOf(value: WireValue | null | undefined): Option.Option<PendingSwitch> {
   return value === null || value === undefined ? Option.none() : readPending(value);
 }
 
-/** The harness a pending switch goes to and its choice, as an agent's summary answers them; none where none waits. */
 export interface PendingChoice {
   readonly to: Harness;
   readonly choice: PendingSwitch["choice"];
 }
 
-/** The agent as its summary reads it while a switch waits on its turn: on the choice picked, the harness its row runs left as it is. */
 export function asSummaryReads<A extends Pick<Agent, "model" | "effort" | "contextWindow">>(
   agent: A,
   pending: PendingChoice | undefined,
@@ -63,12 +38,10 @@ export function asSummaryReads<A extends Pick<Agent, "model" | "effort" | "conte
     ...agent,
     model: choice.model,
     effort: choice.effort,
-    // Note that a choice naming no window is the long one, as the agent's row is written with it (`updateAgentChoice`).
     contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
   };
 }
 
-/** The harness and choice of the switch the row's key holds, as a summary answers them; none where none waits. */
 export function pendingChoiceOf(value: WireValue | null | undefined): PendingChoice | undefined {
   return Option.match(pendingSwitchOf(value), {
     onNone: () => undefined,

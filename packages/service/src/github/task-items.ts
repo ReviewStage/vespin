@@ -1,20 +1,6 @@
-/**
- * task-items.ts -- a task item of GitHub Markdown ticked or cleared by its place among the words' task items, as GitHub's own checkbox edits the words it stands in.
- *
- * GitHub renders each task item (`- [ ]`, `- [x]`) of a comment as a
- * checkbox, in the order they are written, and ticking one rewrites that
- * item's mark in the comment's words. The tab names a box by that order and
- * says how many boxes it drew, so the words are read here as GitHub's
- * dialect parses them (`markdownTree`), whose task items are the boxes
- * GitHub renders, never a line in a code block, and a tick on words whose
- * items no longer number what the reader saw is refused rather than landing
- * on another item.
- */
-
 import { markdownTree } from "@repo/features/markdown-tree";
 import { TASK_ITEM_OPENING } from "@repo/features/task-item-box";
 
-/** What ticking an item came to: the words with it ticked, the item already standing as asked, or the words' items not those the reader saw. */
 export const TASK_TICK = {
   TICKED: "ticked",
   ALREADY: "already",
@@ -26,10 +12,8 @@ export type TaskTick =
   | { readonly kind: typeof TASK_TICK.ALREADY }
   | { readonly kind: typeof TASK_TICK.CHANGED };
 
-/** A node of the parsed words, as the walk reads it. */
 type TreeNode = ReturnType<typeof markdownTree>["children"][number];
 
-/** Where each task item's mark stands in the words, in order, and whether it is ticked. */
 function taskMarks(body: string): readonly { readonly at: number; readonly ticked: boolean }[] {
   const marks: { at: number; ticked: boolean }[] = [];
 
@@ -41,7 +25,6 @@ function taskMarks(body: string): readonly { readonly at: number; readonly ticke
     if ((ticked === true || ticked === false) && start !== undefined) {
       const box = TASK_ITEM_OPENING.exec(body.slice(start));
 
-      // Note that the mark is the one character before the box's closing bracket.
       if (box !== null) marks.push({ at: start + box[0].length - 2, ticked });
     }
 
@@ -53,11 +36,6 @@ function taskMarks(body: string): readonly { readonly at: number; readonly ticke
   return marks;
 }
 
-/**
- * The words with the task item at `index` among them, the first 0, ticked
- * where `checked` asks or cleared, where they hold the `count` items the
- * reader saw. The words change by that one mark alone.
- */
 export function tickTaskItem(
   body: string,
   tick: { readonly index: number; readonly count: number; readonly checked: boolean },

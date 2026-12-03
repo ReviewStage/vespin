@@ -1,84 +1,36 @@
-/**
- * sentry-tracing.ts -- how much every desktop process traces and profiles, which requests it never traces, and the trace a send carries to the service.
- *
- * Main, the preload, and each window's renderer start their own Sentry SDK,
- * and a renderer's SDK hands every envelope and scope change to main over
- * Electron's `sentry-ipc://` protocol, as a `fetch`. Browser tracing records
- * each `fetch` as a span, so a renderer left to trace everything traced its
- * own reporting: every report it sent was a span, and every span another
- * report. Those requests are the app talking to itself and are never traced.
- * Note that this sits here rather than in `@repo/host`, because the renderer
- * reads it and may import only three of host's doors.
- *
- * A send the developer presses, an agent started or a message sent, is a
- * span of its own in the client's SDK, the desktop window's or the web tab's,
- * named from `SENTRY_SEND_SPAN`, whose trace is carried to the host that
- * sends it (`SendTrace`) and on to the service as Sentry's own headers, as
- * Sentry's guide to custom trace propagation has it. The host's call reads
- * it off `SentSendTrace`, which the act port sets for the call it came with.
- */
-
 import type { TracesSamplerSamplingContext } from "@sentry/core";
 import { Context, Predicate } from "effect";
 
-/** The share of traces kept: enough to read start-up and page-load times by, not every one. */
 export const SENTRY_TRACES_SAMPLE_RATE = 0.1;
 
-/**
- * How desktop windows profile, as Sentry's options name it: about one window
- * in ten, started and stopped by the window itself while it is in use
- * (`apps/desktop/src/renderer/desktop-sentry-sdk.ts`). Note that it is not
- * Sentry's `trace` lifecycle, which profiles only while a kept root span is
- * open: a window's spans are mostly timed after they end, and an
- * interaction's after it, so they never carried a profile.
- */
 export const SENTRY_PROFILING = {
-  // About one window in ten, chosen as it opens, because a profiled window's sampler costs it a steady few percent of a core while in use.
   profileSessionSampleRate: 0.1,
   profileLifecycle: "manual",
 } as const;
 
-/** The scheme `@sentry/electron` carries a renderer's reports to main on, by default. */
 const SENTRY_IPC_URL_PREFIX = "sentry-ipc://";
 
-/**
- * Browser tracing's `shouldCreateSpanForRequest`: whether a request is traced.
- * Every request is, except a renderer's reports on their way to main.
- */
 export function sentryTracesRequest(url: string): boolean {
   return !url.toLowerCase().startsWith(SENTRY_IPC_URL_PREFIX);
 }
 
-/** The spans a send is traced under, one for each kind of send, by the names Sentry lists them by. */
 export const SENTRY_SEND_SPAN = {
-  /** An agent started: on a task, continued, or forked from another. */
   AGENT_START: "agent.start",
-  /** A task created with its first agent. */
   TASK_START: "task.start",
-  /** A message sent to an agent. */
   AGENT_SEND: "agent.send",
-  /** A message laid in an agent's queue, or a change to it. */
   AGENT_QUEUE: "agent.queue",
-  /** A Local terminal tab opening on this Mac, from its ask for the agent's mirror to its shell open. */
   LOCAL_TERMINAL_OPEN: "terminal.local.open",
 } as const;
 
 export type SentrySendSpan = (typeof SENTRY_SEND_SPAN)[keyof typeof SENTRY_SEND_SPAN];
 
-/** The op a send's span is listed under. */
 export const SENTRY_SEND_OP = "ui.action.send";
 
-/** The headers Sentry carries a trace in, by its own names, as `getTraceData` answers them. */
 export const SENTRY_TRACE_HEADER = {
   TRACE: "sentry-trace",
   BAGGAGE: "baggage",
 } as const;
 
-/**
- * The spans of a cloud agent's mirror on this Mac, which main traces
- * (`@repo/host`'s `compose-mirrors.ts`): each attempt at its tunnel and the
- * prefetch beside the first are the roots, and each step a span beneath.
- */
 export const SENTRY_MIRROR_SPAN = {
   ATTEMPT: "mirror.attempt",
   PREFETCH: "mirror.prefetch",
@@ -89,12 +41,10 @@ export const SENTRY_MIRROR_SPAN = {
   MATCH: "mirror.match",
 } as const;
 
-/** The span main times a launch under, from the process starting to the panel's first frame drawn (`apps/desktop/src/main/services/launch-trace.ts`). */
 export const SENTRY_LAUNCH_SPAN = {
   FIRST_PAINT: "launch.first_paint",
 } as const;
 
-/** The roots kept every time: a send's, a mirror's, which is rare and is read when one is slow, and a launch's, one a launch. */
 const KEPT_SPAN_NAMES: ReadonlySet<string> = new Set([
   ...Object.values(SENTRY_SEND_SPAN),
   SENTRY_MIRROR_SPAN.ATTEMPT,
@@ -102,13 +52,6 @@ const KEPT_SPAN_NAMES: ReadonlySet<string> = new Set([
   SENTRY_LAUNCH_SPAN.FIRST_PAINT,
 ]);
 
-/**
- * The clients' and main's `tracesSampler`: a send's span, a mirror's
- * roots, and a launch's are kept every time, and every other trace by
- * `SENTRY_TRACES_SAMPLE_RATE`, or by its parent's decision where it has one.
- * Note that a send is rare and the trace through the service is what it is
- * for, so a sampled-out send would leave nothing to read.
- */
 export function sentryTracesSampler({
   name,
   inheritOrSampleWith,
@@ -116,19 +59,16 @@ export function sentryTracesSampler({
   return KEPT_SPAN_NAMES.has(name) ? 1 : inheritOrSampleWith(SENTRY_TRACES_SAMPLE_RATE);
 }
 
-/** A send's trace, as Sentry's `getTraceData` answered it for the send's span. */
 export interface SendTrace {
   readonly sentryTrace: string;
   readonly baggage?: string | undefined;
 }
 
-/** The trace the send a host is asked for was pressed under; none for every other call. */
 export const SentSendTrace = Context.Reference<SendTrace | undefined>(
   "@repo/features/SentSendTrace",
   { defaultValue: () => undefined },
 );
 
-/** A send's trace as headers carry it, Sentry's own names. */
 export function sendTraceHeaders(trace: SendTrace) {
   return {
     [SENTRY_TRACE_HEADER.TRACE]: trace.sentryTrace,
@@ -136,7 +76,6 @@ export function sendTraceHeaders(trace: SendTrace) {
   } satisfies Readonly<Record<string, string>>;
 }
 
-/** A send's trace read back off the headers that carried it; none where they carry no `sentry-trace`. */
 export function sendTraceOf(
   headers: Readonly<Record<string, string | readonly string[] | undefined>>,
 ): SendTrace | undefined {
@@ -148,27 +87,16 @@ export function sendTraceOf(
   return { sentryTrace, ...(Predicate.isString(baggage) ? { baggage } : undefined) };
 }
 
-/** The attribute a span says the longest its process's event loop stood still within it by, in milliseconds. */
 export const SENTRY_LOOP_STALL_ATTRIBUTE = "main.loop_stall_ms";
 
-/** The op Sentry lists a request a process made under. */
 const HTTP_CLIENT_OP = "http.client";
 
-/** A span as Sentry's streamed `beforeSendSpan` hands it: its times in the epoch's seconds, its end once it ended, and its attributes. */
 interface TimedSpan {
   readonly start_timestamp: number;
   readonly end_timestamp?: number;
   readonly attributes?: { readonly "sentry.op"?: unknown };
 }
 
-/**
- * A request's span with the longest its process stood still within it
- * (`SENTRY_LOOP_STALL_ATTRIBUTE`), as `worstWithin` answers for its times in
- * the epoch's milliseconds; every other span as it was. Note that a request
- * is timed from its call to its answer read, so a stall that held the answer
- * after the network delivered it is in its time, and this tells it apart from
- * the service's. A span not yet ended is left as it was.
- */
 export function spanWithLoopStall<Span extends TimedSpan>(
   span: Span,
   worstWithin: (from: number, to: number) => number,

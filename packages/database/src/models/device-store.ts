@@ -1,15 +1,3 @@
-/**
- * device-store.ts -- an account's devices that can run its local agents or take its agents' commands: registered, beaten with where a host's update stands, read for the ones there now, joined with their own settings for commands, those settings changed from anywhere, marked away as their app stops listening, and listed to the workspace's members.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * account, so no account moves, beats, or reads another's Mac, bar a
- * workspace's machines, which name only what each machine is and whose,
- * read through a workspace the reader and the owner both stand in
- * (`workspaceMachinesOf`). A register
- * under an id another account holds writes nothing and answers false, so a
- * desktop cannot take over a Mac by naming its id (`../schemas/device.ts`).
- */
-
 import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
@@ -62,14 +50,12 @@ type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const DeviceKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
-/** A machine's settings as its row keeps them, the apps switch null where it never carried one up. */
 const StoredSettingsSchema = Schema.Struct({
   commandMode: machineCommandModeSchema,
   alwaysAllowedApps: Schema.Array(Schema.String),
   computerUse: Schema.NullOr(Schema.Boolean),
 });
 
-/** A machine's settings as the wire carries them, the apps switch left out where the row holds none. */
 function settingsOfStored(stored: typeof StoredSettingsSchema.Type): MachineDeviceSettings {
   return {
     commandMode: stored.commandMode,
@@ -78,7 +64,6 @@ function settingsOfStored(stored: typeof StoredSettingsSchema.Type): MachineDevi
   };
 }
 
-/** One device as Start reads it: its id, the account it is, its name and platform, which machine it runs on and its model, none where its host never said, when it last beat, the Codex it checked and the Cursor SDK it keeps, where it has them, and where its setup stands, none once it is ready. */
 const DeviceSchema = Schema.Struct({
   id: Schema.String,
   userId: Schema.String,
@@ -95,7 +80,6 @@ const DeviceSchema = Schema.Struct({
 
 export type Device = typeof DeviceSchema.Type;
 
-/** Where a Mac keeps what its local agents need: its home folder, the folder its agents stand in where its host named one, the folders their shared files and attachments stand in, the CLI it bundles, and the Codex it checked and the Cursor SDK it keeps, none where it has none. */
 const DeviceLayoutSchema = Schema.Struct({
   home: Schema.String,
   agentsFolder: Schema.NullOr(Schema.String),
@@ -106,13 +90,11 @@ const DeviceLayoutSchema = Schema.Struct({
   cursorSdk: Schema.NullOr(Schema.String),
 });
 
-/** A Mac's layout and what its follower takes beyond the first lines, as a local agent's launch reads them. */
 const DeviceStandingSchema = Schema.Struct({
   ...DeviceLayoutSchema.fields,
   capabilities: Schema.Array(Schema.Literals(Object.values(DEVICE_CAPABILITY))),
 });
 
-/** A Mac's standing as a launch reads it, with the host version it last called with, which names the runner its release bundled; null for one that never enrolled. */
 const DeviceLaidOutSchema = Schema.Struct({
   ...DeviceStandingSchema.fields,
   version: Schema.NullOr(Schema.String),
@@ -122,17 +104,11 @@ type DeviceLaidOut = typeof DeviceLaidOutSchema.Type;
 
 type DeviceLayout = typeof DeviceLayoutSchema.Type;
 
-/** Which machine a call names, each part absent where it named none. */
 export const MachineColumnsSchema = Schema.Struct({
   machineId: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
 });
 
-/**
- * The machine columns a call writes: each part of the machine it named,
- * and none it left out, so a call naming none, from a host older than the
- * field or one whose read failed, leaves what an earlier call wrote.
- */
 export function machineColumns(machine: {
   readonly machineId?: string | undefined;
   readonly model?: string | undefined;
@@ -143,7 +119,6 @@ export function machineColumns(machine: {
   };
 }
 
-/** What a Mac registers with beside its id and name: its platform and architecture, which machine it runs on where its host read it, its layout, the folder its agents stand in where its host names one, its Codex where it checked one, its Cursor SDK where it keeps one, what its follower takes beyond the first lines, none where it names none, and where its setup stands and why it failed, none once it is ready. */
 export type DeviceRegistration = Omit<
   DeviceLayout,
   "agentsFolder" | "codexExecutable" | "cursorSdk"
@@ -235,7 +210,6 @@ const upsertDevice = SqlSchema.findAll({
             lastSeenAt: now,
             awayAt: null,
           },
-          // Moved only where the account registering it is the one holding it.
           setWhere: eq(device.userId, userId),
         })
         .returning({ id: device.id }),
@@ -314,7 +288,6 @@ const findSeen = SqlSchema.findAll({
           and(
             eq(device.userId, userId),
             gte(device.lastSeenAt, since),
-            // Note that a host that has not registered yet, or registered no temp or attachments folder, or was removed, takes no agent.
             isNotNull(device.home),
             isNotNull(device.tempFolder),
             isNotNull(device.attachmentsFolder),
@@ -373,7 +346,6 @@ const findLayout = SqlSchema.findOneOption({
             eq(device.userId, userId),
             isNotNull(device.home),
             isNotNull(device.claudeExecutable),
-            // Note that a host from before its temp and attachments folders lays no agent out until it registers them.
             isNotNull(device.tempFolder),
             isNotNull(device.attachmentsFolder),
             isNull(device.removedAt),
@@ -382,13 +354,6 @@ const findLayout = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The account's device of the id, created where no row holds it, with the
- * settings given kept only where it holds none yet, answering the settings
- * it keeps. Note that a row standing is otherwise left as it is, its name
- * and when it was last seen among it, since a host's own register and beat
- * write those, and that another account's device answers no row.
- */
 const joinDevice = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -436,12 +401,10 @@ const joinDevice = SqlSchema.findAll({
           target: device.id,
           set: {
             ...machineColumns({ machineId, model }),
-            // Note that a Mac whose host was removed still takes commands as the app, so its join stands the row again, as an enroll does; it is listed as a host only once a host keys it again.
             removedAt: null,
             commandMode: sql`coalesce(${device.commandMode}, excluded.command_mode)`,
             alwaysAllowedApps: sql`coalesce(${device.alwaysAllowedApps}, excluded.always_allowed_apps)`,
             computerUse: sql`coalesce(${device.computerUse}, excluded.computer_use)`,
-            // Note that a machine joins before it listens, so it reads away until its first listen clears the mark, which wakes the machines read as a listen alone could not.
             commandsAwayAt: now,
           },
           setWhere: sql`${device.userId} = ${userId}`,
@@ -482,7 +445,6 @@ const writeSettings = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(device)
-        // Note that a desktop older than the apps switch writes none, which leaves the service's as it stands.
         .set({
           commandMode,
           alwaysAllowedApps,
@@ -493,14 +455,6 @@ const writeSettings = SqlSchema.findAll({
     ),
 });
 
-/**
- * One of the account's machines changed as a member asked from any of
- * their devices: each setting named written, and an app taken back from
- * those it always allows, answering the transaction it was written in.
- * Note that a machine whose app never joined holds no settings to change,
- * and a removed one is no longer the member's to change, so neither is
- * written.
- */
 const changeSettings = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceKeySchema.fields,
@@ -515,14 +469,11 @@ const changeSettings = SqlSchema.findAll({
       db
         .update(device)
         .set({
-          // Note that the row is written even where nothing is named, so the answer still says it stands.
           commandMode: commandMode ?? sql`${device.commandMode}`,
           ...(computerUse === undefined ? undefined : { computerUse }),
-          // Note that jsonb's `-` takes every element equal to the string out of the array, and leaves an array without it as it was.
           ...(removeApp === undefined
             ? undefined
             : { alwaysAllowedApps: sql`${device.alwaysAllowedApps} - ${removeApp}::text` }),
-          // Note that an app the machine already allows is kept once.
           ...(addApp === undefined
             ? undefined
             : {
@@ -541,20 +492,8 @@ const changeSettings = SqlSchema.findAll({
     ),
 });
 
-/** The account's machines read beside the one asked after, to find which of them is the default. */
 const accountMachine = alias(device, "account_machine");
 
-/**
- * Whether the machine is its account's default machine, where an agent's
- * call goes that names no machine and whose agent has no pick of its own:
- * the one the member picked, else the one of theirs whose app joined
- * first, so a member with one machine has it as their default and keeps it
- * as they add another, until they pick. Note that a removed machine and
- * one whose app never joined, such as a Linux box that only runs agents,
- * take no call, so neither is ever the default. The one statement every
- * reader of the default asks, the routing and Settings › Machines alike;
- * false for every machine of an account none of whose apps joined.
- */
 export const isDefaultMachine: SQL<boolean> = sql<boolean>`coalesce(${device.id} = (${queryBuilder
   .select({ id: accountMachine.id })
   .from(accountMachine)
@@ -568,7 +507,6 @@ export const isDefaultMachine: SQL<boolean> = sql<boolean>`coalesce(${device.id}
   .orderBy(desc(accountMachine.isDefault), asc(accountMachine.createdAt), asc(accountMachine.id))
   .limit(1)}), false)`;
 
-/** Every other machine of the account no longer its default, so the one picked next can be. */
 const clearDefault = SqlSchema.void({
   Request: DeviceKeySchema,
   execute: ({ userId, id }) =>
@@ -580,7 +518,6 @@ const clearDefault = SqlSchema.void({
     ),
 });
 
-/** The account's machine of the id picked as its default. */
 const markDefault = SqlSchema.void({
   Request: DeviceKeySchema,
   execute: ({ userId, id }) =>
@@ -592,7 +529,6 @@ const markDefault = SqlSchema.void({
     ),
 });
 
-/** The account's machine of the id stamped removed and its secret cleared, answering the transaction it was removed in; none where the account holds no such machine standing. */
 const stampMachineRemoved = SqlSchema.findAll({
   Request: Schema.Struct({ ...DeviceKeySchema.fields, now: Schema.Date }),
   Result: TxidRowSchema,
@@ -606,11 +542,6 @@ const stampMachineRemoved = SqlSchema.findAll({
     ),
 });
 
-/**
- * Every standing machine whose app last listened for its commands before
- * `staleBefore` and is not marked away yet, marked away at `now`; a listen
- * clears the mark (`markMachineListening`).
- */
 const markCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -669,11 +600,6 @@ const findAllowedApps = SqlSchema.findAll({
     ),
 });
 
-/**
- * Whether a machine is there now: its app listened for commands as the
- * device at or after the instant given, as routing reads a machine
- * reachable, or it runs agents as a host and still beats (`away_at`).
- */
 function machineOnline(listenedSince: Date) {
   const listened = exists(
     queryBuilder
@@ -734,12 +660,6 @@ const findWorkspaceMachines = SqlSchema.findAll({
     ),
 });
 
-/**
- * Registers the Mac under the account, or renames, relocates, and beats it
- * where the account holds it already, with the machine it runs on where it
- * named one (`machineColumns`); false where another account holds the id,
- * and nothing was written.
- */
 export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
@@ -749,15 +669,10 @@ export function registerDevice(
       upsertDevice({
         userId,
         ...registered,
-        // Note that a register naming no agents folder clears the last one, as a host moved back to a build from before the field names none.
         agentsFolder: registered.agentsFolder ?? null,
-        // Note that a register naming no Codex clears the last one, since the Mac checks it on every start.
         codexExecutable: registered.codexExecutable ?? null,
-        // Likewise a register naming no Cursor SDK clears the last one, as a host moved back to a build from before it keeps none.
         cursorSdk: registered.cursorSdk ?? null,
-        // Note that a register naming none clears the last ones, as a desktop moved back to a build without them takes none.
         capabilities: registered.capabilities ?? [],
-        // Likewise a register naming no setup is a device ready to take an agent, as every desktop from before the field is.
         setup: registered.setup ?? null,
         setupFailure:
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
@@ -768,7 +683,6 @@ export function registerDevice(
   );
 }
 
-/** The account's Mac's home folder, the folder its agents stand in where its host named one, bundled CLI, and capabilities, as it last registered them, and the host version it last called with; nothing where the account holds no such Mac, or one that never registered. */
 export function deviceLayout(
   userId: string,
   id: string,
@@ -776,18 +690,11 @@ export function deviceLayout(
   return findLayout({ userId, id });
 }
 
-/** Where a host's update stands as its own beat says it: its phase, and why it failed where it did; neither while no update is under way. */
 export interface DeviceUpdating {
   readonly update?: HostUpdate | undefined;
   readonly updateFailure?: string | undefined;
 }
 
-/**
- * Records that the account's Mac is there now, and where its update stands
- * where its own beat says, cleared where that names none; a touch that says
- * nothing of its update, a held read's, leaves it. False where the account
- * holds no such Mac.
- */
 export function beatDevice(
   userId: string,
   id: string,
@@ -800,7 +707,6 @@ export function beatDevice(
       ? undefined
       : {
           phase: update,
-          // Note that only a failed update keeps its words, as only a failed setup does.
           failure: update === HOST_UPDATE.FAILED ? (updating.updateFailure ?? null) : null,
         };
 
@@ -809,12 +715,6 @@ export function beatDevice(
   );
 }
 
-/**
- * Marks away every registered device whose last beat is older than
- * `freshMs` at `now` and that is not marked already, answering how many it
- * marked; its next beat or register clears the mark. The scheduled sweep
- * runs it, so the hosts read wakes as a host goes quiet.
- */
 export function markAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
@@ -822,19 +722,10 @@ export function markAwayDevices(now: number, freshMs: number): DeviceEffect<numb
   );
 }
 
-/** The account's Macs that beat at or after the instant given, the latest first. */
 export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
   return findSeen({ userId, since });
 }
 
-/**
- * The Macs the local agents a reader was shown are pinned to, by id: each
- * one's name and when it last beat, for the agent's label and its offline
- * state. Note that this read is keyed by the devices alone, not an account,
- * because a local agent's teammates see which Mac it runs on as they see who
- * started it; its caller hands it only the device ids of agents it already
- * read through their workspaces' gate.
- */
 export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<string, Device>> {
   if (ids.length === 0) return Effect.succeed(new Map());
 
@@ -844,14 +735,6 @@ export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<s
   );
 }
 
-/**
- * Joins a machine of the account as the device its commands are claimed
- * by: the device created where the account never had the id, and the
- * machine's own settings kept only where the service holds none for it
- * yet, so a machine carries them up once and reads the service's from
- * then on. Answers the settings the device keeps; nothing where another
- * account holds the id, and nothing was written.
- */
 export function joinCommandDevice(
   userId: string,
   joining: MachineDeviceJoinRequest,
@@ -875,7 +758,6 @@ export function joinCommandDevice(
   );
 }
 
-/** One of the account's machines by its id and name, the apps on it the member always allows, by bundle id, and how the machine names and draws each it posted a look for. */
 export interface MachineAllowedApps {
   readonly deviceId: string;
   readonly name: string;
@@ -883,12 +765,6 @@ export interface MachineAllowedApps {
   readonly looks: readonly AllowedAppLook[];
 }
 
-/**
- * The account's own machines that always allow an app, each with those
- * apps and the looks it posted for them, by the machine's name; a machine removed, or one that allows none
- * or never carried its list up, is left out. Note that the read is keyed by
- * the account, so a teammate's machines are never among them.
- */
 export function allowedAppsOf(userId: string): DeviceEffect<readonly MachineAllowedApps[]> {
   return Effect.map(findAllowedApps({ userId }), (rows) =>
     rows.flatMap((row) =>
@@ -899,7 +775,6 @@ export function allowedAppsOf(userId: string): DeviceEffect<readonly MachineAllo
               deviceId: row.id,
               name: row.name,
               apps: row.alwaysAllowedApps,
-              // Note that a look of an app the machine no longer allows is left out, as one posted before a change the service took from elsewhere.
               looks: (row.allowedAppLooks ?? []).filter((look) =>
                 row.alwaysAllowedApps.includes(look.app),
               ),
@@ -909,7 +784,6 @@ export function allowedAppsOf(userId: string): DeviceEffect<readonly MachineAllo
   );
 }
 
-/** Keeps how the account's device names and draws the apps it always allows, in place of what it posted before; false where the account holds no such device. */
 export function saveDeviceAppLooks(
   userId: string,
   id: string,
@@ -918,7 +792,6 @@ export function saveDeviceAppLooks(
   return Effect.map(writeAppLooks({ userId, id, looks }), (rows) => rows.length > 0);
 }
 
-/** Keeps the settings the member gave the account's device on it, the apps switch only where it named one; false where the account holds no such device. */
 export function saveCommandDeviceSettings(
   userId: string,
   id: string,
@@ -936,24 +809,14 @@ export function saveCommandDeviceSettings(
   );
 }
 
-/** What a member changed of one of their machines from anywhere: each setting named, an app taken back from those it always allows, and one added, as a late Always allow adds it. */
 export interface MachineChange {
   readonly commandMode?: MachineCommandMode | undefined;
   readonly computerUse?: boolean | undefined;
   readonly removeApp?: string | undefined;
   readonly addApp?: string | undefined;
-  /** Whether the machine becomes the member's default machine (`isDefaultMachine`). */
   readonly makeDefault?: true | undefined;
 }
 
-/**
- * Changes the account's machine as a member asked, from any of their
- * devices, answering the transaction it was written in; none where the
- * account holds no such machine standing, or one whose app never joined,
- * which holds no settings yet. The machine follows the change live, or
- * takes it as it next joins; a machine made the default is the account's
- * one default from then on, every other it held no longer.
- */
 export function changeMachine(
   userId: string,
   id: string,
@@ -969,7 +832,6 @@ export function changeMachine(
       addApp: change.addApp,
     });
 
-    // Note that the default moves only once the machine is known to stand, so a pick of one gone leaves the default where it was.
     if (changed !== undefined && change.makeDefault === true) {
       yield* clearDefault({ userId, id });
       yield* markDefault({ userId, id });
@@ -981,25 +843,12 @@ export function changeMachine(
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
 }
 
-/**
- * Removes the account's machine, as a wiped app state leaves one behind:
- * stamped removed, so no call is routed to it and no list draws it, and its
- * secret refused, answering the transaction it was removed in; none where
- * the account holds no such machine standing. Note that a Mac still running
- * the app stands it again as it next joins.
- */
 export function removeMachine(userId: string, id: string): DeviceEffect<string | undefined> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(stampMachineRemoved({ userId, id, now }), ([removed]) => removed?.txid),
   );
 }
 
-/**
- * Marks away every standing machine whose app last listened for its
- * commands longer than `freshMs` before `now`, and is not marked yet,
- * answering how many it marked. The scheduled sweep runs it, so the
- * machines read wakes as an app goes quiet; its next listen clears the mark.
- */
 export function markCommandsAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
   return Effect.map(
     markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
@@ -1007,7 +856,6 @@ export function markCommandsAwayDevices(now: number, freshMs: number): DeviceEff
   );
 }
 
-/** A machine of a workspace's member as the workspace's members see it: its id, name, platform, whose it is, whether it is there now, and, where it carried them up, its terminal commands mode and its apps switch. */
 export interface WorkspaceMachine {
   readonly id: string;
   readonly name: string;
@@ -1018,19 +866,6 @@ export interface WorkspaceMachine {
   readonly computerUse?: boolean;
 }
 
-/**
- * The machines of a workspace's members, none removed, by name, as any
- * member of it sees them: none unless the reader stands in the workspace,
- * and only those of an owner who stands in it too, so a reader never reads
- * the machines of someone who shares no workspace with them; one member's
- * alone where `memberId` names one; each online where its app listened at
- * or after `listenedSince` or it beats as a host (`machineOnline`). Each
- * carries its terminal commands mode and apps switch where its row holds
- * them, so any member can see why a call there would be refused. Note that
- * it selects no secret, folder, or always-allowed app, since a teammate is
- * shown only what each machine is, whose, whether it is there, and what it
- * lets agents do.
- */
 export function workspaceMachinesOf(
   readerId: string,
   workspaceId: string,

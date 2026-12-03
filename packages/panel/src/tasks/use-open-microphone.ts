@@ -1,14 +1,3 @@
-/**
- * use-open-microphone.ts -- the one way the panel opens the microphone: the platform asked where it has not answered, and the preferred device opened.
- *
- * A dictation and a voice call both open the microphone through this. Where
- * the platform offers its own permission and route (the Mac), it is asked
- * only where it has not answered, because the ask is counted and a granted
- * microphone needs none, and the Mac's own microphone is preferred over a
- * Bluetooth headset's where the setting says so (`./microphone-choice.ts`).
- * Elsewhere the page's own ask is the whole of it.
- */
-
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
@@ -18,17 +7,13 @@ import { actMutation } from "../act-mutations.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { openPreferredMicrophone } from "./microphone-choice.js";
 
-/** Why the microphone did not open. */
 export const MICROPHONE_REFUSAL = {
-  /** The platform refused the microphone to the app. */
   DENIED: "denied",
-  /** The device could not be opened. */
   FAILED: "failed",
 } as const;
 
 type MicrophoneRefusal = (typeof MICROPHONE_REFUSAL)[keyof typeof MICROPHONE_REFUSAL];
 
-/** The microphone opened, or why it was not. */
 export type OpenedMicrophone =
   | { readonly stream: MediaStream }
   | { readonly refused: MicrophoneRefusal };

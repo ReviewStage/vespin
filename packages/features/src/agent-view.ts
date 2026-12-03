@@ -1281,8 +1281,6 @@ export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
 ]);
 
-export type AgentInboxThreadOlderAnswer = typeof agentInboxThreadOlderAnswerSchema.Type;
-
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...accountInboxAnswerSchema.fields,

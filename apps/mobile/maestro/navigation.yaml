@@ -1,17 +1,9 @@
-# navigation.yaml -- how the app is found around: an iPad in landscape standing iPadOS's own tab sidebar beside each tab's list and detail, Tasks with Pinned, Following, and the member's sections as groups atop its list, a task opened beside it and kept across a rotation, the detail's compose button opening New task, Search, and the workspace switcher's menu holding the account, which opens Settings; and a compact window's switcher and its tab bar minimized as a list scrolls down.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-# Note that the window is turned back upright however the flow ends, because
-# a run left in landscape fails every flow after it.
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so Tasks lists
-# the fixture's pinned and sectioned tasks and no server is reached.
 - launchApp:
     clearState: true
     arguments:
@@ -20,9 +12,6 @@ onFlowComplete:
     visible: "Recorded the invite flow"
     timeout: 30000
 - waitForAnimationToEnd
-# An upright iPad opens the Inbox with its list over the page, the page out
-# of reach under it (`portrait-detail.yaml`), so a tap beside the list puts
-# it away, and the page's "No item selected" says the window is regular.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -30,13 +19,6 @@ onFlowComplete:
       - tapOn:
           point: "85%, 50%"
       - waitForAnimationToEnd
-# A regular window, which stands "No item selected" beside the Inbox's list, is
-# turned to landscape: the system's tab sidebar stands the Inbox with its
-# count, Tasks, and Search beside the tab's list and detail. Tasks heads its
-# list with Pinned, Following, and the member's sections as groups, one task
-# opens beside it, and the detail's compose button opens New task. The open
-# task stands through a turn to portrait and back. The switcher's menu holds
-# the account, which opens Settings, the one way there besides ⌘,.
 - runFlow:
     when:
       visible: "No item selected"
@@ -86,9 +68,6 @@ onFlowComplete:
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd
-      # Note that Settings is known by its account row's words, never by
-      # the account's name, because the sidebar's switcher names the
-      # account too and stands beside the sheet, so the name never went.
       - assertVisible: ".*Signed in with GitHub.*"
       - runFlow:
           file: subflows/close-sheet.yaml
@@ -97,12 +76,6 @@ onFlowComplete:
           timeout: 5000
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
-# A compact window, the iPhone's, names its workspace as the Inbox's one
-# leading button, whose list holds the workspaces, New workspace and
-# Workspace settings, then the account opening Settings, and keeps the
-# system's tab bar, minimizing it as the Tasks list scrolls down, Search
-# staying on its own glass beside it. Note that an iPad is never one, though
-# turned upright its Inbox's empty page stands out of reach under the list.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -113,10 +86,6 @@ onFlowComplete:
       - assertVisible: "Settings"
       - assertVisible: "Workspace settings"
       - takeScreenshot: switcher-settings
-      # Note that the switcher's menu is left by its own Settings, which
-      # opens Settings, closed again by a swipe down, rather than by a tap
-      # off the menu, which landed on its Relay row and switched the
-      # workspace (vjnatc2).
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd

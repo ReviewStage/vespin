@@ -119,11 +119,6 @@ class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<
   }
 }
 
-/**
- * Whether a fill was cut off at its deadline having landed a repository,
- * so another round clones only the rest and is sure to come nearer whole;
- * a round that landed nothing would only fail the same way again.
- */
 export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
   const failure = Cause.squash(cause);
 
@@ -135,11 +130,6 @@ const isSandboxFailure = (failure: unknown): failure is SandboxError =>
   Predicate.isString(failure._tag) &&
   isSandboxError({ _tag: failure._tag });
 
-/**
- * Why a fill failed, as a log line may say it: a sandbox failure's own
- * message, which names the call and what Vercel answered with its secrets
- * redacted, and any other failure's kind alone.
- */
 export function brokenDetail(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
 
@@ -240,11 +230,6 @@ const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
     ? Effect.failCause(cause)
     : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
-/**
- * A batch of the held repositories synced onto the drive, each pushed onto
- * `landed` as its clone lands, so a fill cut off at its deadline records
- * every repository it cloned.
- */
 const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
@@ -389,7 +374,6 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
     ),
   ).pipe(
-    // Note that the deadline says how many repositories the round landed, so a round with progress goes on (`cutOffWithProgress`).
     Effect.mapError((failure) =>
       failure instanceof WorkspaceDriveDeadline
         ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })

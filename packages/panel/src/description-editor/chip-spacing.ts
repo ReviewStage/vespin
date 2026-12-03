@@ -10,52 +10,16 @@ import {
 } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
-/**
- * chip-spacing.ts -- the spaces around a chip laid into the words, as a text editor's smart insert lays them, and the `@` word a pick replaces.
- *
- * Every chip the editors lay in, a file's, a skill's, or a mention's, picked
- * from a list, pasted, or handed in, in any composer or the description, is
- * spaced here (`spacedChip`), so each box spaces them alike. After the chip:
- * a space where a word, a line's end, or nothing follows, the caret past it;
- * none where a space follows, the caret past that one, so no space is
- * doubled; and none before closing punctuation, the caret right after the
- * chip, so `see [Picture 1].` keeps its period on the chip. Before the chip:
- * a space where a word or another chip ends right there, as when it is laid
- * in mid-word; none at a line's start, after a space, or after an opening
- * bracket, so `([Picture 1])` keeps its brackets on the chip.
- *
- * Both editors read the `@` word the caret stands in by one rule
- * (`atWordAround`): an `@` at the start of a word, then up to six words of
- * its own, since a section's heading has spaces in it, and a date's range
- * runs as long as `next fri at 3pm to 5pm`. A pick replaces it through the
- * caret to the word's end, so a dot inside a name, `session-store.ts`, goes
- * with it, but short of the closing punctuation the word ends on, so a pick
- * in `see @go|.` keeps the period the chip then stands against.
- *
- * The space laid after a chip is provisional, as the space iOS lays after a
- * predictive suggestion is (`chipSpacing`): while the caret stands right
- * after it, closing punctuation typed there takes its place, so `@Alex,`
- * comes out with no gap, and a space typed there merges into it, so none is
- * doubled. One undo brings the space back. The caret leaving it, or any
- * change that moves the caret, makes it an ordinary space, and a space the
- * writer typed is never provisional.
- */
-
 const SPACE = " ";
 
-/** The marks that close what stands before them, which no space comes before. */
 const CLOSING_PUNCTUATION = /^[.,;:!?)\]}]$/u;
 
-/** The marks that open what stands after them, which no space comes after. */
 const OPENING_PUNCTUATION = /^[([{]$/u;
 
-/** The marks typed right after a chip's provisional space that take its place; a straight quote is left out, since it opens as often as it closes. */
 const TAKES_THE_SPACE = /^[.,;:!?)\]}\u2026'\u2019\u201D]$/u;
 
-/** Where the space laid after a chip stands while it is provisional, or null. */
 const PROVISIONAL_SPACE = new PluginKey<number | null>("chip-provisional-space");
 
-/** Whether what stands right before a place ends a word, so a chip laid there needs a space before it. */
 function endsWord(node: PmNode | null): boolean {
   if (node === null) return false;
 
@@ -65,10 +29,6 @@ function endsWord(node: PmNode | null): boolean {
   return last !== "" && !/\s/u.test(last) && !OPENING_PUNCTUATION.test(last);
 }
 
-/**
- * The change given, its chips standing from `from` to `end`, spaced from a
- * word before them and from what follows, the caret set after them.
- */
 export function spacedChip(tr: Transaction, from: number, end: number): Transaction {
   const next = tr.doc.textBetween(end, Math.min(end + 1, tr.doc.content.size));
   const laysSpace = !CLOSING_PUNCTUATION.test(next) && next !== SPACE;
@@ -79,7 +39,6 @@ export function spacedChip(tr: Transaction, from: number, end: number): Transact
     tr.setSelection(TextSelection.create(tr.doc, end + SPACE.length));
   }
 
-  // Note that the caret set above moves on past a space laid in before the chips.
   const spaceBefore = endsWord(tr.doc.resolve(from).nodeBefore);
 
   if (spaceBefore) tr.insert(from, tr.doc.type.schema.text(SPACE));
@@ -88,12 +47,6 @@ export function spacedChip(tr: Transaction, from: number, end: number): Transact
   return tr.setMeta(PROVISIONAL_SPACE, laysSpace ? space : null);
 }
 
-/**
- * The provisional space carried through a change: where it now stands, or
- * null once the change took it out or left the caret anywhere but right
- * after it. Note that it is mapped rather than dropped on any change, so a
- * plugin's appended transaction that leaves the caret alone keeps it.
- */
 function provisionalAfter(
   tr: Transaction,
   space: number | null,
@@ -113,7 +66,6 @@ function provisionalAfter(
   return selection.empty && selection.from === mapped.pos + SPACE.length ? mapped.pos : null;
 }
 
-/** What keeps the space laid after a chip provisional while the caret stands right after it. */
 const provisionalSpacePlugin = new Plugin<number | null>({
   key: PROVISIONAL_SPACE,
   state: {
@@ -122,19 +74,11 @@ const provisionalSpacePlugin = new Plugin<number | null>({
   },
 });
 
-/** The extension every box that lays chips in takes, so the space after a chip is provisional in each (`typedAtChipSpace`). */
 export const chipSpacing = Extension.create({
   name: "chipSpacing",
   addProseMirrorPlugins: () => [provisionalSpacePlugin],
 });
 
-/**
- * A key typed right after a chip's provisional space, taken: closing
- * punctuation written in the space's place, as its own step of the undo
- * history so one undo brings the space back, or a space merged into it and
- * made ordinary. Answers whether it was taken; anything else is typed as
- * ever, and makes the space ordinary as the caret moves on past it.
- */
 export function typedAtChipSpace(
   view: EditorView,
   from: number,
@@ -158,7 +102,6 @@ export function typedAtChipSpace(
   return true;
 }
 
-/** The chip given laid in over what is selected, spaced as every chip is (`spacedChip`). */
 export function chipOverSelection(state: EditorState, chip: PmNode): Transaction {
   const laid = state.tr.replaceSelectionWith(chip, false);
   const end = laid.selection.from;

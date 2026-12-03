@@ -1,5 +1,3 @@
-// invitation.tsx -- one pending invitation of the workspace the app works in, as Settings › Workspace's Invitations opens it: the address in the bar, the role it invites as and when its link stops working, Copy invite link, and Revoke invitation alone in red at the foot, asked first.
-
 import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
@@ -35,14 +33,11 @@ import { heldInvitations, ROLE_LABEL, useBackWhenGone } from "../../../workspace
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The page's rows, named once. */
 const INVITATION_PAGE_WORDS = {
   EXPIRES: "Expires",
-  /** The accept link copied, to send by hand where the service mails none. */
   COPY_LINK: "Copy invite link",
 } as const;
 
-/** The bar's title before the invitation is read: none, since its address comes with it. */
 const NO_BAR_TITLE = "";
 
 export default function InvitationScreen() {
@@ -73,13 +68,11 @@ function InvitationPage({
   const invitations = heldValue(invitationsHeld);
   const invitation = invitations?.find((each) => each.id === invitationId);
 
-  // Note that an invitation canceled or accepted, or a reader who no longer manages the workspace, has no page left, so it goes back to the list.
   const leave = useBackWhenGone(
     !manages || (invitations !== undefined && invitation === undefined),
   );
 
   const [asking, setAsking] = useState(false);
-  // Note that a cancel refused says so in the shared notice, since its page may be gone by then.
   const write = useWrite();
 
   if (invitation === undefined) {
@@ -114,7 +107,6 @@ function InvitationPage({
               value={dayAndTimeText(Date.parse(invitation.expiresAt))}
             />
           </ListSection>
-          {/* Note that the service mails the accept link where the deployment names a sender, so Copy invite link sends it by hand, as the panel's row offers it. */}
           <ListSection>
             <ActionRow
               label={INVITATION_PAGE_WORDS.COPY_LINK}
@@ -138,7 +130,6 @@ function InvitationPage({
           </ListSection>
         </SettingsForm>
       </Screen>
-      {/* Note that a cancel asks in the accent rather than red, as the panel's does, since inviting the address again undoes it. */}
       <ConfirmAsk
         title={INVITATION_WORDS.CANCEL_QUESTION}
         message={INVITATION_WORDS.CANCEL_BODY(invitation.email)}

@@ -4,21 +4,6 @@ import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { TERMINAL_RENAMES } from "./terminal-view.js";
 import { TERMINAL_RELAY } from "./terminal-wire.js";
 
-/**
- * terminal-client.ts -- a coding agent's terminals, as the host asks the service for them: its shells listed, started, named, and ended, its sandbox resumed, and the address one shell's relay socket opens on.
- *
- * Every call is a procedure of the hosted contract over the one account
- * call (`hosted-link.ts`), so the bearer is read fresh per attempt and a
- * 401 is renewed and retried once. Each answers what the service said or
- * how the call failed (`hostedCall`), a refusal spelled as the tab reads it
- * (`TERMINAL_RENAMES`); anything else — the network, an outage, a shape this
- * build does not read — is unanswered, which the desktop draws as the act's
- * own refusal. Nothing a shell printed ever
- * travels here: these calls carry ids and names, and the bytes travel on the
- * relay socket alone.
- */
-
-/** What one shell's relay socket asks for: the agent, the shell, and the terminal's size. */
 export interface TerminalRelayAsk {
   readonly agentId: string;
   readonly terminalId: string;
@@ -26,7 +11,6 @@ export interface TerminalRelayAsk {
   readonly rows: number;
 }
 
-/** The relay address one shell's socket opens on, at the service's socket origin. */
 export function terminalRelayAddress(socketOrigin: string, ask: TerminalRelayAsk): string {
   const query = new URLSearchParams({
     [TERMINAL_RELAY.QUERY.AGENT]: ask.agentId,
@@ -38,10 +22,6 @@ export function terminalRelayAddress(socketOrigin: string, ask: TerminalRelayAsk
   return `${socketOrigin}${TERMINAL_RELAY.PATH}?${query}`;
 }
 
-/**
- * The tab's reads and writes of one agent's shells, and the resume of its
- * sandbox, as the service answers them.
- */
 export class HostedTerminalClient {
   readonly #hosted: HostedClient;
 
@@ -53,12 +33,10 @@ export class HostedTerminalClient {
     });
   }
 
-  /** The agent's shells, oldest first, and where its sandbox stands; a stopped sandbox is never woken by it. */
   list(agentId: string) {
     return hostedCall(this.#hosted.agents.terminals, { id: agentId }, { as: TERMINAL_RENAMES });
   }
 
-  /** A new shell in the agent's running sandbox, named where the developer named it. */
   create(agentId: string, title: string | undefined) {
     return hostedCall(
       this.#hosted.agents.openTerminal,
@@ -67,7 +45,6 @@ export class HostedTerminalClient {
     );
   }
 
-  /** One shell named anew, answering the shells as they stand after. */
   rename(agentId: string, terminalId: string, title: string) {
     return hostedCall(
       this.#hosted.agents.renameTerminal,
@@ -76,7 +53,6 @@ export class HostedTerminalClient {
     );
   }
 
-  /** One shell ended, answering the shells as they stand after. */
   kill(agentId: string, terminalId: string) {
     return hostedCall(
       this.#hosted.agents.endTerminal,
@@ -85,7 +61,6 @@ export class HostedTerminalClient {
     );
   }
 
-  /** The agent's stopped sandbox resumed, on the developer's click, answering where it stands after. */
   resume(agentId: string) {
     return hostedCall(this.#hosted.agents.sandboxResume, { id: agentId }, { as: TERMINAL_RENAMES });
   }

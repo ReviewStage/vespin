@@ -203,7 +203,6 @@ const PLAN_ROW: Partial<
   },
 };
 
-/** How long a Google AI plan's limit Google named no reset for is passed over: Google's nearest documented reset, as a key's (`gemini-moments.ts`). */
 const GEMINI_PLAN_LIMIT_RETRY = Duration.minutes(10);
 
 function unnamedPlanReset(
@@ -518,7 +517,6 @@ function landWrite(
       if (row === undefined || subscriptionId === undefined) return Effect.void;
       const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
-      // Note that a key's limit is stored as out of credit, which pays again only once a turn finds it lifted, but for a Gemini key's limit with a reset, which pays again at its reset.
       const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
 
       return setPlanStatus(
@@ -634,11 +632,6 @@ function endsOnLimit(state: NativeProjection, moments: readonly NativeMoment[]):
   );
 }
 
-/**
- * When the limit a turn ends on resets, as the projection reads it: the
- * reset its rate limit named, in these moments or held from before, else the
- * one its provider documents where the harness named none.
- */
 function limitResetOf(
   state: NativeProjection,
   moments: readonly NativeMoment[],
@@ -664,7 +657,6 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     if (provider === undefined || applying.payer === undefined) return {};
 
-    // Note that a local agent goes on in its own order on its machine, its machine's own login heading it.
     if (applying.machine === AGENT_MACHINE.DEVICE) {
       const { payer, subscriptionId } = applying;
       const cutShort = { payer, subscriptionId };
