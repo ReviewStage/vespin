@@ -43,8 +43,11 @@ env:
 - extendedWaitUntil:
     visible: "Open the task.*"
     timeout: 5000
+# Note that the steps stand tall at this size, so the head is drawn up to
+# fourteen times; after six the folded Duo's head stood at 53% with Mark
+# done still past it (run 46871980527, both themes).
 - repeat:
-    times: 6
+    times: 14
     while:
       notVisible: "Mark done"
     commands:
@@ -81,7 +84,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:

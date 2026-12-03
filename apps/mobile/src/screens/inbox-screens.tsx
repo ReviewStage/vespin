@@ -18,6 +18,7 @@ import {
   holderRepository,
   holderTask,
   holderWorkspaceId,
+  INBOX_EARLIER_WORDS,
   INBOX_MEDIA,
   INBOX_NOT_READ,
   INBOX_READ_MARK,
@@ -63,6 +64,9 @@ import {
   INBOX_BOUNDS,
   INBOX_STATUS,
   type InboxItem,
+  type InboxMessage,
+  inboxThreadRunStart,
+  inboxThreadWithOlder,
   inboxWaitsOn,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
@@ -198,6 +202,7 @@ import {
   useThreadAnswer,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
+import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
@@ -948,6 +953,35 @@ export function threadRouteBar(rail: boolean) {
   );
 }
 
+/**
+ * The line under a thread's first message where its earlier messages stand,
+ * as the panel's says it: none where the experiment is off or the thread
+ * carries every message it holds, and its words gone once every earlier
+ * message is read, the first message still standing alone.
+ */
+function olderLine(
+  older: ThreadOlder,
+  carried: readonly InboxMessage[],
+): ComponentProps<typeof ThreadPage>["older"] {
+  if (older.load === undefined && older.messages.length === 0 && !older.failed) return undefined;
+
+  return {
+    words: older.failed
+      ? INBOX_EARLIER_WORDS.EARLIER_NOT_READ
+      : older.load === undefined
+        ? undefined
+        : older.loading
+          ? INBOX_EARLIER_WORDS.READING_EARLIER
+          : INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
+    failed: older.failed,
+    from: inboxThreadRunStart(carried)?.id,
+    onShown: older.load ?? doNothing,
+    onRetry: older.retry,
+  };
+}
+
+const NO_MESSAGES: readonly InboxMessage[] = [];
+
 function ThreadDetail({
   listed,
   readerId,
@@ -959,10 +993,22 @@ function ThreadDetail({
 }) {
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const { holder, item } = listed;
+  const { holder, item: carriedItem } = listed;
+  const workspaceId = holderWorkspaceId(holder);
+  const carried = carriedItem.thread ?? NO_MESSAGES;
+  const older = useThreadOlder(carriedItem.id, workspaceId, carried);
+
+  // Note that the earlier messages read are laid among those the item carries by the thread's order, so every part of the page reads the thread as one and none drawn moves.
+  const item = useMemo(
+    () =>
+      older.messages.length === 0
+        ? carriedItem
+        : { ...carriedItem, thread: inboxThreadWithOlder(carried, older.messages) },
+    [carriedItem, carried, older.messages],
+  );
+
   const title = cardTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
-  const workspaceId = holderWorkspaceId(holder);
   const openLink = useOpenLink(workspaceId);
   const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
   const pictureOf = useMemberPictures();
@@ -1165,12 +1211,11 @@ function ThreadDetail({
 
   const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
 
-  const thread = item.thread ?? [];
-  const root = thread[0];
-  const whole = listed.reading !== true && thread.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
+  const root = carried[0];
+  const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
 
   const replies =
-    whole && root !== undefined ? { root: root.id, count: thread.length - 1 } : undefined;
+    whole && root !== undefined ? { root: root.id, count: carried.length - 1 } : undefined;
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
@@ -1275,6 +1320,7 @@ function ThreadDetail({
       title={title}
       messages={drawn}
       replies={replies}
+      older={olderLine(older, carried)}
       opening={events.get(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}

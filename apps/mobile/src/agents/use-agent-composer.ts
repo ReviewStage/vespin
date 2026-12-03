@@ -61,8 +61,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
-import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
-import { usePillField } from "../use-pill-field.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
@@ -136,7 +135,6 @@ export interface AgentComposer {
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
   readonly skills: SkillsOffered | undefined;
-  readonly mentions: MentionsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -270,11 +268,11 @@ export function useAgentComposer(
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
   const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
-  const pillField = usePillField(words, setWords, pictures);
 
-  const mentions = useMentionOffer(
+  const pills = useComposerPills(
+    { words, onWords: setWords, pictures },
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
-    pillField.mentions,
+    skills === undefined,
   );
 
   const mounted = useRef(true);
@@ -896,8 +894,7 @@ export function useAgentComposer(
           },
     note,
     skills,
-    mentions: skills === undefined ? mentions : undefined,
-    pills: pillField.pills,
+    pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),
     sendingEdit: {
@@ -907,7 +904,7 @@ export function useAgentComposer(
       presented: askingEdit && rewriting !== undefined,
       onAct: () => {
         setAskingEdit(false);
-        const field = pillField.pills.field.current;
+        const field = pills.field.current;
 
         if (rewriting === undefined || field === null) return;
         const stash = rewriting;

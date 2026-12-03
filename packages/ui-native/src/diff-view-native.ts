@@ -2,7 +2,7 @@
 
 import { requireNativeView } from "expo";
 import type { ComponentType } from "react";
-import type { ColorValue, StyleProp, ViewStyle } from "react-native";
+import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { DiffColumns } from "./diff-view-model.js";
 
 /** How the view draws a diff: its type size, whether its words wrap, and the theme's inks. */
@@ -17,6 +17,9 @@ export interface NativeDiffLook {
   readonly hunk: ColorValue;
   /** The color of each style the highlighter names, in `SYNTAX_COLORS`' order. */
   readonly syntax: readonly ColorValue[];
+  /** A review thread's card and its edge. */
+  readonly card: ColorValue;
+  readonly cardEdge: ColorValue;
 }
 
 interface NativeDiffViewProps {
@@ -24,6 +27,16 @@ interface NativeDiffViewProps {
   /** The file's path, whose extension names the language its code is colored in; none colors nothing. */
   readonly path: string;
   readonly look: NativeDiffLook;
+  /** A press on a review thread's card, by the card's row. */
+  readonly onThreadPress?:
+    | ((event: NativeSyntheticEvent<{ readonly row: number }>) => void)
+    | undefined;
+  /** Comment on line, from a code row's long press menu, by the row. */
+  readonly onLineComment?:
+    | ((event: NativeSyntheticEvent<{ readonly row: number }>) => void)
+    | undefined;
+  /** What a code row's long press menu says: commenting on its line, which its number follows, and copying it. */
+  readonly words: { readonly comment: string; readonly copy: string };
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string | undefined;
 }

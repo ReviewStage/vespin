@@ -1,4 +1,4 @@
-import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
   AccountBarItem,
   type BarAction,
@@ -19,6 +19,7 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
+import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -124,7 +125,7 @@ export function AppSidebarPane() {
       case SIDEBAR_PLACE.TASKS:
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate("/automations");
+        return router.navigate(iosRouteOnTab(AUTOMATIONS_ROUTE, undefined));
     }
 
     pickTask(id);

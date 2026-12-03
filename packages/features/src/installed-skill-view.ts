@@ -62,11 +62,19 @@ export const installedSkillImportParamsSchema = installedSkillImportRequestSchem
 
 export const installedSkillIdParamsSchema = EffectSchema.Struct({ skillId: wireUuidSchema });
 
+/** A skill read whole as View holds it: the workspace whose Instant surfaces gates keeping it, and the skill. */
+export const installedSkillContentFollowParamsSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  skillId: wireUuidSchema,
+});
+
 export type InstalledSkillIdParams = typeof installedSkillIdParamsSchema.Type;
 
 export const installedSkillContentViewSchema = answerView(installedSkillsContract.read, {
   as: INSTALLED_SKILL_RENAMES,
 });
+
+export type InstalledSkillContentView = typeof installedSkillContentViewSchema.Type;
 
 export const installedSkillPreviewViewSchema = EffectSchema.Union([
   installedSkillPreviewSchema,

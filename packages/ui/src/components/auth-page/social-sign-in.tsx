@@ -6,7 +6,7 @@
  * on draw this card, so a reader meets one sign-in wherever they arrive.
  * Each provider is a gate-size ProviderButton: the way in taken last
  * (`lastUsed`) is the filled one and wears "Last used", and with none kept
- * Google is filled. The two never trade places, so the hand that knows
+ * among those offered the first offered, Google, is filled. The two never trade places, so the hand that knows
  * where GitHub is still finds it there. While one provider's sign-in is out
  * (`pending`), its button says so (`busyLabel`) and the others stand
  * disabled; `held` disables them all for a sign-in begun elsewhere.
@@ -49,7 +49,7 @@ export function SocialSignInChoices({
   cancel,
   onPress,
 }: {
-  providers?: readonly SocialProvider[];
+  providers?: readonly SocialProvider[] | undefined;
   /** The provider whose sign-in is out, if one is. */
   pending: SocialProvider | undefined;
   /** What the pending button says, from its provider's name; "Opening" it by default. */
@@ -62,7 +62,8 @@ export function SocialSignInChoices({
   cancel?: ProviderButtonCancel | undefined;
   onPress: (provider: SocialProvider) => void;
 }): React.JSX.Element {
-  const primary = lastUsed ?? SOCIAL_PROVIDER.GOOGLE;
+  // Note that the filled one is the last used where it is offered, else the first offered.
+  const primary = lastUsed !== undefined && providers.includes(lastUsed) ? lastUsed : providers[0];
 
   return (
     <>

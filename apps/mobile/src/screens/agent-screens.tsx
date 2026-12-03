@@ -87,7 +87,6 @@ import {
   keptMembers,
   LatestFoot,
   ListSection,
-  MentionSuggestions,
   MenuRow,
   type MenuRowAct,
   managerChatItems,
@@ -161,6 +160,7 @@ import {
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
+  useChatGaps,
   useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
@@ -168,6 +168,7 @@ import {
   useOlderPages,
   useSentFiles,
   useShownAgentRead,
+  useTranscriptGaps,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -207,6 +208,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -460,7 +462,7 @@ function AgentComposerBar({
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined || composer.mentions !== undefined;
+  const picking = composer.skills !== undefined;
 
   const dock = useAgentDock(
     {
@@ -482,7 +484,6 @@ function AgentComposerBar({
   const head =
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
-    composer.mentions === undefined &&
     otherCall === undefined &&
     dock.held === undefined &&
     !deniesLine &&
@@ -498,14 +499,6 @@ function AgentComposerBar({
             skills={composer.skills.skills}
             empty={composer.skills.empty}
             onPick={composer.skills.pick}
-          />
-        )}
-        {composer.mentions === undefined ? null : (
-          <MentionSuggestions
-            groups={composer.mentions.groups}
-            empty={composer.mentions.empty}
-            crumb={composer.mentions.crumb}
-            onPick={composer.mentions.pick}
           />
         )}
         {composer.cancelMessageEdit === undefined ? null : (
@@ -869,6 +862,17 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
+  const managerThreads = useManagerThreads(chatView !== undefined);
+
+  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
+  const readerThreads = useMemo(
+    () => ({
+      agentId: id,
+      live: managerThreads.standing === HELD_STANDING.LIVE,
+      threads: managerThreads.page?.threads ?? [],
+    }),
+    [id, managerThreads.standing, managerThreads.page],
+  );
 
   const chatItems = useMemo(
     () =>
@@ -890,6 +894,8 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
+            chatGaps: chatPage.gaps,
+            readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
                 ? managerGreeting(shown.title, shown.managerRole)
@@ -914,6 +920,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newOverOwn,
       threadReasons,
       askDrawing.asks,
+      readerThreads,
     ],
   );
 
@@ -959,6 +966,7 @@ const AgentConversation = memo(function AgentConversation({
             delegations,
             calls,
             memberName,
+            gaps: transcript?.gaps,
           }),
     [
       chat,
@@ -979,6 +987,7 @@ const AgentConversation = memo(function AgentConversation({
       delegations,
       calls,
       memberName,
+      transcript?.gaps,
     ],
   );
 
@@ -1042,6 +1051,16 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatSending = chatPage?.sending;
 
+  const ownSending = useMemo(
+    () =>
+      new Set(
+        chat
+          ? (chatSending ?? []).map((line) => line.clientKey)
+          : (sending ?? []).map((line) => line.id),
+      ),
+    [chat, chatSending, sending],
+  );
+
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
       if (chat) {
@@ -1086,6 +1105,8 @@ const AgentConversation = memo(function AgentConversation({
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
   const chatOlder = useOlderChatPages(id, chat ? chatPage?.before : undefined);
   const older = chat ? chatOlder : transcriptOlder;
+  const transcriptGaps = useTranscriptGaps(id);
+  const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
   const chatRetry = useManagerChatRetry(id);
   const retry = chat ? chatRetry : transcriptRetry;
@@ -1417,6 +1438,8 @@ const AgentConversation = memo(function AgentConversation({
               : undefined,
           }}
           older={older}
+          gaps={chat ? chatGaps : transcriptGaps}
+          sending={ownSending}
           heldCall={approvals.heldCall}
           suggestion={suggestion}
           repository={agent?.repository}

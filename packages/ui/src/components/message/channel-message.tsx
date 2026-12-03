@@ -95,7 +95,7 @@ export function ChannelMessage({
         {under}
       </div>
       {actions === undefined || actions === null ? null : (
-        <div className="ui-channel-message-actions absolute -top-ui-12 end-ui-8 z-1">
+        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-12 end-ui-8 z-1">
           <MessageActions held={held}>
             <span className="flex items-center gap-ui-2 rounded-ui-6 border border-border bg-popover p-ui-2 shadow-menu">
               {actions}

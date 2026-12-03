@@ -29,6 +29,7 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -42,6 +43,7 @@ import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
@@ -99,6 +101,7 @@ import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
+import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
@@ -118,6 +121,7 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
+  INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_ASKS: "inbox-asks",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
@@ -541,6 +545,12 @@ export interface AppPersonPage {
 /** Each person's page the windows hold, by the workspace and then the person. */
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
+/** Each workspace's billing the windows hold, by the workspace. */
+export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
+
+/** Each skill read whole the windows hold, by its workspace and then the skill. */
+type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
+
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
 export function memoriesHolder(managerId: string | undefined): string {
@@ -568,6 +578,16 @@ export interface ManagerChatGap {
 }
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
+
+/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, the message it stands on apart (`root`), and the asks standing on them. */
+export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
+  readonly root?: ManagerChatLiveMessage;
+};
+
+/** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
+export type AppManagerChatThreads = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
+>;
 
 export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
 
@@ -602,6 +622,9 @@ export interface AppHostReads {
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
+  [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
   [LIVE_READ.INBOX_OLDER]: AppInboxItems;
   [LIVE_READ.INBOX_FOUND]: AppInboxFound;
@@ -656,6 +679,7 @@ export interface AppHostReads {
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -701,6 +725,9 @@ export interface AppState {
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
+  [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
   [LIVE_READ.INBOX_OLDER]: AppHostRead<AppInboxItems>;
@@ -756,6 +783,7 @@ export interface AppState {
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -826,6 +854,9 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.ROWS,
@@ -885,6 +916,12 @@ export const HOST_READ_SLICE = {
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
+  },
+  [LIVE_READ.MANAGER_CHAT_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof ManagerChatLiveMessage,
+    rowsAt: "messages" satisfies keyof AppManagerChatThread,
   },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },

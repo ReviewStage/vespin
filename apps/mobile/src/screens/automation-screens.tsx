@@ -110,7 +110,7 @@ import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
+import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
@@ -211,7 +211,14 @@ function automationsTabs(
 }
 
 export function AutomationsScreen() {
-  return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
+  const own = useOwnTab();
+  const pushed = own !== IOS_TAB.AUTOMATIONS;
+
+  return APP_SIDEBAR && !pushed ? (
+    <AutomationsPageScreen />
+  ) : (
+    <AutomationsStackScreen pushed={pushed} />
+  );
 }
 
 function AutomationsPageScreen() {
@@ -296,7 +303,7 @@ export function AutomationsListColumn() {
   );
 }
 
-function AutomationsStackScreen() {
+function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
@@ -319,7 +326,9 @@ function AutomationsStackScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.TITLE }}>
+      <Stack.Screen
+        options={{ title: AUTOMATION_PHONE_WORDS.TITLE, headerLargeTitleEnabled: !pushed }}
+      >
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_AUTOMATIONS}
@@ -329,7 +338,7 @@ function AutomationsStackScreen() {
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
@@ -340,13 +349,15 @@ function AutomationsStackScreen() {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {pushed ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (

@@ -479,6 +479,13 @@ export const workspaceTokenRepositoryRequestSchema = EffectSchema.Struct({
   added: EffectSchema.Boolean,
 });
 
+/** A repository the workspace's GitHub App installation reaches, checked so the workspace reaches it or unchecked so it does not (`github-repositories-wire.ts`). */
+export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  repository: githubRepositoryFullNameSchema,
+  checked: EffectSchema.Boolean,
+});
+
 /** The workspace the account left. */
 export const workspaceLeaveAnswerSchema = workspaceLeaveRequestSchema;
 

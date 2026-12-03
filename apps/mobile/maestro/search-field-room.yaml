@@ -67,7 +67,7 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - runFlow:
           file: subflows/list-search.yaml
       - tapOn: "Search tasks"

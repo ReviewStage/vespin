@@ -20,10 +20,10 @@ import {
   EditingLine,
   GLYPH,
   GlassDock,
-  MentionSuggestions,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   SkillSuggestions,
   shownFiles,
   shownMediaIds,
@@ -117,7 +117,6 @@ function ThreadComposer({
     onUnarchive === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
-    composer.mentions === undefined &&
     said === undefined ? undefined : (
       <>
         {replies}
@@ -127,14 +126,6 @@ function ThreadComposer({
             skills={composer.skills.skills}
             empty={composer.skills.empty}
             onPick={composer.skills.pick}
-          />
-        )}
-        {composer.mentions === undefined ? null : (
-          <MentionSuggestions
-            groups={composer.mentions.groups}
-            empty={composer.mentions.empty}
-            crumb={composer.mentions.crumb}
-            onPick={composer.mentions.pick}
           />
         )}
         {composer.cancelMessageEdit === undefined ? null : (
@@ -410,6 +401,13 @@ export function ManagerThread({
   });
 
   const sending = chatPage?.sending;
+  const [openedAt] = useState(Date.now);
+
+  const ownSending = useMemo(
+    () =>
+      new Set([...(sending ?? []).map((line) => line.clientKey), ...ownLinesSince(rows, openedAt)]),
+    [sending, rows, openedAt],
+  );
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
@@ -486,6 +484,7 @@ export function ManagerThread({
           empty={empty}
           reveal={reveal}
           older={lacksRoot ? older : undefined}
+          sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}
