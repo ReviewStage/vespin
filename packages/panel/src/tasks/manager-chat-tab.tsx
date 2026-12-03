@@ -738,6 +738,9 @@ const SETUP_KEY = "setup";
 /** The key a thread's rule stands under, which no message's id is. */
 const RULE_KEY = "rule";
 
+/** The run of a chat with no row yet, whose one row is what stands after the messages, under a key no message's id is; the log counts only the messages as lines landed below (`lines`). */
+const TRAILING_ONLY_KEYS: readonly string[] = ["trailing"];
+
 /** The height a row of the chat is taken to have before it is drawn and measured, in pixels: a short message's, with the step before it. */
 const CHAT_ROW_ESTIMATE_PX = 88;
 
@@ -1779,7 +1782,8 @@ export function ManagerChatTab({
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
-            keys={keys}
+            keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
+            lines={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}
             gap={0}
             rowClassName={rowClassOf}
@@ -1789,7 +1793,8 @@ export function ManagerChatTab({
             {(at) => {
               const row = rows[at];
 
-              if (row === undefined) return null;
+              // Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages as its one row, so it keeps the run's gutter and its room at the end as it does under a message.
+              if (row === undefined) return rows.length === 0 ? trailing : null;
 
               return (
                 <>
@@ -1799,8 +1804,6 @@ export function ManagerChatTab({
               );
             }}
           </ConversationRows>
-          {/* Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages alone. */}
-          {rows.length === 0 ? trailing : null}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
