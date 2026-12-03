@@ -58,15 +58,10 @@ const relay = Effect.gen(function* () {
   const bearer = relayBearerOf(process.env);
 
   if (relayUrl === undefined || bearer === undefined) return RUNNER_EXIT.UNCONFIGURED;
-
-  yield* runAgyMcpRelay(relayUrl, bearer, stdinLines, (line) =>
-    Effect.sync(() => {
-      process.stdout.write(`${line}\n`);
-    }),
-  );
+  yield* runAgyMcpRelay(relayUrl, bearer, { stdin: process.stdin, stdout: process.stdout });
 
   return RUNNER_EXIT.ENDED;
-}).pipe(Effect.provide(NodeHttpClient.layerUndici));
+});
 
 NodeRuntime.runMain(relayUrl === undefined ? main : relay, {
   teardown: (exit) => process.exit(Exit.isSuccess(exit) ? Number(exit.value) : RUNNER_EXIT.FAILED),

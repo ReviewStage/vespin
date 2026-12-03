@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import {
@@ -41,6 +41,7 @@ const homes: string[] = [];
 
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 function sandboxEnv() {
@@ -96,17 +97,28 @@ const RECORDED_TURN: readonly Schema.Json[] = [
 
 /** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
 const LISTED_TOOLS = [
-  { name: "send_to_user", _meta: { "anthropic/alwaysLoad": true } },
-  { name: "read_slack", _meta: {} },
+  {
+    name: "send_to_user",
+    inputSchema: { type: "object" },
+    _meta: { "anthropic/alwaysLoad": true },
+  },
+  { name: "read_slack", inputSchema: { type: "object" }, _meta: {} },
 ];
 
 function fakeService(watchFor?: string) {
-  return makeFakeService({
+  const service = makeFakeService({
     url: EVENTS_URL,
     firstSequence: FIRST_SEQUENCE,
     watchFor,
     mcp: { url: MCP_URL, tools: LISTED_TOOLS },
   });
+
+  // Note that the eager listing reaches our server through the MCP SDK, which calls fetch itself.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    service.respond(String(input), init ?? {}),
+  );
+
+  return service;
 }
 
 function launch(
