@@ -2,8 +2,10 @@
 #
 # Launched on the host's Inbox fixture, as `keep.yaml` is, so no server is
 # reached. Note that each chip leads its line, where it is no element of its
-# own, so it is held a little in from the line's leading edge and in its
-# first fifth, as `keep.yaml` holds a task's chip; and that nothing here
+# own, so it is held a tenth in from the line's leading edge, mid-line, which
+# stands inside its capsule however far its lead pulls it back, since a hold
+# at 4% in, as `keep.yaml` holds a task's chip, landed on the capsule's very
+# edge and opened the message's menu instead (run 47033097576); and that nothing here
 # presses the preview or an act, since a pull request's page opens in Safari,
 # so the app is launched afresh before the next hold rather than a tap off
 # the lifted card, which could land on the card itself.
@@ -25,7 +27,7 @@ env:
       ELEMENT: ".*is up for your review.*"
 - longPressOn:
     text: ".*is up for your review.*"
-    point: "4%, 20%"
+    point: "10%, 50%"
 - assertVisible: "Copy link"
 - assertVisible: "Invite a teammate by email"
 - assertVisible: "Checks passing"
@@ -47,7 +49,7 @@ env:
       ELEMENT: ".*follows it once it merges.*"
 - longPressOn:
     text: ".*follows it once it merges.*"
-    point: "4%, 20%"
+    point: "10%, 50%"
 - assertVisible: "Copy link"
 - assertVisible: "Let an owner resend an expired invite"
 - assertNotVisible: "Copy message"
