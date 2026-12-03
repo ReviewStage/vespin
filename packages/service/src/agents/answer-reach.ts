@@ -11,7 +11,7 @@ export const REACHED_ROW = {
   TASK: "task",
 } as const;
 
-export type ReachedRow = (typeof REACHED_ROW)[keyof typeof REACHED_ROW];
+type ReachedRow = (typeof REACHED_ROW)[keyof typeof REACHED_ROW];
 
 interface TokenScope {
   readonly ownerId: string;
