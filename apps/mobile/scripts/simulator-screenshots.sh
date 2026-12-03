@@ -53,6 +53,42 @@ command -v maestro >/dev/null 2>&1 || {
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 
+SIMCTL_SECONDS=120
+SIMCTL_SLOW_SECONDS=600
+
+# Note that a call to CoreSimulator, applesimutils or Maestro can wedge and
+# print nothing until GitHub's step limit hours later, so each one the script
+# waits on runs under a limit, past which it is killed, its children with it,
+# and fails, naming itself.
+bounded() {
+    local seconds=$1 pid watchdog sleeper status=0
+    shift
+    "$@" &
+    pid=$!
+    {
+        sleep "$seconds" </dev/null >/dev/null 2>&1
+        echo "error: \`$*\` ran past its ${seconds}s at $(date -u +%H:%M:%S); stopping it" >&2
+        for sleeper in $(descendants "$pid"); do
+            kill -KILL "$sleeper" 2>/dev/null || true
+        done
+        kill -KILL "$pid" 2>/dev/null || true
+    } &
+    watchdog=$!
+    wait "$pid" || status=$?
+    sleeper=$(pgrep -P "$watchdog" || true)
+    kill "$watchdog" 2>/dev/null || true
+    [[ -z "$sleeper" ]] || kill "$sleeper" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+    return "$status"
+}
+
+simctl() {
+    case "$1" in
+    bootstatus | erase | install | push) bounded "$SIMCTL_SLOW_SECONDS" xcrun simctl "$@" ;;
+    *) bounded "$SIMCTL_SECONDS" xcrun simctl "$@" ;;
+    esac
+}
+
 simulator_udid() {
     local name=${1%@*} version="" runtime="" udid
     if [[ "$1" == *@* ]]; then
@@ -63,7 +99,7 @@ simulator_udid() {
         }
     fi
     if [[ -n "$version" ]]; then
-        runtime=$(xcrun simctl list runtimes available --json |
+        runtime=$(simctl list runtimes available --json |
             node -e '
               const [version, name] = process.argv.slice(1);
               const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -80,7 +116,7 @@ simulator_udid() {
         }
     fi
     udid=""
-    [[ "${GITHUB_ACTIONS:-}" == true ]] || udid=$(xcrun simctl list devices available --json |
+    [[ "${GITHUB_ACTIONS:-}" == true ]] || udid=$(simctl list devices available --json |
         node -e '
           const [name, runtime] = process.argv.slice(1);
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -92,7 +128,7 @@ simulator_udid() {
         ' "$name" "$runtime")
     if [[ -z "$udid" ]]; then
         echo "creating a \"$1\" simulator" >&2
-        udid=$(xcrun simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
+        udid=$(simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
         [[ -z "$udid" ]] || printf '%s\n' "$udid" >>"$created_simulators"
     fi
     if [[ -z "$udid" ]]; then
@@ -103,7 +139,7 @@ simulator_udid() {
 }
 
 simulator_is_ipad() {
-    xcrun simctl list devices --json |
+    simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -113,7 +149,7 @@ simulator_is_ipad() {
 }
 
 simulator_has_island() {
-    xcrun simctl list devices --json |
+    simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -124,7 +160,7 @@ simulator_has_island() {
 }
 
 simulator_rotates() {
-    xcrun simctl list devices --json |
+    simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -136,7 +172,7 @@ simulator_rotates() {
 
 shutdown_simulator() {
     local state
-    state=$(xcrun simctl list devices --json |
+    state=$(simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -144,11 +180,11 @@ shutdown_simulator() {
           process.stdout.write(found?.state ?? "");
         ' "$1") || return 1
     [[ "$state" == Shutdown ]] && return 0
-    xcrun simctl shutdown "$1"
+    simctl shutdown "$1"
 }
 
 simulator_side_rail() {
-    xcrun simctl list devices --json |
+    simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -159,7 +195,7 @@ simulator_side_rail() {
 }
 
 simulator_migrates() {
-    xcrun simctl list devices --json |
+    simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -171,7 +207,7 @@ simulator_migrates() {
 
 udid=""
 created_simulators=$(mktemp)
-trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -f "$created_simulators"' EXIT
+trap '[[ -n "$udid" ]] && simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -f "$created_simulators"' EXIT
 
 APPEARANCES=(light dark)
 
@@ -182,7 +218,7 @@ MAESTRO_FLOW_SECONDS=2700
 
 boot_simulator() {
     local said
-    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
     if [[ "$(simulator_migrates "$1")" == false ]]; then
@@ -198,9 +234,9 @@ boot_simulator() {
         printf '%s: the first boot'"'"'s data migration failed on %s; erased and booted again\n\n' \
             "${name:-simulator}" "$1" >>"$GITHUB_STEP_SUMMARY"
     fi
-    xcrun simctl shutdown "$1" || return 1
-    xcrun simctl erase "$1" || return 1
-    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    simctl shutdown "$1" || return 1
+    simctl erase "$1" || return 1
+    said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     if grep -q 'Data Migration Failed' <<<"$said"; then
         echo "warning: the data migration failed again on $1 after an erase; going on" >&2
@@ -209,21 +245,15 @@ boot_simulator() {
 
 prepare_simulator() {
     boot_simulator "$1"
-    xcrun simctl install "$1" "$app"
+    simctl install "$1" "$app"
     warm_notifications "$1"
     answer_link_consent "$1" || return 1
 }
 
 run_link_consent() {
-    local warm_output warm watcher status=0
+    local warm_output status=0
     warm_output=$(mktemp -d)
-    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/link-consent.yaml" >&2 &
-    warm=$!
-    watch_suite "$warm" "$warm_output" "$1" &
-    watcher=$!
-    wait "$warm" || status=$?
-    kill "$watcher" 2>/dev/null || true
-    wait "$watcher" 2>/dev/null || true
+    run_watched "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/link-consent.yaml" || status=$?
     if ((status != 0)); then
         rm -rf "$device_output/link-consent"
         mv "$warm_output" "$device_output/link-consent" || true
@@ -233,14 +263,14 @@ run_link_consent() {
 }
 
 simulator_booted() {
-    xcrun simctl list devices | grep -F "$1" | grep -qF '(Booted)'
+    simctl list devices | grep -F "$1" | grep -qF '(Booted)'
 }
 
 restore_simulator() {
     echo "==> $1 went down during the link warm-up; booting it again" >&2
     boot_simulator "$1" || return 1
-    if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
-        xcrun simctl install "$1" "$app" || return 1
+    if ! simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+        simctl install "$1" "$app" || return 1
     fi
     warm_notifications "$1"
 }
@@ -260,17 +290,17 @@ answer_link_consent() {
 }
 
 set_appearance() {
-    xcrun simctl ui "$1" appearance "$2"
+    simctl ui "$1" appearance "$2"
 }
 
 set_notifications() {
     local applesimutils="$HOME/.maestro/deps/applesimutils"
-    [[ -x "$applesimutils" ]] || maestro --version >/dev/null
+    [[ -x "$applesimutils" ]] || bounded "$SIMCTL_SLOW_SECONDS" maestro --version >/dev/null
     [[ -x "$applesimutils" ]] || applesimutils=$(command -v applesimutils) || {
         echo "error: no applesimutils to set the app's notifications; Maestro's install keeps one under ~/.maestro/deps" >&2
         return 1
     }
-    "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
+    bounded "$SIMCTL_SLOW_SECONDS" "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
 }
 
 allow_notifications() {
@@ -280,11 +310,11 @@ allow_notifications() {
 warm_notifications() {
     echo "==> warming the notification stack at $(date -u +%H:%M:%S)" >&2
     if ! { allow_notifications "$1" &&
-        xcrun simctl push "$1" "$bundle_id" "$APP_DIRECTORY/maestro/notification/ask.apns"; }; then
+        simctl push "$1" "$bundle_id" "$APP_DIRECTORY/maestro/notification/ask.apns"; }; then
         echo "warning: no push reached the app; its notification stack is not warmed" >&2
     fi
-    xcrun simctl uninstall "$1" "$bundle_id" || true
-    xcrun simctl install "$1" "$app" || return 1
+    simctl uninstall "$1" "$bundle_id" || true
+    simctl install "$1" "$app" || return 1
     set_notifications "$1" unset
 }
 
@@ -301,21 +331,27 @@ run_maestro() {
         "$3"
 }
 
-warm_app() {
-    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
-    local warm_output warm watcher status=0
-    warm_output=$(mktemp -d)
-    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" >&2 &
-    warm=$!
-    watch_suite "$warm" "$warm_output" "$1" &
+run_watched() {
+    local maestro watcher status=0
+    run_maestro "$1" "$2" "$3" >&2 &
+    maestro=$!
+    watch_suite "$maestro" "$2" "$1" &
     watcher=$!
-    wait "$warm" || status=$?
+    wait "$maestro" || status=$?
     kill "$watcher" 2>/dev/null || true
     wait "$watcher" 2>/dev/null || true
+    return "$status"
+}
+
+warm_app() {
+    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
+    local warm_output status=0
+    warm_output=$(mktemp -d)
+    run_watched "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" || status=$?
     if ((status != 0)); then
         echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
-        if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
-            xcrun simctl install "$1" "$app" ||
+        if ! simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+            simctl install "$1" "$app" ||
                 echo "warning: the app could not be installed again after the warm-up" >&2
         fi
     fi
@@ -397,21 +433,36 @@ stop_suite() {
     done
 }
 
+# Note that the watcher reads only what Maestro logged after it began, since
+# the notification flows run one after another into one output, and counts a
+# log not yet written as quiet from its start, so a Maestro that never logs
+# is stopped too.
 watch_suite() {
     local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
+    local began skip size said hung
+    began=$(date +%s)
+    skip=$(stat -f %z "$log" 2>/dev/null || echo 0)
     while kill -0 "$1" 2>/dev/null; do
         sleep 10
-        [[ -f "$log" ]] || continue
-        current=$(grep -o 'Running flow .*' "$log" | tail -n 1 || true)
+        size=$(stat -f %z "$log" 2>/dev/null || echo 0)
+        ((size >= skip)) || skip=0
+        said=""
+        quiet=$(($(date +%s) - began))
+        if ((size > skip)); then
+            said=$(tail -c "+$((skip + 1))" "$log" | grep -E 'Running flow |Device became unreachable' || true)
+            quiet=$(($(date +%s) - $(stat -f %m "$log")))
+        fi
+        current=$(grep -o 'Running flow .*' <<<"$said" | tail -n 1 || true)
         if [[ "$current" != "$flow" ]]; then
             flow=$current
             started=$SECONDS
         fi
-        quiet=$(($(date +%s) - $(stat -f %m "$log")))
-        if grep -q 'Device became unreachable' "$log" ||
+        if grep -q 'Device became unreachable' <<<"$said" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
-            printf '%s\n' "${flow#Running flow }" >"$2/hung"
-            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            hung=${flow#Running flow }
+            hung=${hung:-"Maestro's start"}
+            printf '%s\n' "$hung" >"$2/hung"
+            echo "==> Maestro hung in $hung on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
             stop_suite "$1" "$3" "$2"
             return 0
         fi
@@ -503,7 +554,7 @@ rerun_switcher_hidden() {
     fi
     shutdown_simulator "$1" || return 1
     boot_simulator "$1" || return 1
-    xcrun simctl install "$1" "$app" || return 1
+    simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     answer_link_consent "$1" || return 1
     set_appearance "$1" "$3"
@@ -551,7 +602,7 @@ rerun_hung() {
     fi
     shutdown_simulator "$1" || return 1
     boot_simulator "$1" || return 1
-    xcrun simctl install "$1" "$app" || return 1
+    simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     answer_link_consent "$1" || return 1
     set_appearance "$1" "$3" || return 1
@@ -568,11 +619,11 @@ rerun_hung() {
 
 run_notification_round() {
     local directory="$APP_DIRECTORY/maestro/notification"
-    xcrun simctl uninstall "$1" "$bundle_id" || true
-    xcrun simctl install "$1" "$app" || return 1
+    simctl uninstall "$1" "$bundle_id" || true
+    simctl install "$1" "$app" || return 1
     allow_notifications "$1" || return 1
     run_sampled_maestro "$1" "$2" "$directory/background.yaml" || return 1
-    xcrun simctl push "$1" "$bundle_id" "$directory/$3" || return 1
+    simctl push "$1" "$bundle_id" "$directory/$3" || return 1
     run_sampled_maestro "$1" "$2" "$directory/$4"
 }
 
@@ -580,7 +631,7 @@ run_sampled_maestro() {
     local sampler status=0
     sample_busy_app "$1" "$2" "$(basename "$3" .yaml)" &
     sampler=$!
-    run_maestro "$1" "$2" "$3" || status=$?
+    run_watched "$1" "$2" "$3" || status=$?
     stop_sampler "$sampler"
     return "$status"
 }
@@ -604,7 +655,7 @@ prune_device_logs() {
 
 run_flows() {
     rm -rf "$2"
-    xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
+    simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
     if ((granted)); then
         set_notifications "$1" unset || failed=1
@@ -648,7 +699,7 @@ for name in "$@"; do
     if ((granted)); then
         set_notifications "$udid" unset || failed=1
     fi
-    xcrun simctl shutdown "$udid"
+    simctl shutdown "$udid"
     udid=""
 done
 exit "$failed"
