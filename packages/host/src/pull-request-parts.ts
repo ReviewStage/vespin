@@ -27,7 +27,9 @@
  * its checks alone moved since it was last heard (`overviewMovedAt` stood
  * still at the same head), all but its conversation, since the pull request
  * and the published line carry the checks' summary and the merge state they
- * move, and its checks are merged by their app and name over those held;
+ * move, unless a move before it asked the conversation and no read of it
+ * has answered since, and its checks are merged by their app and name over
+ * those held;
  * its viewed marks and changed files as the head
  * GitHub names moves too, the changed files on focus only while they hold
  * no answer, since a diff may be large; and its pickers' options on focus
@@ -746,6 +748,24 @@ export function repositoryPullRequestParts(
     const heads = MutableHashMap.empty<RepositoryPullRequestKey, string>();
     /** The pull requests whose changed files a Try again or a Refresh asks again whatever head they were read at. */
     const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
+    /** The pull requests whose conversation a move asked again and no read since has answered, each by the move that asked it last, so a move of the checks alone asks it again rather than leaving a comment it missed undrawn. */
+    const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
+    let moves = 0;
+
+    /** One ask of the conversation, which settles what a move owed of it where it answered, unless another move asked it again while it was out. */
+    const askConversation = (key: RepositoryPullRequestKey) =>
+      Effect.suspend(() => {
+        const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+        return Effect.tap(ask.conversation(key), (answer) =>
+          Effect.sync(() => {
+            const owed = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+            if (!("failure" in answer) && owed === due)
+              MutableHashMap.remove(conversationOwed, key);
+          }),
+        );
+      });
 
     /**
      * One ask of the changed files, but none where they already stand
@@ -854,7 +874,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.conversation),
+      fetch: askedOver(askConversation),
       denied: isDenied,
       kept: kept?.conversation,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
@@ -960,12 +980,20 @@ export function repositoryPullRequestParts(
             if (now === undefined) return Effect.void;
             const { moved, checksAlone, pushed } = movedSince(last, now);
             last = now;
-            const asking = checksAlone && instantIn(key.workspaceId) ? checksMoving : moving;
+            const owed = MutableHashMap.has(conversationOwed, key);
+
+            const asking =
+              checksAlone && instantIn(key.workspaceId) && !owed ? checksMoving : moving;
 
             const heard =
               now === null || now.headSha === null ? Effect.void : headHeard(key, now.headSha);
 
             if (!moved) return heard;
+
+            if (asking === moving) {
+              moves += 1;
+              MutableHashMap.set(conversationOwed, key, moves);
+            }
 
             return Effect.andThen(
               Effect.forEach(asking, (fetch) => fetch.wake(named), { discard: true }),
@@ -991,6 +1019,7 @@ export function repositoryPullRequestParts(
             }
 
             MutableHashMap.remove(holders, key);
+            MutableHashMap.remove(conversationOwed, key);
 
             return FiberMap.remove(follows, key);
           }),
@@ -1030,6 +1059,7 @@ export function repositoryPullRequestParts(
           refusals.ended();
           MutableHashMap.clear(heads);
           MutableHashSet.clear(forced);
+          MutableHashMap.clear(conversationOwed);
         }),
         Effect.andThen(
           FiberMap.clear(follows),

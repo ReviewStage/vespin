@@ -485,13 +485,15 @@ const check = (
 });
 
 it.effect(
-  "under Instant surfaces a move of the checks alone asks again all but the conversation, and the checks are merged by app and name over those held",
+  "under Instant surfaces a move of the checks alone asks again all but the conversation, unless a read of it a move asked failed, and the checks are merged by app and name over those held",
   () =>
     Effect.gen(function* () {
       const lint = check("actions", "lint", CHECK_STATE.PASSED);
       const checks = { answer: { pullRequest: { checks: [lint] } } };
 
-      const { parts, asked, told, live } = yield* repositorySubject(new Set(), {
+      const failing = new Set<PullRequestPart>();
+
+      const { parts, asked, told, live } = yield* repositorySubject(failing, {
         checks,
         instant: true,
       });
@@ -529,11 +531,22 @@ it.effect(
       assert.deepEqual(rows.pullRequest?.checks, [lint, test]);
       assert.equal(rows.pullRequest?.checks[0], lint);
 
-      // A comment after it moves more than the checks, so every part that moves with it is asked.
+      // A comment after it moves more than the checks, so every part that moves with it is asked; its conversation's read fails.
       asked.length = 0;
+      failing.add(PULL_REQUEST_PART.CONVERSATION);
 
       live.set({
         moved: [{ ...movedRow(9, "a1b2c3d"), overviewMovedAt: movedRow(9, "").movedAt }],
+      });
+      yield* nextPoll;
+      assert.deepEqual(asked.toSorted(), MOVING.toSorted());
+
+      // A check after it asks the conversation again, since no read has drawn the comment yet.
+      asked.length = 0;
+      failing.clear();
+
+      live.set({
+        moved: [{ ...movedRow(12, "a1b2c3d"), overviewMovedAt: movedRow(9, "").movedAt }],
       });
       yield* nextPoll;
       assert.deepEqual(asked.toSorted(), MOVING.toSorted());
