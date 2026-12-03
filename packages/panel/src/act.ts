@@ -1,24 +1,3 @@
-/**
- * act.ts -- the window's one door out to the host: an act asked, told, or pressed.
- *
- * Every effect leaves on the window's act port, one call per `ACT_KIND`, and
- * this module is its only caller. There are three ways to send one, by who
- * reads what comes back:
- *
- * - `askAct`: the caller reads the answer, and a refusal
- *   rejects it with the sentence the host drew, for the caller to show.
- * - `pressAct`: a person pressed something and nothing reads the
- *   answer. A refusal, or any other failure, raises a FAILED toast carrying
- *   the act's own refusal sentence, so a press never fails silently, and
- *   reports it, by the act's kind and the ids its payload names.
- * - `tellAct`: a report nobody pressed, such as a browser view let
- *   go or a refresh after a turn. It stays quiet whatever comes back,
- *   because a toast nobody asked for is noise.
- *
- * A control's press is a `pressAct`; reach for `tellAct` only where no person
- * pressed anything.
- */
-
 import type { AGENT_CALL_FAILURE, AgentAgentAnswer } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { SendTrace } from "@repo/features/sentry-tracing";
@@ -43,34 +22,18 @@ import { appStateIn } from "./use-app-state.js";
 
 export { type Unreached, unreachedAs };
 
-/**
- * What each kind takes and answers, keyed by the kind. Note that a kind's own
- * entry is looked up by its key rather than chosen by a conditional over
- * every kind, which TypeScript would distribute over the whole union at each
- * generic signature that names it.
- */
 type ActPayloads = { readonly [Kind in PortActKind]: PortActPayload<Kind> };
 
 type ActResults = { readonly [Kind in PortActKind]: PortActResult<Kind> };
 
-/** What a kind takes. */
 type ActPayload<Kind extends PortActKind> = ActPayloads[Kind];
 
-/** What a kind answers. */
 export type ActResult<Kind extends PortActKind> = ActResults[Kind];
 
-/** A kind that carries nothing is called with nothing; every other kind carries its own payload. */
 type ActArguments<Kind extends PortActKind> =
   ActPayload<Kind> extends undefined ? [] : [payload: ActPayload<Kind>];
 
-/**
- * A failed act as a person reads it, carrying its sentence: an `Error`, as
- * every reader already handles. A refusal carries the sentence the host drew;
- * any other failure carries `ACT_UNREACHED_WORDS` and its own error as the
- * cause, so no text a transport or a fault happened to carry reaches a screen.
- */
 class ActRefusal extends Error {
-  /** What failed beneath a refusal, where the host named it, which a report reads and nothing draws. */
   readonly facts: FailureFacts | undefined;
 
   constructor(sentence: string, cause: unknown, facts?: FailureFacts) {
@@ -79,18 +42,10 @@ class ActRefusal extends Error {
   }
 }
 
-/**
- * What a fixture run answers itself, from the synthetic data its profile
- * stages, in place of main, which answers a fixture run's service reads
- * with nothing (`tasks-fixture.ts`); none where the act goes to main as it
- * would, which is every act of a live run. The answer is boxed, so an act
- * staged to answer nothing is told from one left to main.
- */
 function stagedAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
-  // Note that only a fixture run, which loads the fixture, reads the run, because a read starts the document's follow.
   const fixture = loadedTasksFixture();
 
   if (fixture === undefined) return undefined;
@@ -102,15 +57,6 @@ function stagedAnswer(
   return fixture.fixtureActAnswer(run, kind, payload);
 }
 
-/**
- * One kind on the window's act port: its procedure called by the kind's own
- * name, and a refusal rejected as the sentence it carries, the rejection
- * every reader already handles. Note that each call is its own promise rather
- * than a set of one shared atom, because an atom answers every caller waiting
- * on it with its newest result: an agent's transcript read is held open by
- * the service for seconds, and any act sent meanwhile would have handed the
- * reader its answer, and taken the reader's.
- */
 async function portAct(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
@@ -133,7 +79,6 @@ async function portAct(
     const refusal = actRefusalSentence(error);
 
     if (refusal !== undefined) throw new ActRefusal(refusal, error, actRefusalFacts(error));
-    // Note that the failure's own text goes to the log, where a fault is diagnosed, and never to a person.
     console.error(`The act ${kind} failed on its way to the service.`, error);
     throw new ActRefusal(ACT_UNREACHED_WORDS, error);
   }
@@ -149,18 +94,9 @@ async function performAct<Kind extends PortActKind>(
   return (await portAct(kind, payload as PortActPayload<PortActKind>, trace)) as ActResult<Kind>;
 }
 
-/**
- * What a kind's mutation is called with (`act-mutations.ts`): its payload, or
- * nothing for a kind that carries nothing, as `mutate()` then takes it.
- */
 export type ActVariables<Kind extends PortActKind> =
   ActPayload<Kind> extends undefined ? void : ActPayload<Kind>;
 
-/**
- * An act a mutation sends from its `mutationFn` (`act-mutations.ts`), a
- * refusal rejected as the sentence it carries, for the mutation's error; a
- * send carries its press's trace (`send-traces.ts`).
- */
 export function sendAct<Kind extends PortActKind>(
   kind: Kind,
   variables: ActVariables<Kind>,
@@ -170,10 +106,6 @@ export function sendAct<Kind extends PortActKind>(
   return performAct(kind, variables as ActPayload<Kind> | undefined, trace);
 }
 
-/**
- * An act whose answer nothing reads and no person pressed for, quiet
- * whatever comes back.
- */
 export function tellAct<Kind extends PortActKind>(
   kind: Kind,
   ...[payload]: ActArguments<Kind>
@@ -181,30 +113,14 @@ export function tellAct<Kind extends PortActKind>(
   void performAct(kind, payload).catch(() => undefined);
 }
 
-/**
- * What a person reads of an act's failure: a refusal in its own words, and
- * any other failure, an act's or a fault on the way to one, in the one fixed
- * sentence, never its own text.
- */
 export function actFailureWords(cause: unknown): string {
   return cause instanceof ActRefusal ? cause.message : ACT_UNREACHED_WORDS;
 }
 
-/**
- * What failed beneath an act's failure, as the host named it: the facts of
- * the call a refusal stood for, which a read's failure is reported under
- * (`readFailedShown`); none where the host named none.
- */
 export function actFailureFacts(cause: unknown): FailureFacts | undefined {
   return cause instanceof ActRefusal ? cause.facts : undefined;
 }
 
-/**
- * Says an act's failure in a FAILED toast, which reports it: a refusal in its
- * own words, and any other failure in the one fixed sentence. A press that
- * must also undo what it drew before the answer (`askAct`'s caller) says its
- * failure here.
- */
 export function toastActFailure(failure: ShownFailure): void {
   showToast({
     words: actFailureWords(failure.cause),
@@ -213,12 +129,6 @@ export function toastActFailure(failure: ShownFailure): void {
   });
 }
 
-/**
- * An act a person pressed for, whose answer nothing reads: a refusal raises a
- * FAILED toast in its own words, and any other failure one saying it did
- * not go through. The promise it returns never rejects, and settles once the
- * act has, for a button that shows it is busy meanwhile.
- */
 export function pressAct<Kind extends PortActKind>(
   kind: Kind,
   ...[payload]: ActArguments<Kind>
@@ -235,20 +145,8 @@ export function pressAct<Kind extends PortActKind>(
   );
 }
 
-/**
- * An act's answer as a row reads it, with what failed beneath where the act
- * itself failed, which a shown failure reports (`failure-report.ts`) and
- * nothing draws.
- */
 export type ActedResult = ActionResult & { readonly cause?: unknown };
 
-/**
- * An act whose answer a row reads as an `ActionResult`, a refusal and any
- * other failure settled into the REJECTED one carrying the sentence a
- * refusal drew, or the one fixed sentence, and the error beneath, so a
- * control that waits on the answer is never left waiting on a rejection and
- * an act that never arrived is reported as such rather than as a refusal.
- */
 export async function askActResult(asked: Promise<ActionResult>): Promise<ActedResult> {
   try {
     return await asked;
@@ -257,41 +155,26 @@ export async function askActResult(asked: Promise<ActionResult>): Promise<ActedR
   }
 }
 
-/** Whether a write was kept, with what refused it where it was not, which a shown failure reports. */
-/** A write not kept, with what refused it. */
 export type NotKept = { readonly kept: false; readonly cause: unknown };
 
 export type Kept = { readonly kept: true } | NotKept;
 
-/** A write kept. */
 export const KEPT: Kept = { kept: true };
 
-/** A write not kept, with what refused it: the answer that said so, or the error the act failed with. */
 export function notKept(cause: unknown): Kept {
   return { kept: false, cause };
 }
 
-/**
- * A write whose act answers whether it was kept, answered with what refused
- * it where it was not: the condition, where the act said no and nothing
- * more, or the error the act failed with.
- */
 export function askKept(asked: Promise<boolean>): Promise<Kept> {
   return asked.then((kept) => (kept ? KEPT : notKept(FAILURE_CONDITION.NOT_KEPT)), notKept);
 }
 
-/** The first of several writes that was not kept, with what refused it; nothing where each was kept. */
 export function firstNotKept(answers: readonly Kept[]): NotKept | undefined {
   return answers.find((answer): answer is NotKept => !answer.kept);
 }
 
-/** An agent's act as the window hears it: the host's answer, or one that never arrived. */
 export type AgentActAnswer = AgentAgentAnswer | Unreached<typeof AGENT_CALL_FAILURE.UNANSWERED>;
 
-/**
- * An act whose answer a caller outside React reads: a read an atom holds
- * for every card that hangs it (`tasks/mentioned-agent-card.tsx`).
- */
 export function askAct<Kind extends PortActKind>(
   kind: Kind,
   ...[payload]: ActArguments<Kind>
