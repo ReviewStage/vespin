@@ -215,13 +215,16 @@ export const dueChecksFromEnvironment = Layer.effect(
   ),
 );
 
-export const dueCheckArmed = (check: DueCheck<string>) =>
-  publishedAgain({ ...check, leg: 0 }).pipe(
+const armedOn = (queue: DueChecksService, check: DueCheck<string>) =>
+  queue.publish({ ...check, leg: 0 }).pipe(
     Effect.catch((failure) => Effect.logWarning(`a due check was not armed: ${failure.reason}`)),
     Effect.annotateLogs({ dueCheckKind: check.kind, dueCheckId: check.id }),
   );
 
-class OverdueReadsFailed extends Data.TaggedError("OverdueReadsFailed")<{
+export const dueCheckArmed = (check: DueCheck<string>) =>
+  Effect.flatMap(DueChecks, (queue) => armedOn(queue, check));
+
+class OverdueChecksFailed extends Data.TaggedError("OverdueChecksFailed")<{
   readonly kinds: readonly string[];
 }> {}
 
@@ -235,16 +238,32 @@ const overdueRepublished = (
   Effect.gen(function* () {
     const overdue = yield* handler.overdue(now, graceMs, limit);
 
-    yield* Effect.forEach(overdue, ({ id, dueAt }) => dueCheckArmed({ kind, id, dueAt }), {
-      concurrency: DUE_CHECK.REPUBLISH_CONCURRENCY,
-      discard: true,
-    });
-
-    yield* Effect.logInfo("overdue due checks were republished").pipe(
-      Effect.annotateLogs({ caught: overdue.length }),
+    // Note that a publish that failed is counted apart from one that landed, and fails the kind, since its check is still lost.
+    const published = yield* Effect.forEach(
+      overdue,
+      ({ id, dueAt }) =>
+        publishedAgain({ kind, id, dueAt, leg: 0 }).pipe(
+          Effect.as(true),
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(`an overdue due check was not republished: ${failure.reason}`).pipe(
+                Effect.annotateLogs({ dueCheckId: id }),
+              ),
+              false,
+            ),
+          ),
+        ),
+      { concurrency: DUE_CHECK.REPUBLISH_CONCURRENCY },
     );
 
-    return overdue.length;
+    const caught = published.filter(Boolean).length;
+    const notPublished = published.length - caught;
+
+    yield* Effect.logInfo("overdue due checks were republished").pipe(
+      Effect.annotateLogs({ caught, notPublished }),
+    );
+
+    return notPublished > 0 ? undefined : caught;
   }).pipe(
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
@@ -263,7 +282,8 @@ const overdueRepublished = (
  * acted on here, so a check has one path whatever armed it, and the queue's
  * key drops one whose first publish still stands. A kind registered later
  * joins on its own. Each kind logs what it caught; a catch is a timer lost,
- * so a bug's signal. Every kind is read before a failed read fails the call.
+ * so a bug's signal. Every kind is read before a kind whose read or
+ * publish failed fails the call.
  */
 export const republishOverdueDueChecks = /* @__PURE__ */ Effect.fn("web/republishOverdueDueChecks")(
   function* (now: number, graceMs: number, limit: number) {
@@ -277,7 +297,7 @@ export const republishOverdueDueChecks = /* @__PURE__ */ Effect.fn("web/republis
       else caught += republished;
     }
 
-    if (failed.length > 0) return yield* new OverdueReadsFailed({ kinds: failed });
+    if (failed.length > 0) return yield* new OverdueChecksFailed({ kinds: failed });
 
     return caught;
   },
@@ -286,7 +306,10 @@ export const republishOverdueDueChecks = /* @__PURE__ */ Effect.fn("web/republis
 export const dueCheckListener = Layer.effect(
   DueCheckListener,
   Effect.map(Effect.context<DueCheckServices>(), (reach) => ({
-    heard: (check: DueCheck) => dueCheckArmed(check).pipe(Effect.provideContext(reach)),
+    heard: (check: DueCheck) =>
+      Effect.flatMap(DueChecks, (queue) =>
+        armedOn(queue, check).pipe(Effect.provideContext(reach)),
+      ),
   })),
 );
 

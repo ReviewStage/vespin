@@ -28,7 +28,12 @@ const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
 const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].flatMap((replyButtonsOn) =>
   [false, true].flatMap((computerUseOn) =>
-    [false, true].map((inboxOn) => ({ replyButtonsOn, computerUseOn, inboxOn })),
+    [false, true].map((inboxOn) => ({
+      replyButtonsOn,
+      computerUseOn,
+      inboxOn,
+      customMcpServersOn: inboxOn,
+    })),
   ),
 );
 

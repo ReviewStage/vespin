@@ -1019,6 +1019,18 @@ export function markdownLink(label: string, target: string): string {
   return `[${escapedLabel(label)}](${linkTarget(target)})`;
 }
 
+const MARKDOWN_LINK_ALONE = /^\[((?:\\[[\]\\]|[^[\]\\\n])+)\]\(([^()<>\s]+)\)$/u;
+
+export function readMarkdownLink(
+  words: string,
+): { readonly label: string; readonly target: string } | undefined {
+  const [, label, target] = MARKDOWN_LINK_ALONE.exec(words.trim()) ?? [];
+
+  return label === undefined || target === undefined
+    ? undefined
+    : { label: readLabel(label), target };
+}
+
 export function mentionMarkdownLink(name: string, target: string): string {
   return markdownLink(`${MENTION_SIGIL}${name}`, target);
 }

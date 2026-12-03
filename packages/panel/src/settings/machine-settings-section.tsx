@@ -23,6 +23,7 @@ import {
   CONFIRM_LOSS,
   ComputerUseIcon,
   ConfirmDialog,
+  RunAgentsIcon,
   SETTINGS_ROW_INDENT,
   SettingsRow,
   SettingsRowMark,
@@ -214,6 +215,31 @@ export function MachineAgentRows({
         />
       )}
     </>
+  );
+}
+
+export function MachineRunsAgentsRow({ machine }: { machine: MachineLine }): React.JSX.Element {
+  const switching = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
+  const { id } = machine;
+  const runsAgents = machine.agentsPaused !== true;
+
+  return (
+    <SwitchRow
+      indent={SETTINGS_ROW_INDENT.MARK}
+      leading={
+        <SettingsRowMark>
+          <RunAgentsIcon />
+        </SettingsRowMark>
+      }
+      label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
+      labelReplayUnmasked
+      checked={runsAgents}
+      write={rowWrite(switching, {
+        ask: (next: boolean): MachineChangeParams => ({ id, runsAgents: next }),
+        refused: changeRefused,
+        drawn: (asked) => asked.runsAgents ?? runsAgents,
+      })}
+    />
   );
 }
 

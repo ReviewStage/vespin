@@ -46,6 +46,7 @@ import { numberedTaskIdNow } from "./use-link-standing.js";
 
 export type PagesHere = {
   readonly kind: typeof HERE.TASK;
+  readonly agentId?: string | undefined;
 } & Holding;
 
 export interface Listed {
@@ -147,7 +148,13 @@ const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>
   PAGE: (at, here) => {
     if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
 
-    if (!("taskId" in at) || at.taskId === here.taskId) return NOTHING;
+    if ("agentId" in at) {
+      return here.agentId === undefined
+        ? NOTHING
+        : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
+    }
+
+    if (at.taskId === here.taskId) return NOTHING;
     const place: PagePlace = { taskId: at.taskId };
 
     return beside({ kind: THING.PAGE, pageId: at.pageId, place });

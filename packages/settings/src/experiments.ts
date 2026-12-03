@@ -57,7 +57,7 @@ export const EXPERIMENTS = [
   {
     key: EXPERIMENT.CUSTOM_MCP_SERVERS,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
+    listed: true,
     name: "Custom MCP servers",
     detail: "Add any remote MCP server as your own integration, for your agents to use.",
     owner: "Charles",

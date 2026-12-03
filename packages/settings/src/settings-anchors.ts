@@ -24,6 +24,7 @@ export const SETTINGS_SEARCH_ROW = {
   API_KEY_GOOGLE: "api-key-google",
   ADD_SKILL: "add-skill",
   MCP_CLIENTS: "mcp-clients",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MCP_CONNECT: "mcp-connect",
   CLI_INSTALL: "cli-install",
   CLI_SIGN_IN: "cli-sign-in",
