@@ -7,7 +7,7 @@ import { betterAuth } from "better-auth";
 import { admin, bearer, jwt } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
 import { Schema } from "effect";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { authDatabaseAdapter } from "./auth-database.js";
 import {
@@ -156,19 +156,25 @@ function cookieOf(browser: Browser) {
   } satisfies Record<string, string>;
 }
 
-async function withSupportAuth(body: (auth: SupportAuth) => Promise<void>): Promise<void> {
-  const client = await openMigratedPglite();
+let client: Awaited<ReturnType<typeof openMigratedPglite>>;
 
-  try {
-    await body(supportAuth(client));
-  } finally {
-    await client.close();
-  }
+beforeAll(async () => {
+  client = await openMigratedPglite();
+});
+
+afterAll(() => client.close());
+
+async function withSupportAuth(body: (auth: SupportAuth) => Promise<void>): Promise<void> {
+  await body(supportAuth(client));
 }
 
 async function signUp(auth: SupportAuth, name: string): Promise<SignedUp> {
   const { headers, response } = await auth.api.signUpEmail({
-    body: { name, email: `${name}@example.com`, password: "a-password-long-enough" },
+    body: {
+      name,
+      email: `${name}-${crypto.randomUUID()}@example.com`,
+      password: "a-password-long-enough",
+    },
     returnHeaders: true,
   });
 
