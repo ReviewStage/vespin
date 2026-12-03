@@ -25,6 +25,7 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   ProviderMark,
+  SettingsLine,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowMark,
@@ -366,7 +367,7 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
             <TokenOwnerRows repositories={repositories} />
           </>
         ) : (
-          <SettingsRow label={noneYetWords(TERM.REPOSITORY)} />
+          <SettingsLine>{noneYetWords(TERM.REPOSITORY)}</SettingsLine>
         )}
       </SettingsSection>
     </>

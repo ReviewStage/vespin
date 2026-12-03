@@ -11,6 +11,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "./task-wire.js";
+import { noMatchWords, TERM } from "./words.js";
 
 /**
  * tasks-page-model.ts -- how the Tasks page filters, groups, orders, and draws the workspace's tasks, in its List and on its Board.
@@ -210,6 +211,12 @@ export const TASKS_VIEW_WORDS = {
   SHOW_COMPLETED: "Show completed",
   SHOW_SUB_TASKS: "Show sub-tasks",
   RESET_VIEW: "Reset view",
+} as const;
+
+/** What the Tasks page's List and Board say where they hold nothing: a group or column with no task, and a view the filter leaves empty. */
+export const TASKS_EMPTY_WORDS = {
+  NO_TASKS: `No ${TERM.TASK.many}`,
+  NONE_STANDING: `${noMatchWords(TERM.TASK)} this view`,
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -367,7 +367,7 @@ export const TASK_LIST_READ = liveRead({
     /**
      * The workspaces in which the account reaches any task, whatever the
      * list holds of them: whether it has ever had a task there, which the
-     * first-run welcome and a workspace's "No tasks yet." read. Absent from a
+     * first-run welcome and a workspace's `noneYetWords(TERM.TASK)` read. Absent from a
      * service before it was answered.
      */
     taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),

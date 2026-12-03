@@ -190,6 +190,7 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
+import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -231,10 +232,6 @@ export const FEED_WORDS = {
   UNREAD: "Unread",
   ALL: "All",
   AGENT_FAILED: "Agent failed",
-  NOTHING: INBOX_FEED_EMPTY.NOTHING,
-  NOTHING_UNREAD: INBOX_FEED_EMPTY.NOTHING_UNREAD,
-  CAUGHT_UP: INBOX_FEED_EMPTY.CAUGHT_UP,
-  CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
   READING: "Reading your inbox…",
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
@@ -1895,18 +1892,13 @@ function CaughtUp({
   onShow: (list: FeedList) => void;
 }): React.JSX.Element {
   return (
-    <EmptyState
-      icon={<CheckCheckIcon />}
-      title={FEED_WORDS.CAUGHT_UP}
-      replayUnmasked
+    <InboxEmpty
       action={
         unread === 0
           ? { label: FEED_WORDS.SHOW_ALL, onClick: () => onShow(FEED_LIST.ALL) }
           : { label: showUnreadWords(unread), onClick: () => onShow(FEED_LIST.UNREAD) }
       }
-    >
-      <ReplayUnmask>{FEED_WORDS.CAUGHT_UP_LINE}</ReplayUnmask>
-    </EmptyState>
+    />
   );
 }
 
@@ -2546,16 +2538,17 @@ function OpenedFeed({
                   {list === FEED_LIST.NEEDS_YOU ? (
                     <CaughtUp unread={unread} onShow={showList} />
                   ) : (
-                    <EmptyState
-                      icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                    <InboxEmpty
                       action={
                         list === FEED_LIST.UNREAD
                           ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
                           : undefined
                       }
                     >
-                      {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-                    </EmptyState>
+                      {list === FEED_LIST.UNREAD
+                        ? INBOX_FEED_EMPTY.NOTHING_UNREAD
+                        : INBOX_FEED_EMPTY.NOTHING}
+                    </InboxEmpty>
                   )}
                   {landed && olderThreads !== undefined && !olderFailed ? (
                     <OlderThreadsReach onNear={olderThreads} />
