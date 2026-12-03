@@ -53,12 +53,12 @@ import type { RunMode } from "./run-mode.js";
 import { heldToAccount, MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
 
-export type IntegrationsClient = Pick<
+type IntegrationsClient = Pick<
   HostedIntegrationsClient,
   "liveRead" | "settle" | "github" | "connect" | "cancel" | "disconnect" | "tools" | "rename"
 >;
 
-export type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
+type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
 
 export interface IntegrationsDependencies {
   kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };

@@ -128,7 +128,6 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 type TasksActName = keyof typeof TASKS_ACTS;
 
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-export const SECTION_ID = "3c9e1a2b-4d5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 export const INVITES_TEXT = "# Teammate invitations";
 export const BILLING = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -148,9 +147,9 @@ export function task(id: string, name: string, body: string, updatedAt: number):
   };
 }
 
-export const MARKED_AT = 5_000;
+const MARKED_AT = 5_000;
 
-export const FAKE_MANAGER = {
+const FAKE_MANAGER = {
   name: "Rollout",
   face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
 } as const;
@@ -286,9 +285,7 @@ export const ACME: Workspace = {
   memberCount: 3,
 };
 
-export const PHOTO_URL = "data:image/webp;base64,UklGRgAAAABXRUJQ";
-
-export const RELAY: Workspace = {
+const RELAY: Workspace = {
   id: "workspace-relay",
   name: "Relay Labs",
   slug: "relay-labs",
@@ -300,7 +297,7 @@ export const RELAY: Workspace = {
 
 export type RecordPart = "description" | "pages" | "calls" | "code";
 
-export type CommentPart = "threads" | "entries" | "files";
+type CommentPart = "threads" | "entries" | "files";
 
 export const NOT_FOUND_LIVE = { failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
 
@@ -327,7 +324,7 @@ function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly Repo
   };
 }
 
-export function workspacesLiveRows(workspaces: readonly Workspace[]) {
+function workspacesLiveRows(workspaces: readonly Workspace[]) {
   return {
     workspaces: workspaces.map((each) => ({
       id: each.id,
@@ -358,21 +355,7 @@ export function workspacesLiveRows(workspaces: readonly Workspace[]) {
   };
 }
 
-export const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
-
-export const ADA: WorkspaceMember = {
-  userId: "user-ada",
-  name: "Ada Lovelace",
-  email: "ada@app.test",
-  role: WORKSPACE_ROLE.ADMIN,
-};
-
-export const GRACE: WorkspaceMember = {
-  userId: "user-grace",
-  name: "Grace Hopper",
-  email: "grace@app.test",
-  role: WORKSPACE_ROLE.MEMBER,
-};
+const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
 
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
@@ -1549,23 +1532,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
-export const nextPoll = (settled: Effect.Effect<void>) =>
+const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
-
-const settledTurns = Effect.repeat(Effect.yieldNow, { times: 200 });
-
-export const listAnswers = (
-  service: FakeService,
-  parts: {
-    readonly tasks?: readonly unknown[];
-    readonly agents?: readonly unknown[];
-    readonly issues?: readonly unknown[];
-  },
-) =>
-  Effect.andThen(
-    Effect.sync(() => service.live.list.set(parts)),
-    nextPoll(settledTurns),
-  );
 
 export function subject(
   service: FakeService,
@@ -1850,7 +1818,7 @@ export const answered = (set: () => void) =>
     ),
   );
 
-export function planRow(id: string, name: string) {
+function planRow(id: string, name: string) {
   return {
     id,
     workspaceId: "workspace-personal",
@@ -1871,7 +1839,7 @@ export function planRow(id: string, name: string) {
   };
 }
 
-export function rowOfTask(each: Task) {
+function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

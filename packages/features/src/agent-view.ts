@@ -1014,16 +1014,6 @@ export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnCh
 
 export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
 
-const agentOverviewPullRequestAnswerViewSchema = answerView(
-  agentPullRequestsContract.overviewPullRequest,
-  {
-    as: AGENT_NOT_FOUND_RENAMES,
-  },
-);
-
-export type AgentOverviewPullRequestAnswerView =
-  typeof agentOverviewPullRequestAnswerViewSchema.Type;
-
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 
 export type AgentWorkspaceToolsAnswerView = typeof agentWorkspaceToolsAnswerViewSchema.Type;

@@ -69,8 +69,6 @@ export {
   type ActOutput,
   type AnyHostAct,
   type AnyHostActDeclaration,
-  declaredActs,
-  hostAct,
   panelOnlyOf,
 } from "./declared-act.js";
 

@@ -34,7 +34,7 @@ const rows = new WeakMap<InboxItem, InboxRow>();
 
 const rowLists = new WeakMap<readonly InboxItem[], readonly InboxRow[]>();
 
-export function inboxDigestOf(thread: readonly InboxMessage[]): InboxDigest {
+function inboxDigestOf(thread: readonly InboxMessage[]): InboxDigest {
   const last = thread.at(-1);
   const answers = last?.answers;
 

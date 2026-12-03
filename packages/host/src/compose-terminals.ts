@@ -45,20 +45,17 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
 
-export const TERMINAL_RECONNECT = {
+const TERMINAL_RECONNECT = {
   FIRST: Duration.millis(500),
   LONGEST: Duration.seconds(10),
 } as const;
 
-export const TERMINAL_OPENING_RETRY = {
+const TERMINAL_OPENING_RETRY = {
   FIRST: Duration.seconds(1),
   LONGEST: Duration.seconds(30),
 } as const;
 
-export type TerminalClient = Pick<
-  HostedTerminalClient,
-  "list" | "create" | "rename" | "kill" | "resume"
->;
+type TerminalClient = Pick<HostedTerminalClient, "list" | "create" | "rename" | "kill" | "resume">;
 
 export interface TerminalsDependencies {
   kernel: Pick<HostKernel, "hostedServiceBaseUrl" | "emit"> & {

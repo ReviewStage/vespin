@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { CALL_FAULT } from "@repo/features";
-import type { AccountInboxEntry } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { APPROVAL_STATUS_OF_ANSWER } from "@repo/features/agent-approval-wire";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
@@ -34,7 +33,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -64,7 +63,6 @@ import {
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import type { MemorySummary } from "@repo/features/memory-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_PROVIDER,
@@ -83,7 +81,7 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Exit, Predicate, Scope } from "effect";
+import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
@@ -132,7 +130,7 @@ export const AGENT: AgentSummary = {
   turnId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
 };
 
-export const PAGE: AgentPage = {
+const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
   origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
@@ -182,7 +180,7 @@ const CHANGES = {
   },
 };
 
-export const TURN_CHANGES = {
+const TURN_CHANGES = {
   files: CHANGES.pullRequest === null ? [] : CHANGES.pullRequest.files.slice(0, 1),
   truncated: false,
 } as const;
@@ -202,18 +200,6 @@ export const SAVED_TOKEN: GitHubTokenSummary = {
   expiresAt: null,
 };
 
-export const MEMORY: MemorySummary = {
-  id: "8a1f2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
-  text: "Deployments go out from the release branch.",
-  keptBy: { userId: "user-1", name: "Dean" },
-  forgettable: true,
-  createdAt: 1,
-  updatedAt: 2,
-  source: null,
-  recalls30d: 0,
-  lastRecalledAt: null,
-};
-
 export const KEPT: ProviderKeySummary = {
   provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
   hint: "sk-ant-…wxyz",
@@ -222,9 +208,7 @@ export const KEPT: ProviderKeySummary = {
   statusAt: 1,
 };
 
-export const ATTACHMENT_ID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-export const PICTURE_ID = "4fb17055-c16e-4293-bea5-7a8b9cadbec5";
-export const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
+const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
 
 export const ITEM: InboxItem = {
   id: "5e2d7c3a-1b4f-4e6a-8c9d-0f1e2d3c4b5a",
@@ -237,18 +221,6 @@ export const ITEM: InboxItem = {
   status: INBOX_STATUS.OPEN,
   postedAt: 1_800_000_000_000,
   updatedAt: 1_800_000_060_000,
-};
-
-export const WAITING: AccountInboxEntry = {
-  id: ITEM.id,
-  taskId: TASK_ID,
-  agentId: AGENT_ID,
-  agentTitle: null,
-  agentModel: AGENT.model,
-  title: ITEM.title,
-  revision: ITEM.revision,
-  postedAt: ITEM.postedAt,
-  updatedAt: ITEM.updatedAt,
 };
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
@@ -1262,11 +1234,6 @@ export const OFFLINE = {
   cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
 } as const;
 
-export const GATE_CLOSED_SIGNED_OUT = {
-  failure: AGENT_CALL_FAILURE.UNANSWERED,
-  cause: { _tag: FAILURE_FACT.GATE_CLOSED, code: GATE_CLOSED_BY.NO_ACCOUNT },
-};
-
 const TRANSCRIPT_PARTS = [
   "messages",
   "turns",
@@ -1281,7 +1248,7 @@ const TRANSCRIPT_PARTS = [
 ] as const;
 
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
-export const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
+const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
 const MEMORIES_PARTS = ["memories"] as const;
 
@@ -1431,17 +1398,6 @@ export const nextPoll = Effect.andThen(
   settled,
   Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
 );
-
-export function holding(
-  hold: Effect.Effect<void, never, Scope.Scope>,
-): Effect.Effect<Effect.Effect<void>> {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    yield* Scope.provide(hold, scope);
-
-    return Scope.close(scope, Exit.void);
-  });
-}
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
