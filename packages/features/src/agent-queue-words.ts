@@ -33,7 +33,7 @@ export const QUEUE_REFUSED_WORDS: Readonly<Partial<Record<AgentQueueChange["chan
 
 /** Why a member other than an agent's starter may not queue to it, as the service refuses one (`controlsQueue`), in a clause every client's refusal ends with. */
 export const STARTER_ONLY_WORDS =
-  "only the member who started an agent on their own Mac, GitHub token, or plan can message it";
+  "only the member who started an agent can message it where it runs on their own Mac or GitHub token, or on a plan only they write to";
 
 export const QUEUE_LEFT_WORDS = "It already left the queue.";
 
