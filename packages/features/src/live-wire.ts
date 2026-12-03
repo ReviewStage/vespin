@@ -118,6 +118,12 @@ export const LIVE_READ = {
   PERSON_MACHINES: "personMachines",
   /** A person's counts and the first page of their tasks by their workspace and them, held while their page draws them under Instant surfaces. */
   PERSON_PAGE: "personPage",
+  /** A workspace's billing and this month's usage by the workspace, held while Settings › Billing or its door draws it under Instant surfaces. */
+  WORKSPACE_BILLING: "workspaceBilling",
+  /** Whether macOS lets agents see and use apps on this Mac, held while Settings draws its grants under Instant surfaces. */
+  COMPUTER_USE_STATUS: "computerUseStatus",
+  /** A skill read whole by its workspace and it, held while View draws it under Instant surfaces. */
+  INSTALLED_SKILL_CONTENT: "installedSkillContent",
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
   INBOX_FOUND: "inboxFound",

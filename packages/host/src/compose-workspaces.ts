@@ -13,7 +13,8 @@ import {
   PRODUCT_SETTING_VALUE,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { type BillingStatusAnswer, billingStatusAnswerSchema } from "@repo/features/billing-wire";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import {
   type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
@@ -926,6 +927,7 @@ interface WorkspaceParts {
   readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
   readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
   readonly personMachines: Effect.Success<ReturnType<typeof workspacePersonMachines>>;
+  readonly billing: Effect.Success<ReturnType<typeof workspaceBilling>>;
 }
 
 function workspaceWritten(
@@ -1556,6 +1558,64 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   });
 }
 
+/** The refusals that say the reader may no longer read a workspace's billing: no longer its owner or admin, or the workspace gone. */
+const BILLING_DENIED: ReadonlySet<string> = new Set([
+  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+  WORKSPACE_CALL_FAILURE.NOT_FOUND,
+]);
+
+/** How many workspaces' billing a device keeps for each account, the oldest kept let go first. */
+const KEPT_BILLING = 16;
+
+/**
+ * Each workspace's billing that Settings › Billing or its door holds under
+ * Instant surfaces, by the workspace: asked as a window holds it and again
+ * on every focus, since a member returns from Stripe's page to the window,
+ * on the read the page asked before; and kept across a launch under the
+ * account reading it and the workspace, behind the experiment in that
+ * workspace. Note that what is kept is the status and the month's usage
+ * alone, which carry no credential: Stripe's pages are opened by their own
+ * acts, whose addresses are never held.
+ */
+function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
+  const { kernel, client, held: store, accountId } = dependencies;
+
+  return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
+    kept: gatedKept(
+      store === undefined
+        ? NOT_STORED
+        : keptHeld(store, {
+            read: "workspace-billing",
+            version: 1,
+            entries: KEPT_BILLING,
+            keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+            schema: billingStatusAnswerSchema,
+            keptOf: (status: BillingStatusAnswer) => status,
+            rowsOf: (status): BillingStatusAnswer => status,
+          }),
+      (workspaceId) => dependencies.instant?.(workspaceId) === true,
+    ),
+    empty: NO_KEYS_HELD,
+    path: (workspaceId) => [workspaceId],
+    gate,
+    focus: dependencies.focus,
+    // Note that a refusal that the reader may no longer read the workspace's billing fails with it named, so the status and its kept copy go at once rather than standing until the role read catches up.
+    fetch: (workspaceId) =>
+      Effect.flatMap(served(client.workspaces.billingStatus(workspaceId)), (read) => {
+        if (read.ok) return Effect.succeed(Option.some(read.answer));
+
+        return BILLING_DENIED.has(read.failure)
+          ? Effect.fail({
+              ...(read.cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+              refusal: read.failure,
+            })
+          : unfetched(read.cause);
+      }),
+    refuses: (cause) => cause.refusal !== undefined && BILLING_DENIED.has(cause.refusal),
+    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_BILLING_FOLLOW),
+  });
+}
+
 /** The workspaces' sandbox setup and size the windows hold, read and written over the service's calls (`workspace-sandbox.ts`). */
 function workspaceSandboxPart({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client } = dependencies;
@@ -1703,6 +1763,7 @@ function workspaceFollowActs({
   sandbox,
   environment,
   personMachines,
+  billing,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations, slackChannels } = integrated;
@@ -1745,6 +1806,10 @@ function workspaceFollowActs({
       hold: (key) => personMachines.hold(new PersonMachinesKey(key)),
       retry: (key) => personMachines.retry(new PersonMachinesKey(key)),
     },
+    WORKSPACE_BILLING_FOLLOW: {
+      hold: ({ workspaceId }) => billing.hold(workspaceId),
+      retry: ({ workspaceId }) => billing.retry(workspaceId),
+    },
   };
 }
 
@@ -1769,6 +1834,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const environment = yield* workspaceEnvironment(reach);
   const github = yield* githubStanding(reach);
   const personMachines = yield* workspacePersonMachines(reach);
+  const billing = yield* workspaceBilling(reach);
 
   const parts: WorkspaceParts = {
     list,
@@ -1778,6 +1844,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     sandbox,
     environment,
     personMachines,
+    billing,
   };
 
   const methods: HostMethodTable = {
@@ -1821,6 +1888,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* sandbox.open;
       yield* environment.held.open;
       yield* personMachines.open;
+      yield* billing.open;
 
       if (!gate()) return;
       yield* list.followed;
@@ -1840,6 +1908,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* sandbox.end;
       yield* environment.held.end;
       yield* personMachines.end;
+      yield* billing.end;
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;

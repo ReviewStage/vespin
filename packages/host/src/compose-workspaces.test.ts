@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   LIVE_POLL_URL,
@@ -20,6 +21,7 @@ import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
   AppPersonPages,
+  AppWorkspaceBilling,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
 } from "./app-state.js";
@@ -95,6 +97,55 @@ it.effect(
       yield* reset;
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a workspace's billing is kept by the account that read it, drawn at once on its next launch, and never for another account",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+
+      const status: BillingStatusAnswer = {
+        live: true,
+        setUp: true,
+        blocked: false,
+        usage: [],
+        includedMicroUsd: 20_000_000,
+        owedMicroUsd: 1_500_000,
+      };
+
+      // One launch of the app signed in as `reader`, holding Acme's billing, where the service answers or does not; what Settings › Billing drew.
+      const launch = (reader: string, answers: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            service.billing = answers ? status : undefined;
+
+            const { workspaces, pushed, settled } = yield* subject(service, {
+              held: store,
+              instant: () => true,
+              accountId: () => reader,
+            });
+
+            yield* workspaces.acts.WORKSPACE_BILLING_FOLLOW.hold({ workspaceId: ACME.id });
+            yield* settled;
+            const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING).at(-1);
+            // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+            const billing = told?.[1] as AppWorkspaceBilling | undefined;
+            // The last answer is kept as its stretch ends.
+            yield* TestClock.adjust(Duration.seconds(10));
+            yield* settled;
+
+            return billing?.[ACME.id];
+          }),
+        );
+
+      assert.deepEqual(yield* launch(DANA.userId, true), { rows: status });
+      assert.deepEqual(yield* launch(DANA.userId, false), { rows: status, kept: true });
+      const another = yield* launch(ALAN.userId, false);
+      assert.equal(another?.rows, undefined, "another account draws none of Dana's");
     }),
 );
 
