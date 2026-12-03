@@ -1205,18 +1205,16 @@ const KEY_TILES: readonly number[] = Array.from(
 
 function KeysScene(): React.JSX.Element {
   const marks = new Map<number, ReactNode>([
-    [KEY_HUB - 2, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
-    [KEY_HUB - 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
+    [KEY_HUB - 1, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
     [KEY_HUB, <ProductMark key="vespin" inherit />],
-    [KEY_HUB + 1, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
-    [KEY_HUB + 2, <HarnessMark key="cursor" provider={MODEL_PROVIDER.CURSOR} />],
+    [KEY_HUB + 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
   ]);
 
   return (
     <div
       className="ui-landing-scene ui-landing-keys"
       role="img"
-      aria-label={`Claude's, OpenAI's, Gemini's, and Cursor's marks lit either side of ${PRODUCT_NAME}'s`}
+      aria-label={`Claude's and OpenAI's marks lit either side of ${PRODUCT_NAME}'s`}
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-key-grid" inert>

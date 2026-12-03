@@ -232,7 +232,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Use any model."
-        lead="Run Claude Code, Codex, Gemini, or Cursor on the plans you already pay for, or bring your own API keys."
+        lead="Run Claude Code or Codex on the plans you already pay for, or bring your own API keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         stage={{ scene: LANDING_SCENE.KEYS }}
       />

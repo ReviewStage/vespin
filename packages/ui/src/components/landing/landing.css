@@ -861,7 +861,7 @@
   .ui-landing-shot {
     position: relative;
     z-index: 1;
-    overflow: hidden;
+    margin: 0;
     border: 1px solid var(--ui-color-border);
     border-radius: var(--ui-display-window-radius);
     background: var(--ui-color-ground);
@@ -873,10 +873,17 @@
     background: var(--ui-color-text);
   }
 
+  .ui-landing-shot-toggle {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+  }
+
   .ui-landing-shot > :is(img, video) {
     display: block;
     width: 100%;
     height: auto;
+    border-radius: calc(var(--ui-display-window-radius) - 1px);
   }
 
   .ui-landing-shot-phones {
