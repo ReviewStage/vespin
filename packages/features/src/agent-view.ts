@@ -55,6 +55,7 @@ import {
   inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxMessageRequestSchema,
+  inboxMessageSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -1220,6 +1221,25 @@ export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
 ]);
 
 export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
+
+/** A thread's messages older than one of them, as a thread asks for them as the reader nears its earliest drawn (Instant surfaces). */
+export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  before: EffectSchema.NonEmptyString,
+});
+
+export type AgentInboxThreadOlderParams = typeof agentInboxThreadOlderParamsSchema.Type;
+
+/** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
+export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    messages: EffectSchema.Array(inboxMessageSchema),
+    older: EffectSchema.Boolean,
+  }),
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type AgentInboxThreadOlderAnswer = typeof agentInboxThreadOlderAnswerSchema.Type;
 
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({

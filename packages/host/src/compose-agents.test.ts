@@ -188,6 +188,56 @@ function followersIn(told: WireValue | undefined): AppAgentFollowers[string][str
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
 
+/** The ids of the thread the account's items last told of the held item, in the order told. */
+function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+  // SAFETY: the account's items are told as wire values.
+  const account = accountItems().at(-1) as WireValue | undefined;
+
+  const tasks =
+    isRecord(account) && isRecord(account.rows) ? account.rows[INBOX_SCOPE_KIND.TASK] : undefined;
+
+  const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
+  // SAFETY: a telling's items are inbox items, as the window is told them.
+  const item = Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+
+  return item?.thread?.map((message) => message.id);
+}
+
+it.effect(
+  "a reply under Instant surfaces, answered as the new message alone, is laid over the thread held, which stands whole and in order",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ instantSurfaces: true });
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+
+      const ids = [
+        "1a2b3c4d-0001-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0002-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0003-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0004-4e5f-8a9b-0c1d2e3f4a5b",
+      ];
+
+      const thread = (item: InboxItem, count: number) => ({
+        stamps: [stampOf(item, TASK_ID, { messages: count })],
+        items: [{ ...ITEM_ROW, ...item }],
+        messages: ids.slice(0, count).map((id, at) => messageRowOf(item, id, at + 1)),
+        files: [],
+      });
+
+      harness.live.items.set(thread(HELD_ITEM, 3));
+      yield* toldTimes(harness.accountItems, 1);
+      assert.deepEqual(heldThreadTold(harness.accountItems), ids.slice(0, 3));
+
+      harness.live.items.set(thread({ ...HELD_ITEM, updatedAt: HELD_ITEM.updatedAt + 1 }, 4));
+      yield* nextPoll;
+
+      assert.ok(harness.itemsPaged.at(-1), "the reply was asked with its threads paged");
+      assert.deepEqual(heldThreadTold(harness.accountItems), ids);
+    }),
+);
+
 /** The Manager's followers told last, as its Settings draws them. */
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
   return followersIn(told.at(-1));

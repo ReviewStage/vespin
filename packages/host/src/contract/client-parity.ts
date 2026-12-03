@@ -66,6 +66,9 @@ const IOS = {
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
   ),
+  THREAD_OLDER: notYet(
+    "iOS draws a thread's newest messages and its first, as before; reading its earlier ones on scroll is the desktop's and the web's for now",
+  ),
   TOOLS_RETRY: notYet(
     "iOS's Machine chip reads the agent's tools again as its page opens again rather than offering Try again",
   ),
@@ -363,6 +366,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_REMIND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ITEM_HOME]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_THREAD_OLDER]: panel(IOS.THREAD_OLDER),
   [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,

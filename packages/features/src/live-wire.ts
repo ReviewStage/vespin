@@ -116,6 +116,7 @@ export const LIVE_READ = {
   AGENT_FOLLOWERS: "agentFollowers",
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
+  INBOX_THREAD: "inboxThread",
   INBOX_FOUND: "inboxFound",
   HOLDER_INBOX: "holderInbox",
   INSTALLED_SKILLS: "installedSkills",
@@ -183,6 +184,20 @@ export const ACCOUNT_INBOX_ITEMS = {
   SINCE: "since",
   HELD_ON: ["stamps"],
   SETTLED_WINDOW_MILLIS: 30 * 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * How a reader of the account's inbox items asks for its threads past a
+ * sync id (`?threads=`): `paged` asks each moved item's messages that moved
+ * alone, laid by id over the thread it holds, rather than its thread whole.
+ * Note that the service answers it only to a build from the hosted API
+ * version that reads it on (`INBOX_THREADS.API_VERSION`), and a reader that
+ * names none, as every build before it, is answered each thread whole.
+ */
+export const INBOX_THREADS = {
+  QUERY: "threads",
+  PAGED: "paged",
+  API_VERSION: 13,
 } as const;
 
 export function liveDigestOn(

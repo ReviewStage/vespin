@@ -291,6 +291,7 @@ import { hostsRead } from "./reads/hosts.js";
 import { inboxItemsRead } from "./reads/inbox-items.js";
 import { inboxOlderRead } from "./reads/inbox-older.js";
 import { inboxSearchRead } from "./reads/inbox-search.js";
+import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
@@ -1201,6 +1202,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     inboxItems: signedIn.inboxItems.effect(answerBoundRead(inboxItemsRead)),
     inboxOlder: signedIn.inboxOlder.effect(answerBoundRead(inboxOlderRead)),
     inboxSearch: signedIn.inboxSearch.effect(answerBoundRead(inboxSearchRead)),
+    inboxThread: signedIn.inboxThread.effect(answerBoundRead(inboxThreadRead)),
     tasks: signedIn.tasks.effect(answerBoundRead(tasksRead)),
     taskRows: signedIn.taskRows.effect(answerBoundRead(taskRowsRead)),
     taskSearch: signedIn.taskSearch.effect(answerBoundRead(taskSearchRead)),

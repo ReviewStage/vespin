@@ -216,6 +216,7 @@ import {
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
+import { type ThreadOlder, threadWithOlder, useThreadOlder } from "./use-thread-older.js";
 
 export const FEED_WORDS = {
   LIST: "Show",
@@ -232,6 +233,9 @@ export const FEED_WORDS = {
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
   OLDER_NOT_READ: "Couldn't read your earlier Manager threads.",
+  EARLIER_MESSAGES: "Earlier messages",
+  READING_EARLIER: "Reading earlier messages…",
+  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -425,6 +429,41 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
       <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={onOpen}>
         {earlierRepliesWords(count)}
       </TextButton>
+    </div>
+  );
+}
+
+/**
+ * The line under a thread's first message where messages older than those
+ * the account's items carry stand, which asks for the page of them as it
+ * nears the view, so they are laid among those drawn as the reader scrolls
+ * up to them; where its last ask failed, that failure with Try again. Note
+ * that the page lands below this line and above the message the reader is
+ * on, which the feed's scroll anchoring holds still.
+ */
+function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
+  const [place, { near }] = useNearView();
+  const { load } = older;
+
+  useEffect(() => {
+    if (near) load?.();
+  }, [near, load]);
+
+  if (older.failed) {
+    return (
+      <div className="ps-channel-text">
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={older.retry}>
+          {FEED_WORDS.EARLIER_NOT_READ}
+        </ErrorState>
+      </div>
+    );
+  }
+
+  if (load === undefined) return null;
+
+  return (
+    <div ref={place} className="ps-channel-text text-caption text-muted-foreground">
+      {older.loading ? FEED_WORDS.READING_EARLIER : FEED_WORDS.EARLIER_MESSAGES}
     </div>
   );
 }
@@ -918,7 +957,9 @@ function TaskThreadBody({
   const [earlierOpen, setEarlierOpen] = useState(allReplies);
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
-  const thread = item?.thread ?? NO_MESSAGES;
+  const carried = item?.thread ?? NO_MESSAGES;
+  const older = useThreadOlder(item?.id, carried);
+  const thread = useMemo(() => threadWithOlder(carried, older.messages), [carried, older.messages]);
 
   const pending =
     inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
@@ -1055,6 +1096,7 @@ function TaskThreadBody({
       {frame(
         <div ref={scope} className="contents">
           {root === undefined ? null : message(root)}
+          {earlier.length === 0 ? <ThreadOlderLine older={older} /> : null}
           <EarlierFold count={earlier.length} onOpen={() => setEarlierOpen(true)} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
