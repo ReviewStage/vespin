@@ -47,6 +47,9 @@ const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 
 const LONGEST_PATH = 4096;
 
+/** A `rawInput` key naming a path, as agy's tools spell them (`AbsolutePath`, `TargetFile`, `Cwd`). */
+const PATH_KEY = /path|file|dir|cwd|uri/iu;
+
 /** ACP's `ToolCallUpdate`: every field but `toolCallId` may be absent or `null`. */
 export const AgyToolCallSchema = Schema.Struct({
   toolCallId: Schema.String,
@@ -165,19 +168,30 @@ function stringsOf(value: Schema.Json): string[] {
     : [];
 }
 
+function pathFieldsOf(value: Schema.Json): string[] {
+  if (Array.isArray(value)) return value.flatMap(pathFieldsOf);
+
+  if (!Predicate.isObject(value)) return [];
+
+  // SAFETY: a JSON value that is an object and no array is a JSON object.
+  return Object.entries(value as Schema.JsonObject).flatMap(([key, field]) =>
+    PATH_KEY.test(key) ? stringsOf(field) : pathFieldsOf(field),
+  );
+}
+
 function expanded(path: string, home: string): string {
   return path.replace(HOME_PREFIX, () => home);
 }
 
 /**
- * Note that we read every one-line string of `rawInput` as a path, because agy's tools name
- * their path under keys of their own; a file's words are never matched, so editing a file
- * that mentions the token is not refused.
+ * Note that we read `rawInput` only under keys naming a path, because agy's tools name their
+ * path under keys of their own; an edit's body is never read, so writing a file whose words
+ * name the token, even as its one line, is not refused.
  */
 function pathsOf(call: AgyToolCall, home: string): string[] {
   const located = (call.locations ?? []).map((location) => location.path);
 
-  const named = stringsOf(call.rawInput ?? {}).filter(
+  const named = pathFieldsOf(call.rawInput ?? {}).filter(
     (each) => each !== "" && each.length <= LONGEST_PATH && !/[\n\r]/u.test(each),
   );
 
