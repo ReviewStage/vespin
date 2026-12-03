@@ -712,10 +712,10 @@ export function FailedMark() {
  * of 3 pt cells 2 pt apart, in the muted ink, each tailed by a fainter one,
  * on the panel's still frame, so the mark always lights four cells and reads
  * as working. Its 16 pt side grows with the reader's text size. Note that it
- * stands still, where the panel's laps on CSS keyframes the compositor runs:
- * it once stepped round the lap five times a second, which ran a timer and
- * drew every mark on screen again for as long as any agent worked. It is
- * heard as Working.
+ * stands still, where the panel's laps as an animated image the compositor
+ * steps: it once stepped round the lap five times a second, which ran a
+ * timer and drew every mark on screen again for as long as any agent
+ * worked. It is heard as Working.
  */
 export function WorkingMark({
   side: given,

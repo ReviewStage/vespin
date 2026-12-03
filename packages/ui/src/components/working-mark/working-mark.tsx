@@ -3,12 +3,12 @@
  *
  * Every place that says an agent is working draws this mark. It stands inside
  * the 16px icon seat: eight 3px cells lapped round a 3×3 grid, 2px apart,
- * two pixels and the fainter tail behind each stepping a cell every 400ms
- * (`working-mark.css`), so the mark always lights four cells and reads as
- * working. The lap is plain `transform` keyframes the compositor runs; it
- * holds still on `--ui-loop-motion` under reduced motion, a capture run, and
- * a hidden page, on the frame each pixel starts on, mid-lap. The mark itself
- * is decorative; the seat it stands in names it. Its side is 16px unless a
+ * two pixels and the fainter tail behind each lit on them, mid-lap, so the
+ * mark always lights four cells and reads as working. Every mark plays the
+ * lap over them, each pixel stepping a cell two and a half times a second
+ * (`working-mark.css`), as an animated image on a layer of its own; reduced
+ * motion, a capture run, and a hidden page hold it on these cells. The mark
+ * itself is decorative; the seat it stands in names it. Its side is 16px unless a
  * container sets `--ui-working-mark-size`.
  *
  * It is drawn in the Tailwind theme's utilities: every cell is placed and
@@ -32,9 +32,6 @@ const CELL = 3;
 
 /** One step from a cell to the next, cell and gap, in CSS pixels. */
 const PITCH = 5;
-
-/** How long a pixel stands on a cell before it steps to the next, in milliseconds: the lap's eight steps are `working-mark.css`'s 3.2s. */
-const STEP_MS = 400;
 
 /** The mark's side, in CSS pixels: the 16px icon seat. */
 const SIDE = 16;
@@ -75,7 +72,7 @@ function cellTransform(index: number): string {
   return `translate(${step(column)}, ${step(row)})`;
 }
 
-/** The lit pixels, each starting the lap on its own cell, so the keyframes every pixel shares put them apart. */
+/** The lit pixels, each on its cell of the lap. */
 function WorkingDots(): React.JSX.Element {
   return (
     <>
@@ -84,11 +81,7 @@ function WorkingDots(): React.JSX.Element {
           key={dot}
           className={`ui-working-mark-dot absolute rounded-avatar-tile bg-current${tail ? " opacity-60" : ""}`}
           data-dot={dot}
-          style={{
-            ...cellStyle(0, 0),
-            transform: cellTransform(restsOn),
-            animationDelay: `-${restsOn * STEP_MS}ms`,
-          }}
+          style={{ ...cellStyle(0, 0), transform: cellTransform(restsOn) }}
         />
       ))}
     </>

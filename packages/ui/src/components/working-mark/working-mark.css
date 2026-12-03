@@ -1,52 +1,31 @@
-/* working-mark.css -- the working mark's lap, played while endless loops run.
+/* working-mark.css -- the working mark's lap, played on every mark while endless loops run.
 
-   Each of the mark's four lit pixels steps round the track's eight cells on
-   the same keyframes, a cell every 400ms, from the cell it starts on
-   (`working-mark.tsx` sets each one's start as a negative delay). The lap
-   moves only `transform`, so the compositor runs it with no style, layout,
-   or paint on the main thread. Reduced motion, a capture run, and a hidden
-   page pause it on --ui-loop-motion, which holds each pixel on the cell it
-   starts on: the still frame, mid-lap. A step is a pitch, cell and gap,
-   which `translate` reads in shares of the pixel's own side (5px over 3px). */
+   Every mark's cells draw its still frame, the two pixels mid-lap. While
+   --ui-loop-motion runs, each mark hides them and draws itself instead
+   through the lap's frames (`--ui-working-lap-frames`, an animated image
+   the compositor steps two and a half times a second), a mask over the ink
+   around it. Note that the loop is an image rather than keyframes, because
+   Chromium ticks a running keyframe animation on every vsync and an image
+   only on its frames, every copy in lockstep, and stops a copy scrolled out
+   of view (`scripts/loop-frames.ts`). Note too that each mark laps on a
+   layer of its own (`will-change`, with its paint contained), because each
+   frame redraws every copy's box in the layer it is painted into: marks
+   sharing a list's layer redrew the list's whole span, as the Inbox feed's
+   did (#11757). Reduced motion, a capture run, and a hidden page pause the
+   loop, and a browser that cannot query a custom property keeps the still
+   frame. */
 
 @layer components {
-  .ui-working-mark-dot {
-    animation: ui-working-lap 3.2s step-end infinite;
-    animation-play-state: var(--ui-loop-motion);
-  }
-
-  @keyframes ui-working-lap {
-    0%,
-    100% {
-      transform: translate(0%, 0%);
+  @container style(--ui-loop-motion: running) {
+    .ui-working-mark {
+      background-color: currentColor;
+      mask: var(--ui-working-lap-frames) center / 100% 100% no-repeat;
+      will-change: transform;
+      contain: paint;
     }
 
-    12.5% {
-      transform: translate(166.667%, 0%);
-    }
-
-    25% {
-      transform: translate(333.333%, 0%);
-    }
-
-    37.5% {
-      transform: translate(333.333%, 166.667%);
-    }
-
-    50% {
-      transform: translate(333.333%, 333.333%);
-    }
-
-    62.5% {
-      transform: translate(166.667%, 333.333%);
-    }
-
-    75% {
-      transform: translate(0%, 333.333%);
-    }
-
-    87.5% {
-      transform: translate(0%, 166.667%);
+    .ui-working-mark > * {
+      visibility: hidden;
     }
   }
 }
