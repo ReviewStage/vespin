@@ -1796,9 +1796,14 @@ export function ManagerThreadTab({
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
-  const { mutate: readOlder, isError: olderFailed } = useMutation(
-    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER),
-  );
+  const {
+    mutate: readOlder,
+    isError: olderErred,
+    data: olderAnswer,
+  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+
+  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same.
+  const olderFailed = olderErred || (olderAnswer !== undefined && "failure" in olderAnswer);
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);

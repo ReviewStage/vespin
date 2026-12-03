@@ -575,7 +575,9 @@ function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined
   }, [holds, hasOlder, loadingOlder, olderFailed, loadOlder]);
 
   // Note that a transcript a launch before kept and a newer page laid past it carries a gap between them, which is read before the replay counts it whole, so a continue never leaves out the messages between.
-  const { mutate: readGap, isPending: gapReading, isError: gapFailed } = gapRead;
+  const { mutate: readGap, isPending: gapReading } = gapRead;
+  // Note that a failed read counts only while the gap it read still stands, so one the source's own tab filled since leaves the replay whole.
+  const gapFailed = gapRead.isError && gapRead.variables?.before === gap?.before;
   useEffect(() => {
     if (holds && !hasOlder && gap !== undefined && !gapReading && !gapFailed) readGap(gap);
   }, [holds, hasOlder, gap, gapReading, gapFailed, readGap]);
