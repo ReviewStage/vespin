@@ -718,7 +718,7 @@ export function NewAgentScreen({
   useLendModelChoices(startModelChoices(pick));
   const [modelsShown, setModelsShown] = useState(false);
   const [startAsk, setStartAsk] = useState(0);
-  // Whether Start was pressed and the field has not yet handed its words to `start`, while the Model page stays shut.
+  // Whether Start was pressed and its read of the field has not yet settled, while the Model page stays shut.
   const [taking, setTaking] = useState(false);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
@@ -776,7 +776,6 @@ export function NewAgentScreen({
   );
 
   const start = (typed: string): boolean => {
-    setTaking(false);
     const asked = typed.trim();
 
     if (fork === undefined && !hasWordsOrFiles(asked, pictures.files)) return false;
@@ -886,6 +885,7 @@ export function NewAgentScreen({
         pills={pillField.pills}
         onStart={start}
         startAsk={startAsk}
+        onStartSettled={() => setTaking(false)}
         chips={
           <>
             {opened === undefined && fork === undefined ? (

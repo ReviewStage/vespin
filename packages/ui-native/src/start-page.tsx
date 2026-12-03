@@ -420,6 +420,8 @@ type StartPageProps = {
   readonly onStart: ComposerSend;
   /** How many times Start in the sheet's bar was pressed: each move sends the field's words through `onStart`, the same take as a composer's Send. */
   readonly startAsk: number;
+  /** Called once a start `startAsk` asked for has read the field and is done with it, however it ended; none where nothing listens. */
+  readonly onStartSettled?: (() => void) | undefined;
 };
 
 /**
@@ -487,6 +489,7 @@ function StartSheetPage(props: StartPageProps) {
             testId={testIds.field}
             onSend={props.onStart}
             sendAsk={props.startAsk}
+            onAskSettled={props.onStartSettled}
           />
           {notes.map((note) => (
             <StartNote key={note} words={note} />
@@ -608,6 +611,7 @@ function StartFittedPage(props: StartPageProps) {
               testId={testIds.field}
               onSend={props.onStart}
               sendAsk={props.startAsk}
+              onAskSettled={props.onStartSettled}
             />
             {notes.map((note) => (
               <StartNote key={note} words={note} />

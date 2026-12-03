@@ -329,6 +329,8 @@ type ComposerProps = {
   readonly focusAsk?: number | undefined;
   /** Asks the field to send its words through `onSend` each time the count moves, as a press of Send does, for a press standing apart from the field, such as a start page's Start in its sheet's bar; none where nothing asks. */
   readonly sendAsk?: number | undefined;
+  /** Called once a send `sendAsk` asked for has read the field and is done with it, whether it sent, was refused, or found the field emptied meanwhile; none where nothing listens. */
+  readonly onAskSettled?: (() => void) | undefined;
   /** Called with the file addresses of pictures dropped on the composer from Photos, Files, or another app, on an iPad; it takes no drop where none is given. */
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
@@ -904,10 +906,10 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         : FIELD_LINES.REGULAR;
 
   // Note that a press sends what the field holds, once (`pressSend`), read against the words this render drew Send over; words given back are what the field last held, never a paste, so they are read against themselves and stand as words whatever their length.
-  const takeFor = (act: ComposerSend) => {
+  const takeFor = (act: ComposerSend): Promise<void> => {
     const field = door.current;
 
-    if (field === null) return;
+    if (field === null) return Promise.resolve();
 
     const taking = {
       take: () =>
@@ -920,13 +922,13 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         })),
     };
 
-    void pressSend(taking, words, act);
+    return pressSend(taking, words, act);
   };
 
   // Note that a send the composer's holder took says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands; one it refused, as an answer that does not read, moves nothing.
   const saySent = useSaySent();
 
-  const send =
+  const takeSend =
     onSend === undefined
       ? undefined
       : () =>
@@ -938,10 +940,19 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
             return went;
           });
 
+  const send =
+    takeSend === undefined
+      ? undefined
+      : () => {
+          void takeSend();
+        };
+
   // Note that a send asked from apart from the field goes through the same take as Send's, so words it hands back refused are read as the field's own rather than as a paste (`shown`); the press is kept as this render drew it, and run once each time the count moves.
-  const asked = useRef(send);
+  const asked = useRef(takeSend);
+  const settled = useRef(props.onAskSettled);
   useEffect(() => {
-    asked.current = send;
+    asked.current = takeSend;
+    settled.current = props.onAskSettled;
   });
   // Note that the count it stood at as the field first drew is taken as heard, so a field drawn anew never sends again for a press already answered.
   const { sendAsk } = props;
@@ -949,7 +960,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   useEffect(() => {
     if (sendAsk === heardAsk.current) return;
     heardAsk.current = sendAsk;
-    asked.current?.();
+    void (asked.current?.() ?? Promise.resolve()).finally(() => settled.current?.());
   }, [sendAsk]);
   const { onSave, onSteer } = props.saving ?? {};
 
@@ -1015,8 +1026,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         />
       ) : (
         <SaveButton
-          onSave={() => takeFor(onSave)}
-          onSteer={onSteer === undefined ? undefined : () => takeFor(onSteer)}
+          onSave={() => void takeFor(onSave)}
+          onSteer={onSteer === undefined ? undefined : () => void takeFor(onSteer)}
         />
       ),
   };
@@ -1452,7 +1463,7 @@ function GlassComposer({
 /** What a start page's field takes: the words its holder keeps, its field of pills, and what sends them, which a press apart from the field asks for (`sendAsk`). */
 type PageFieldProps = Pick<
   ComposerProps,
-  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk"
+  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk" | "onAskSettled"
 > & {
   readonly words: string;
   readonly onWords: (words: string) => void;
