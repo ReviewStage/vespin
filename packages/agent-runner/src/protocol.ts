@@ -763,10 +763,11 @@ export const RUNNER_UNANSWERED = {
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 // Note that agy waits up to 10 minutes on a silent response, so the watchdog waits 12 and
-// agy gets its first restart of a stalled request. It stays under the service's progress
-// deadline, which a throttled renewal can leave at about 13 minutes
-// (`TURN_DEADLINE`). agy's further retries (up to 4 minutes) can still outlast us; only a
-// per-harness service deadline would cover them.
+// agy gets its first restart of a stalled request. Every silence threshold here stays under
+// `TURN_DEADLINE.PROGRESS_MS - RENEW_AFTER_MS` (13 minutes), where a throttled renewal can
+// leave the service's progress deadline; `@repo/features`' `turn-deadline.test.ts` holds that.
+// agy's further retries (up to 4 minutes) can still outlast us; only a per-harness service
+// deadline would cover them.
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,
 } as const;

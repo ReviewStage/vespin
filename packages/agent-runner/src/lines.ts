@@ -7,30 +7,14 @@ import {
   Queue,
   type Redacted,
   Result,
-  Schedule,
   Schema,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { RUNNER_LINES, type RunnerLinesAnswer, RunnerLinesAnswerSchema } from "./protocol.js";
+import { HTTP_OK, SERVICE_BACKOFF, transientStatus } from "./service-retry.js";
 
 const READ_TIMEOUT = Duration.millis(RUNNER_LINES.HOLD_MS + 15_000);
-
-const READ_RETRY = {
-  FIRST: Duration.millis(250),
-  LONGEST: Duration.seconds(30),
-} as const;
-
-const READ_BACKOFF = Schedule.exponential(READ_RETRY.FIRST).pipe(
-  Schedule.jittered,
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, READ_RETRY.LONGEST)),
-  ),
-);
-
-const TRANSIENT_STATUS = new Set([408, 429]);
-const SERVER_ERROR = 500;
-const HTTP_OK = 200;
 
 const decodeAnswer = Schema.decodeUnknownOption(RunnerLinesAnswerSchema);
 
@@ -63,7 +47,7 @@ function readOnce(
     Effect.mapError(() => new LinesUnread({ transient: true, detail: "Service unreachable" })),
     Effect.flatMap((response) => {
       if (response.status !== HTTP_OK) {
-        const transient = response.status >= SERVER_ERROR || TRANSIENT_STATUS.has(response.status);
+        const transient = transientStatus(response.status);
 
         return Effect.fail(
           new LinesUnread({ transient, detail: `The service answered ${response.status}` }),
@@ -98,7 +82,7 @@ export const readLines = Effect.fn("agent-runner/readLines")(function* (
 
   for (;;) {
     const answered = yield* readOnce(client, read, after).pipe(
-      Effect.retry({ schedule: READ_BACKOFF, while: (unread) => unread.transient }),
+      Effect.retry({ schedule: SERVICE_BACKOFF, while: (unread) => unread.transient }),
       Effect.result,
     );
 
