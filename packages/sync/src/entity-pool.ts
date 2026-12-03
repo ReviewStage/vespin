@@ -244,6 +244,13 @@ export interface KeptRead<Row> {
     readonly size: (row: Row) => number;
     readonly within: number;
   };
+  /**
+   * The row the store hands back must read as, the kind's row as it
+   * is now: where any does not, as one kept at another shape, the store's
+   * copy is passed over as though it kept none, cursor and all, and the
+   * read waits on the service. None takes every row as it was kept.
+   */
+  readonly row?: Schema.Top;
 }
 
 /** A synced row as the store is handed it, by its key. */
@@ -1167,8 +1174,10 @@ function loadedFrom<Row extends object, Change>(
   return Effect.flatMap(
     store.loaded({ read: kept.name, kind: kept.kind, workspace: kept.workspace }),
     (load) => {
-      if (load === undefined) return Effect.undefined;
-      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names.
+      // Note that a copy holding a row of another shape is passed over whole, since a row with no key would refuse the collection and one read past its cursor would lack what moved.
+      if (load === undefined || (kept.row !== undefined && !load.rows.every(Schema.is(kept.row))))
+        return Effect.undefined;
+      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
       const keyed = new Map(load.rows.map((row) => [rows.kind.key(row as Row), row as Row]));
       const synced = rows.synced.held();
       holding.reported = keyed;

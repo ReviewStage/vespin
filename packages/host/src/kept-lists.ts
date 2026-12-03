@@ -5,7 +5,10 @@
  * (`PoolRead.kept`), with its workspace where it reads one. A list that
  * stands on two kinds, as the task list stands on plans and agents, is two
  * reads, one for each kind. The names are stored, so each is kept as it
- * first shipped.
+ * first shipped, and a name a list was kept under at another row shape is
+ * never named again: `members` and its kind `workspacePeople` held each
+ * workspace's people whole in one row, before each member and each who left
+ * was kept as a row of their own, so what they hold is never read.
  */
 
 /** The kind each kept row is stored under, by its entity. */
@@ -15,7 +18,8 @@ const KEPT_KIND = {
   TASK_SECTIONS: "taskSections",
   REPOSITORY_PIN: "repositoryPin",
   WORKSPACE: "workspace",
-  WORKSPACE_PEOPLE: "workspacePeople",
+  WORKSPACE_MEMBER: "workspaceMember",
+  WORKSPACE_FORMER: "workspaceFormer",
   WORKSPACE_INVITATION: "workspaceInvitation",
   AUTOMATION: "automation",
   INBOX_ITEM: "inboxItem",
@@ -28,7 +32,8 @@ export const KEPT_LIST = {
   SIDEBAR_SECTIONS: { name: "sidebar.sections", kind: KEPT_KIND.TASK_SECTIONS },
   SIDEBAR_PINS: { name: "sidebar.pins", kind: KEPT_KIND.REPOSITORY_PIN },
   WORKSPACES: { name: "workspaces", kind: KEPT_KIND.WORKSPACE },
-  MEMBERS: { name: "members", kind: KEPT_KIND.WORKSPACE_PEOPLE },
+  MEMBERS: { name: "workspaceMembers", kind: KEPT_KIND.WORKSPACE_MEMBER },
+  FORMER: { name: "workspaceFormer", kind: KEPT_KIND.WORKSPACE_FORMER },
   INVITATIONS: { name: "invitations", kind: KEPT_KIND.WORKSPACE_INVITATION },
   AUTOMATIONS: { name: "automations", kind: KEPT_KIND.AUTOMATION },
   INBOX: { name: "inbox", kind: KEPT_KIND.INBOX_ITEM },

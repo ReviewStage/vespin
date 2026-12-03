@@ -45,17 +45,26 @@ function keyValues(row: SyncWindowRow, column: string): readonly string[] {
 export function ownMovedKeys<Part extends string>(
   own: ReadonlyMap<
     Part,
-    { readonly sources: readonly { readonly table: SyncTable; readonly column: string }[] }
+    {
+      readonly sources: readonly (
+        | { readonly table: SyncTable; readonly column: string }
+        | { readonly table: SyncTable; readonly topic: TopicKind }
+      )[];
+    }
   >,
   rows: readonly SyncWindowRow[],
 ): ReadonlyMap<Part, ReadonlySet<string>> {
   const moved = new Map<Part, ReadonlySet<string>>();
 
   for (const [part, { sources }] of own) {
-    const keys = sources.flatMap(({ table, column }) =>
+    const keys = sources.flatMap((source) =>
       rows
-        .filter((row) => row.reached && row.table === table.name)
-        .flatMap((row) => keyValues(row, column)),
+        .filter((row) => row.reached && row.table === source.table.name)
+        .flatMap((row) =>
+          "topic" in source
+            ? row.topics.flatMap(([kind, id]) => (kind === source.topic ? [id] : []))
+            : keyValues(row, source.column),
+        ),
     );
 
     moved.set(part, new Set(keys));

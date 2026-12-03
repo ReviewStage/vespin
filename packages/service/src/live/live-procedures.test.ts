@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
@@ -49,7 +50,7 @@ import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbo
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
-import { user } from "@repo/database/schemas/auth";
+import { member, user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -139,7 +140,7 @@ import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-m
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -189,6 +190,7 @@ import { liveProcedures } from "./live-procedures.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
+import { workspaceMembersRead } from "./reads/workspace-members.js";
 
 /**
  * The reads the desktop follows, answered by the procedure the way the
@@ -1264,6 +1266,9 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
           ).map(({ userId }) => userId),
           [owner],
         );
+        // A released build names no sync id, so it is answered whole as a snapshot, with nothing of where a delta stands.
+        assert.equal(answer.queries.members.sync, undefined);
+        assert.equal(answer.queries.former.sync, undefined);
         assert.deepEqual(yield* ask({ bearer: outsider, path }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
@@ -1273,6 +1278,98 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
           (yield* ask({ bearer: owner, forUser: outsider, path })).status,
           HOSTED_HTTP_STATUS.UNAUTHORIZED,
         );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id is answered the member whose role changed, the one who left gone, and nothing of another workspace's",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const ownerId = yield* openUser;
+        const teammateId = yield* openUser;
+        const leaverId = yield* openUser;
+        const otherId = yield* openUser;
+        const workspaceId = yield* openWorkspace(ownerId);
+        const elsewhere = yield* openWorkspace(otherId);
+        yield* joinWorkspace(workspaceId, teammateId);
+        yield* joinWorkspace(workspaceId, leaverId);
+        yield* joinWorkspace(elsewhere, teammateId);
+        const path = `/api/live/workspace-members?workspaceId=${workspaceId}`;
+
+        const membershipOf = (organizationId: string, userId: string) =>
+          Effect.map(
+            db
+              .select({ id: member.id })
+              .from(member)
+              .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId))),
+            ([row]) => row?.id ?? "",
+          );
+
+        const teammateHere = yield* membershipOf(workspaceId, teammateId);
+        const leaverHere = yield* membershipOf(workspaceId, leaverId);
+
+        const askPeople = (sync: string) =>
+          Effect.map(
+            askHeld(ownerId, path, sync),
+            (body) => Schema.decodeUnknownSync(WORKSPACE_MEMBERS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* askPeople("");
+        const past = whole.members.sync?.next;
+        assert.ok(past !== undefined && whole.members.sync?.past === undefined);
+        assert.equal(idsOf(whole.members).length, 3);
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(eq(member.id, teammateHere));
+        yield* leaveWorkspace(workspaceId, leaverId);
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(eq(member.id, yield* membershipOf(elsewhere, teammateId)));
+        const moved = yield* askPeople(past);
+
+        assert.deepEqual(
+          [idsOf(moved.members), moved.members.gone, idsOf(moved.former), moved.former.gone],
+          [[teammateHere], [leaverHere], [], [teammateId, leaverId].toSorted()],
+        );
+        assert.equal(moved.members.sync?.past, past);
+
+        // A membership that joins in the window that takes the reader's own away is never answered gone to it, by membership or by account.
+        const newcomerId = yield* openUser;
+        yield* joinWorkspace(workspaceId, newcomerId);
+        const newcomerHere = yield* membershipOf(workspaceId, newcomerId);
+
+        const withheldFrom = (readerId: string) =>
+          Effect.gen(function* () {
+            const sqlClient = yield* SqlClient.SqlClient;
+
+            const statements =
+              workspaceMembersRead.delta?.withheld?.(
+                { userId: readerId, workspaceId },
+                {
+                  keys: (_table, column) => (column === member.id ? [newcomerHere] : []),
+                  topics: () => [newcomerId],
+                },
+              ) ?? {};
+
+            const ids = (statement: Option.Option<LiveStatement> | undefined) => {
+              const { sql: text, params } = Option.getOrThrow(statement ?? Option.none());
+
+              return Effect.map(
+                sqlClient.unsafe<{ readonly id: string }>(text, [...params]),
+                (rows) => rows.map(({ id }) => id),
+              );
+            };
+
+            return [yield* ids(statements.members), yield* ids(statements.former)];
+          });
+
+        assert.deepEqual(yield* withheldFrom(ownerId), [[], []]);
+        yield* leaveWorkspace(workspaceId, ownerId);
+        assert.deepEqual(yield* withheldFrom(ownerId), [[newcomerHere], [newcomerId]]);
       }),
   );
 
