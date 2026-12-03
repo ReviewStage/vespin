@@ -195,7 +195,7 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-/** Whether any item the kept older rows hold stands in `drawn`, the chosen workspace's groups. */
+/** Whether any item the kept older rows hold stands in `drawn`, the groups the list draws from. */
 function holdsDrawn(
   older: AppInboxItems | undefined,
   drawn: readonly { readonly items: readonly { readonly id: string }[] }[],
@@ -274,8 +274,8 @@ export function useInboxListing(view: {
   });
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
   const keptOlder = useMemo(
-    () => instantHere && holdsDrawn(olderHeld, whole),
-    [instantHere, olderHeld, whole],
+    () => instantHere && holdsDrawn(olderHeld, listedGroups),
+    [instantHere, olderHeld, listedGroups],
   );
   const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
   const olderPages = listsOlder ? olderPaging : undefined;
