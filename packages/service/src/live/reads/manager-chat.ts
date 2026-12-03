@@ -105,7 +105,8 @@ function threadSpans(agentId: string, message: string, before: string) {
       limit: MANAGER_CHAT_THREAD_PAGE + 1,
       summarized: false,
     } satisfies PageSpan,
-    root: { from: eq(managerChatMessage.id, root), limit: 1, summarized: false } satisfies PageSpan,
+    // Note that the root carries its thread's summary, the service's word on the whole thread, which a reader holding only the newest replies counts it by.
+    root: { from: eq(managerChatMessage.id, root), limit: 1, summarized: true } satisfies PageSpan,
   };
 }
 

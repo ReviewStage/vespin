@@ -336,6 +336,12 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           "a thread's read holds its replies, newest first, and its root apart",
         );
 
+        assert.equal(
+          thread.root?.thread?.count,
+          replies.length,
+          "its root summarizes the whole thread",
+        );
+
         const named = yield* liveThreadOf(teammate, agentId, replies[0]?.id ?? "");
 
         assert.deepEqual(
