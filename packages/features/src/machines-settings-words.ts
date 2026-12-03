@@ -22,15 +22,22 @@ export const MACHINE_SETTINGS_WORDS = {
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
   COMMANDS: "Terminal commands",
+  COMMANDS_DETAIL:
+    "For commands cloud agents run here. Agents running on this machine follow their own permissions.",
   commandsFact: (mode: string) => `Commands: ${mode}`,
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
   APPS_OFF: "Computer use off",
   APPS_ON: "Computer use on",
   appsAllowed: (count: number) => `${count} ${count === 1 ? "app" : "apps"} always allowed`,
+  appsDetail: (count: number) =>
+    count === 0
+      ? "Lets cloud agents see and use apps here, asking before each app."
+      : `Lets cloud agents see and use apps here. ${count} always allowed; they ask before others.`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
-  DEFAULT_DETAIL: "Agents use this machine unless you point them at another.",
+  DEFAULT_DETAIL:
+    "Where cloud agents run commands and use apps, unless told to use another machine. It doesn't change where agents run.",
   DEFAULT_FAILED: "Could not change your default machine. Try again.",
 } as const;
 

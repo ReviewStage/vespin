@@ -235,7 +235,7 @@ function StandingLine({
 /** What This Mac's switch is called, and what it says while off. */
 const THIS_MAC_WORDS = {
   SWITCH: "Run agents on this Mac",
-  OFF: "Run your agents on this Mac instead of the cloud.",
+  OFF: "Lets you pick this Mac in place of Cloud when you start an agent. Agents already started stay where they are.",
   TURN_ON_FAILED: "Could not turn on this Mac. Try again.",
   NEEDS_APPROVAL: `macOS won't run agents on this Mac until you allow ${PRODUCT_NAME} in System Settings › General › Login Items.`,
   OPEN_LOGIN_ITEMS: "Open Login Items",

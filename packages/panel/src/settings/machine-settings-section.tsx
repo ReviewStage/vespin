@@ -202,6 +202,7 @@ export function MachineAgentRows({
         }
         label={MACHINE_SETTINGS_WORDS.COMMANDS}
         labelReplayUnmasked
+        detail={MACHINE_SETTINGS_WORDS.COMMANDS_DETAIL}
         value={settings.commandMode}
         options={MODE_OPTIONS}
         parse={modeOf}
@@ -236,11 +237,9 @@ export function MachineAgentRows({
               }
               label={MACHINE_SETTINGS_WORDS.APPS}
               labelReplayUnmasked
-              detail={
-                appsOn && settings.alwaysAllowedApps.length > 0
-                  ? MACHINE_SETTINGS_WORDS.appsAllowed(settings.alwaysAllowedApps.length)
-                  : undefined
-              }
+              detail={MACHINE_SETTINGS_WORDS.appsDetail(
+                appsOn ? settings.alwaysAllowedApps.length : 0,
+              )}
               checked={appsOn}
               before={chevron}
               write={rowWrite(appsSwitch, {
