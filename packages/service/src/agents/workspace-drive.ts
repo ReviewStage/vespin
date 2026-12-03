@@ -112,10 +112,22 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 
 class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
+  readonly landed: number;
 }> {
   override get message(): string {
     return "a workspace's drive fill ran past its deadline";
   }
+}
+
+/**
+ * Whether a fill was cut off at its deadline having landed a repository,
+ * so another round clones only the rest and is sure to come nearer whole;
+ * a round that landed nothing would only fail the same way again.
+ */
+export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
+  const failure = Cause.squash(cause);
+
+  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
 }
 
 const isSandboxFailure = (failure: unknown): failure is SandboxError =>
@@ -344,7 +356,9 @@ const lockedFill = <E, R, E2, R2>(
     if (!filled) return false;
     yield* whole;
 
-    if (cutOff) return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId });
+    if (cutOff) {
+      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
+    }
 
     return true;
   });
@@ -373,6 +387,13 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
+    ),
+  ).pipe(
+    // Note that the deadline says how many repositories the round landed, so a round with progress goes on (`cutOffWithProgress`).
+    Effect.mapError((failure) =>
+      failure instanceof WorkspaceDriveDeadline
+        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
+        : failure,
     ),
   );
 

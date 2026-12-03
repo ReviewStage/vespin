@@ -30,6 +30,7 @@ import { builtBootResumed } from "./coder-host/boot.js";
 import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
   brokenDetail,
+  cutOffWithProgress,
   DRIVE_BROKEN,
   fillWorkspaceDrive,
   pruneWorkspaceDriveTo,
@@ -83,12 +84,29 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+              Effect.andThen(
+                reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+                cutOffWithProgress(cause) ? fillContinued(workspaceId) : Effect.void,
+              ),
               BUILD.DONE,
             ),
       ),
     );
   });
+
+/**
+ * Another round of a fill cut off at its deadline having landed some of its
+ * repositories, published afresh: each round keeps what it cloned, so a
+ * workspace whose repositories take longer than one round to clone is
+ * filled whole over several, and a round that lands nothing ends them.
+ */
+const fillContinued = (workspaceId: string) =>
+  Effect.andThen(
+    Effect.logInfo(
+      "a workspace's drive fill was cut off with progress; another round fills the rest",
+    ),
+    workspaceDriveBuildPublished(workspaceId, { everyRepository: true }),
+  );
 
 /**
  * A workspace's drive build: the repositories its building boots wait for,

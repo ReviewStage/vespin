@@ -1,15 +1,15 @@
 /**
- * repository-shell.test.ts -- a workspace drive's batch sync keeps each repository it cloned when the batch is cut off.
+ * repository-shell.test.ts -- a workspace drive's batch sync keeps each repository it cloned when another outlasts its bound.
  *
  * The sandbox is a double at the `RepositorySandbox` boundary: one
  * repository's clone lands at once, the other's never ends, as a very large
- * repository's full clone outlasts the batch's bound. Synthetic repositories
+ * repository's full clone outlasts its bound. Synthetic repositories
  * and tokens throughout.
  */
 
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { Effect, Exit, Fiber, Redacted } from "effect";
+import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -34,20 +34,22 @@ const sandbox: RepositorySandbox = {
   firewall: { write: () => Effect.void },
 };
 
-it.effect("a batch cut off at its bound keeps every repository whose clone landed", () =>
-  Effect.gen(function* () {
-    const landed: string[] = [];
+it.effect(
+  "a repository that outlasts its bound fails alone, and every clone that landed is kept",
+  () =>
+    Effect.gen(function* () {
+      const landed: string[] = [];
 
-    const sync = yield* Effect.forkChild(
-      syncedWorkspaceRepositories(sandbox, [syncOf(FAST), syncOf(SLOW)], (folder) =>
-        Effect.sync(() => void landed.push(folder)),
-      ),
-    );
+      const sync = yield* Effect.forkChild(
+        syncedWorkspaceRepositories(sandbox, [syncOf(FAST), syncOf(SLOW)], (folder) =>
+          Effect.sync(() => void landed.push(folder)),
+        ),
+      );
 
-    yield* TestClock.adjust("10 minutes");
-    const ended = yield* Fiber.await(sync);
+      yield* TestClock.adjust("10 minutes");
+      const failed = yield* Fiber.join(sync);
 
-    expect(Exit.isFailure(ended)).toBe(true);
-    expect(landed).toEqual([FAST]);
-  }),
+      expect(failed).toEqual([SLOW]);
+      expect(landed).toEqual([FAST]);
+    }),
 );
