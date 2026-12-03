@@ -74,7 +74,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
-import { threadRootOf } from "@repo/features/manager-chat-thread-read";
+import { rootOfThreadRead, threadRootOf } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -95,7 +95,7 @@ import {
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, standingHolds } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -161,7 +161,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { useManagerChatThread, useReadsThreadsApart, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -2249,19 +2249,33 @@ type ChatAskPlace = {
   readonly agentId: string;
   readonly message: string;
   readonly root: string | undefined;
+  readonly placed: boolean;
 };
 
 function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
+  const apart = useReadsThreadsApart();
+
+  const listed =
+    message === undefined ? undefined : threadRootOf(page?.threads, item?.agentId ?? "", message);
+
+  const seeking = apart && message !== undefined && listed === undefined;
+  const sought = useManagerChatThread(item?.agentId ?? "", seeking ? message : undefined);
+  const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
 
   return {
     agentId: item.agentId,
     message,
-    root: threadRootOf(page?.threads, item.agentId, message),
+    root: listed ?? soughtRoot,
+    placed:
+      !seeking ||
+      soughtRoot !== undefined ||
+      sought.standing === HELD_STANDING.LIVE ||
+      sought.standing === HELD_STANDING.NEVER_FAILED,
   };
 }
 
@@ -2277,17 +2291,19 @@ export function InboxThreadScreen() {
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
+  const chatPlaced = chat?.placed === true;
   const steppedAside = useRef(false);
 
   useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || steppedAside.current) return;
+    if (chatAgent === undefined || chatMessage === undefined || !chatPlaced || steppedAside.current)
+      return;
     steppedAside.current = true;
 
     router.replace({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot]);
+  }, [chatAgent, chatMessage, chatRoot, chatPlaced]);
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
