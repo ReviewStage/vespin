@@ -93,3 +93,15 @@ export function threadGapsOf(
 
   return [...gaps, { above: thread.before, below: rootSeq }];
 }
+
+/** The message `messageId`'s thread stands on among a chat's messages held: itself where it is one of the chat's own, its root where it is a reply held, or the root whose summary names it among the replies asks stand on; none where none places it. */
+export function heldThreadRootOf(
+  messages: readonly ManagerChatLiveMessage[] | undefined,
+  messageId: string,
+): string | undefined {
+  const held = messages?.find((message) => message.id === messageId);
+
+  if (held !== undefined) return held.threadRoot ?? held.id;
+
+  return messages?.find((message) => message.thread?.asked.includes(messageId) === true)?.id;
+}

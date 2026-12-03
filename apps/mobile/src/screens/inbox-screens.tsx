@@ -74,7 +74,11 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
-import { rootOfThreadRead, threadRootOf } from "@repo/features/manager-chat-thread-read";
+import {
+  heldThreadRootOf,
+  rootOfThreadRead,
+  threadRootOf,
+} from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -94,7 +98,12 @@ import {
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  INBOX_FEED,
+  type InboxFeed,
+  selectManagerChat,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -262,6 +271,8 @@ const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 const INBOX_TITLE = "Activity";
 
 const READING_ACTIVITY = `${readingWords("your activity")}…`;
+
+const READING_THREAD = `${readingWords("the thread")}…`;
 
 const ACTIVITY_NOT_READ = "Activity could not be read.";
 
@@ -2257,12 +2268,21 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
   const apart = useReadsThreadsApart();
+  const agentId = item?.agentId ?? "";
+  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
   const listed =
-    message === undefined ? undefined : threadRootOf(page?.threads, item?.agentId ?? "", message);
+    message === undefined
+      ? undefined
+      : (threadRootOf(page?.threads, agentId, message) ??
+        (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
+          ? message
+          : undefined) ??
+        (apart ? heldThreadRootOf(chatHeld, message) : undefined));
 
   const seeking = apart && message !== undefined && listed === undefined;
-  const sought = useManagerChatThread(item?.agentId ?? "", seeking ? message : undefined);
+  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
   const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
@@ -2317,14 +2337,18 @@ export function InboxThreadScreen() {
 
   return (
     <>
-      {listed !== undefined ? (
+      {listed !== undefined && (chat === undefined || chat.placed) ? (
         <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
           {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
-            <ThreadNotDrawn feed={feed} onRetry={retry} />
+            {chat === undefined || chat.placed ? (
+              <ThreadNotDrawn feed={feed} onRetry={retry} />
+            ) : (
+              <EmptyState title={READING_THREAD} symbol={GLYPH.THREAD} loading />
+            )}
           </Screen>
         </>
       )}
