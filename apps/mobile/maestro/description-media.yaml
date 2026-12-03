@@ -35,13 +35,17 @@ env:
 # field (#11373). Each screenshot asserts the field and the picture first, so
 # it is the field's own drawing. Note that the description stands in its
 # field at rest too, so the press is known to have taken the keyboard by the
-# bar over it, its Bold, as an iPad's Done is heard as Done alone. Note that an
+# bar over it, its Bold. Note that an
 # iPhone centers the words to press, clear of the floating tab bar, and an
 # iPad scrolls its detail column beside the list and draws them up from its
 # foot.
 # The field draws the table, which stands right over the Links heading, as
 # its grid, each cell read as its words, where it once drew a card of the
 # table's first line.
+# Note that each centered scroll is given a minute, as `scroll-to.yaml`
+# gives it, since a loaded runner's Duo reads the screen for up to 15 seconds
+# between swipes, which ran Maestro's 20 seconds out with Links in sight
+# (run 47116532665).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -49,6 +53,7 @@ env:
       - scrollUntilVisible:
           element: "Links"
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -72,16 +77,7 @@ env:
 - takeScreenshot: description-media-table
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
 # leaves the field, as `description-edit.yaml` presses it.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -92,6 +88,7 @@ env:
       - scrollUntilVisible:
           element: "Checks"
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -118,16 +115,7 @@ env:
 - takeScreenshot: description-media-file
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
 # leaves the field, as `description-edit.yaml` presses it.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -135,13 +123,16 @@ env:
 # words. Note that the press lands on the words of the check right over it,
 # toward their end, clear of its box, the check drawn to the screen's middle
 # as Checks is, so the picture under it stands in sight over the keyboard.
+# The check is found as `.*` and its words, since it is heard after its box,
+# "Not done".
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "A withdrawn link grants nothing"
+          element: ".*A withdrawn link grants nothing"
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -149,7 +140,7 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "A withdrawn link grants nothing"
+            ELEMENT: ".*A withdrawn link grants nothing"
             BESIDE: "true"
       - swipe:
           start: "85%, 65%"
@@ -157,7 +148,7 @@ env:
           duration: 1200
 - waitForAnimationToEnd
 - tapOn:
-    text: "A withdrawn link grants nothing"
+    text: ".*A withdrawn link grants nothing"
     point: "80%,50%"
 - extendedWaitUntil:
     visible: "Bold"
@@ -167,16 +158,7 @@ env:
 - takeScreenshot: description-media-picture
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
 # leaves the field, as `description-edit.yaml` presses it.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -192,6 +174,7 @@ env:
       - scrollUntilVisible:
           element: "Each invite takes one path through it."
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -219,16 +202,7 @@ env:
     text: "1 comment"
     above: "Diagram"
 - takeScreenshot: description-media-diagram
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -252,6 +226,7 @@ env:
           element: "Only an admin can add.*"
           direction: UP
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -286,16 +261,7 @@ env:
     text: "(?s).*GoalA line typed above.*"
 - assertVisible: "1 comment"
 - takeScreenshot: description-media-comments
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000

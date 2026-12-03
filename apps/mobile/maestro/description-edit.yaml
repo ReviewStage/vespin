@@ -142,16 +142,7 @@ env:
 # standing at rest again. Note that the fixture answers the save without
 # changing the description it serves, so the words read afterwards are the
 # fixture's own.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -163,9 +154,11 @@ env:
 # task list's words puts the caret in it, and Mention's offer comes up under
 # it; the screenshot shows the line being typed above the offer. Note that
 # the list is found by its last item's words, which the quote words apart,
-# and pressed past its last line's end, so the caret stands after a word: an
+# and pressed at its last line's end, so the caret stands after a word: an
 # `@` typed inside one takes the rest of that word with it, as the panel's
-# does.
+# does. Note that a paragraph at rest is framed to its words' own width, so
+# a press short of its right edge lands on the last letter, and one on its
+# left half puts the caret before it (run 47116532665: "nothin for @Adg").
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -188,7 +181,7 @@ env:
           duration: 1200
 - tapOn:
     text: ".*A withdrawn link grants nothing.*"
-    point: "97%,75%"
+    point: "100%,75%"
 - extendedWaitUntil:
     visible: "Bold"
     timeout: 10000
@@ -205,16 +198,7 @@ env:
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mentioned
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -251,16 +235,7 @@ env:
 - assertVisible: '(?s).*\nThe teammate[^\n]*zq[^\n]*\nA withdrawn.*'
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-second-item
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
@@ -337,16 +312,7 @@ env:
 - tapOn: "Italic"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-formatted
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
