@@ -380,31 +380,46 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
   return UIMenu(title: tree.title ?? "", children: groups)
 }
 
+/// The identifier a held view's preview is found by where it is heard as one element of its own (`pull-request-chip.yaml`).
+private let heardPreviewIdentifier = "held-preview"
+
+/// How many views up from the card a platter holding it may stand, past which the hierarchy is not the one UIKit lifted it in, and nothing is named.
+private let platterDepth = 4
+
+/// How much larger than the card a platter holding it may stand, in points each way, past which the view found is no platter of the card's.
+private let platterSlack: CGFloat = 48
+
 /// A held view's preview as UIKit lifts it, heard as its card's lines in order where its tree says them.
 ///
-/// Note that UIKit lifts a preview inside a platter it makes one
-/// accessibility element, "Preview", which hides the card's words from
-/// VoiceOver and XCTest alike (as every row preview reads), so the card
-/// is one element heard as its tree says, and names the nearest element
-/// holding it the same once it stands in the platter.
+/// Note that the card is one accessibility element named by its words, and
+/// that UIKit lifts it inside a platter it may make one element of its own,
+/// "Preview", which hides every element within it (every row preview reads
+/// so, `managers.yaml`). Only there, where an element holds the card, is
+/// that element, the platter, named by the card's words instead, and only
+/// where it stands a few views up and about the card's size, so a hierarchy
+/// a later iOS lays out otherwise is left as it is rather than misnamed.
 private final class HeardPreviewController: UIHostingController<PreviewCard> {
   var heard: String?
 
-  override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated)
-    nameHolder()
-  }
-
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    nameHolder()
+    nameHidingPlatter()
   }
 
-  private func nameHolder() {
+  private func nameHidingPlatter() {
     guard let heard else { return }
+    let card = view.bounds.size
     var holder = view.superview
-    while let each = holder, !each.isAccessibilityElement { holder = each.superview }
-    holder?.accessibilityLabel = heard
+    for _ in 0..<platterDepth {
+      guard let each = holder else { return }
+      if each.isAccessibilityElement {
+        let size = each.bounds.size
+        let fits = size.width <= card.width + platterSlack && size.height <= card.height + platterSlack
+        if fits { each.accessibilityLabel = heard }
+        return
+      }
+      holder = each.superview
+    }
   }
 }
 
@@ -416,6 +431,7 @@ func treePreviewController(_ json: String) -> UIViewController? {
     controller.heard = heard
     controller.view.isAccessibilityElement = true
     controller.view.accessibilityLabel = heard
+    controller.view.accessibilityIdentifier = heardPreviewIdentifier
   }
   controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
   controller.sizingOptions = .preferredContentSize
