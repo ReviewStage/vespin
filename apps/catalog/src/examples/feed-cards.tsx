@@ -1,7 +1,3 @@
-/**
- * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, what it needs of the reader, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies at the words' column and the chat's amber New line.
- */
-
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -25,7 +21,6 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** Oct 14, 2026, 3:42 PM, on the viewer's own clock. */
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
 const MANAGER_AVATAR = (
@@ -40,7 +35,6 @@ const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorativ
 const RemindIcon = GLYPH.TIME;
 const MarkReadIcon = GLYPH.DONE;
 
-/** The card's acts: Remind me, and Mark as read where something is new. */
 function Actions({ unread }: { unread: boolean }): React.JSX.Element {
   return (
     <>
@@ -62,7 +56,6 @@ function Actions({ unread }: { unread: boolean }): React.JSX.Element {
   );
 }
 
-/** A card being read: its place's block over a message's sender, time, and two lines, in the card's own frame. */
 function ReadCardSkeleton(): React.JSX.Element {
   return (
     <FeedCardSkeleton place="120px">
