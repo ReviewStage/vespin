@@ -1,9 +1,10 @@
 import { FIELD_WORDS } from "@repo/features/words";
 import { type ReactNode, type Ref, useState } from "react";
-import { HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
+import { CheckIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { FormField } from "../form-field/form-field.js";
+import { Spinner } from "../spinner/spinner.js";
 import {
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_END,
@@ -11,6 +12,7 @@ import {
   TextField,
 } from "../text-field/text-field.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 /**
  * secret-field.tsx -- a field a secret is pasted into: a token, an API key, a password a service gave. Masked as it is typed, shown on a press, and never filled or kept by the system.
@@ -28,7 +30,22 @@ import { Tooltip } from "../tooltip/hint.js";
  * kept one. There is nothing to show while nothing is typed, so the press
  * waits for typing, and a field emptied, as a caller empties one once its
  * secret is saved, is masked again before it takes the next.
+ *
+ * A secret its caller checks says so inside the field's end, where the
+ * press stood, and nowhere else (`status`): while the check runs, the wait's
+ * small ring, the field held as it stands rather than dimmed; once it is
+ * accepted, the check in the complete ink. Each is said to a reader alone
+ * (`statusLabel`), never written beside the field; a refusal is the field's
+ * `error`, under it as any field's.
  */
+
+/** Where a check of the secret stands: running, or accepted. */
+export const SECRET_FIELD_STATUS = {
+  CHECKING: "checking",
+  ACCEPTED: "accepted",
+} as const;
+
+export type SecretFieldStatus = (typeof SECRET_FIELD_STATUS)[keyof typeof SECRET_FIELD_STATUS];
 
 /** A field a secret is typed or pasted into, masked until its press shows it. */
 export function SecretField({
@@ -45,6 +62,8 @@ export function SecretField({
   onEnter,
   onEscape,
   onPasted,
+  status,
+  statusLabel = "",
   ref,
 }: {
   label: ReactNode;
@@ -66,6 +85,10 @@ export function SecretField({
   onEscape?: (() => void) | undefined;
   /** What a paste does once it lands, handed what the field then holds: a secret is pasted far more than typed, so a form may save on it. */
   onPasted?: ((value: string) => void) | undefined;
+  /** Where a check of the secret stands, drawn inside the field's end in place of its press; none while nothing is checked. */
+  status?: SecretFieldStatus | undefined;
+  /** What a reader hears of `status`: "Checking", "Connected". */
+  statusLabel?: string | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
   const [shown, setShown] = useState(false);
@@ -89,6 +112,7 @@ export function SecretField({
             spellCheck={false}
             placeholder={saved ? FIELD_WORDS.SAVED : placeholder}
             disabled={disabled}
+            readOnly={status !== undefined}
             autoFocus={autoFocus}
             value={value}
             onChange={onChange}
@@ -98,15 +122,29 @@ export function SecretField({
             end={TEXT_FIELD_END.PRESS}
           />
           <span className="absolute inset-y-0 end-1.5 flex items-center">
-            <Tooltip label={toggle}>
-              <IconButton
-                icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
-                label={toggle}
-                size={BUTTON_SIZE.COMPACT}
-                disabled={disabled || !typed}
-                onClick={() => setShown((now) => !now)}
-              />
-            </Tooltip>
+            {status === SECRET_FIELD_STATUS.CHECKING ? (
+              <span className="inline-grid size-6 place-items-center">
+                <Spinner label={statusLabel} />
+              </span>
+            ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
+              <span
+                className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
+                role="status"
+              >
+                <CheckIcon />
+                <VisuallyHidden>{statusLabel}</VisuallyHidden>
+              </span>
+            ) : (
+              <Tooltip label={toggle}>
+                <IconButton
+                  icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
+                  label={toggle}
+                  size={BUTTON_SIZE.COMPACT}
+                  disabled={disabled || !typed}
+                  onClick={() => setShown((now) => !now)}
+                />
+              </Tooltip>
+            )}
           </span>
         </div>
       )}
