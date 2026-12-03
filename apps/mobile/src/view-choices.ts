@@ -31,6 +31,7 @@ import {
   viewChoiceChosen,
   viewChoiceDrawn,
   viewChoiceMoveUp,
+  viewChoiceMoveUpAnswered,
   viewChoiceOf,
 } from "@repo/features/view-choice-live";
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
@@ -219,6 +220,8 @@ export function useDeviceKeptMovedUp<Key extends ViewChoiceKey>(
 
     if (next !== VIEW_CHOICE_MOVE_UP.SEND || left === undefined) return;
     void choose(left).then((keptThere) => {
+      viewChoiceMoveUpAnswered(accountId, key, workspaceId);
+
       if (keptThere) forgetDeviceKept(kept);
     });
   }, [accountId, answered, key, workspaceId, left, unkept, choose, kept]);

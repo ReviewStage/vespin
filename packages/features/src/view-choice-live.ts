@@ -382,13 +382,33 @@ export function viewChoiceBookRead(
   return pending === book.pending ? book : { accountId, pending };
 }
 
-/** The places a choice an earlier build kept has been tried to move up to the account this launch, by account, then key, then workspace (null for the account's own). */
-const MOVE_UP_TRIED = new Map<string, Map<ViewChoiceKey, Set<string | null>>>();
+/** Whether a place's move-up is still on its way or has been answered. */
+const MOVE_UP_STAND = { SENDING: "sending", ANSWERED: "answered" } as const;
+
+type MoveUpStand = (typeof MOVE_UP_STAND)[keyof typeof MOVE_UP_STAND];
+
+/** The places a choice an earlier build kept has been sent up to the account this launch, by account, then key, then workspace (null for the account's own). */
+const MOVE_UP_SENT = new Map<string, Map<ViewChoiceKey, Map<string | null, MoveUpStand>>>();
 
 /** What a choice an earlier build kept does next: wait, be let go, or be sent up to the account. */
 export const VIEW_CHOICE_MOVE_UP = { WAIT: "wait", FORGET: "forget", SEND: "send" } as const;
 
 export type ViewChoiceMoveUp = (typeof VIEW_CHOICE_MOVE_UP)[keyof typeof VIEW_CHOICE_MOVE_UP];
+
+/** Sets where the move-up of `key` in `workspaceId` under `accountId` stands. */
+function standMoveUp(
+  accountId: string,
+  key: ViewChoiceKey,
+  workspaceId: string | null,
+  stand: MoveUpStand,
+): void {
+  const inAccount =
+    MOVE_UP_SENT.get(accountId) ?? new Map<ViewChoiceKey, Map<string | null, MoveUpStand>>();
+
+  const places = inAccount.get(key) ?? new Map<string | null, MoveUpStand>();
+
+  MOVE_UP_SENT.set(accountId, inAccount.set(key, places.set(workspaceId, stand)));
+}
 
 /**
  * What a choice an earlier build kept on this device does next, `kept`
@@ -398,8 +418,11 @@ export type ViewChoiceMoveUp = (typeof VIEW_CHOICE_MOVE_UP)[keyof typeof VIEW_CH
  * launch rather than lost; where the account keeps one, the device's is let
  * go at once, since another device made it since. Note that a place is sent
  * once a launch, however many surfaces mount or remount, so a write refused
- * again and again never asks again while the app runs, and that sending
- * claims the place, so ask only to act on the answer.
+ * again and again never asks again while the app runs; that sending
+ * claims the place, so ask only to act on the answer; and that while the
+ * send is on its way the choice drawn is its own, so the device's copy waits
+ * for `viewChoiceMoveUpAnswered`, after which a choice another device has
+ * since made lets it go.
  */
 export function viewChoiceMoveUp(
   accountId: string | undefined,
@@ -411,16 +434,24 @@ export function viewChoiceMoveUp(
 
   if (accountId === undefined || workspaceId === undefined) return VIEW_CHOICE_MOVE_UP.WAIT;
 
-  if (MOVE_UP_TRIED.get(accountId)?.get(key)?.has(workspaceId) === true) {
-    return VIEW_CHOICE_MOVE_UP.WAIT;
-  }
+  const stand = MOVE_UP_SENT.get(accountId)?.get(key)?.get(workspaceId);
+
+  if (stand === MOVE_UP_STAND.SENDING) return VIEW_CHOICE_MOVE_UP.WAIT;
 
   if (!state.unkept) return VIEW_CHOICE_MOVE_UP.FORGET;
 
-  const inAccount = MOVE_UP_TRIED.get(accountId) ?? new Map<ViewChoiceKey, Set<string | null>>();
-  const places = inAccount.get(key) ?? new Set<string | null>();
-
-  MOVE_UP_TRIED.set(accountId, inAccount.set(key, places.add(workspaceId)));
+  if (stand === MOVE_UP_STAND.ANSWERED) return VIEW_CHOICE_MOVE_UP.WAIT;
+  standMoveUp(accountId, key, workspaceId, MOVE_UP_STAND.SENDING);
 
   return VIEW_CHOICE_MOVE_UP.SEND;
+}
+
+/** Marks the move-up `viewChoiceMoveUp` sent for `key` in `workspaceId` as answered, whether the account kept it or not. */
+export function viewChoiceMoveUpAnswered(
+  accountId: string | undefined,
+  key: ViewChoiceKey,
+  workspaceId: string | null | undefined,
+): void {
+  if (accountId === undefined || workspaceId === undefined) return;
+  standMoveUp(accountId, key, workspaceId, MOVE_UP_STAND.ANSWERED);
 }

@@ -13,6 +13,7 @@ import {
   viewChoiceChosen,
   viewChoiceDrawn,
   viewChoiceMoveUp,
+  viewChoiceMoveUpAnswered,
   viewChoiceOf,
 } from "@repo/features/view-choice-live";
 import type {
@@ -27,7 +28,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option } from "effect";
 import { useEffect, useMemo, useState } from "react";
-import { pressMutation } from "./act-mutations.js";
+import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
 import { useInstantAccountWrites, useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { showToast } from "./toast.js";
@@ -61,8 +62,8 @@ import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
-  /** Keeps `value`, or forgets the choice with null, answering whether the account kept it: true too where it is the choice already drawn. */
-  readonly choose: (value: ViewChoiceValue<Key> | null) => Promise<boolean>;
+  /** Keeps `value`, or forgets the choice with null, answering whether the account kept it: true too where it is the choice already drawn; `quietly` for a write nobody pressed, whose failure and refusal say nothing. */
+  readonly choose: (value: ViewChoiceValue<Key> | null, quietly?: boolean) => Promise<boolean>;
 }
 
 /** What a choice the service refused says, once the host has put the one before it back. */
@@ -175,6 +176,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
   const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
+  const writingQuietly = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
   // Note that a workspace's choice asks that workspace's experiment, and the account's own, which names none, asks whether any of its workspaces has it on.
   const instantAccount = useInstantAccountWrites();
@@ -214,16 +216,17 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   return {
     value,
     answered: workspaceId !== undefined && read.data !== undefined && !kept,
-    choose: async (chosen) => {
+    choose: async (chosen, quietly = false) => {
       if (workspaceId === undefined || accountId === undefined) return false;
+      const sending = quietly ? writingQuietly : writing;
 
       // Note that a refusal the service answers comes back as an answer, which the host has already taken back over the read, so it is said here; a failure is the press's own toast.
       return keepChoice(client, accountId, key, workspaceId, chosen, (write) =>
-        writing.mutateAsync(write).then(
+        sending.mutateAsync(write).then(
           (answer) => {
             if (!("failure" in answer)) return true;
 
-            if (sayRefused) {
+            if (sayRefused && !quietly) {
               showToast({
                 replayUnmasked: true,
                 words: CHOICE_REFUSED,
@@ -274,7 +277,9 @@ export function useKeptMovedUp<Key extends ViewChoiceKey>(
     if (next === VIEW_CHOICE_MOVE_UP.FORGET) forget();
 
     if (next !== VIEW_CHOICE_MOVE_UP.SEND || kept === undefined) return;
-    void choose(kept).then((went) => {
+    void choose(kept, true).then((went) => {
+      viewChoiceMoveUpAnswered(accountId, key, workspaceId);
+
       if (went) forget();
     });
   }, [accountId, answered, key, workspaceId, kept, unkept, choose, forget]);
