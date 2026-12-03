@@ -29,6 +29,7 @@ import {
 import {
   holderName,
   holderTask,
+  holderWorkspaceId,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -958,7 +959,7 @@ function TaskThreadBody({
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
-  const older = useThreadOlder(item?.id, carried);
+  const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
   const thread = useMemo(() => threadWithOlder(carried, older.messages), [carried, older.messages]);
 
   const pending =

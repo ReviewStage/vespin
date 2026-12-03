@@ -1228,8 +1228,6 @@ export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
   before: EffectSchema.NonEmptyString,
 });
 
-export type AgentInboxThreadOlderParams = typeof agentInboxThreadOlderParamsSchema.Type;
-
 /** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
 export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({

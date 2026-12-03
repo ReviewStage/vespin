@@ -59,9 +59,10 @@ import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
  *
  * A reader that lays each thread over the one it holds (`INBOX_THREADS`),
  * from the hosted API version that reads it, is answered each moved item's
- * messages that moved alone, and the read whole where a message or a file
- * that moved stands no longer (`lost`), since a gone row names no item to
- * let it go from; any other is answered each thread whole, as before.
+ * messages that moved alone, and the read whole where a message that
+ * moved, on a task or of an agent of an item it carries, stands no longer
+ * (`lost`), since a gone row names no item to let it go from; any other is
+ * answered each thread whole, as before.
  *
  * A whole answer to a build that reads pages comes `ITEMS_A_PAGE` items at
  * a time, the latest changed first, each with its stamp and, where it
@@ -142,8 +143,9 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
 
       return { stamps: items, items };
     },
-    lost: ({ threadsPaged }, moved) => {
-      const lost = threadsPaged === THREADS_PAGED ? accountItemsThreadLost(moved) : undefined;
+    lost: (params, moved) => {
+      const paged = params.threadsPaged === THREADS_PAGED;
+      const lost = paged ? accountItemsThreadLost(itemsReaderOf(params), moved) : undefined;
 
       return lost === undefined ? undefined : liveStatementOf(lost);
     },

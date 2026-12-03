@@ -2531,9 +2531,13 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
       const own = yield* askTask({ bearer: dana, taskId: itemId, path });
       assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
 
-      const [first, reply] = (decoded(own.body).queries.messages.rows ?? []).toSorted(
-        (one, other) => one.createdAt - other.createdAt,
-      );
+      // SAFETY: a messages part's rows are the read's own rows, each naming its id and when it was said.
+      const said = (decoded(own.body).queries.messages.rows ?? []) as readonly {
+        readonly id: string;
+        readonly createdAt: number;
+      }[];
+
+      const [first, reply] = said.toSorted((one, other) => one.createdAt - other.createdAt);
 
       assert.ok(first !== undefined && reply !== undefined);
       const below = `${path}?before=${reply.id}`;

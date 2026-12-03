@@ -1880,27 +1880,39 @@ export function accountItemsDeltaStatements(
 }
 
 /**
- * Of the messages and files what moved names, those that no longer stand,
- * each selected as `id`, which answer the account's items whole to a reader
+ * Of the messages what moved names, those that no longer stand, each
+ * selected as `id`, which answer the account's items whole to a reader
  * that lays each thread over the one it holds, since a gone row names no
- * item to let it go from; none where none moved.
+ * item to let it go from: only where it may have stood in a thread the
+ * reader carries, an item on a task or of an agent the moved messages
+ * name, so a message gone in a workspace the reader never reads answers
+ * nothing whole. Note that a file leaves only with its message, so a gone
+ * file, as a description comment's picture removed, answers nothing; none
+ * where no message moved.
  */
-export function accountItemsThreadLost(moved: SyncMoved) {
+export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMoved) {
   const messages = moved.keys(inboxMessageSync, inboxMessage.id);
-  const files = moved.keys(attachmentSync, attachment.id);
 
-  if (messages.length === 0 && files.length === 0) return undefined;
+  if (messages.length === 0) return undefined;
 
-  const keys = JSON.stringify([
-    ...messages.map((id) => ({ id, message: true })),
-    ...files.map((id) => ({ id, message: false })),
-  ]);
+  const reached = or(
+    liveKeysIn(inboxItem.taskId, moved.topics(inboxMessageSync, TOPIC.TASK)),
+    liveKeysIn(inboxItem.agentId, moved.topics(inboxMessageSync, TOPIC.AGENT)),
+  );
+
+  const carried = queryBuilder
+    .select({ one: inboxItem.id })
+    .from(inboxItem)
+    .where(and(accountItemsCarried(reader), reached));
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
-    .from(sql`jsonb_to_recordset(${keys}::jsonb) as moved(id text, message boolean)`)
+    .from(sql`jsonb_array_elements_text(${JSON.stringify(messages)}::jsonb) as moved(id)`)
     .where(
-      sql`case when moved.message then not exists (select 1 from ${inboxMessage} where ${inboxMessage.id} = moved.id::uuid) else not exists (select 1 from ${attachment} where ${attachment.id} = moved.id::uuid) end`,
+      and(
+        sql`not exists (select 1 from ${inboxMessage} where ${inboxMessage.id} = moved.id::uuid)`,
+        exists(carried),
+      ),
     );
 }
 

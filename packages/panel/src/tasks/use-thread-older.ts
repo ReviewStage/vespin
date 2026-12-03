@@ -16,15 +16,10 @@
 import type { AgentInboxThreadOlderAnswer } from "@repo/features/agent-view";
 import { INBOX_BOUNDS, type InboxMessage, inboxThreadOrder } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
-import { appStateQuery } from "../use-app-state.js";
-
-/** Whether Instant surfaces is on in any of the account's workspaces, as the host reads the account's threads paged where it is. */
-const INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /** The older messages of a thread as it draws them, and its ask of the next page. */
 export interface ThreadOlder {
@@ -53,8 +48,9 @@ const OLDER_ASK = {
 
 type OlderAskStanding = (typeof OLDER_ASK)[keyof typeof OLDER_ASK];
 
-/** One ask of a page: the message it was read below, and where it stands. */
+/** One ask of a page: the thread, the message it was read below, and where it stands. */
 interface OlderAsk {
+  readonly itemId: string;
   readonly before: string;
   readonly standing: OlderAskStanding;
 }
@@ -86,12 +82,13 @@ export function threadWithOlder(
   return older.length === 0 ? thread : joined(thread, older);
 }
 
-/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, read where Instant surfaces is on in any of the account's workspaces. */
+/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, read where Instant surfaces is on in its workspace, `workspaceId`. */
 export function useThreadOlder(
   itemId: string | undefined,
+  workspaceId: string | undefined,
   thread: readonly InboxMessage[],
 ): ThreadOlder {
-  const on = useQuery({ ...appStateQuery, select: INSTANT_ANYWHERE }).data === true;
+  const on = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
   const [held, setHeld] = useState<OlderHeld | undefined>(undefined);
   const [asked, setAsked] = useState<OlderAsk | undefined>(undefined);
   // The ask out, read by a press in the same tick as another, before the state that holds it is drawn.
@@ -101,20 +98,30 @@ export function useThreadOlder(
   const start = runStartOf(thread);
   const cursor = mine === undefined ? start?.id : mine.before;
 
-  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them; one gone from within the run, as one withdrawn, is not.
+  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it; one gone from within the run, as one withdrawn, is not.
   useEffect(() => {
     const was = before.current;
     before.current = thread;
 
-    if (mine === undefined || start === undefined || was === thread) return;
+    if (start === undefined || was === thread || itemId === undefined) return;
+    const first = out.current;
+
+    const pending =
+      first !== undefined && first.itemId === itemId && first.standing === OLDER_ASK.READING
+        ? { itemId, messages: NONE, before: first.before }
+        : undefined;
+
+    const base = mine ?? pending;
+
+    if (base === undefined) return;
     const carried = new Set(thread.map((message) => message.id));
 
     const left = was.filter(
       (message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0,
     );
 
-    if (left.length > 0) setHeld({ ...mine, messages: joined(mine.messages, left) });
-  }, [thread, mine, start]);
+    if (left.length > 0) setHeld({ ...base, messages: joined(base.messages, left) });
+  }, [thread, mine, start, itemId]);
 
   const ask = useCallback(
     (again: boolean) => {
@@ -123,7 +130,7 @@ export function useThreadOlder(
       const held = out.current;
 
       if (held?.before === cursor && (held.standing !== OLDER_ASK.FAILED || !again)) return;
-      const asking: OlderAsk = { before: cursor, standing: OLDER_ASK.READING };
+      const asking: OlderAsk = { itemId, before: cursor, standing: OLDER_ASK.READING };
       out.current = asking;
       setAsked(asking);
 
@@ -163,7 +170,7 @@ export function useThreadOlder(
 
   const load = useCallback(() => ask(false), [ask]);
   const retry = useCallback(() => ask(true), [ask]);
-  const here = asked?.before === cursor ? asked : undefined;
+  const here = on && asked?.itemId === itemId && asked?.before === cursor ? asked : undefined;
 
   return {
     messages: on ? (mine?.messages ?? NONE) : NONE,
