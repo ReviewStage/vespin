@@ -3691,6 +3691,28 @@ export function withEndLine(
 }
 
 /** The calls the items draw a row for, by id, so a call the agent holds that none draws, such as a subagent's, is answered elsewhere. */
+/**
+ * The reader's own lines dated at or after `since`, by the id each is drawn
+ * under: on a page that opened at `since`, the lines they sent from it,
+ * whichever way they went (its composer, an Inbox ask's box), as none a
+ * page read in from before it opened, a gap's among them, is dated then.
+ */
+export function ownLinesSince(
+  items: readonly TranscriptItem[],
+  since: number,
+): ReadonlySet<string> {
+  return new Set(
+    items.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.SAID &&
+      !item.received &&
+      item.at !== undefined &&
+      item.at >= since
+        ? [item.place.row]
+        : [],
+    ),
+  );
+}
+
 export function drawnCallIds(items: readonly TranscriptItem[]): ReadonlySet<string> {
   return new Set(
     items.flatMap((item) =>
