@@ -16,8 +16,7 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
-import { sandboxSizeQuery, useChooseSandboxSize } from "../workspace-sandbox-size.js";
+import { useChooseSandboxSize, useSandboxSize } from "../workspace-sandbox-size.js";
 import { ReadFailed } from "./marks.js";
 import { rowWrite } from "./row-write.js";
 import { SelectRow } from "./select-row.js";
@@ -74,25 +73,23 @@ function SizeRow({
   );
 }
 
-/** Sandbox over one workspace: its size, read as the page opens. */
+/** Sandbox over one workspace: its size, drawn from what the device kept under Instant surfaces, else read as the page opens. */
 export function SandboxSizeSection({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const size = useQuery(sandboxSizeQuery(workspace.id));
-  const answer = size.data;
-  const vcpus = answer === undefined ? undefined : sandboxVcpusOf(String(answer.vcpus));
+  const size = useSandboxSize(workspace.id);
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.ENVIRONMENT_SANDBOX)} caption={WORDS.CAPTION}>
-      {size.isError ? (
+      {size.failed ? (
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ}
           error={size.error}
-          onRetry={() => void size.refetch()}
+          onRetry={size.retry}
         />
-      ) : answer === undefined ? (
+      ) : size.vcpus === undefined && !size.read ? (
         <SettingsRowsSkeleton label={readingWords("the sandbox size")} rows={[SIZE_ROW_SKELETON]} />
       ) : (
-        <SizeRow workspace={workspace} vcpus={vcpus ?? SANDBOX_SIZE.VCPUS} />
+        <SizeRow workspace={workspace} vcpus={size.vcpus ?? SANDBOX_SIZE.VCPUS} />
       )}
     </SettingsSection>
   );

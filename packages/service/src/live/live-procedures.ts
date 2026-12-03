@@ -137,6 +137,11 @@
  * statement reads; woken by an install, a disconnect, Sentry's uninstall, a
  * repository named, and the reader's own membership moving
  * (`workspaceIntegrationsRead`).
+ * `GET /api/live/workspace-sandbox-moved?workspaceId=` answers its sandbox
+ * size and when its install script, each repository's setup script, and
+ * each run action was last saved, never a script, to a member of it; woken
+ * by any of them saved or removed and the reader's own membership moving
+ * (`workspaceSandboxMovedRead`).
  *
  * `GET /api/live/automations?workspaceId=` answers a workspace's automations
  * the account reads, each with its newest run, and
@@ -312,6 +317,7 @@ import { workspaceIntegrationsRead } from "./reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "./reads/workspace-invitations.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 import { workspaceMemoriesRead } from "./reads/workspace-memories.js";
+import { workspaceSandboxMovedRead } from "./reads/workspace-sandbox-moved.js";
 import { workspacesRead } from "./reads/workspaces.js";
 
 export interface LiveProcedureSeams {
@@ -1229,6 +1235,10 @@ export function liveProcedures(seams: LiveProcedureSeams) {
 
     workspaceIntegrations: signedIn.workspaceIntegrations.effect(
       answerBoundRead(workspaceIntegrationsRead),
+    ),
+
+    workspaceSandboxMoved: signedIn.workspaceSandboxMoved.effect(
+      answerBoundRead(workspaceSandboxMovedRead),
     ),
 
     pullRequestChapters: signedIn.pullRequestChapters.effect(

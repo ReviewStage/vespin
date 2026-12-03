@@ -349,6 +349,10 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.TOKEN_REPOSITORIES]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_MEMBERS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_MEMBERS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_INVITATIONS]: ([workspaceId = ""]) =>
@@ -463,6 +467,8 @@ const LIVE_QUERY_READS = [
   LIVE_READ.REPOSITORY_PATHS,
   LIVE_READ.SLACK_CHANNELS,
   LIVE_READ.TOKEN_REPOSITORIES,
+  LIVE_READ.WORKSPACE_SANDBOX_SETUP,
+  LIVE_READ.WORKSPACE_SANDBOX_SIZE,
   LIVE_READ.WORKSPACE_MEMBERS,
   LIVE_READ.WORKSPACE_INVITATIONS,
   LIVE_READ.WORKSPACE_PHOTOS,
@@ -968,6 +974,14 @@ export const slackChannelsQuery = (workspaceId: string | undefined) =>
 export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));
 
+/** A workspace's sandbox setup, by the workspace, held under Instant surfaces. */
+export const sandboxSetupHeldQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SETUP, oneId(workspaceId));
+
+/** A workspace's sandbox size, by the workspace, held under Instant surfaces. */
+export const sandboxSizeHeldQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SIZE, oneId(workspaceId));
+
 /** A workspace's people, its members and who its work names but left, by the workspace. */
 export const workspaceMembersQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, oneId(workspaceId));
@@ -1067,6 +1081,12 @@ export const repositoryListsRetryMutation = () => actMutation(ACT_KIND.TASKS_REP
 /** Try again on a workspace's token repositories. */
 export const tokenRepositoriesRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY);
+
+/** Try again on a workspace's sandbox setup. */
+export const sandboxSetupRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY);
+
+/** Try again on a workspace's sandbox size. */
+export const sandboxSizeRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY);
 
 /** Try again on a workspace's people. */
 export const workspaceMembersRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_MEMBERS_RETRY);

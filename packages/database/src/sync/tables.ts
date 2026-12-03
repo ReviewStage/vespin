@@ -76,6 +76,11 @@ import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import {
+  workspaceInstallScript,
+  workspaceRepositoryRunAction,
+  workspaceRepositorySetup,
+} from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
 import { defineSyncTable, LOG, type SyncTable } from "./sync-table.js";
@@ -1011,6 +1016,25 @@ export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
   log: LOG.EVERY,
 });
 
+/**
+ * A workspace's install script, on the workspace's topic, so a member's
+ * open sandbox read (`WORKSPACE_SANDBOX_MOVED_READ`) hears it saved or
+ * removed. No other read of the topic reads it, so nothing else wakes.
+ */
+export const workspaceInstallScriptSync = defineSyncTable(workspaceInstallScript, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceInstallScript.organizationId }],
+});
+
+/** A repository's setup script, on its workspace's topic, as the install script is. */
+export const workspaceRepositorySetupSync = defineSyncTable(workspaceRepositorySetup, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositorySetup.organizationId }],
+});
+
+/** One of a repository's run actions, on its workspace's topic, as the install script is. */
+export const workspaceRepositoryRunActionSync = defineSyncTable(workspaceRepositoryRunAction, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositoryRunAction.organizationId }],
+});
+
 export const SYNC_TABLES: readonly SyncTable[] = [
   taskSync,
   taskBlockSync,
@@ -1028,6 +1052,9 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceFormerSlugSync,
   workspaceExperimentSync,
   workspaceSandboxSizeSync,
+  workspaceInstallScriptSync,
+  workspaceRepositorySetupSync,
+  workspaceRepositoryRunActionSync,
   githubInstallationSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,

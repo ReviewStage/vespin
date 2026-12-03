@@ -101,3 +101,79 @@ export function besidePool<Rows>(
     };
   });
 }
+
+/** A change to one key's answer of a fetched read keyed by more than the account, such as a workspace's: drawn over that key's answer alone. */
+export interface KeyedChange<Rows> {
+  readonly key: string;
+  readonly change: FetchedChange<Rows>;
+}
+
+/** A kind a fetched read keyed by more than the account stands beside, each change drawn over the answer of the key it names. */
+export type KeyedFetchedKind<Rows> = RowKind<UnheldRow, KeyedChange<Rows>>;
+
+/** A write declared on a kind a keyed fetched read stands beside. */
+export type KeyedFetchedWrite<Rows, Input, Answer> = WriteDeclaration<
+  UnheldRow,
+  KeyedChange<Rows>,
+  Input,
+  Answer
+>;
+
+/** A kind for a keyed fetched read to stand beside; each read declares its own, once. */
+export function keyedFetchedKind<Rows>(): KeyedFetchedKind<Rows> {
+  return { key: (row) => row.key, drawn: () => undefined };
+}
+
+/**
+ * `besidePool` for a read keyed by more than the account: each change
+ * standing is drawn over the answer of the key it names alone, oldest first,
+ * so a write to one workspace never draws over another's.
+ */
+export function besidePoolByKey<Rows>(
+  pool: EntityPool,
+  kind: KeyedFetchedKind<Rows>,
+  tell: (slice: FetchedSlice<Rows>) => void,
+): Effect.Effect<(slice: FetchedSlice<Rows>) => void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    let told: FetchedSlice<Rows> | undefined;
+    let standing: () => readonly KeyedChange<Rows>[] = () => [];
+
+    const toldNow = () => {
+      if (told === undefined) return;
+      const changes = standing();
+
+      if (changes.length === 0) {
+        tell(told);
+
+        return;
+      }
+
+      tell(
+        Object.fromEntries(
+          Object.entries(told).map(([key, held]): [string, AppHostRead<Rows>] => [
+            key,
+            drawnSlice(
+              { [key]: held },
+              changes.filter((each) => each.key === key).map((each) => each.change),
+            )[key] ?? held,
+          ]),
+        ),
+      );
+    };
+
+    const writes = yield* pool.stand(kind, {
+      kept: ephemeral(NOT_KEPT.HOLDER),
+      redraw: () => Effect.sync(toldNow),
+      confirmation: () => undefined,
+      // Note that the read's own answer is laid by the write before it answers, so nothing is taken in its place.
+      beside: { shows: () => true, take: () => undefined },
+    });
+
+    standing = writes.standing;
+
+    return (slice) => {
+      told = slice;
+      toldNow();
+    };
+  });
+}

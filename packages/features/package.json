@@ -228,6 +228,7 @@
     "./sentry-install-wire": "./src/sentry-install-wire.js",
     "./slack-bot-wire": "./src/slack-bot-wire.js",
     "./workspace-integrations-live": "./src/workspace-integrations-live.js",
+    "./workspace-sandbox-moved-live": "./src/workspace-sandbox-moved-live.js",
     "./landing-outcome": "./src/landing-outcome.js",
     "./link-home": "./src/link-home.js",
     "./link-preview-view": "./src/link-preview-view.js",
