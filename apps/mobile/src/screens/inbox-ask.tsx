@@ -114,11 +114,8 @@ import {
   takePastedText,
   takePictures,
 } from "../use-attached-pictures.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { useComposerMentions } from "../use-mention-offer.js";
-import { useOfferPills } from "../use-offer-pills.js";
-import { usePillField } from "../use-pill-field.js";
-import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
@@ -784,19 +781,14 @@ export function ThreadComposer({
 
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
   const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
-  const pillField = usePillField(draft.note, onNote, { attached: pictures, detach });
   const dictated = useDictation(draft.note, onNote);
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
-  const skills = useSkillOffer(
-    draft.note,
-    onNote,
+  const pills = useComposerPills(
+    { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
+    { ...place, agentId: item.agentId },
     place.taskId === undefined ? undefined : { taskId: place.taskId },
-    pillField.mentions.focused === true,
   );
-
-  const mentions = useComposerMentions({ ...place, agentId: item.agentId }, pillField.mentions);
-  const pills = useOfferPills(pillField.pills, mentions, skills);
 
   const asks = controlsStand(item) && !asNew;
 

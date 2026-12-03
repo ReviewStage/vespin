@@ -308,6 +308,9 @@ env:
     id: "description-words"
     point: "8%,2%"
 - waitForAnimationToEnd
+# The caret on a word with no `@` offers nothing, though the field's last
+# session ended on an `@` word: what that session's caret stood in goes with it.
+- assertNotVisible: "Files and folders"
 - tapOn:
     id: "description-words"
     point: "8%,2%"

@@ -1,5 +1,6 @@
-// use-offer-pills.ts -- a composer's field of pills handed what its `@` and its `/` offer as the trees its native list draws, so the list stands on the keystroke itself, and the presses it sends back acted on against what was offered for the same mark and words.
+// use-composer-pills.ts -- a composer's field of pills with its `@` and `/` offers, held the one way for every composer: the field's words and files as pills, what an `@` or a `/` offers in its place handed to the field's native list as trees, and each press it sends back acted on against what was offered for the same mark and words.
 
+import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import {
   type ComposerPills,
   OFFER_SIGIL,
@@ -10,8 +11,10 @@ import {
   useOfferTrees,
 } from "@repo/ui-native";
 import { useMemo } from "react";
-import type { MentionsState } from "./use-mention-offer.js";
-import type { SkillsState } from "./use-skill-offer.js";
+import type { AttachedPictures } from "./use-attached-pictures.js";
+import { type MentionsState, useComposerMentions } from "./use-mention-offer.js";
+import { usePillField } from "./use-pill-field.js";
+import { type SkillsState, useSkillOffer } from "./use-skill-offer.js";
 
 /**
  * The field's pills with what an `@` and a `/` offer handed to its native
@@ -21,7 +24,7 @@ import type { SkillsState } from "./use-skill-offer.js";
  * one is typed. A press comes back by the mark and words it answered and
  * acts only on what was offered for the words typed now (`offerPressed`).
  */
-export function useOfferPills(
+function useOfferPills(
   pills: ComposerPills,
   mentions: MentionsState,
   skills: SkillsState,
@@ -65,4 +68,33 @@ export function useOfferPills(
   };
 
   return { ...pills, offer: { trees, onPress } };
+}
+
+/**
+ * The pills of a composer whose words are `words` and whose files are
+ * `pictures` (`usePillField`), with what an `@` typed there offers in
+ * `place` (`useComposerMentions`) and what a `/` offers from `skills`'
+ * place (`useSkillOffer`), none where it offers none. Every composer's
+ * field reads its `@` and its `/` through this one door: the agent's box,
+ * a Manager's thread, the Inbox's, New agent and New task.
+ */
+export function useComposerPills(
+  field: {
+    readonly words: string;
+    readonly onWords: (words: string) => void;
+    readonly pictures: Pick<AttachedPictures, "attached" | "detach">;
+  },
+  place: Parameters<typeof useComposerMentions>[0],
+  skills: TasksSkillsParams | undefined,
+): ComposerPills {
+  const pillField = usePillField(field.words, field.onWords, field.pictures);
+  const mentions = useComposerMentions(place, pillField.mentions);
+  const offered = useSkillOffer(
+    field.words,
+    field.onWords,
+    skills,
+    pillField.mentions.focused === true,
+  );
+
+  return useOfferPills(pillField.pills, mentions, offered);
 }

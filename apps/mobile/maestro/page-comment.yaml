@@ -60,10 +60,10 @@ env:
 # since the web view hands the paragraph to accessibility as one run of
 # words, and its center can fall between its lines, far from the word a
 # press there selects. Maestro takes a point's percentages as whole numbers.
-# An iPad's points stand at the paragraph's first line (16%) and second (19%),
-# since the page opens on its words with no heading over them (STAG-7984's T5);
-# a phone's at the paragraph's own first line, as its later presses are, since
-# the window's point there fell on the table's Step (run 46986605573).
+# Every device presses the paragraph's own points, its first line (25%) and
+# second (80%), so the page's layout above it (no heading since STAG-7984's
+# T5) moves nothing; a window's point fell on the table's Step under it on a
+# phone (run 46986605573) and on an iPad (run 46871980527).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -75,8 +75,12 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      # Note that an iPad presses the paragraph at its own points too, since
+      # the window's 57% across fell on the table's Step under it in a
+      # three-column window, which took the comment (run 46871980527, both themes).
       - longPressOn:
-          point: "58%,16%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - extendedWaitUntil:
     visible: "Comment"
     timeout: 5000
@@ -115,7 +119,8 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "58%,19%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,80%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
@@ -136,7 +141,8 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "58%,16%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
 - waitForAnimationToEnd

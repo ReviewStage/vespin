@@ -61,10 +61,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
-import { useComposerMentions } from "../use-mention-offer.js";
-import { useOfferPills } from "../use-offer-pills.js";
-import { usePillField } from "../use-pill-field.js";
-import { useSkillOffer } from "../use-skill-offer.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
@@ -268,21 +265,12 @@ export function useAgentComposer(
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
-  const pillField = usePillField(words, setWords, pictures);
 
-  const skills = useSkillOffer(
-    words,
-    setWords,
-    taskId === undefined ? undefined : { taskId },
-    pillField.mentions.focused === true,
-  );
-
-  const mentions = useComposerMentions(
+  const pills = useComposerPills(
+    { words, onWords: setWords, pictures },
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
-    pillField.mentions,
+    taskId === undefined ? undefined : { taskId },
   );
-
-  const pills = useOfferPills(pillField.pills, mentions, skills);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -912,7 +900,7 @@ export function useAgentComposer(
       presented: askingEdit && rewriting !== undefined,
       onAct: () => {
         setAskingEdit(false);
-        const field = pillField.pills.field.current;
+        const field = pills.field.current;
 
         if (rewriting === undefined || field === null) return;
         const stash = rewriting;
