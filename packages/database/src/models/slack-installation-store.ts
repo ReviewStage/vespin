@@ -9,6 +9,7 @@ import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
 import { integrationConnection } from "../schemas/integration.js";
+import { managerChatMessage } from "../schemas/manager-chat-message.js";
 import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
@@ -569,6 +570,58 @@ const findCurrentThread = SqlSchema.findOneOption({
     ),
 });
 
+const CHAT_ROOT_GRACE_MS = 10 * 60 * 1000;
+
+const ThreadOfAgentSchema = Schema.Struct({ ...SlackThreadSchema.fields, agentId: Schema.String });
+
+const ChatRootSchema = Schema.Struct({ chatRoot: Schema.String });
+
+function threadOfAgent(row: typeof ThreadOfAgentSchema.Type) {
+  return and(
+    eq(slackAgentThread.organizationId, row.organizationId),
+    eq(slackAgentThread.channelId, row.channelId),
+    eq(slackAgentThread.threadTs, row.threadTs),
+    eq(slackAgentThread.agentId, row.agentId),
+  );
+}
+
+const chatRootStands = sql`exists (select 1 from ${managerChatMessage} where ${managerChatMessage.agentId} = ${slackAgentThread.agentId} and ${managerChatMessage.id} = ${slackAgentThread.chatRoot})`;
+
+const findChatRoot = SqlSchema.findOneOption({
+  Request: ThreadOfAgentSchema,
+  Result: ChatRootSchema,
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .select({ chatRoot: sql<string>`${slackAgentThread.chatRoot}` })
+        .from(slackAgentThread)
+        .where(and(threadOfAgent(row), isNotNull(slackAgentThread.chatRoot))),
+    ),
+});
+
+const setChatRoot = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    ...ThreadOfAgentSchema.fields,
+    root: Schema.String,
+    now: Schema.Date,
+    stale: Schema.Date,
+  }),
+  Result: ChatRootSchema,
+  execute: ({ root, now, stale, ...row }) =>
+    Database.use((db) =>
+      db
+        .update(slackAgentThread)
+        .set({ chatRoot: root, chatRootAt: now })
+        .where(
+          and(
+            threadOfAgent(row),
+            sql`(${slackAgentThread.chatRoot} is null or (${slackAgentThread.chatRootAt} < ${stale} and not ${chatRootStands}))`,
+          ),
+        )
+        .returning({ chatRoot: sql<string>`${slackAgentThread.chatRoot}` }),
+    ),
+});
+
 const findDefaultRepository = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ repository: Schema.NullOr(Schema.String) }),
@@ -898,6 +951,20 @@ export function claimSlackThreadTurn(
 
 export function currentSlackThread(agentId: string): TaskStoreEffect<Option.Option<SlackThread>> {
   return findCurrentThread({ agentId });
+}
+
+export function claimSlackThreadChatRoot(
+  thread: SlackThread & { readonly agentId: string; readonly root: string },
+): TaskStoreEffect<Option.Option<string>> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const stale = new Date(now.getTime() - CHAT_ROOT_GRACE_MS);
+    const claimed = yield* setChatRoot({ ...thread, now, stale });
+
+    if (Option.isSome(claimed)) return Option.some(claimed.value.chatRoot);
+
+    return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
+  });
 }
 
 export function slackStartRepositories(organizationId: string): TaskStoreEffect<{

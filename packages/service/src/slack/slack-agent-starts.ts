@@ -60,6 +60,7 @@ import {
 } from "@repo/wire/ui-messages";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { calledId } from "../agents/called-id.js";
+import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
   productionSummaryModel,
   type SummaryModelOf,
@@ -654,6 +655,11 @@ const sendToAgent = Effect.fnUntraced(function* (
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
 
   if (manager) yield* touchSlackAgentThread(kept);
+  const line = slackLine(addressed, permalink);
+
+  const chat = manager
+    ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
+    : undefined;
 
   const sent = yield* Effect.result(
     steerAgent(
@@ -669,7 +675,8 @@ const sendToAgent = Effect.fnUntraced(function* (
         serverWords: addressed.text,
         clientKey: addressed.eventId,
         sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-        metadata: slackLine(addressed, permalink),
+        metadata: line,
+        chat,
       },
     ),
   );
