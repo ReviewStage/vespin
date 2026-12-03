@@ -189,14 +189,10 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
    * the token, so none is handed here.
    */
   const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+    // Note that the ring is read first, so a deployment without one is never told to the member as their plan's refusal.
+    const ring = yield* deploymentKeyRing;
     yield* subscriptionStanding(userId, RUNNER_HARNESS.CODEX, subscriptionId);
-
-    const access = yield* refreshChatGptAccess(
-      userId,
-      yield* deploymentKeyRing,
-      CODEX_TOKEN_MARGIN,
-      subscriptionId,
-    );
+    const access = yield* refreshChatGptAccess(userId, ring, CODEX_TOKEN_MARGIN, subscriptionId);
 
     if (access.outcome !== CHATGPT_ACCESS.READY) {
       return yield* new LaunchRefused({

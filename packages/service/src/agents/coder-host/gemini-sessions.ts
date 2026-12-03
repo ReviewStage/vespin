@@ -166,8 +166,9 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /** The plan's sign-in the launch chose, opened to `agy`'s files, which the launch writes under the agent's home; refused as unreadable where its seal does not open. */
   const planLaunch = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+    const ring = yield* deploymentKeyRing;
     const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId);
-    const files = openGeminiPlan(yield* deploymentKeyRing, userId, row);
+    const files = openGeminiPlan(ring, userId, row);
 
     if (Option.isNone(files)) {
       return yield* new LaunchRefused({
