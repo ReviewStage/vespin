@@ -729,7 +729,6 @@ let acmeVariables: readonly WorkspaceVariable[] = [
   { name: "SENTRY_AUTH_TOKEN", secret: true, createdAt: NOW - 9 * DAY, updatedAt: NOW - 2 * HOUR },
 ];
 
-/** The variables a write leaves, in name order as the service answers them. */
 /** Each Acme member's share of a staged month, in micro-dollars, and how it rises and falls over the days: Maya's busy weeks, Ada's steady use, Theo's few, and a drive's one fill. */
 const STAGED_USAGE_SHARES = [
   {
@@ -784,6 +783,7 @@ function stagedDailyUsage(month: string, through: number, scale: number) {
   });
 }
 
+/** The variables a write leaves, in name order as the service answers them. */
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
 

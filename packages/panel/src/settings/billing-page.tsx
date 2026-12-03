@@ -282,7 +282,7 @@ function UsageMonthSections({
 }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
   const [month, setMonth] = useState<string | undefined>(undefined);
-  const daily = useQuery(billingDailyQuery(workspace.id, month));
+  const daily = useQuery(billingDailyQuery(workspace.id, month, manages));
   const members = useQuery({ ...workspaceMembersQuery(workspace.id), enabled: manages });
 
   if (daily.data === undefined && daily.isError) {

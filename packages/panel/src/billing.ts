@@ -34,7 +34,7 @@ export function billingStatusQuery(workspaceId: string) {
 }
 
 /** The workspace's usage this month by member, every member's to an owner or admin and the reader's own to a member, read as Billing opens. */
-export function billingMembersQuery(workspaceId: string) {
+function billingMembersQuery(workspaceId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_MEMBERS, workspaceId],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_MEMBERS, { workspaceId }),
@@ -44,10 +44,19 @@ export function billingMembersQuery(workspaceId: string) {
   });
 }
 
-/** A UTC month of the workspace's usage by day and member, this month where none is named: every member's to an owner or admin and the reader's own to a member. */
-export function billingDailyQuery(workspaceId: string, month: string | undefined) {
+/**
+ * A UTC month of the workspace's usage by day and member, this month where
+ * none is named: every member's to an owner or admin and the reader's own to
+ * a member. Note that it is keyed by whether the reader manages the
+ * workspace, so a member never draws an answer read while they still did.
+ */
+export function billingDailyQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_DAILY, workspaceId, month ?? null],
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_DAILY, workspaceId, month ?? null, manages],
     queryFn: () =>
       askAct(
         ACT_KIND.WORKSPACE_BILLING_DAILY,

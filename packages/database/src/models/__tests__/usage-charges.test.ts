@@ -11,6 +11,7 @@ import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import { USAGE_KIND } from "../../usage-vocabulary.js";
 import {
+  earliestWorkspaceUsage,
   markUsageChargesSent,
   recordUsageCharges,
   type UsageCharge,
@@ -20,7 +21,6 @@ import {
   workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthTotals,
-  workspaceUsageMonths,
 } from "../usage-charges.js";
 
 const NOVEMBER = new Date("2026-11-16T12:00:00Z");
@@ -132,7 +132,7 @@ it.layer(getTestDB())("the usage ledger", (it) => {
   );
 
   it.effect(
-    "totals a month of the workspace's charges by UTC day and member, or one member's alone, and lists the months charged",
+    "totals a month of the workspace's charges by UTC day and member, or one member's alone, and reads when each began",
     () =>
       Effect.gen(function* () {
         const [ada, grace] = [yield* openAccount, yield* openAccount];
@@ -161,12 +161,15 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         assert.deepEqual(yield* workspaceMonthDayTotals(acme, NOVEMBER, grace), [
           { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
         ]);
-        assert.deepEqual(yield* workspaceUsageMonths(acme, null), [
-          "2026-12",
-          "2026-11",
-          "2026-09",
-        ]);
-        assert.deepEqual(yield* workspaceUsageMonths(acme, grace), ["2026-11", "2026-09"]);
+        assert.deepEqual(
+          yield* earliestWorkspaceUsage(acme, null),
+          new Date("2026-09-30T23:59:59Z"),
+        );
+        assert.deepEqual(
+          yield* earliestWorkspaceUsage(acme, ada),
+          new Date("2026-11-02T00:00:00Z"),
+        );
+        assert.equal(yield* earliestWorkspaceUsage(globex, ada), undefined);
       }),
   );
 

@@ -1,9 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  earliestWorkspaceUsage,
   workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthTotals,
-  workspaceUsageMonths,
 } from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
@@ -110,11 +110,26 @@ function utcMonthStart(month: string): Date {
   return new Date(`${month}-01T00:00:00Z`);
 }
 
+/** Each UTC month (`YYYY-MM`) from the one `from` falls in through the one `through` falls in, the newest first. */
+function monthsBetween(from: Date, through: Date): readonly string[] {
+  const months: string[] = [];
+
+  for (
+    let at = utcMonthStart(utcMonthName(from));
+    at <= through;
+    at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
+  ) {
+    months.push(utcMonthName(at));
+  }
+
+  return months.toReversed();
+}
+
 /**
  * A UTC month's usage by day and member, this month where none is named,
  * from the same ledger the status totals: an owner or admin reads every
  * member's, the usage that was no member's among them, and any other member
- * reads their own alone, both the days and the months there are any in.
+ * reads their own alone, both the days and the first month there are any in.
  */
 export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   userId: string,
@@ -132,9 +147,10 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
     workspaceMonthDayTotals(workspace.id, utcMonthStart(read), member),
   );
 
-  const charged = yield* hostedStoreOrUnavailable(workspaceUsageMonths(workspace.id, member));
-  // Note that this month and the month read are always offered, though nothing is charged in them yet.
-  const months = [...new Set([...charged, current, read])].toSorted().toReversed();
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(workspace.id, member));
+  // Note that every month from the first charged through this one is offered, and the month read, though nothing is charged in some.
+  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
+  const months = [...new Set([...charged, read])].toSorted().toReversed();
 
   return { live, month: read, months, generatedAt: now, days };
 });

@@ -13,7 +13,7 @@
  * they are.
  */
 
-import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -217,9 +217,6 @@ function inMemberMonth(month: typeof MemberMonthSchema.Type) {
 /** The UTC day a charge happened on, as `YYYY-MM-DD`. */
 const UTC_DAY = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`;
 
-/** The UTC month a charge happened in, as `YYYY-MM`. */
-const UTC_MONTH = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 'UTC', 'YYYY-MM')`;
-
 /** The month's charges summed, as a number: a bigint's sum is Postgres's numeric, read as text. */
 const SUMMED = sql<string>`coalesce(${sum(usageChargeTable.amountMicroUsd)}, 0)`.mapWith(Number);
 
@@ -265,13 +262,13 @@ const findDayTotals = SqlSchema.findAll({
     ),
 });
 
-const findMonths = SqlSchema.findAll({
+const findEarliest = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, member: Schema.NullOr(Schema.String) }),
-  Result: Schema.Struct({ month: Schema.String }),
+  Result: Schema.Struct({ occurredAt: Schema.Date }),
   execute: ({ organizationId, member }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ month: UTC_MONTH })
+        .select({ occurredAt: usageChargeTable.occurredAt })
         .from(usageChargeTable)
         .where(
           member === null
@@ -281,7 +278,9 @@ const findMonths = SqlSchema.findAll({
                 eq(usageChargeTable.userId, member),
               ),
         )
-        .orderBy(desc(UTC_MONTH)),
+        // Note that the earliest row is read along the workspace's index by instant, never by scanning its history.
+        .orderBy(asc(usageChargeTable.occurredAt))
+        .limit(1),
     ),
 });
 
@@ -330,12 +329,12 @@ export function workspaceMonthDayTotals(
   return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
 }
 
-/** The UTC months (`YYYY-MM`) the workspace has any charge in, the newest first, or those the named member has one in. */
-export function workspaceUsageMonths(
+/** When the workspace's earliest charge happened, or the named member's earliest; none where there is none. */
+export function earliestWorkspaceUsage(
   organizationId: string,
   member: string | null,
-): AgentStoreEffect<readonly string[]> {
-  return Effect.map(findMonths({ organizationId, member }), (rows) => rows.map((row) => row.month));
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(findEarliest({ organizationId, member }), (rows) => rows[0]?.occurredAt);
 }
 
 /** The charges among the row ids named that are not yet sent on, in the order of their ids; one sent or no charge's is left out. */

@@ -9,7 +9,7 @@ export const BILLING_QUERY = { WORKSPACE_ID: "workspaceId", MONTH: "month" } as 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** A UTC calendar month the ledger is read over, as `YYYY-MM`. */
-export const billingMonthSchema = EffectSchema.String.check(EffectSchema.isPattern(MONTH_PATTERN));
+const billingMonthSchema = EffectSchema.String.check(EffectSchema.isPattern(MONTH_PATTERN));
 
 export const billingStatusAnswerSchema = EffectSchema.Struct({
   live: EffectSchema.Boolean,
@@ -54,9 +54,9 @@ export type BillingMonthRequest = typeof billingMonthRequestSchema.Type;
  * A UTC month of the workspace's usage day by day, as the ledger totals it:
  * each member's charges on each day they had any, the usage that was no
  * member's (a drive's fill) under a null id, to an owner or admin, and the
- * reader's own alone to any other member. `months` lists the months there
- * is usage in to read, the newest first, always holding the month read and
- * this one; `generatedAt` is when it was read, in milliseconds, which names
+ * reader's own alone to any other member. `months` lists the months to
+ * read, the newest first: each from the first with usage through this one,
+ * and the month read; `generatedAt` is when it was read, in milliseconds, which names
  * the day still counting.
  */
 export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
