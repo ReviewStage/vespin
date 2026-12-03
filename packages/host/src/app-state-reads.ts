@@ -872,6 +872,11 @@ export function selectManagerChatThread(
   return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
+/** Whether the host reads a Manager chat's threads on their own (`ReadsThreadsApart`), so a thread's screen follows its own read; not until its bootstrap says so. */
+export function selectReadsThreadsApart(state: AppStateSnapshot): boolean {
+  return state.run.readsThreadsApart === true;
+}
+
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
   const accountId = signedInAccountId(state.account);
 

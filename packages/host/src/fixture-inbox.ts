@@ -192,6 +192,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
   OWN_TRANSCRIPT,
@@ -232,6 +233,7 @@ import {
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
 import {
+  fixtureApartManagerThread,
   fixtureGapManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
@@ -303,6 +305,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -2556,9 +2559,12 @@ const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Rel
 
 const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
 
+const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
+
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
 
 const FALLBACKS_AGENT_AGO = 7 * DAY;
@@ -3020,6 +3026,44 @@ export function managerGapAnswer(
   return gap?.above === params.before ? { landed: true } : undefined;
 }
 
+/** The long Manager's thread as its own read holds it in the threads-apart fixture, after `read` of its gap's pages landed, under its root and under the reply a link names, since a link's read is named by the reply. */
+function apartThreads(read: number): AppManagerChatThreads[string] {
+  const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
+
+  if (APART_MANAGER === undefined || page === undefined) return {};
+  const rows = { ...page, root: APART_MANAGER.root };
+
+  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+}
+
+export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
+
+  return {
+    ...state,
+    run:
+      state.run.readsThreadsApart === true ? state.run : { ...state.run, readsThreadsApart: true },
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+      [AGENT.MANAGER]: apartThreads(read),
+    },
+  };
+}
+
+export function managerThreadGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string; readonly before: number },
+  read: number,
+): AgentTranscriptOlderAnswer | undefined {
+  const before = APART_MANAGER?.pages[read]?.before;
+  const named = params.root === APART_MANAGER?.root.id || params.root === APART_MANAGER?.linked;
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_APART || params.agentId !== AGENT.MANAGER || !named)
+    return undefined;
+
+  return before === params.before ? { landed: true } : undefined;
+}
+
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
 
 function unheld({ editing: _editing, ...message }: QueuedMessage): QueuedMessage {
@@ -3313,9 +3357,11 @@ export function inboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
             ? GAP_MANAGER_CHAT
-            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-              ? LONG_MANAGER_CHAT
-              : reactedManagerChat(),
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
+              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
+              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+                ? LONG_MANAGER_CHAT
+                : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },

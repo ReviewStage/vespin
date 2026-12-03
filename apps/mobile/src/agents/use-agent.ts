@@ -25,6 +25,7 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
@@ -40,12 +41,15 @@ import { ACT_KIND } from "@repo/host/acts";
 import type {
   AppHostRead,
   AppManagerChat,
+  AppManagerChatThread,
   AppStateSnapshot,
   AppTranscript,
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectManagerChat,
+  selectManagerChatThread,
+  selectReadsThreadsApart,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -419,6 +423,63 @@ export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppM
   );
 
   return useHeld(select);
+}
+
+export function useReadsThreadsApart(): boolean {
+  return useQuery({ ...appStateQuery, select: selectReadsThreadsApart }).data === true;
+}
+
+export function useManagerChatThread(
+  agentId: string,
+  root: string | undefined,
+): HeldRead<AppManagerChatThread> {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  useFocusEffect(
+    useCallback(
+      () =>
+        root === undefined
+          ? undefined
+          : follow(
+              () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]({ agentId, root }),
+              () => undefined,
+            ),
+      [acts, follow, agentId, root],
+    ),
+  );
+
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  return useHeld(select);
+}
+
+export function useOpenThreadSummary(
+  agentId: string,
+  root: string | undefined,
+): ManagerChatThreadSummary | undefined {
+  const apart = useReadsThreadsApart();
+
+  const select = useMemo(
+    () => (!apart || root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [apart, agentId, root],
+  );
+
+  const held = useQuery({ ...appStateQuery, select }).data;
+
+  return held?.kept === true ? undefined : held?.rows?.root?.thread;
+}
+
+export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]({ agentId, root }).catch(
+      refused("Reading the thread again"),
+    );
+  }, [acts, agentId, root]);
 }
 
 export interface AgentBodyAtFirst {
@@ -1036,6 +1097,18 @@ export function useChatGaps(agentId: string): GapReads {
   );
 
   return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
+}
+
+export function useThreadGaps(agentId: string, root: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: Number(before) }),
+    [acts, agentId, root],
+  );
+
+  return useGapReads(agentId, ask, "Earlier replies of the thread");
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {

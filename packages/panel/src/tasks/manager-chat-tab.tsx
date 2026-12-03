@@ -69,6 +69,13 @@ import {
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  rootOfThreadRead,
+  threadGapsOf,
+  threadMessagesOf,
+  threadRootOf,
+  withThreadReplies,
+} from "@repo/features/manager-chat-thread-read";
 import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
@@ -80,7 +87,6 @@ import {
   managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import {
   type NewLineMark,
@@ -91,7 +97,7 @@ import {
 } from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppManagerChatThread, ManagerChatGap } from "@repo/host/app-state";
+import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
@@ -1080,37 +1086,6 @@ interface ManagerChatTabDoors {
   readonly threads?: AgentThreads | undefined;
 }
 
-/** The message `messageId`'s thread stands on, where the reader's threads hold it among a thread's latest replies; none otherwise. */
-function threadRootOf(
-  threads: readonly ManagerThreadView[] | undefined,
-  agentId: string,
-  messageId: string,
-): string | undefined {
-  return threads?.find(
-    (each) => each.agentId === agentId && each.replies.some((reply) => reply.id === messageId),
-  )?.rootId;
-}
-
-/** The message a thread's read stands on, as its replies name it, or its root where it holds no reply; none before it answers. */
-function rootOfThreadRead(thread: AppManagerChatThread | undefined): string | undefined {
-  if (thread === undefined) return undefined;
-
-  return (
-    thread.root?.id ??
-    thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
-    undefined
-  );
-}
-
-/** A thread's read as the chat's messages beside it: its replies and the message it stands on. */
-function threadMessagesOf(
-  thread: AppManagerChatThread | undefined,
-): readonly ManagerChatLiveMessage[] | undefined {
-  if (thread?.root === undefined) return thread?.messages;
-
-  return [...thread.messages, thread.root];
-}
-
 /** The Manager's asks the chat stands with those a thread's read carries beside them, keyed by their messages, the newer revision standing where both carry one; the chat's alone where the thread carries none. */
 function withThreadAsks(
   asks: ManagerAsks | undefined,
@@ -1132,37 +1107,6 @@ function withThreadAsks(
   }
 
   return moved ? { ...asks, byMessage } : asks;
-}
-
-/** No messages held, as a chat not read yet holds. */
-const NO_MESSAGES: readonly ManagerChatLiveMessage[] = [];
-
-/**
- * The chat's messages with a thread's read beside them (`thread`), newest
- * first, as the chat's view reads them: each of the thread's replies the
- * chat does not hold laid among them by `seq`. Note that the root stays as
- * the chat holds it, with its thread's summary, since the thread's read
- * carries it without one.
- */
-function withThreadReplies(
-  messages: readonly ManagerChatLiveMessage[] | undefined,
-  thread: readonly ManagerChatLiveMessage[] | undefined,
-): readonly ManagerChatLiveMessage[] {
-  if (thread === undefined || thread.length === 0) return messages ?? NO_MESSAGES;
-  const read = new Map(thread.map((message) => [message.id, message] as const));
-  const held = new Set((messages ?? []).map((message) => message.id));
-  const replies = thread.filter((message) => !held.has(message.id));
-
-  // Note that a message both hold stands as the thread's read last said it, its reactions and edits, the summary the chat's row carries staying with it.
-  const laid = (messages ?? []).map((message) => {
-    const fresher = read.get(message.id);
-
-    if (fresher === undefined || fresher === message) return message;
-
-    return message.thread === undefined ? fresher : { ...fresher, thread: message.thread };
-  });
-
-  return [...laid, ...replies].toSorted((one, other) => other.seq - one.seq);
 }
 
 /**
@@ -2034,13 +1978,8 @@ export function ManagerThreadTab({
   }, [gone]);
 
   // Note that the replies older than the newest page read stand between the root and those held, a gap of their own read on the reader's move.
-  const gaps = useMemo(
-    () =>
-      before === undefined || rootLine === undefined
-        ? (thread?.gaps ?? NO_GAPS)
-        : [...(thread?.gaps ?? NO_GAPS), { above: before, below: rootLine.message.seq }],
-    [thread?.gaps, before, rootLine],
-  );
+  const rootSeq = rootLine?.message.seq;
+  const gaps = useMemo(() => threadGapsOf(thread, rootSeq), [thread, rootSeq]);
 
   const rows = useMemo(
     () =>

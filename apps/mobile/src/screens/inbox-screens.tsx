@@ -74,6 +74,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import { threadRootOf } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -196,7 +197,7 @@ import {
 } from "../inbox/use-inbox.js";
 import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
-import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
   useThreadAnswer,
@@ -2257,7 +2258,11 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
 
   if (item === undefined || message === undefined) return undefined;
 
-  return { agentId: item.agentId, message, root: threadRootOf(page, item.agentId, message) };
+  return {
+    agentId: item.agentId,
+    message,
+    root: threadRootOf(page?.threads, item.agentId, message),
+  };
 }
 
 export function InboxThreadScreen() {

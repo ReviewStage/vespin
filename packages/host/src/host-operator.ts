@@ -76,6 +76,8 @@ export interface HostBootstrap {
   sessionReplay: SessionReplayState;
   /** What the signed-in account may open in the app, as the host last read it. */
   access: AppAccessSlice;
+  /** Whether the host reads a Manager chat's threads on their own (`ReadsThreadsApart`); none from a host built before it said. */
+  readsThreadsApart?: boolean;
 }
 
 interface HostSettingsChange {

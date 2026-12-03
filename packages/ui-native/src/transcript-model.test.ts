@@ -106,7 +106,12 @@ function readerThreads(live: boolean, seq: number, count: number, askedOn: reado
 function rowsOf(
   messages: readonly ManagerChatLiveMessage[],
   asks: readonly ChatThreadAsk<{ readonly id: string; readonly key: string }>[] = [],
-  threads?: ReturnType<typeof readerThreads>,
+  threads?: ReturnType<typeof readerThreads> & {
+    readonly open?: {
+      readonly root: string;
+      readonly summary: { count: number; lastAt: number; asked: readonly string[] };
+    };
+  },
 ) {
   const view = managerChatView(messages, [], { running: undefined });
 
@@ -156,21 +161,25 @@ describe("a Manager's chat read by its own messages", () => {
     expect(thread?.repliers.map(({ name }) => name)).toEqual([TEAMMATE.name, ANSWERER.name]);
   });
 
-  it("counts an older page's row as the reader's live threads do as a reply is written or rewound, and lets threads a launch kept take none off it", () => {
+  it("counts an older page's row as the reader's live threads do as a reply is written or rewound, or as the thread open beside the chat does, and lets threads a launch kept take none off it", () => {
     // Note that the row past the newest page's 30 stands as its page was read, saying 38.
     const messages = [
       ...CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count)),
       said(50, 38),
     ];
 
-    const counted = (threads: ReturnType<typeof readerThreads>) =>
+    const counted = (threads: Parameters<typeof rowsOf>[2]) =>
       threadOf(rowsOf(messages, [], threads), 50)?.words;
+
+    // Note that the thread standing open in an iPad's inspector beside the chat counts it as its own read summarizes its root.
+    const open = { root: idOf(50), summary: { count: 41, lastAt: 51_000, asked: [] } };
 
     expect([
       counted(readerThreads(true, 50, 39)),
       counted(readerThreads(true, 50, 36)),
       counted(readerThreads(false, 50, 37)),
-    ]).toEqual(["39 replies", "36 replies", "38 replies"]);
+      counted({ ...readerThreads(false, 50, 37), open }),
+    ]).toEqual(["39 replies", "36 replies", "38 replies", "41 replies"]);
   });
 
   it("counts the Inbox answer to an ask an older page's row was read before, where the reader's live threads hold the reply it stands on", () => {

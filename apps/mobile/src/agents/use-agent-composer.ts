@@ -202,6 +202,25 @@ export function useAgentComposer(
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
   const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
+  const [draftFor, setDraftFor] = useState(thread);
+  const keptFor = useRef(thread);
+
+  if (draftFor !== thread) {
+    setDraftFor(thread);
+    const kept = keptDraft(agentId, thread);
+
+    if (kept !== undefined && words === "") {
+      setWords(kept.words);
+      setLaidFor(kept.laidFor);
+    }
+  }
+
+  useEffect(() => {
+    const was = keptFor.current;
+    keptFor.current = thread;
+
+    if (was !== undefined && was !== thread) keepDraft(agentId, was, undefined);
+  }, [agentId, thread]);
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);

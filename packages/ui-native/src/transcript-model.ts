@@ -900,10 +900,12 @@ interface TranscriptReading {
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
 interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
-  /** The runs of messages not read between those held (`AppManagerChat.gaps`), each drawn over the oldest message held past it, which opens a run of its own; none while those held run unbroken. */
+  /** The runs of messages not read between those held (`AppManagerChat.gaps`), or a thread's replies not read (`AppManagerChatThread.gaps` and the replies under its newest pages), each drawn over the oldest message held past it, which opens a run of its own; none while those held run unbroken. */
   readonly chatGaps?: readonly ChatGap[] | undefined;
   /** The greeting a Manager's chat opens on, drawn as its first bubble (`managerGreeting`); none while older pages are still unread. */
   readonly greeting?: string | undefined;
+  /** The replies of a thread drawn opening a run of their own while its screen stands, which keep their heads as replies land under them, as the panel's chat keeps its messages' (`messageRowsOf`); written as each is drawn opening one. */
+  readonly heads?: Set<string> | undefined;
   /** The reader's messages on their way to the chat, oldest sent first, as the host draws them until their rows land (`AppManagerChat.sending`). */
   readonly sending?: readonly ManagerChatSending[] | undefined;
   /** The Manager's name, which heads its greeting, as its rows name it. */
@@ -941,6 +943,13 @@ interface ReaderThreadsReading {
     readonly replies: readonly { readonly id: string }[];
     readonly askedEarlier: readonly { readonly id: string }[];
   })[];
+  /** The thread standing open beside the chat, as an iPad's inspector stands one, by its root, with the summary its own read answered live this session carries of its root (`ThreadFollowing.open`); none while none stands open. */
+  readonly open?:
+    | {
+        readonly root: string;
+        readonly summary: Pick<ManagerChatThreadSummary, "count" | "lastAt" | "asked">;
+      }
+    | undefined;
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -3217,10 +3226,9 @@ function lastReplyWords(lastAt: number | undefined, now: number): string | undef
  * following it now say (`fresherThreadSummary`), as the panel's chat
  * freshens it: a row the chat's newest page holds as its live read answers
  * it; one of an older page as the reader's threads count it where their live
- * answer's newest page holds the thread. Note that the panel also freshens
- * from a thread's own read while it stands open beside the chat, as an
- * iPad's inspector stands one; the app reads no thread apart yet, so none is
- * handed here.
+ * answer's newest page holds the thread; else, for the thread standing open
+ * beside the chat, as an iPad's inspector stands one, as its own read
+ * summarizes its root (`open`).
  */
 function freshSummaries(
   view: ManagerChatView,
@@ -3243,6 +3251,7 @@ function freshSummaries(
                   reader === undefined
                     ? undefined
                     : newestReaderThread(reader.threads, reader.agentId, id),
+                open: readerThreads?.open?.root === id ? readerThreads.open.summary : undefined,
               }),
             ] as const,
           ],
@@ -3641,6 +3650,7 @@ export function managerThreadItems(
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
   const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, read, undefined);
   const reason = reading.threadReasons?.get(root);
+  const gaps = chatGapsOver(replies, reading.chatGaps);
 
   // Note that each member's message on an ask's Inbox thread stands among the replies by when it was written, after the root whatever was written before it, as a feed's card lays it.
   const byId = new Map(replies.map((line) => [line.message.id, line] as const));
@@ -3672,6 +3682,7 @@ export function managerThreadItems(
     if (reply === undefined) return [];
 
     return [
+      ...(gaps.over.get(reply.message.id) ?? []),
       ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
       ...chatLineItems(reply, view, read, undefined),
     ];
@@ -3679,17 +3690,28 @@ export function managerThreadItems(
 
   const runs = new Map<string, ChatRunPlace>([
     [root, CHAT_RUN_ALONE],
-    ...replies.map(
-      (line) =>
+    ...replies.map((line) => {
+      const id = line.message.id;
+
+      // Note that the reply under New, or under a gap, opens a run of its own, under its sender's name, as the panel's thread heads it, and one drawn opening a run keeps its head as earlier replies land under it, so no row drawn changes.
+      const opens =
+        line.place.opens ||
+        opened.has(id) ||
+        id === reading.newLine ||
+        gaps.over.has(id) ||
+        reading.heads?.has(id) === true;
+
+      if (opens) reading.heads?.add(id);
+
+      return [id, opens === line.place.opens ? line.place : { ...line.place, opens }] as const;
+    }),
+    ...sending.map(
+      ({ item, place }, index) =>
         [
-          line.message.id,
-          // Note that the reply under New opens a run of its own, under its sender's name, as the panel's thread heads it.
-          opened.has(line.message.id) || line.message.id === reading.newLine
-            ? { ...line.place, opens: true }
-            : line.place,
+          item.place.message,
+          index === 0 && gaps.after.length > 0 ? { ...place, opens: true } : place,
         ] as const,
     ),
-    ...sending.map(({ item, place }) => [item.place.message, place] as const),
   ]);
 
   const count = laid.length;
@@ -3708,7 +3730,11 @@ export function managerThreadItems(
         ];
 
   return inCallGroups(
-    inRuns([...head, ...rule, ...lines, ...sending.map(({ item }) => item)], reading.now, runs),
+    inRuns(
+      [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
+      reading.now,
+      runs,
+    ),
     reading.waitingCalls,
   );
 }

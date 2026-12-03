@@ -41,17 +41,3 @@ export function useManagerThreads(on = true): ManagerThreadsHeld {
 
   return { page: heldValue(held), standing: held.standing, retry };
 }
-
-export function threadRootOf(
-  page: ManagerThreadsPageView | undefined,
-  agentId: string,
-  messageId: string,
-): string | undefined {
-  const thread = page?.threads.find(
-    (each) =>
-      each.agentId === agentId &&
-      (each.rootId === messageId || each.replies.some((reply) => reply.id === messageId)),
-  );
-
-  return thread?.rootId;
-}

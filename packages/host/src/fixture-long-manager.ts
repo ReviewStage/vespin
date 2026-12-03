@@ -322,3 +322,106 @@ export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
 
   return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
 }
+
+/** How many replied in the long thread, how many replies its read holds as it opens and each read of its gap lays, and which reply a link names, in the gap's second page with a page still over it, in the threads-apart fixture (`fixtureApartManagerThread`). */
+const APART_THREAD = { REPLIES: 40, PAGE: 12, LINKED: 5 } as const;
+
+/** What the reader and the Manager say in the long thread, in turn. */
+const THREAD_WORDS = [
+  "Is the rebuild still on track for tonight's cut?",
+  "Yes. The queue moved again, and the picture timing run finished in the last hour.",
+  "Can you post the numbers from the simulator queue here?",
+  "Posted. Cold opens are under the last build's on every device in the run.",
+] as const;
+
+/** The threads-apart fixture's chat and its long thread (`fixtureApartManagerThread`). */
+export interface ApartManagerThread {
+  readonly chat: AppManagerChat;
+  readonly root: ManagerChatLiveMessage;
+  /** The thread's read after each read of its gap, from none: its newest replies, the replies under them as each page lands, and the whole thread once the last one does. */
+  readonly pages: readonly AppManagerChat[];
+  readonly linked: string;
+}
+
+/**
+ * The long Manager's chat read by its own messages, its threads apart
+ * (`RUN_PROFILE.INBOX_MANAGER_APART`): its newest message stands on a long
+ * thread, whose summary its row carries, and the thread's read holds its
+ * root apart and its newest replies, the earlier ones a gap read a page at a
+ * time (`pages`). `linked` is a reply inside that gap, which a link to it
+ * lands on once the page holding it is read, a page still standing over it.
+ * None for a chat with no message.
+ */
+export function fixtureApartManagerThread(
+  chat: AppManagerChat,
+  reader: { readonly userId: string; readonly name: string },
+): ApartManagerThread | undefined {
+  const [first, ...rest] = chat.messages;
+
+  if (first === undefined) return undefined;
+
+  const replies = Array.from({ length: APART_THREAD.REPLIES }, (_, at): ManagerChatLiveMessage => {
+    const person = at % 2 === 0;
+    const id = `fixture-apart-reply-${String(at + 1)}`;
+
+    return {
+      ...first,
+      id,
+      clientKey: id,
+      seq: first.seq + 1 + at,
+      authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: person ? reader.userId : null,
+      authorName: person ? reader.name : first.authorName,
+      text: `Reply ${String(at + 1)}: ${THREAD_WORDS[at % THREAD_WORDS.length] ?? ""}`,
+      threadRoot: first.id,
+      turnId: null,
+      lineId: null,
+      createdAt: first.createdAt + (at + 1) * MINUTE,
+    };
+  }).toReversed();
+
+  const pages = Array.from(
+    { length: Math.ceil(APART_THREAD.REPLIES / APART_THREAD.PAGE) },
+    (_, read): AppManagerChat => {
+      const held = replies.slice(0, APART_THREAD.PAGE * (read + 1));
+      const oldest = held.at(-1);
+
+      return held.length < replies.length && oldest !== undefined
+        ? { messages: held, before: oldest.seq }
+        : { messages: held };
+    },
+  );
+
+  const lastAt = replies[0]?.createdAt ?? null;
+
+  const root: ManagerChatLiveMessage = {
+    ...first,
+    thread: {
+      count: replies.length,
+      lastAt,
+      repliers: [
+        {
+          kind: MANAGER_CHAT_AUTHOR.PERSON,
+          userId: reader.userId,
+          name: reader.name,
+          firstAt: first.createdAt + MINUTE,
+        },
+        {
+          kind: MANAGER_CHAT_AUTHOR.AGENT,
+          name: first.authorName,
+          firstAt: first.createdAt + 2 * MINUTE,
+        },
+      ],
+      asked: [],
+    },
+  };
+
+  const { thread: _summary, ...bare } = root;
+
+  return {
+    chat: { ...chat, messages: [root, ...rest] },
+    root: bare,
+    pages,
+    linked: `fixture-apart-reply-${String(APART_THREAD.LINKED)}`,
+  };
+}

@@ -177,6 +177,13 @@ export function ThreadPanel() {
   );
 }
 
+/** The thread of the agent's chat standing open in the inspector beside it, by its root; none while none stands open there. */
+export function useInspectorThread(agentId: string): string | undefined {
+  const open = use(ThreadPanelContext)?.open;
+
+  return open?.agentId === agentId ? open.root : undefined;
+}
+
 /**
  * Opens a thread of the agent's chat: on an iPad through the panel, beside
  * the chat in the inspector while the split view stands expanded, in place

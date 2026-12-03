@@ -63,6 +63,8 @@ import {
   machineAskAppState,
   managerGapAnswer,
   managerGapAppState,
+  managerThreadGapAnswer,
+  managerThreadGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
@@ -135,6 +137,8 @@ const MOVES = new WeakMap<object, PullRequestMoves>();
 const OLDER_ASKS = new WeakMap<object, number>();
 
 const GAPS_READ = new WeakSet<object>();
+
+const THREAD_GAPS_READ = new WeakMap<object, number>();
 
 const NO_MOVES: PullRequestMoves = new Map();
 
@@ -667,7 +671,10 @@ export function stageFixture(
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
-  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
+  const gapRead = managerThreadGapAppState(
+    managerGapAppState(parts, GAPS_READ.has(state)),
+    THREAD_GAPS_READ.get(state) ?? 0,
+  );
 
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
@@ -1104,6 +1111,28 @@ function gapRead(
   });
 }
 
+const THREAD_GAP_LANDS_AFTER = 20_000;
+
+function threadGapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const read = THREAD_GAPS_READ.get(state) ?? 0;
+  const answer = managerThreadGapAnswer(profile, act.payload, read);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      THREAD_GAPS_READ.set(state, read + 1);
+      stageFixture(state);
+      landed(answer);
+    }, THREAD_GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1220,6 +1249,9 @@ export function fixtureActs(
         const gap = gapRead(state, profile, act);
 
         if (gap !== undefined) return gap;
+        const threadGap = threadGapRead(state, profile, act);
+
+        if (threadGap !== undefined) return threadGap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
