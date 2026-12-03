@@ -1,5 +1,4 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markSessionsForResume } from "@repo/database/models/claude-session-entries";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
@@ -19,16 +18,10 @@ import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js
 import { releaseHeldPushes } from "../push/inbox-pushes.js";
 import { refreshLiveActivities } from "../push/live-activities.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { moveAttachmentsToBlob } from "../storage/attachment-blob-backfill.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
-import { moveJournalImages } from "../storage/journal-image-move.js";
 import { type LateCatches, lateAmong } from "./late-catch.js";
-import {
-  MAINTENANCE_SWEEP,
-  MAINTENANCE_SWEEP_PATH,
-  TRANSCRIPT_MARK_BACKFILL,
-} from "./maintenance-bounds.js";
+import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
 const SWEEP_MONITOR: CronMonitor = {
@@ -86,14 +79,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: () => Effect.provideService(purgeAttachmentBlobs(), BlobStore, blobs),
-    moveAttachmentsToBlob: () => Effect.provideService(moveAttachmentsToBlob(), BlobStore, blobs),
-    moveJournalImages: () => Effect.provideService(moveJournalImages(), BlobStore, blobs),
-    markTranscriptsForResume: () =>
-      markSessionsForResume({
-        sessionsPerSweep: TRANSCRIPT_MARK_BACKFILL.SESSIONS_PER_SWEEP,
-        rowsPerSweep: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_SWEEP,
-        rowsPerBatch: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_BATCH,
-      }),
   });
 });
 
