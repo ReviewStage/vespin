@@ -158,10 +158,6 @@ public final class PillFieldModule: Module {
         view.keepClear = clear.map { CGFloat($0) }
       }
 
-      Prop("opening") { (view: DocumentFieldView, opening: OpeningRecord?) in
-        view.open(opening)
-      }
-
       AsyncFunction("setLink") { (view: DocumentFieldView, address: String) in
         view.setLink(address)
       }
@@ -252,15 +248,6 @@ struct ValueRecord: Record {
   @Field var runs: [RunRecord] = []
   /// How many changes JavaScript had heard as it handed these runs.
   @Field var seen: Int = 0
-}
-
-/// Where a field takes the keyboard as it comes to stand: at its words' start, or on the line at `line`, `x` and `y` points in from its first line's start, where a press on the words as read landed; told once for each `nonce`.
-struct OpeningRecord: Record {
-  @Field var nonce: Int = 0
-  @Field var start: Bool = false
-  @Field var line: Int = 0
-  @Field var x: Double = 0
-  @Field var y: Double = 0
 }
 
 /// Words a thread stands on, as the field draws them, and the thread's id.

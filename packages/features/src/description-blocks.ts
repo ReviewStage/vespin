@@ -185,24 +185,6 @@ function drawnLetters(drawn: string, markdown: string, from: number, to: number)
     : { from: Math.min(...written), to: Math.max(...written) + 1 };
 }
 
-export function drawnSpan(
-  drawn: string,
-  markdown: string,
-  from: number,
-  to: number,
-): { readonly from: number; readonly to: number; readonly quote: string } | undefined {
-  const quote = drawn.slice(from, to).replaceAll(OBJECT_CHARACTER, "").trim();
-
-  const span =
-    quote === ""
-      ? undefined
-      : (textChange(drawn, markdown)({ from, to }) ?? drawnLetters(drawn, markdown, from, to));
-
-  if (span === undefined) return undefined;
-
-  return { ...span, quote: quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
-}
-
 interface LettersPlaced {
   readonly placed: Int32Array;
   readonly wholes: readonly WholeNode[];
@@ -254,6 +236,24 @@ function lettersPlaced(markdown: string, drawn: string): LettersPlaced {
   }
 
   return { placed, wholes: [...wholes.values()] };
+}
+
+export function drawnSpan(
+  drawn: string,
+  markdown: string,
+  from: number,
+  to: number,
+): { readonly from: number; readonly to: number; readonly quote: string } | undefined {
+  const quote = drawn.slice(from, to).replaceAll(OBJECT_CHARACTER, "").trim();
+
+  const span =
+    quote === ""
+      ? undefined
+      : (textChange(drawn, markdown)({ from, to }) ?? drawnLetters(drawn, markdown, from, to));
+
+  if (span === undefined) return undefined;
+
+  return { ...span, quote: quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
 }
 
 export function drawnSpans(

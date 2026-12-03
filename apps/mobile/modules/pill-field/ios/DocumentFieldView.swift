@@ -922,9 +922,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, laid once it does.
   private var focusWhenShown: (() -> Void)?
 
-  /// The opening last taken, so each is laid once.
-  private var openedNonce = 0
-
   /// Whether the words have been laid out whole since they were last laid in, which a field grown to its words does once, then lays out again only the paragraph a key changes.
   private var laidWhole = false
 
@@ -942,17 +939,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   /// The looks the next words typed at a caret take, where a mark was toggled with nothing selected, as Notes' Bold does.
   private var typingMarks: (at: Int, marks: [String])?
-
-  /// Takes the keyboard where the field opens, once for each opening told: at the words' start, or where a press on the words as read landed. Note that it is laid after the props told with it, the words among them, have been taken, and once the field stands in a window.
-  func open(_ opening: OpeningRecord?) {
-    guard let opening, opening.nonce != openedNonce else { return }
-    openedNonce = opening.nonce
-
-    DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      if opening.start { self.focus() } else { self.focus(atLine: opening.line, x: CGFloat(opening.x), y: CGFloat(opening.y)) }
-    }
-  }
 
   /// The words a link is asked for, kept while JavaScript asks for its address.
   private var linkRange: NSRange?
@@ -1268,7 +1254,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   /// The views standing in the words that VoiceOver reaches beside them.
   private func standingViews() -> [UIView] {
-    media.shownViews() + tables.allObjects + comments.shown + (tapsToEdit ? pills.allObjects : []) + (blockMenu.isHidden ? [] : [blockMenu])
+    media.shownViews() + tables.allObjects + comments.shown + (tapsToEdit && !typing ? pills.allObjects : []) + (blockMenu.isHidden ? [] : [blockMenu])
   }
 
   /// Takes what each picture the lines name holds, drawing again only the pictures that changed.
@@ -1460,35 +1446,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       let caret = self.textView.convert(self.textView.caretRect(for: end), to: page)
       page.scrollRectToVisible(caret.insetBy(dx: 0, dy: -DocumentSpace.caretReveal), animated: true)
     }
-  }
-
-  /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
-  func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
-    // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
-    guard window != nil, bounds.width > 0 else {
-      focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
-      return
-    }
-
-    layoutIfNeeded()
-    let string = textView.textStorage.string as NSString
-    var location = 0
-
-    for _ in 0..<max(0, index) where location < string.length {
-      location = NSMaxRange(string.paragraphRange(for: NSRange(location: location, length: 0)))
-    }
-
-    guard let start = textView.position(from: textView.beginningOfDocument, offset: min(location, string.length)) else {
-      takeKeyboard()
-      return
-    }
-
-    let top = textView.caretRect(for: start).minY
-    let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
-    let landed = textView.closestPosition(to: point) ?? start
-    takeKeyboard()
-    textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
-    revealCaret()
   }
 
   func blur() {
