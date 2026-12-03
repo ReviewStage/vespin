@@ -1,0 +1,37 @@
+-- jprecut114: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to c5b0100f0c
+== bundle PJjprecut114 base c5b0100f0c4
+  built c5b0100f0c4 base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJprecutA base 88241418a5e
+  built 88241418a5e base app Vtf113.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutA bundle 88241418a5 built ()
+== bundle PJprecutB base c5b0100f0c4
+  built c5b0100f0c4 base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutB bundle c5b0100f0c built ()
+TF113-1x-3 (1x, 88241418a5e72a6163ebf4d1a22daa9bd07cece9): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1110 ms (Maestro line stamps)
+  TF113-1x-3 holds 0-60 s: JS thread: 3468 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 12, total 1538 ms, longest 289 ms holds over 50 ms (start s after first JS sample, ms): 0.36s 289, 0.68s 169, 27.17s 140, 0.00s 138, 32.85s 133, 49.80s 120, 15.96s 115, 10.30s 111, 44.08s 111, 0.15s 102, 0.28s 58, 59.58s 52 
+  TF113-1x-3 holds 60-180 s: JS thread: 6192 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 19, total 3136 ms, longest 228 ms holds over 50 ms (start s after first JS sample, ms): 178.48s 228, 168.79s 218, 128.91s 215, 145.97s 211, 100.60s 207, 151.74s 188, 163.05s 188, 79.43s 181, 94.88s 180, 111.92s 173, 117.64s 168, 83.56s 166 
+  TF113-1x-3 holds per minute 60-180 s:   60-120 s: 11 holds, median 166 ms, p95 207 ms, total 1643 ms;  120-180 s: 8 holds, median 211 ms, p95 228 ms, total 1493 ms;
+  TF113-1x-3 launch:load: {"long_tasks":30,"long_task_ms":5000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":2084.3340829610825,"process_ms":4591.8011239767075,"local_ms":737.7208749651909,"started_ms":422.1787909567356,"screens_ms":1795.788499981165,"inbox_ms":434.8178749680519,"kept_rows_ms":1071.413290977478,"active_ms":276.4586659669876,"first_rows":"kept"}
+  TF113-1x-3 coldReads: missing from launch-load.json
+main-1x-3: busy-account.sh never launched (rc 1): Exit status 1
+TF113-3x-3 (3x, 88241418a5e72a6163ebf4d1a22daa9bd07cece9): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1254 ms (Maestro line stamps)
+  TF113-3x-3 holds 0-60 s: JS thread: 10500 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 19, total 8480 ms, longest 4809 ms holds over 50 ms (start s after first JS sample, ms): 2.21s 4809, 7.51s 1279, 1.50s 676, 0.42s 188, 57.04s 163, 34.31s 150, 51.36s 143, 22.99s 132, 40.01s 118, 0.21s 114, 17.33s 108, 1.11s 107 
+  TF113-3x-3 holds 60-180 s: JS thread: 7930 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 20, total 3746 ms, longest 420 ms holds over 50 ms (start s after first JS sample, ms): 74.62s 420, 91.40s 274, 142.83s 238, 177.01s 223, 119.97s 222, 137.07s 221, 125.73s 218, 154.18s 216, 159.94s 209, 171.28s 207, 102.79s 202, 85.64s 193 
+  TF113-3x-3 holds per minute 60-180 s:   60-120 s: 10 holds, median 173 ms, p95 420 ms, total 1955 ms;  120-180 s: 10 holds, median 209 ms, p95 238 ms, total 1791 ms;
+  TF113-3x-3 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":2000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":4409.4337075948715,"process_ms":7026.0667642354965,"local_ms":784.1885415911674,"started_ms":465.85895761847496,"screens_ms":1823.6357915997505,"inbox_ms":478.0093746185303,"kept_rows_ms":1452.2778746187687,"active_ms":277.2759166061878,"first_rows":"kept"}
+  TF113-3x-3 coldReads: missing from launch-load.json
+main-3x-3: busy-account.sh never launched (rc 1): Exit status 1
+profiled runs skipped: Vprof-main.app not kept
