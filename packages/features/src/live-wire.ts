@@ -129,6 +129,8 @@ export const LIVE_READ = {
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
   INBOX_THREAD: "inboxThread",
+  /** An Inbox thread's messages older than those the account's items carry, by its workspace and the thread, held while a window draws the thread under Instant surfaces. */
+  INBOX_THREAD_OLDER: "inboxThreadOlder",
   INBOX_FOUND: "inboxFound",
   HOLDER_INBOX: "holderInbox",
   INSTALLED_SKILLS: "installedSkills",

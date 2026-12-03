@@ -1,32 +1,44 @@
 /**
- * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, read a page at a time as the reader nears the earliest drawn, under Instant surfaces.
+ * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, held by the host and read a page at a time as the reader nears the earliest drawn, under Instant surfaces.
  *
  * The account's items carry a thread's newest `MAX_MESSAGES_READ` messages,
- * its first, and its open ask. Behind Instant surfaces a thread carrying
- * more than its newest run holds older ones below it, read through the host
- * (`AGENTS_INBOX_THREAD_OLDER`) below the oldest of that run, then below the
- * oldest page read, until a page says nothing older stands. The pages are
- * held by the thread that drew them, and laid among its messages by the
- * thread's own order (`inboxThreadWithOlder`), so each lands between the first
- * message and those drawn after it and none drawn moves. A message the
- * newest run lets go as a reply lands is kept among them, so no message
- * goes unread between the pages and the run. Where the run
- * jumps past every message it carried, as after a stretch offline, or a
- * message carried outside it, as an open ask pinned there, leaves it, the
- * pages go and are read again, so none is missed or drawn stale.
+ * its first, and its open ask. Behind Instant surfaces in the thread's
+ * workspace a thread carrying more than its newest run holds its earlier
+ * pages in the host (`inboxThreadOlderQuery`, `@repo/host`'s
+ * `inbox-thread-older.ts`), which keeps them across a launch, so a thread
+ * opened again draws them at once. A page is asked through the host
+ * (`AGENTS_INBOX_THREAD_OLDER`) below the oldest message drawn, and laid on
+ * the held pages as it lands. They are drawn among the thread's messages
+ * by its own order (`inboxThreadWithOlder`), so each lands between the
+ * first message and those drawn after it and none drawn moves.
+ *
+ * They are drawn only while they join beneath the carried run
+ * (`inboxThreadOlderDrawn`). As a reply lands and the run slides on, the
+ * messages it let go are laid among them at once, and the host is told
+ * (`AGENTS_INBOX_THREAD_OLDER_SLID`), so none goes unread between the pages
+ * and the run. Where the run jumps past every message it carried, as after
+ * a stretch offline, or a message carried outside it, as an open ask pinned
+ * there, leaves it, the pages are no longer drawn and are read again from
+ * the run's new start, so none is missed or drawn stale.
  */
 
 import type { AgentInboxThreadOlderAnswer } from "@repo/features/agent-view";
 import {
   type InboxMessage,
-  inboxThreadJoined,
-  inboxThreadLetGo,
-  inboxThreadRunStart,
+  type InboxThreadSlide,
+  type InboxThreadSlides,
+  inboxThreadOlderDrawn,
+  inboxThreadOlderWithSlides,
+  inboxThreadSlideOf,
+  inboxThreadSlidesWith,
 } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
+import { inboxThreadOlderQuery, useHeld } from "../live-reads.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /** The older messages of a thread as it draws them, and its ask of the next page. */
@@ -41,16 +53,10 @@ export interface ThreadOlder {
   readonly failed: boolean;
 }
 
-/** The pages a thread read: its item, their messages, oldest first, and where the next is read; none where nothing older stands. */
-interface OlderHeld {
-  readonly itemId: string;
-  readonly messages: readonly InboxMessage[];
-  readonly before: string | undefined;
-}
-
 /** Where an ask of a page stands. */
 const OLDER_ASK = {
   READING: "reading",
+  LANDED: "landed",
   FAILED: "failed",
 } as const;
 
@@ -63,105 +69,103 @@ interface OlderAsk {
   readonly standing: OlderAskStanding;
 }
 
+/** The carried thread a window last drew, and the slides it saw beneath the held pages since, with the latest still to tell the host. */
+interface Seen {
+  readonly itemId: string | undefined;
+  readonly thread: readonly InboxMessage[];
+  readonly slides: InboxThreadSlides | undefined;
+  readonly told: InboxThreadSlide | undefined;
+}
+
 const NONE: readonly InboxMessage[] = [];
 
-/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, read where Instant surfaces is on in its workspace, `workspaceId`. */
+/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, held and read where Instant surfaces is on in its workspace, `workspaceId`. */
 export function useThreadOlder(
   itemId: string | undefined,
   workspaceId: string | undefined,
   thread: readonly InboxMessage[],
 ): ThreadOlder {
   const on = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const [held, setHeld] = useState<OlderHeld | undefined>(undefined);
+  const held = useHeld(inboxThreadOlderQuery(on ? workspaceId : undefined, itemId));
+  const pages = "value" in held ? held.value : undefined;
+  const [seen, setSeen] = useState<Seen>({ itemId, thread, slides: undefined, told: undefined });
+  let slides = seen.itemId === itemId ? seen.slides : undefined;
+
+  // Note that the run sliding on is laid over the pages in the very draw that carries it, so none of them is drawn away for a frame before the host lays it (`inboxThreadSlideOf`).
+  if (seen.itemId !== itemId || seen.thread !== thread) {
+    const slide =
+      seen.itemId === itemId
+        ? inboxThreadSlideOf(inboxThreadOlderWithSlides(pages, slides), seen.thread, thread)
+        : undefined;
+
+    slides = slide === undefined ? slides : inboxThreadSlidesWith(slides, slide);
+    const told = slide ?? (seen.itemId === itemId ? seen.told : undefined);
+    setSeen({ itemId, thread, slides, told });
+  }
+
+  // Note that the slide is drawn from `slides` while the host lays it, so nothing reads the mutation's own standing.
+  const { mutate: slid } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_THREAD_OLDER_SLID));
+
+  useEffect(() => {
+    const slide = seen.told;
+
+    if (slide === undefined || itemId === undefined || workspaceId === undefined || !on) return;
+    slid({ workspaceId, itemId, ...slide });
+  }, [seen.told, itemId, workspaceId, on, slid]);
+
+  const drawn = inboxThreadOlderDrawn(inboxThreadOlderWithSlides(pages, slides), thread);
+  const cursor = drawn.before;
   const [asked, setAsked] = useState<OlderAsk | undefined>(undefined);
   // The ask out, read by a press in the same tick as another, before the state that holds it is drawn.
   const out = useRef<OlderAsk | undefined>(undefined);
-  const before = useRef(thread);
-  const mine = held?.itemId === itemId ? held : undefined;
-  const start = inboxThreadRunStart(thread);
-  const cursor = mine === undefined ? start?.id : mine.before;
-
-  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it (`inboxThreadLetGo`).
-  useEffect(() => {
-    const was = before.current;
-    before.current = thread;
-
-    if (start === undefined || was === thread || itemId === undefined) return;
-    const first = out.current;
-
-    const pending =
-      first !== undefined && first.itemId === itemId && first.standing === OLDER_ASK.READING
-        ? { itemId, messages: NONE, before: first.before }
-        : undefined;
-
-    const base = mine ?? pending;
-
-    if (base === undefined) return;
-    const left = inboxThreadLetGo(was, thread);
-
-    // Note that pages that no longer join what the thread carries go, with the ask out, and are read again from the new run's start as the reader nears it.
-    if (left === undefined) {
-      out.current = undefined;
-      setAsked(undefined);
-      setHeld(undefined);
-
-      return;
-    }
-
-    if (left.length > 0) setHeld({ ...base, messages: inboxThreadJoined(base.messages, left) });
-  }, [thread, mine, start, itemId]);
 
   const ask = useCallback(
     (again: boolean) => {
-      if (!on || itemId === undefined || cursor === undefined) return;
+      if (!on || itemId === undefined || workspaceId === undefined || cursor === undefined) return;
 
-      const held = out.current;
+      const was = out.current;
 
-      if (held?.before === cursor && (held.standing !== OLDER_ASK.FAILED || !again)) return;
+      if (
+        was?.itemId === itemId &&
+        was.before === cursor &&
+        (was.standing !== OLDER_ASK.FAILED || !again)
+      ) {
+        return;
+      }
+
       const asking: OlderAsk = { itemId, before: cursor, standing: OLDER_ASK.READING };
       out.current = asking;
       setAsked(asking);
 
-      const failed = () => {
+      const settled = (standing: OlderAskStanding) => {
         if (out.current !== asking) return;
-        const next = { ...asking, standing: OLDER_ASK.FAILED };
+        const next = { ...asking, standing };
         out.current = next;
         setAsked(next);
       };
 
-      // Note that a page that landed moves the cursor past the ask, which lets it go.
-      const landed = (answer: AgentInboxThreadOlderAnswer) => {
-        if (out.current !== asking) return;
+      // Note that a page that landed is laid on the held pages by the host, which moves the cursor past the ask.
+      const landed = (answer: AgentInboxThreadOlderAnswer) =>
+        settled("failure" in answer ? OLDER_ASK.FAILED : OLDER_ASK.LANDED);
 
-        if ("failure" in answer) {
-          failed();
-
-          return;
-        }
-
-        setHeld((was) => {
-          const kept = was?.itemId === itemId ? was.messages : NONE;
-          const oldest = answer.messages[0]?.id;
-
-          return {
-            itemId,
-            messages: inboxThreadJoined(kept, answer.messages),
-            before: answer.older && oldest !== undefined ? oldest : undefined,
-          };
-        });
-      };
-
-      askAct(ACT_KIND.AGENTS_INBOX_THREAD_OLDER, { itemId, before: cursor }).then(landed, failed);
+      askAct(ACT_KIND.AGENTS_INBOX_THREAD_OLDER, { itemId, before: cursor, workspaceId }).then(
+        landed,
+        () => settled(OLDER_ASK.FAILED),
+      );
     },
-    [on, itemId, cursor],
+    [on, itemId, workspaceId, cursor],
   );
 
   const load = useCallback(() => ask(false), [ask]);
   const retry = useCallback(() => ask(true), [ask]);
-  const here = on && asked?.itemId === itemId && asked?.before === cursor ? asked : undefined;
+
+  const here =
+    on && asked?.itemId === itemId && asked?.before === cursor && cursor !== undefined
+      ? asked
+      : undefined;
 
   return {
-    messages: on ? (mine?.messages ?? NONE) : NONE,
+    messages: on ? drawn.messages : NONE,
     load: on && cursor !== undefined ? load : undefined,
     retry,
     loading: here?.standing === OLDER_ASK.READING,

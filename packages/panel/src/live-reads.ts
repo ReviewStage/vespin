@@ -297,6 +297,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       workspaceId: String(workspaceId),
       agentId: String(agentId),
     }),
+  [LIVE_READ.INBOX_THREAD_OLDER]: ([workspaceId = "", itemId = ""]) =>
+    askAct(ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW, {
+      workspaceId: String(workspaceId),
+      itemId: String(itemId),
+    }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
@@ -477,6 +482,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
+  LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
@@ -939,6 +945,16 @@ export const agentFollowersQuery = (workspaceId: string | undefined, agentId: st
   liveReadQuery(
     LIVE_READ.AGENT_FOLLOWERS,
     workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
+  );
+
+/** An Inbox thread's earlier pages, by its workspace and the thread, which a thread drawn under Instant surfaces holds; disabled where either is none. */
+export const inboxThreadOlderQuery = (
+  workspaceId: string | undefined,
+  itemId: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.INBOX_THREAD_OLDER,
+    workspaceId === undefined || itemId === undefined ? undefined : [workspaceId, itemId],
   );
 
 /** A member's machines, by their workspace and them, which their person page holds under Instant surfaces; disabled where either is none. */
