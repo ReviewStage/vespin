@@ -593,7 +593,7 @@ export interface EntityPool {
    * Lays `entries` over the rows as writes waiting for the service, behind
    * those waiting already, each by the declaration among `writes` its name
    * names; one no declaration names, or whose input no longer reads, is
-   * dropped.
+   * dropped, and removed from the store's outbox.
    */
   readonly requeue: (
     entries: readonly QueuedEntry[],
@@ -1839,10 +1839,11 @@ function written<Row extends object, Change, Input, Answer>(
   });
 }
 
-/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped. */
+/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped from `outbox` too, so it is not kept to be dropped again at every launch. */
 function requeued(
   entries: readonly QueuedEntry[],
   writes: readonly AnyWrite[],
+  outbox: OutboxStore | undefined,
   rewritten: <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     input: Input,
@@ -1861,16 +1862,17 @@ function requeued(
     entries,
     (entry) => {
       const named = byName.get(entry.name);
+      const dropped = outbox === undefined ? Effect.void : outbox.removed(entry);
 
-      if (named === undefined) return Effect.void;
+      if (named === undefined) return dropped;
 
       return named((declaration) => {
         const plan = declaration.queue;
 
-        if (plan === undefined) return Effect.void;
+        if (plan === undefined) return dropped;
         const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
 
-        return input === undefined ? Effect.void : rewritten(declaration, input, entry.key);
+        return input === undefined ? dropped : rewritten(declaration, input, entry.key);
       });
     },
     { discard: true },
@@ -2032,7 +2034,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
-        requeued(entries, writes, (declaration, input, key) =>
+        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, key) =>
           Effect.asVoid(
             Effect.flatMap(rowsOf(declaration.kind), (rows) =>
               written(rows, queue, declaration, input, key),
