@@ -900,11 +900,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           Effect.forEach(
             reads.holding(),
             (key) => {
-              const before = readOf(key);
-
-              // Note that a copy is laid only where the read moved nowhere while the store answered, so a refusal or an answer landing meanwhile is never drawn over.
-              const standing = () =>
-                reads.held(key) && readOf(key) === before && !MutableHashMap.has(refusedNow, key);
+              // Note that a copy is laid where no rows stand once the store answers and the service has not refused the read for good, so an answer or a refusal landing meanwhile is never drawn over, while a failure to answer stands beside it (`layKept`).
+              const standing = () => reads.held(key) && !MutableHashMap.has(refusedNow, key);
 
               return standing() ? layKept(key, standing, true) : Effect.void;
             },
