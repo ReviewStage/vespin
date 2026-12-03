@@ -1420,7 +1420,7 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once, its Settings reads kept, and a transcript kept with its cursor, word, workers, and older pages; none waits on the service and keeps as before it. */
     instant?: boolean;
   } = {},
 ) {
@@ -1476,6 +1476,7 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      instantSurfaces: () => options.instant === true,
       coldMarked: () =>
         readableOutside()
           ? (rows) =>

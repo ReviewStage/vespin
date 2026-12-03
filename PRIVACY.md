@@ -579,7 +579,11 @@ also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
 and tools an agent ran and what they answered among them, and the Inbox threads
 a Manager asked on those messages, with their messages' words and the names of
-their files; up to 40 agents you
+their files; where one of your workspaces turned on Instant surfaces, also each
+of those transcripts' older messages you scrolled back to, as far as about
+256 KB allows, the agent's status, queue, usage, and cost as it last showed
+them, and the transcripts of the workers you opened most recently, up to 20,
+the same way; up to 40 agents you
 opened that are not in your task list, such as a teammate's or an archived one,
 with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's

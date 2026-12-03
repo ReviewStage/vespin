@@ -250,13 +250,12 @@ import {
   HELD_TRANSCRIPTS,
   heldTranscript,
   keptTranscripts,
+  olderPageLaid,
   type TranscriptFollows,
   TranscriptKey,
   transcriptDenied,
   transcriptFollows,
   windowsPage,
-  withGapPage,
-  withOlderPage,
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -583,7 +582,10 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
-      kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptTranscripts(dependencies.held, () => dependencies.instantSurfaces?.() === true),
       denied: transcriptDenied,
     });
 
@@ -1712,17 +1714,18 @@ function composed(
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
         // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
-        const held = transcriptSlice.rowsOf(key);
-        const gap = held?.gaps?.find((each) => each.before === before);
+        const laid = (held: AppTranscript | undefined) => olderPageLaid(held, before, answer);
 
-        const laid =
-          held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, answer)
-            : withOlderPage(held, before, answer);
+        // Note that behind Instant surfaces the page is laid as the service's word, so what the transcript keeps across a launch keeps the pages a reader scrolled to (`keptTranscripts`).
+        if (dependencies.instantSurfaces?.() === true) {
+          return { landed: transcriptSlice.paged(key, laid) };
+        }
 
-        if (laid !== undefined) transcriptSlice.lay(key, laid);
+        const rows = laid(transcriptSlice.rowsOf(key));
 
-        return { landed: laid !== undefined };
+        if (rows !== undefined) transcriptSlice.lay(key, rows);
+
+        return { landed: rows !== undefined };
       }),
     AGENTS_MANAGER_CHAT_OLDER: ({ agentId, before }) => managerChats.older(agentId, before),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
