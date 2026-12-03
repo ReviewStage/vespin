@@ -64,7 +64,7 @@ test("a question drawn at once goes as it is pressed, and says a later refusal o
   act(() => root.unmount());
 });
 
-test("a question drawn at once stays gone while its send is out, though what said so went with the write", async () => {
+test("a question drawn at once stays gone once pressed, though what said so went with the write", async () => {
   let answer: (result: ActionResult) => void = () => undefined;
   const service = new Promise<ActionResult>((resolve) => (answer = resolve));
   const said: ActionResult[] = [];
@@ -105,5 +105,7 @@ test("a question drawn at once stays gone while its send is out, though what sai
   });
 
   assert.deepEqual(said, [REFUSED]);
+  // Note that the refusal, already said, never comes back as the question's own.
+  assert.equal(held?.refused, undefined);
   act(() => root.unmount());
 });

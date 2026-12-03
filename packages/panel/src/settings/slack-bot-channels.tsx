@@ -30,7 +30,6 @@ import {
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { AddMenuButton } from "./add-menu-button.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { MenuRow } from "./menu-row.js";
 import { Picker, PickerRow } from "./picker-row.js";
 
@@ -222,22 +221,14 @@ function ChannelRow({
   const name = channelName(channel);
   const leaving = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_CHANNEL));
 
-  // Note that under Instant surfaces the question goes as Remove is pressed, the channel already drawn gone, and a refusal, the channel back, is said in a toast.
-  const removeAtOnce = useInstantWorkspaceWrites(workspaceId);
-  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL);
-
-  const removeAct = useConfirmAct(
-    leaving,
-    {
-      send: () => leaving.mutateAsync({ workspaceId, channelId, member: false }),
-      answered: () => ACCEPTED,
-      failed: (refused): ActionResult => ({
-        status: ACTION_RESULT_STATUS.REJECTED,
-        reason: refused.message,
-      }),
-    },
-    { on: removeAtOnce, answered: () => ACCEPTED, said: removeRefusalToast },
-  );
+  const removeAct = useConfirmAct(leaving, {
+    send: () => leaving.mutateAsync({ workspaceId, channelId, member: false }),
+    answered: () => ACCEPTED,
+    failed: (refused): ActionResult => ({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: refused.message,
+    }),
+  });
 
   const remove = useConfirmDialog(
     { subject: channel.member, surfaceOpen: true },
