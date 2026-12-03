@@ -230,6 +230,16 @@ export const publicFetch: typeof globalThis.fetch = async (input, init) => {
 };
 
 /** The HTTP client every request to a member's server goes out on. */
-export const publicHttpClient: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer.pipe(
+const publicHttpClient: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer.pipe(
   Layer.provide(Layer.succeed(FetchHttpClient.Fetch, publicFetch)),
 );
+
+/** The effect with every request it makes to a member's server, or its authorization server, on the public fetch: its HTTP client's and the MCP SDK's alike. */
+export function onPublicFetch<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, Exclude<R, HttpClient.HttpClient>> {
+  return effect.pipe(
+    Effect.provide(publicHttpClient),
+    Effect.provideService(FetchHttpClient.Fetch, publicFetch),
+  );
+}

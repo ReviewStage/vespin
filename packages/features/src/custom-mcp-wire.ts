@@ -33,6 +33,8 @@ export const CUSTOM_MCP_BOUNDS = {
   MAX_HEADER_VALUE_CHARS: 8 * 1024,
   /** The most servers one member keeps. */
   MAX_SERVERS: 20,
+  /** The longest OAuth client ID or secret taken. */
+  MAX_CLIENT_CHARS: 2048,
 } as const;
 
 /** How the service signs in to a member's server. */
@@ -41,6 +43,8 @@ export const CUSTOM_MCP_AUTH = {
   NONE: "none",
   /** One header, such as `Authorization: Bearer …` or `X-API-Key: …`, sent on every request. */
   HEADER: "header",
+  /** OAuth, as the MCP authorization spec has it: the member signs in in the browser, and the service holds the grant and refreshes it. */
+  OAUTH: "oauth",
 } as const;
 
 export type CustomMcpAuth = (typeof CUSTOM_MCP_AUTH)[keyof typeof CUSTOM_MCP_AUTH];
@@ -49,6 +53,10 @@ export type CustomMcpAuth = (typeof CUSTOM_MCP_AUTH)[keyof typeof CUSTOM_MCP_AUT
 export const CUSTOM_MCP_STATUS = {
   /** Its last connection listed its tools. */
   CONNECTED: "connected",
+  /** It waits on the member's first OAuth sign-in in the browser, and no agent is handed it. */
+  SIGN_IN: "sign-in",
+  /** Its OAuth grant no longer refreshes; the member signs in again, and no agent is handed it meanwhile. */
+  EXPIRED: "expired",
 } as const;
 
 export type CustomMcpStatus = (typeof CUSTOM_MCP_STATUS)[keyof typeof CUSTOM_MCP_STATUS];
@@ -69,6 +77,8 @@ export const CUSTOM_MCP_ADD_FAILURE = {
   NOT_MCP: "not-mcp",
   /** The Custom MCP servers experiment is on in none of the member's workspaces. */
   EXPERIMENT_OFF: "experiment-off",
+  /** The server offers no OAuth sign-in the service can begin: no authorization server it publishes, or none that registers a client where no client identity was given. */
+  NO_SIGN_IN: "no-sign-in",
 } as const;
 
 export type CustomMcpAddFailure =
@@ -166,6 +176,17 @@ const headerValueSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_HEADER_VALUE_CHARS),
 );
 
+const clientPartSchema = EffectSchema.String.check(
+  EffectSchema.isMinLength(1),
+  EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_CLIENT_CHARS),
+);
+
+/** A client the member registered with the server's authorization server themselves, for one that registers none on its own. */
+const customMcpClientSchema = EffectSchema.Struct({
+  id: clientPartSchema,
+  secret: EffectSchema.optionalKey(clientPartSchema),
+});
+
 /** Adding a server (POST): its name, its address, and how it signs in. */
 export const customMcpAddRequestSchema = EffectSchema.Union([
   EffectSchema.Struct({
@@ -180,22 +201,35 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     headerName: headerNameSchema,
     headerValue: headerValueSchema,
   }),
+  EffectSchema.Struct({
+    name: customMcpNameSchema,
+    url: customMcpUrlSchema,
+    auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
+    client: EffectSchema.optionalKey(customMcpClientSchema),
+  }),
 ]);
 
 export type CustomMcpAddRequest = typeof customMcpAddRequestSchema.Type;
 
-/** What an add answers: the servers as they then stand, or why it saved nothing. */
+const addFailureSchema = literalsReadingUnknown(
+  Object.values(CUSTOM_MCP_ADD_FAILURE),
+  CUSTOM_MCP_ADD_FAILURE.UNREACHABLE,
+);
+
+/**
+ * What an add answers: the servers as they then stand, or why it saved
+ * nothing. An OAuth server is saved waiting on its sign-in, and the answer
+ * carries the address its sign-in opens in the browser.
+ */
 export const customMcpAddAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     added: EffectSchema.Literal(true),
     servers: customMcpServersAnswerSchema.fields.servers,
+    signInUrl: EffectSchema.optionalKey(EffectSchema.String),
   }),
   EffectSchema.Struct({
     added: EffectSchema.Literal(false),
-    reason: literalsReadingUnknown(
-      Object.values(CUSTOM_MCP_ADD_FAILURE),
-      CUSTOM_MCP_ADD_FAILURE.UNREACHABLE,
-    ),
+    reason: addFailureSchema,
   }),
 ]);
 
@@ -203,3 +237,22 @@ export type CustomMcpAddAnswer = typeof customMcpAddAnswerSchema.Type;
 
 /** Removing a server (POST), by its name. */
 export const customMcpDeleteRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+
+/** Signing in to an OAuth server again (POST), by its name: one waiting on its first sign-in, or one whose grant expired. */
+export const customMcpSignInRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+
+/** What a sign-in answers: the address it opens in the browser, or why none could begin. */
+export const customMcpSignInAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ started: EffectSchema.Literal(true), signInUrl: EffectSchema.String }),
+  EffectSchema.Struct({ started: EffectSchema.Literal(false), reason: addFailureSchema }),
+]);
+
+export type CustomMcpSignInAnswer = typeof customMcpSignInAnswerSchema.Type;
+
+/** The query the server's authorization server returns the browser to the service's callback with, as OAuth names it. */
+export const CUSTOM_MCP_CALLBACK_QUERY = {
+  CODE: "code",
+  STATE: "state",
+  ISSUER: "iss",
+  ERROR: "error",
+} as const;
