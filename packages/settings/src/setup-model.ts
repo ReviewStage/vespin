@@ -16,12 +16,13 @@ export const GITHUB_PURPOSE = "Agents work in your repositories and open pull re
 /** What setup's Connect an agent says under its title, the plans named as the connect banner names them. */
 export const AGENT_PURPOSE = "Connect your Claude or Codex plan, or an API key.";
 
+// Note that the survey comes first for every audience, because asked after Just me or With my team it stood between choosing a team and setting it up.
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:
       return [
-        SETUP_STEP.WELCOME,
         SETUP_STEP.SURVEY,
+        SETUP_STEP.WELCOME,
         SETUP_STEP.TEAM,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
@@ -31,8 +32,8 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
       return [SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
       return [
-        SETUP_STEP.WELCOME,
         SETUP_STEP.SURVEY,
+        SETUP_STEP.WELCOME,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
         SETUP_STEP.TOOLS,
