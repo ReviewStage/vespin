@@ -38,15 +38,13 @@ export function harnessEnvOf(
 ): Readonly<Record<string, string | undefined>> {
   if (!runsOnHost(env)) return env;
 
-  return Object.fromEntries(
-    Object.entries(env).filter(
-      ([name]) => !(PROVIDER_CREDENTIALS as readonly string[]).includes(name),
-    ),
-  );
+  const credentials: ReadonlySet<string> = new Set(PROVIDER_CREDENTIALS);
+
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !credentials.has(name)));
 }
 
-// Note that `kept` is the credentials a harness leaves in its environment, which is a workspace variable of that
-// name as often as one Vespin handed it, so a harness names exactly what it hides today and no more. The runner's
+// Note that `kept` is the credentials a harness leaves in its environment, which may be a workspace variable of that
+// name as often as one the launch handed it, so a harness hides exactly what it hid before and no more. The runner's
 // bearer is no provider's: a harness withholds it itself, or keeps it where its MCP servers read it.
 export function withheldExcept(kept: readonly ProviderCredential[]): Record<string, undefined> {
   const names = PROVIDER_CREDENTIALS.filter((name) => !kept.includes(name));
