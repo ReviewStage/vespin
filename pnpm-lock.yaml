@@ -1006,6 +1006,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      undici:
+        specifier: 8.14.0
+        version: 8.14.0
     devDependencies:
       '@cursor/sdk':
         specifier: 1.5.3

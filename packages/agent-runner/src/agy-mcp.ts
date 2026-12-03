@@ -71,10 +71,10 @@ export interface RelayCommand {
 }
 
 /** The service's MCP endpoint through the MCP SDK's own HTTP transport, under the bearer. */
-function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike | undefined) {
+function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike) {
   return new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers: { Authorization: `Bearer ${Redacted.value(bearer)}` } },
-    ...(fetch === undefined ? undefined : { fetch }),
+    fetch,
   });
 }
 
@@ -93,7 +93,7 @@ export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(functi
     const client = new Client(CLIENT_INFO);
 
     try {
-      await client.connect(remoteOf(url, bearer, fetch));
+      await client.connect(remoteOf(url, bearer, fetch ?? globalThis.fetch));
 
       return (await client.listTools()).tools;
     } finally {
@@ -172,7 +172,7 @@ export function runAgyMcpRelay(
 ): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     const local = new StdioServerTransport(io.stdin, io.stdout);
-    const remote = remoteOf(url, bearer, fetch);
+    const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
 
     local.onmessage = (message) => {
       remote.send(message).catch(() => {

@@ -27,7 +27,8 @@
     "@repo/wire": "workspace:*",
     "@sentry/node": "catalog:",
     "@sentry/profiling-node": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "undici": "8.14.0"
   },
   "devDependencies": {
     "@cursor/sdk": "1.5.3",
