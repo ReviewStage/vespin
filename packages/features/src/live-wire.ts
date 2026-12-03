@@ -156,6 +156,12 @@ export const LIVE_READ = {
   TRANSCRIPT: "transcripts",
   WORKSPACE_MEMBERS: "workspaceMembers",
   WORKSPACE_INTEGRATIONS: "workspaceIntegrations",
+  /** When a workspace's sandbox setup or size last moved, which the host follows to ask each again. */
+  WORKSPACE_SANDBOX_MOVED: "workspaceSandboxMoved",
+  /** A workspace's sandbox setup as the host fetches it for the windows, under Instant surfaces. */
+  WORKSPACE_SANDBOX_SETUP: "workspaceSandboxSetup",
+  /** A workspace's sandbox size as the host fetches it for the windows, under Instant surfaces. */
+  WORKSPACE_SANDBOX_SIZE: "workspaceSandboxSize",
   SLACK_CHANNELS: "slackChannels",
   TOKEN_REPOSITORIES: "tokenRepositories",
   WORKSPACE_PHOTOS: "workspacePhotos",

@@ -84,6 +84,8 @@ import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
+import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
+import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
@@ -504,6 +506,12 @@ export type AppTokenRepositories = Readonly<
   Record<string, AppHostRead<readonly WorkspaceTokenRepository[]>>
 >;
 
+/** Each workspace's sandbox setup as the host fetches it for the windows, by the workspace. */
+export type AppSandboxSetups = Readonly<Record<string, AppHostRead<WorkspaceSandboxSetupAnswer>>>;
+
+/** Each workspace's sandbox size as the host fetches it for the windows, by the workspace. */
+export type AppSandboxSizes = Readonly<Record<string, AppHostRead<WorkspaceSandboxSizeAnswer>>>;
+
 export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
@@ -607,6 +615,8 @@ export interface AppHostReads {
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: WorkspaceIntegrations;
   [LIVE_READ.SLACK_CHANNELS]: readonly SlackListedChannel[];
   [LIVE_READ.TOKEN_REPOSITORIES]: readonly WorkspaceTokenRepository[];
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: WorkspaceSandboxSetupAnswer;
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: WorkspaceSandboxSizeAnswer;
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhoto;
   [LIVE_READ.WORKSPACE_TOOLS]: WorkspaceToolsAnswer;
   [LIVE_READ.SHOWN_AGENTS]: AgentPage;
@@ -701,6 +711,8 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: AppWorkspaceIntegrations;
   [LIVE_READ.SLACK_CHANNELS]: AppSlackChannels;
   [LIVE_READ.TOKEN_REPOSITORIES]: AppTokenRepositories;
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: AppSandboxSetups;
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: AppSandboxSizes;
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhotos;
   [LIVE_READ.WORKSPACE_TOOLS]: AppWorkspaceTools;
   [LIVE_READ.SHOWN_AGENTS]: AppShownAgents;
@@ -861,6 +873,8 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SLACK_CHANNELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.TOKEN_REPOSITORIES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_PHOTOS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SHOWN_AGENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

@@ -40,6 +40,12 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
+import {
+  setInstallScript,
+  setRepositorySetup,
+  setRunActions,
+} from "@repo/database/models/workspace-sandbox-script-store";
+import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -129,6 +135,8 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
@@ -1398,6 +1406,75 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           expected,
           "any member reads them, not only a manager",
         );
+        assert.deepEqual(yield* ask({ bearer: outsider, path }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+        assert.equal(
+          (yield* ask({ bearer: owner, forUser: outsider, path })).status,
+          HOSTED_HTTP_STATUS.UNAUTHORIZED,
+        );
+      }),
+  );
+});
+
+it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
+  it.effect(
+    "a member is answered the size chosen and when each script and run action was last saved, never a script or a command; an outsider is not found, and a read named for another account is signed out",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const elsewhere = yield* openWorkspace(outsider);
+        const savedAt = new Date("2026-12-01T12:00:00.000Z");
+        const secretWords = "only-the-setup-get-answers-this";
+
+        yield* setWorkspaceSandboxVcpus(workspaceId, 8, savedAt);
+        yield* setInstallScript(workspaceId, `echo ${secretWords}`, savedAt);
+        yield* setRepositorySetup(
+          workspaceId,
+          "acme/relay",
+          REPOSITORY_SCRIPT_KIND.SETUP,
+          `echo ${secretWords}`,
+          savedAt,
+        );
+        yield* setRunActions(
+          workspaceId,
+          "acme/relay",
+          [{ label: "Dev", command: `echo ${secretWords}` }],
+          savedAt,
+        );
+        yield* setInstallScript(elsewhere, "echo theirs", savedAt);
+        const path = `/api/live/workspace-sandbox-moved?workspaceId=${workspaceId}`;
+
+        const read = (bearer: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({ bearer, path });
+            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+            assert.ok(!JSON.stringify(polled.body).includes(secretWords));
+
+            const answer = Schema.decodeUnknownSync(WORKSPACE_SANDBOX_MOVED_READ.answer)(
+              polled.body,
+            );
+
+            return Schema.decodeUnknownSync(WORKSPACE_SANDBOX_MOVED_READ.rows)({
+              size: answer.queries.size.rows,
+              install: answer.queries.install.rows,
+              setups: answer.queries.setups.rows,
+              runActions: answer.queries.runActions.rows,
+            });
+          });
+
+        const rows = yield* read(owner);
+        assert.deepEqual(rows.size, [{ workspaceId, vcpus: 8 }]);
+        assert.deepEqual(rows.install, [{ id: workspaceId, updatedAt: savedAt.getTime() }]);
+        assert.deepEqual(
+          [rows.setups.length, rows.runActions.length],
+          [1, 1],
+          "one setup script and one run action",
+        );
+        assert.deepEqual(yield* read(teammate), rows, "any member reads them, not only a manager");
         assert.deepEqual(yield* ask({ bearer: outsider, path }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
           body: { error: HOSTED_API_ERROR.NOT_FOUND },

@@ -49,6 +49,15 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
+import {
+  type WorkspaceSandboxSetupAnswer,
+  workspaceSandboxSetupAnswerSchema,
+} from "@repo/features/workspace-sandbox-setup-wire";
+import {
+  type WorkspaceSandboxSizeAnswer,
+  workspaceSandboxSizeAnswerSchema,
+} from "@repo/features/workspace-sandbox-size-wire";
 import {
   WORKSPACE_SLUG_PROBLEM,
   type Workspace,
@@ -128,6 +137,7 @@ import {
   workspaceRows,
   workspaceWrite,
 } from "./workspace-rows.js";
+import { workspaceSandbox } from "./workspace-sandbox.js";
 import { workspacesMoves } from "./workspaces-follow.js";
 
 const GITHUB_READ_EVERY = Duration.minutes(1);
@@ -899,6 +909,7 @@ interface WorkspaceParts {
   readonly people: Effect.Success<ReturnType<typeof workspacePeople>>;
   readonly tokens: Effect.Success<ReturnType<typeof workspaceTokenRepositories>>;
   readonly integrated: Effect.Success<ReturnType<typeof workspaceIntegrations>>;
+  readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
 }
 
 function workspaceWritten(
@@ -1409,42 +1420,125 @@ function workspaceMachinesActs(
   };
 }
 
-function workspaceSandboxSetupActs(
+/** The workspaces' sandbox setup and size the windows hold, read and written over the service's calls (`workspace-sandbox.ts`). */
+function workspaceSandboxPart({ dependencies, served, gate }: WorkspacesReach) {
+  const { kernel, client } = dependencies;
+
+  return workspaceSandbox({
+    pool: dependencies.pool,
+    focus: dependencies.focus,
+    gate,
+    accountId: dependencies.accountId,
+    now: kernel.now,
+    calls: {
+      setup: (workspaceId) => served(client.workspaces.sandboxSetup(workspaceId)),
+      size: (workspaceId) => served(client.workspaces.sandboxSize(workspaceId)),
+      putInstallScript: ({ workspaceId, script }) =>
+        served(client.workspaces.putInstallScript(workspaceId, script)),
+      putRepositorySetup: ({ workspaceId, repository, script }) =>
+        served(client.workspaces.putRepositorySetup(workspaceId, repository, script)),
+      putRunActions: ({ workspaceId, repository, actions }) =>
+        served(client.workspaces.putRunActions(workspaceId, repository, actions)),
+      putSize: ({ workspaceId, vcpus }) =>
+        served(client.workspaces.putSandboxSize(workspaceId, vcpus)),
+      moved: (workspaceId, userId, poll, after) =>
+        served(
+          client.workspaces.liveRead(
+            WORKSPACE_SANDBOX_MOVED_READ,
+            { userId, workspaceId },
+            poll ? { after } : undefined,
+          ),
+        ),
+    },
+    kept: {
+      setup: keptWorkspaceRead(
+        dependencies,
+        "sandboxSetup",
+        workspaceSandboxSetupAnswerSchema,
+        (setup: WorkspaceSandboxSetupAnswer) => setup,
+        (kept): WorkspaceSandboxSetupAnswer => kept,
+      ),
+      size: keptWorkspaceRead(
+        dependencies,
+        "sandboxSize",
+        workspaceSandboxSizeAnswerSchema,
+        (size: WorkspaceSandboxSizeAnswer) => size,
+        (kept): WorkspaceSandboxSizeAnswer => kept,
+      ),
+    },
+    tell: {
+      setup: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_SANDBOX_SETUP_FOLLOW),
+      size: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_SANDBOX_SIZE_FOLLOW),
+    },
+  });
+}
+
+/** A write drawn at once's answer as the act answers it: the service's answer, or its refusal. */
+function sandboxAnswered<Answer>(
+  written: WorkspaceCallResult<Answer>,
+): Effect.Effect<Answer, ActRefused> {
+  return written.ok
+    ? Effect.succeed(written.answer)
+    : workspaceRefused(written.failure, written.cause);
+}
+
+/**
+ * The sandbox setup's and size's reads and writes: each write drawn at once
+ * where the workspace has Instant surfaces on (`instantIn`), and sent and
+ * answered as it always was where not.
+ */
+function workspaceSandboxActs(
   reach: WorkspacesReach,
+  { sandbox }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_SANDBOX_SETUP_READ"
   | "WORKSPACE_INSTALL_SCRIPT_PUT"
   | "WORKSPACE_REPOSITORY_SETUP_PUT"
   | "WORKSPACE_RUN_ACTIONS_PUT"
+  | "WORKSPACE_SANDBOX_SIZE_READ"
+  | "WORKSPACE_SANDBOX_SIZE_PUT"
 > {
-  const { client } = reach.dependencies;
+  const { dependencies } = reach;
+  const { client } = dependencies;
+
+  /** `atOnce` where the workspace `input` names draws its writes at once, `waited` where not. */
+  const instantOr =
+    <Input extends { readonly workspaceId: string }, Answer>(
+      atOnce: (input: Input) => Effect.Effect<WorkspaceCallResult<Answer>>,
+      waited: (input: Input) => Effect.Effect<Answer, ActRefused>,
+    ) =>
+    (input: Input): Effect.Effect<Answer, ActRefused> =>
+      Effect.suspend(() =>
+        instantIn(dependencies, input.workspaceId)
+          ? Effect.flatMap(atOnce(input), sandboxAnswered)
+          : waited(input),
+      );
 
   return {
     WORKSPACE_SANDBOX_SETUP_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSetup(workspaceId)),
-    WORKSPACE_INSTALL_SCRIPT_PUT: ({ workspaceId, script }) =>
+    WORKSPACE_INSTALL_SCRIPT_PUT: instantOr(sandbox.installScript, ({ workspaceId, script }) =>
       workspaceAsked(reach, client.workspaces.putInstallScript(workspaceId, script)),
-    WORKSPACE_REPOSITORY_SETUP_PUT: ({ workspaceId, repository, script }) =>
-      workspaceAsked(reach, client.workspaces.putRepositorySetup(workspaceId, repository, script)),
-    WORKSPACE_RUN_ACTIONS_PUT: ({ workspaceId, repository, actions }) =>
-      workspaceAsked(reach, client.workspaces.putRunActions(workspaceId, repository, actions)),
-  };
-}
-
-function workspaceSandboxSizeActs(
-  reach: WorkspacesReach,
-): Pick<
-  HostActTable<typeof WORKSPACE_ACTS>,
-  "WORKSPACE_SANDBOX_SIZE_READ" | "WORKSPACE_SANDBOX_SIZE_PUT"
-> {
-  const { client } = reach.dependencies;
-
-  return {
+    ),
+    WORKSPACE_REPOSITORY_SETUP_PUT: instantOr(
+      sandbox.repositorySetup,
+      ({ workspaceId, repository, script }) =>
+        workspaceAsked(
+          reach,
+          client.workspaces.putRepositorySetup(workspaceId, repository, script),
+        ),
+    ),
+    WORKSPACE_RUN_ACTIONS_PUT: instantOr(
+      sandbox.runActions,
+      ({ workspaceId, repository, actions }) =>
+        workspaceAsked(reach, client.workspaces.putRunActions(workspaceId, repository, actions)),
+    ),
     WORKSPACE_SANDBOX_SIZE_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSize(workspaceId)),
-    WORKSPACE_SANDBOX_SIZE_PUT: ({ workspaceId, vcpus }) =>
+    WORKSPACE_SANDBOX_SIZE_PUT: instantOr(sandbox.chosenSize, ({ workspaceId, vcpus }) =>
       workspaceAsked(reach, client.workspaces.putSandboxSize(workspaceId, vcpus)),
+    ),
   };
 }
 
@@ -1470,6 +1564,7 @@ function workspaceFollowActs({
   people,
   tokens,
   integrated,
+  sandbox,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations, slackChannels } = integrated;
@@ -1491,6 +1586,14 @@ function workspaceFollowActs({
     WORKSPACE_SLACK_CHANNELS_FOLLOW: {
       hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
       retry: ({ workspaceId }) => slackChannels.retry(workspaceId),
+    },
+    WORKSPACE_SANDBOX_SETUP_FOLLOW: {
+      hold: ({ workspaceId }) => sandbox.setup.hold(workspaceId),
+      retry: ({ workspaceId }) => sandbox.setup.retry(workspaceId),
+    },
+    WORKSPACE_SANDBOX_SIZE_FOLLOW: {
+      hold: ({ workspaceId }) => sandbox.size.hold(workspaceId),
+      retry: ({ workspaceId }) => sandbox.size.retry(workspaceId),
     },
     WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => tokenRepositories.hold(workspaceId),
@@ -1516,8 +1619,9 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const people = yield* workspacePeople(reach);
   const tokens = yield* workspaceTokenRepositories(reach);
   const integrated = yield* workspaceIntegrations(reach);
+  const sandbox = yield* workspaceSandboxPart(reach);
   const github = yield* githubStanding(reach);
-  const parts: WorkspaceParts = { list, people, tokens, integrated };
+  const parts: WorkspaceParts = { list, people, tokens, integrated, sandbox };
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
@@ -1539,8 +1643,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspaceConnectionActs(reach, parts),
       ...workspaceSettingActs(reach, parts),
       ...workspaceEnvironmentActs(reach),
-      ...workspaceSandboxSetupActs(reach),
-      ...workspaceSandboxSizeActs(reach),
+      ...workspaceSandboxActs(reach, parts),
       ...workspaceBillingActs(reach),
       ...workspaceMachinesActs(reach),
       ...github.acts,
@@ -1558,6 +1661,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* tokens.tokenRepositories.open;
       yield* integrated.integrations.open;
       yield* integrated.slackChannels.open;
+      yield* sandbox.open;
 
       if (!gate()) return;
       yield* list.followed;
@@ -1574,6 +1678,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* tokens.tokenRepositories.end;
       yield* integrated.integrations.end;
       yield* integrated.slackChannels.end;
+      yield* sandbox.end;
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;

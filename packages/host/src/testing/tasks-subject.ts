@@ -90,6 +90,8 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
+import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -199,6 +201,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
   pullRequestQuota: number | undefined;
   tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
+  /** The sandbox setup every workspace answers; none answers it unanswered. */
+  sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
+  /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
+  installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
   issues: Record<string, Record<string, Map<number, GitHubRepositoryIssueAnswer>>>;
   history: DescriptionRevisionsAnswer | undefined;
@@ -596,6 +602,8 @@ export function fakeService(tasks: Task[]): FakeService {
     pullRequests: {},
     pullRequestQuota: undefined,
     tokenRepositorySet: undefined,
+    sandboxSetup: undefined,
+    installScriptAnswered: Effect.void,
     pullRequestGate: undefined,
     issues: {},
     history: undefined,
@@ -767,9 +775,20 @@ export function fakeService(tasks: Task[]): FakeService {
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       saveVariables: () => Effect.succeed(UNANSWERED_WORKSPACE),
       deleteVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      sandboxSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      sandboxSetup: () =>
+        Effect.sync(() =>
+          service.sandboxSetup === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.sandboxSetup } as const),
+        ),
       machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      putInstallScript: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      putInstallScript: () =>
+        Effect.andThen(
+          service.installScriptAnswered,
+          Effect.sync(() =>
+            service.notPermitted ? NOT_PERMITTED_WORKSPACE : UNANSWERED_WORKSPACE,
+          ),
+        ),
       putRepositorySetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putRunActions: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
@@ -830,6 +849,9 @@ export function fakeService(tasks: Task[]): FakeService {
                 sentryConfigured: true,
                 slackConfigured: true,
               }));
+            case WORKSPACE_SANDBOX_MOVED_READ.name:
+              // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
+              return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             default:
               return assert.fail(`no script answers the live read ${read.name}`);
           }
