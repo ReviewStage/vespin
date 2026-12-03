@@ -14,8 +14,11 @@ import { user } from "./auth.js";
  * provider keys, with purposes of its own and the member and the row bound
  * beside them, so no column holds the credential or its data key in the
  * clear and a sealed credential moved onto another row fails to open; an
- * open server holds none. Removing a server deletes its row, and every row
- * goes with its member's account.
+ * open server holds none. A server that signs in with OAuth holds its
+ * client's registration, its grant, and, while a sign-in waits on the
+ * browser, its PKCE verifier, sealed the same way, and `state` is the one
+ * value that sign-in carries back to the callback. Removing a server deletes
+ * its row, and every row goes with its member's account.
  *
  * `tools` is the list the server last gave, as a model is shown it, which
  * the add's own connection test first lists; it holds tool names, words,
@@ -42,7 +45,11 @@ export const customMcpServer = pgTable(
     sealedDataKey: text("sealed_data_key"),
     /** base64 of nonce, ciphertext, and tag: the credential under the data key; null where it holds none. */
     sealedCredential: text("sealed_credential"),
-    /** The tools the server last listed, as a model is shown them. */
+    /** The OAuth sign-in under way's own value, which only its callback carries back; null when none is. */
+    state: text("state"),
+    /** When the sign-in under way began; null when none is. */
+    stateIssuedAt: timestamptz("state_issued_at"),
+    /** The tools the server last listed, as a model is shown them; none until an OAuth server's first sign-in lists them. */
     tools: jsonb("tools").$type<unknown>().notNull(),
     /** When the read that listed `tools` began. */
     toolsListedAt: timestamptz("tools_listed_at").notNull(),
@@ -52,5 +59,7 @@ export const customMcpServer = pgTable(
   (table) => [
     // One server of a name per member; a member's servers are read by it.
     uniqueIndex("custom_mcp_server_user_name_idx").on(table.userId, table.name),
+    // The callback finds its sign-in by its state alone.
+    uniqueIndex("custom_mcp_server_state_idx").on(table.state),
   ],
 );

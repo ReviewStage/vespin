@@ -145,6 +145,7 @@
     "./integrations/integration-seams": "./src/integrations/integration-seams.js",
     "./integrations/integration-store": "./src/integrations/integration-store.js",
     "./integrations/integrations": "./src/integrations/integrations.js",
+    "./custom-mcp/custom-mcp-app": "./src/custom-mcp/custom-mcp-app.js",
     "./integrations/integrations-app": "./src/integrations/integrations-app.js",
     "./integrations/mcp-tools": "./src/integrations/mcp-tools.js",
     "./link-previews/node-link-reach": "./src/link-previews/node-link-reach.js",
@@ -237,6 +238,7 @@
     "@better-auth/oauth-provider": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@google/genai": "3.7.0",
+    "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@orpc/contract": "catalog:",
     "@orpc/experimental-effect": "catalog:",
@@ -270,7 +272,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
