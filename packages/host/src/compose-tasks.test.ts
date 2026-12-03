@@ -9,7 +9,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
-import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
@@ -17,7 +17,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppDescriptionComments } from "./app-state.js";
+import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -221,7 +221,7 @@ it.effect(
 );
 
 it.effect(
-  "a task deleted here lets go of what the device held and kept of it, its description and its history alike, so neither is written back as its window lets it go",
+  "a task deleted here lets go of what the device held and kept of it, its description, its history, and its files alike, so none is written back as its window lets it go",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-deleted-");
@@ -232,14 +232,35 @@ it.effect(
 
       const quit = yield* Scope.make();
       const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
-      const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+      service.files["src/seats.ts"] = {
+        file: {
+          path: "src/seats.ts",
+          repository: "acme/relay",
+          branch: "main",
+          commit: "0123456789abcdef0123456789abcdef01234567",
+          firstLine: 1,
+          lineCount: 1,
+          lines: ["const seats = 3;"],
+        },
+      };
+
+      const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
+        Scope.provide(quit),
+      );
+
       yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();
       yield* harness.holdDescription(INVITES);
       yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* harness.follow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts" });
       yield* followSettled;
       yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+      const fileKey = JSON.stringify([true, INVITES, NO_REPOSITORY, AT_HEAD, "src/seats.ts"]);
+      yield* TestClock.adjust("11 seconds");
+      yield* followSettled;
+      const keptFile = local.held.loaded({ read: "repositoryFile", version: 1, key: fileKey });
+      assert.notEqual(yield* keptFile, undefined, "the file is kept while its task stands");
 
       // The task's page stands open through the delete, as deleting a task from its own page does, and lets go after.
       assert.equal(yield* harness.call("TASKS_DELETE", { taskId: INVITES }), true);
@@ -247,14 +268,72 @@ it.effect(
       assert.deepEqual(harness.held(INVITES)?.rows, { gone: true });
       yield* harness.unfollow("TASKS_HELD_FOLLOW", { taskId: INVITES });
       yield* harness.unfollow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* harness.unfollow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts" });
       yield* followSettled;
       yield* Scope.close(quit, Exit.void);
 
       const next = yield* localCopy(yield* sqliteBackend(root));
       yield* next.open("user-dana", opened);
-      const kept = (read: string) => next.held.loaded({ read, version: 1, key: INVITES });
+      const kept = (read: string, key = INVITES) => next.held.loaded({ read, version: 1, key });
       assert.equal(yield* kept("taskDescription"), undefined);
       assert.equal(yield* kept("taskHistory"), undefined);
+      assert.equal(yield* kept("repositoryFile", fileKey), undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a path list kept from a launch before whose read fails stands kept and failed, so a callback waiting past the kept copy takes it rather than waiting for good",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-paths-kept-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const listing = {
+        folder: {
+          path: "",
+          repository: "acme/relay",
+          branch: "main",
+          entries: [{ name: "README.md", kind: "file" as const }],
+          truncated: false,
+        },
+      };
+
+      const launch = (scope: Scope.Scope) =>
+        Effect.gen(function* () {
+          const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(scope));
+
+          const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
+            Scope.provide(scope),
+          );
+
+          yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
+          yield* harness.call("TASKS_REFRESH", undefined);
+          yield* harness.listed();
+          yield* harness.follow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+          yield* followSettled;
+
+          return harness;
+        });
+
+      service.folders[""] = listing;
+      const first = yield* Scope.make();
+      const before = yield* launch(first);
+      yield* TestClock.adjust("11 seconds");
+      yield* before.unfollow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* Scope.close(first, Exit.void);
+
+      delete service.folders[""];
+      const { pushed } = yield* launch(yield* Scope.make());
+      const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_PATHS);
+
+      // SAFETY: the host tells its held path lists whole as this event's payload.
+      const paths = (told?.[1] as AppState[typeof LIVE_READ.REPOSITORY_PATHS] | undefined)?.[
+        INVITES
+      ]?.[NO_REPOSITORY];
+
+      assert.deepEqual(paths, { rows: listing, kept: true, failed: true });
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

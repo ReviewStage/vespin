@@ -124,6 +124,8 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   /** Whether an answer says the read was refused for good, which lets go of the device's kept copy at once (`heldSlice`'s `denied`); none says none does. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
+  /** Whether a kept copy whose ask failed says so beside its rows (`heldSlice`'s `keptFails`); none leaves it standing as it is. */
+  readonly keptFails?: boolean | undefined;
   /** Whether what failed beneath an ask says it was refused for good, a thing deleted or no longer reached, which lets go of what the key held, its kept copy among it, at once (`HeldAnswers.refused`); none says none does. */
   readonly refuses?: ((cause: FailureFacts) => boolean) | undefined;
   readonly tell: (slice: AppState[Slice]) => void;
@@ -216,6 +218,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       tell: options.tell,
       kept: options.kept,
       denied: options.denied,
+      keptFails: options.keptFails,
     });
 
     /** The keys a window holds that `named` picks. */
