@@ -623,7 +623,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         held,
         focus,
-        instant,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,

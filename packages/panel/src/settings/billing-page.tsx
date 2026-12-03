@@ -18,7 +18,7 @@ import {
 } from "@repo/ui";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { billingStatusQuery, useHeldBilling } from "../billing.js";
@@ -227,6 +227,11 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
   });
 
   const heldStatus = heldValue(held);
+
+  // Note that the page opening asks the held read again, since the door that shows Billing may already hold it, so the usage drawn at once is read afresh beside it.
+  useEffect(() => {
+    if (instant) readHeldAgain({ workspaceId: workspace.id });
+  }, [instant, workspace.id, readHeldAgain]);
 
   // Note that this query answers nothing the page draws: under Instant surfaces its schedule asks the host's held read again while setup is awaited, which the page draws through `useHeld`.
   useQuery({

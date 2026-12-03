@@ -2,7 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ComputerUseStatus } from "@repo/host/contract";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AccessibilityIcon, ScreenRecordingIcon } from "@repo/ui";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
@@ -51,6 +51,8 @@ const computerUseStatusRead = queryOptions({
 /** Computer use on this Mac as the grants read it. */
 interface ComputerUseRead {
   readonly status: ComputerUseStatus | undefined;
+  /** The status as read this session, never a launch's kept copy, which a grant flow takes as where it began. */
+  readonly fresh: ComputerUseStatus | undefined;
   /** Reads it again at once, as an ask of macOS that settled asks. */
   readonly readAgain: () => void;
 }
@@ -90,6 +92,7 @@ function useComputerUseStatus(background: boolean): ComputerUseRead {
 
   return {
     status: instant ? heldValue(held) : read.data,
+    fresh: instant ? (held.standing === HELD_STANDING.LIVE ? held.value : undefined) : read.data,
     readAgain: () =>
       void (instant
         ? accountId === undefined
@@ -131,7 +134,7 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
   const flow = useGrantFlow();
 
   // Note that an open grant flow reads on while System Settings covers the window, which macOS reads as hidden, so the grant is seen as it lands.
-  const { status, readAgain } = useComputerUseStatus(flow.open);
+  const { status, fresh, readAgain } = useComputerUseStatus(flow.open);
 
   const asking = useMutation({
     mutationFn: () => askAct(ACT_KIND.COMPUTER_USE_ASK_PERMISSIONS, {}),
@@ -159,10 +162,10 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
 
   const permissions = status?.permissions;
 
-  // Note that both grants are one flow, because Allow… on either row opens the pane of the first one missing.
+  // Note that both grants are one flow, because Allow… on either row opens the pane of the first one missing; it watches the grants as read this session alone, so a launch's kept copy turning into the live answer is never taken for a grant given.
   useForwardOnGrant(
     flow,
-    COMPUTER_USE_GRANTS.map((grant) => permissions?.[grant.key] ?? true),
+    COMPUTER_USE_GRANTS.map((grant) => fresh?.permissions[grant.key] ?? true),
   );
 
   // Note that a status that cannot be read lists no grant, as a permission whose standing cannot be read is left out.

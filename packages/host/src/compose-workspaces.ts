@@ -14,7 +14,7 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import { type BillingStatusAnswer, billingStatusAnswerSchema } from "@repo/features/billing-wire";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import {
   type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
@@ -1558,6 +1558,12 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   });
 }
 
+/** The refusals that say the reader may no longer read a workspace's billing: no longer its owner or admin, or the workspace gone. */
+const BILLING_DENIED: ReadonlySet<string> = new Set([
+  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+  WORKSPACE_CALL_FAILURE.NOT_FOUND,
+]);
+
 /** How many workspaces' billing a device keeps for each account, the oldest kept let go first. */
 const KEPT_BILLING = 16;
 
@@ -1593,10 +1599,19 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
     path: (workspaceId) => [workspaceId],
     gate,
     focus: dependencies.focus,
+    // Note that a refusal that the reader may no longer read the workspace's billing fails with it named, so the status and its kept copy go at once rather than standing until the role read catches up.
     fetch: (workspaceId) =>
-      Effect.flatMap(served(client.workspaces.billingStatus(workspaceId)), (read) =>
-        read.ok ? Effect.succeed(Option.some(read.answer)) : unfetched(read.cause),
-      ),
+      Effect.flatMap(served(client.workspaces.billingStatus(workspaceId)), (read) => {
+        if (read.ok) return Effect.succeed(Option.some(read.answer));
+
+        return BILLING_DENIED.has(read.failure)
+          ? Effect.fail({
+              ...(read.cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+              refusal: read.failure,
+            })
+          : unfetched(read.cause);
+      }),
+    refuses: (cause) => cause.refusal !== undefined && BILLING_DENIED.has(cause.refusal),
     tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_BILLING_FOLLOW),
   });
 }

@@ -223,9 +223,9 @@ interface SkillContent {
 
 /**
  * View's read of one skill whole: under Instant surfaces in the workspace
- * the host holds it (`LIVE_READ.INSTALLED_SKILL_CONTENT`) and keeps it
- * across a launch, so View draws it at once while it is read again;
- * otherwise read here as before.
+ * the host holds it (`LIVE_READ.INSTALLED_SKILL_CONTENT`) for the session,
+ * never on the device's disk, so View opened again draws it at once while
+ * it is read again; otherwise read here as before.
  */
 function useSkillContent(workspaceId: string, skillId: string): SkillContent {
   const instant = useInstantWorkspaceWrites(workspaceId);

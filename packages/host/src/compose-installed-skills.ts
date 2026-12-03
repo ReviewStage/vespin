@@ -1,16 +1,15 @@
 import type { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INSTALLED_SKILLS_READ } from "@repo/features/installed-skill-live";
-import {
-  installedSkillContentSchema,
-  type installedSkillInstallAnswerSchema,
-  type installedSkillWrittenAnswerSchema,
+import type {
+  installedSkillInstallAnswerSchema,
+  installedSkillWrittenAnswerSchema,
 } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillContentView,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
-import { declaredWrite, type EntityPool } from "@repo/sync";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { NO_KEYS_HELD } from "./app-state.js";
@@ -18,14 +17,7 @@ import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INSTALLED_SKILL_ACTS, INSTALLED_SKILL_FOLLOWS } from "./contract/index.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKeeping,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -60,8 +52,6 @@ export interface InstalledSkillsDependencies {
   held?: HeldKeptStore | undefined;
   /** The windows coming forward, on which each skill View holds is read again. */
   focus: WindowFocus;
-  /** Whether Instant surfaces is on in a workspace, which keeping a skill read whole across a launch stands behind. */
-  instant?: ExperimentOn | undefined;
 }
 
 export interface InstalledSkillsComposer extends Composer {
@@ -81,44 +71,11 @@ interface Unmade {
   readonly failure: string;
 }
 
-/** Which skill one read whole is: the workspace View stands in, whose Instant surfaces gates keeping it, and the skill. */
+/** Which skill one read whole is: the workspace View stands in under Instant surfaces, and the skill. */
 class SkillContentKey extends Data.Class<{
   readonly workspaceId: string;
   readonly skillId: string;
 }> {}
-
-/** How many skills read whole a device keeps, the oldest kept let go first. */
-const KEPT_SKILLS = 20;
-
-/**
- * Each skill read whole, kept under the account reading it, its workspace,
- * and the skill, behind Instant surfaces in that workspace, so View draws
- * it at once on the next launch while it is read again; only an answer is
- * kept, never a failure. Note that a skill's files are its own words and
- * their sizes: the service refuses a skill that carries a credential
- * (`INSTALLED_SKILL_REFUSAL.CREDENTIAL`).
- */
-function keptSkillContents(
-  dependencies: InstalledSkillsDependencies,
-): HeldKeeping<SkillContentKey, InstalledSkillContentView> {
-  const store = dependencies.held;
-
-  return gatedKept(
-    store === undefined
-      ? NOT_STORED
-      : keptHeld(store, {
-          read: "installed-skill-content",
-          version: 1,
-          entries: KEPT_SKILLS,
-          keyOf: ({ workspaceId, skillId }: SkillContentKey) =>
-            JSON.stringify([dependencies.accountId() ?? "", workspaceId, skillId]),
-          schema: installedSkillContentSchema,
-          keptOf: (view: InstalledSkillContentView) => view,
-          rowsOf: (content): InstalledSkillContentView => content,
-        }),
-    (key) => dependencies.instant?.(key.workspaceId) === true,
-  );
-}
 
 /** What a skill read whole holds after an ask: the answer, but a failure over an answer it held leaves that answer standing, and a skill gone takes its place. */
 function contentOver(
@@ -169,7 +126,8 @@ export function composeInstalledSkills(
     });
 
     const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
-      kept: keptSkillContents(dependencies),
+      // Note that a skill read whole is held for the session alone and never kept on the device: a skill's own words may carry a credential the service's check does not catch.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, skillId }) => [workspaceId, skillId],
       gate,
