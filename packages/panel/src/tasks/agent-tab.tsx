@@ -34,6 +34,7 @@ import {
 } from "@repo/features/agent-parts";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
+import { turnUnderWay } from "@repo/features/agent-status";
 import { dockedTodos, newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
@@ -3399,7 +3400,7 @@ function AgentTabBody({
     taskId: agent.taskId,
     messages: transcript.messages,
     sending: transcript.sending,
-    running: agent.status === AGENT_STATUS.RUNNING,
+    running: turnUnderWay(agent),
     send,
     unsend: control.onUnsend,
     rewind: control.onRewind,

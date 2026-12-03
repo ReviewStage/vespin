@@ -1,4 +1,5 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
+import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
@@ -9,7 +10,6 @@ import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
-import { offersStop } from "./agent-model.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,

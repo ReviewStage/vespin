@@ -31,6 +31,21 @@ export interface StatusStanding extends StatusStart {
   readonly now: number;
 }
 
+export interface TurnStanding {
+  readonly status: AgentStatus;
+  readonly stoppable?: false | undefined;
+}
+
+// Note that a booting agent has no turn to stop or steer yet, and one whose
+// stop was asked has a turn that is ending, so neither offers Stop or steers.
+export function turnUnderWay(agent: TurnStanding): boolean {
+  return agent.status === AGENT_STATUS.RUNNING && agent.stoppable !== false;
+}
+
+export function offersStop(agent: TurnStanding): boolean {
+  return turnUnderWay(agent);
+}
+
 export function turnStoppable(turn: StatusTurn | undefined): boolean {
   return turn?.status === TURN_STATUS.RUNNING && !turn.cancelRequested;
 }

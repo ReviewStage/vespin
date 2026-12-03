@@ -4,6 +4,7 @@ import {
   PORTS_LOOK_EVERY_MS,
   type SharedPort,
 } from "@repo/features/agent-ports-model";
+import { turnUnderWay } from "@repo/features/agent-status";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import {
   type AgentSharedPortAnswerView,
@@ -47,7 +48,6 @@ import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
 import { appStateQuery, selectCapability, selectPortForwarding } from "../use-app-state.js";
-import { turnUnderWay } from "./agent-model.js";
 import { linkPressOf } from "./use-open-link.js";
 
 const OFF: PortForwardingAnswer = { on: false, running: false, ports: [] };

@@ -11,6 +11,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -254,6 +255,8 @@ export function useAgentComposer(
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentStillWriting(status);
+  const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
+  const steers = standing !== undefined && turnUnderWay(standing);
 
   const reachesQueue =
     agent?.runtime !== undefined &&
@@ -411,7 +414,7 @@ export function useAgentComposer(
       text,
       clientKey: sent.id,
       ...attachments,
-      steers: writing,
+      steers,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -605,7 +608,7 @@ export function useAgentComposer(
           text: line.text,
           clientKey: line.clientKey,
           ...(files.length === 0 ? undefined : { attachments: files }),
-          steers: line.rewinds === undefined && writing,
+          steers: line.rewinds === undefined && steers,
           ...(line.rewinds === undefined
             ? undefined
             : {
@@ -854,7 +857,7 @@ export function useAgentComposer(
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
-    stop: writing && thread === undefined ? stop : undefined,
+    stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),

@@ -1,3 +1,4 @@
+import { offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -2314,7 +2315,7 @@ function agentMenu({
       }),
   };
 
-  const stop: readonly RowAction[] = agentStillWriting(agent.status)
+  const stop: readonly RowAction[] = offersStop(agent)
     ? [
         {
           label: WORDS.STOP,
