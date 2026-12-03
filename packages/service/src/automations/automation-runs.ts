@@ -52,6 +52,7 @@ import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
+import { agentOnItsHarness } from "../agents/coder-host/switch.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fenceable } from "../agents/fenced-text.js";
 import type { AgentSessions, TypedTurn } from "../agents/sessions/agent-sessions.js";
@@ -343,6 +344,12 @@ const steerClaimed = Effect.fnUntraced(function* (
 
   if (Option.isNone(found) || found.value.archivedAt !== null)
     return Option.none<AutomationRunOutcome>();
+
+  // An agent whose model runs off its conversation's harness is moved onto it first, as a member's message moves it, since nothing launches it.
+  const agent = yield* agentOnItsHarness(automation.userId, found.value).pipe(
+    Effect.orElseSucceed(() => found.value),
+  );
+
   const agentSessions = yield* Effect.result(sessionsFor(automation.userId));
 
   if (Result.isFailure(agentSessions)) {
@@ -356,9 +363,9 @@ const steerClaimed = Effect.fnUntraced(function* (
       agentSessions.success,
       storeWriter({ tools: CODER_TOOL_SET }),
       automation.userId,
-      found.value,
+      agent,
       {
-        text: automationStart(automation, run, found.value.githubAccess).prompt,
+        text: automationStart(automation, run, agent.githubAccess).prompt,
         serverWords: automation.action.prompt,
         clientKey: run.id,
         sender: {

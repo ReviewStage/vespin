@@ -7,6 +7,7 @@ import {
   createAgent,
   lineSendersOf,
   readAgent,
+  readAgentRouting,
 } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -19,6 +20,7 @@ import {
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { automation as automationTable } from "@repo/database/schemas/automation";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -39,6 +41,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
@@ -359,6 +362,43 @@ it.layer(SUITE)("an automation's runs", (it) => {
         );
 
         assert.equal(row?.enabled, false);
+      }),
+  );
+
+  it.effect(
+    "a run handed to an agent whose model runs off its conversation's harness moves it onto that harness first",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation } = yield* openAutomation();
+        const task = yield* startTask(owner, { name: "Bill sweep", repository: null });
+
+        const stuck = Option.getOrThrow(
+          yield* createAgent(owner, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: SOL,
+            effort: "low",
+            descriptionSnapshot: "# Bill sweep\n",
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.GEMINI,
+          }),
+        ).agent;
+
+        yield* setWorkspaceExperiment({
+          organizationId: stuck.organizationId,
+          experiment: EXPERIMENT.HARNESS_SWITCH,
+          on: true,
+          by: owner,
+        });
+
+        yield* agentOfRun(agentSessions, yield* runNow(yield* toSameAgent(automation, stuck.id)));
+
+        assert.equal(
+          Option.getOrThrow(yield* readAgentRouting(owner, stuck.id)).runtime,
+          CONVERSATION_RUNTIME.CODEX,
+        );
       }),
   );
 });
