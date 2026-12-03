@@ -8,7 +8,8 @@ import { runWeb } from "./runtime.js";
 
 export const agentImage = agentImageFromDirectory(dirname(fileURLToPath(import.meta.url)));
 
-export const nativeAgents = Layer.merge(
-  nativeAgentSessionsLayer({ run: runWeb }),
-  workspaceDriveFillsLayer(runWeb),
-).pipe(Layer.provide(agentImage));
+// Note that the sessions are handed the drive's fills, not only set beside them, since a launch runs in the context they captured as they were built.
+export const nativeAgents = nativeAgentSessionsLayer({ run: runWeb }).pipe(
+  Layer.provideMerge(workspaceDriveFillsLayer(runWeb)),
+  Layer.provide(agentImage),
+);
