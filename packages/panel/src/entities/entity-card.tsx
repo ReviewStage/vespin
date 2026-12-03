@@ -65,8 +65,11 @@ function reading(at: EntityCardAt): ReactNode {
 
 const SERVER_CARD: EntityCard<EntityOf<typeof ENTITY_KIND.SERVER | typeof ENTITY_KIND.TOOL>> = (
   server,
+  at,
 ) =>
-  "server" in server ? null : (
+  "server" in server ? (
+    at.own
+  ) : (
     <ServerCard provider={server.provider} connection={server.connection} />
   );
 
