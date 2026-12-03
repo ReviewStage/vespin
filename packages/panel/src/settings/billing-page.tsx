@@ -328,7 +328,7 @@ function UsageMonthSections({
       )}
       <UsageBreakdownSections
         workspaceId={workspace.id}
-        month={month}
+        month={answer.month}
         manages={manages}
         starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
       />

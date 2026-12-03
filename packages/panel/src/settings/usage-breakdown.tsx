@@ -4,7 +4,8 @@
  * Both are the ledger's month (`billing.breakdown`), read for the month
  * Usage by day has picked: each repository's agents' sessions, the most
  * costly first, with the sessions of no repository on record (a drive's
- * fill, an agent started on none, or one since deleted) last, so the rows
+ * fill, an agent started on none, or one since deleted or moved to another
+ * workspace) last, so the rows
  * sum to the month's total; and the month's most costly agents, each named
  * by its title, repository, and starter. Each row says its sessions and
  * billed minutes beside its amount. An owner or admin reads every member's,

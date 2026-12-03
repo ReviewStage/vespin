@@ -187,6 +187,7 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         const api = yield* openAgentOnOwnTask(ada, acme);
         const web = yield* openAgentOnOwnTask(grace, acme);
         const elsewhere = yield* openAgentOnOwnTask(ada, globex);
+        const moved = yield* openAgentOnOwnTask(ada, acme);
         const db = yield* Database;
         yield* db.update(agentTable).set({ repository: "acme/web" }).where(eq(agentTable.id, web));
 
@@ -224,12 +225,19 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           yield* ran(acme, grace, web, 300, 7),
           yield* ran(acme, null, null, 70, 1),
           yield* ran(globex, ada, elsewhere, 900_000, 60),
+          yield* ran(acme, ada, moved, 30, 4),
         ]);
+
+        // An agent moved to another workspace after it ran names no repository or agent here.
+        yield* db
+          .update(agentTable)
+          .set({ organizationId: globex })
+          .where(eq(agentTable.id, moved));
 
         assert.deepEqual(yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, null), [
           { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
           { repository: "acme/web", amountMicroUsd: 300, sessions: 1, billedMinutes: 7 },
-          { repository: null, amountMicroUsd: 70, sessions: 1, billedMinutes: 1 },
+          { repository: null, amountMicroUsd: 100, sessions: 2, billedMinutes: 5 },
         ]);
         assert.deepEqual(
           (yield* workspaceMonthTopAgents(acme, NOVEMBER, null)).map((row) => [

@@ -317,7 +317,14 @@ const findRepositoryTotals = SqlSchema.findAll({
         })
         .from(usageChargeTable)
         .leftJoin(sandboxOwnerTable, OWNED)
-        .leftJoin(agentTable, eq(agentTable.id, sandboxOwnerTable.agentId))
+        // Note that an agent since moved to another workspace names no repository here, as Top agents leaves it out.
+        .leftJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, sandboxOwnerTable.agentId),
+            eq(agentTable.organizationId, usageChargeTable.organizationId),
+          ),
+        )
         .where(inMemberMonth(month))
         .groupBy(agentTable.repository)
         .orderBy(desc(SUMMED)),
@@ -428,7 +435,8 @@ export function workspaceMonthDayTotals(
  * What the agents of each repository cost the workspace in the UTC month the
  * instant falls in, the most first, or the named member's own alone: their
  * sessions' amount, count, and billed minutes. A session of no repository on
- * record (a drive's fill, an agent started on none, or one since deleted)
+ * record (a drive's fill, an agent started on none, or one since deleted or
+ * moved to another workspace)
  * falls under a null one, so the rows sum to the month's total.
  */
 export function workspaceMonthRepositoryTotals(
