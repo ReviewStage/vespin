@@ -835,10 +835,7 @@ const NO_OLDER_MESSAGES: readonly InboxMessage[] = [];
  * no longer carries, since an open ask is always carried and a copy that
  * says it is open is stale.
  */
-export function inboxThreadOlderJoins(
-  older: InboxThreadOlder,
-  thread: readonly InboxMessage[],
-): boolean {
+function inboxThreadOlderJoins(older: InboxThreadOlder, thread: readonly InboxMessage[]): boolean {
   const { top } = older;
 
   if (top === undefined || inboxThreadRunStart(thread) === undefined) return false;
