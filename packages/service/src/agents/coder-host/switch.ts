@@ -27,7 +27,7 @@ import {
 import { GOAL_REACH, HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Effect, Option, Result, Schema } from "effect";
+import { Data, Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   recordServerEvent,
@@ -116,6 +116,14 @@ import { type AgentSwitched, handedToFreshSession, TurnHandedSchema } from "./tu
 const readHanded = Schema.decodeUnknownResult(TurnHandedSchema);
 const writeHanded = Schema.encodeUnknownResult(TurnHandedSchema);
 const writePending = Schema.encodeUnknownResult(PendingSwitchSchema);
+
+/** A switch applied only while the agent's row still names the model given, read under the conversation's lock. */
+interface OnlyFrom {
+  readonly model: string;
+}
+
+/** A switch whose agent was given another model after its caller read it, which rolls the switch back. */
+class SwitchOvertaken extends Data.TaggedError("SwitchOvertaken") {}
 
 /** Why a switch is refused, as counted, and as the caller is told. */
 type Refusal = (typeof SERVER_SWITCH_REFUSAL)[keyof typeof SERVER_SWITCH_REFUSAL];
@@ -239,12 +247,20 @@ const historyOf = (agent: Agent, choice: ModelChoice) =>
  * old harness between the read that finds no turn under way and the
  * session let go.
  */
-const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
+const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch, onlyFrom?: OnlyFrom) =>
   Effect.gen(function* () {
     const target = targetOf(agent);
 
     const moved = Effect.gen(function* () {
       if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
+      const standing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
+
+      // Note that a switch another caller applied since this one read the agent is let be, read under the claim
+      // every switch takes, so its new session is never halted nor its first turn put behind a second mark.
+      if (harnessOf(Option.getOrUndefined(standing)?.runtime) !== from) {
+        return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+      }
+
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
@@ -265,6 +281,16 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       // takes before the agent's row (`writer.ts`'s `chatMessageOfLine`), and a conversation gone changes nothing.
       const written = Effect.gen(function* () {
         if (!(yield* recordConversationSwitched(target))) return false;
+
+        // Note that a pick written since the caller read the agent wins, read under the lock every pick takes, and the switch rolls back.
+        if (onlyFrom !== undefined) {
+          const now = yield* readAgent(agent.userId, agent.id);
+
+          if (Option.isNone(now) || now.value.model !== onlyFrom.model) {
+            return yield* new SwitchOvertaken();
+          }
+        }
+
         const held = yield* readNativeHanded(target);
         // Note that what the row holds is kept where it reads, and let go where it does not, as a fresh session's is.
         const handed = Result.getOrElse(readHanded(held ?? {}), () => ({}));
@@ -282,9 +308,17 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
 
       const client = yield* SqlClient.SqlClient;
 
-      if (!(yield* hostedStoreOrUnavailable(client.withTransaction(written)))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
+      // Note that a pick that overtook the switch is answered as one the agent is not ready for, nothing written.
+      const committed = yield* hostedStoreOrUnavailable(
+        client.withTransaction(written).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("SwitchOvertaken", () => Effect.succeed(Option.none<boolean>())),
+        ),
+      );
+
+      if (Option.isNone(committed)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+
+      if (!committed.value) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return history;
     });
@@ -338,6 +372,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   account: string,
   agent: Agent,
   choice: ModelChoice,
+  onlyFrom?: OnlyFrom,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -413,7 +448,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   }
 
   const pending: PendingSwitch = { to, choice, account, olderSteps: 0 };
-  const history = yield* switchApplied(agent, from, pending);
+  const history = yield* switchApplied(agent, from, pending, onlyFrom);
 
   if (history !== undefined) {
     yield* switchCounted(agent, from, pending, history);
@@ -436,6 +471,51 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   );
 
   return asSummaryReads(agent, { to, choice });
+});
+
+/**
+ * The agent moved onto the harness its own model runs, where its row names
+ * a model of another provider's than its conversation's harness, as a pick
+ * written before such a pick was read as a switch left it (a Gemini
+ * conversation read as no native one); as it stands otherwise. Every launch
+ * of such an agent is refused, since no harness runs another's model, and a
+ * pick of the same model again changes nothing the client sends, so a
+ * member's next message (`messages-procedures.ts`) applies the switch the
+ * pick should have, on the model its row names, asked as that member, so
+ * one who may not write to the agent switches nothing. The agent is read
+ * afresh first, and the switch applies only while its row still names that
+ * model, so a pick written meanwhile wins. A switch refused leaves the
+ * agent as it is, logged; one that waits on a turn applies at its end.
+ */
+export const agentOnItsHarness = /* @__PURE__ */ Effect.fn("web/agentOnItsHarness")(function* (
+  account: string,
+  given: Agent,
+) {
+  const agent = Option.getOrElse(yield* readAgent(given.userId, given.id), () => given);
+  const to = harnessOfModel(agent.model);
+  const routing = Option.getOrUndefined(yield* readAgentRouting(agent.userId, agent.id));
+  const from = harnessOf(routing?.runtime);
+
+  if (to === undefined || from === undefined || to === from || routing?.pendingSwitch !== null) {
+    return agent;
+  }
+
+  const choice: ModelChoice = {
+    model: agent.model,
+    effort: agent.effort,
+    contextWindow: agent.contextWindow,
+  };
+
+  const switched = yield* Effect.result(
+    switchedAgent(account, agent, choice, { model: agent.model }),
+  );
+
+  if (Result.isSuccess(switched)) return switched.success;
+  yield* Effect.logWarning(
+    `switch: an agent whose model runs off its harness stayed on ${from}: ${switched.failure.error}`,
+  ).pipe(Effect.annotateLogs({ agentId: agent.id }));
+
+  return Option.getOrElse(yield* readAgent(agent.userId, agent.id), () => agent);
 });
 
 /**
