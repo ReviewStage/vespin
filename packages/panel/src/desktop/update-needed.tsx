@@ -1,9 +1,9 @@
-// update-needed.tsx -- the whole window while the service refuses this build as older than it serves: Update required, where the update stands, the one press that moves it on, and the web app, which needs no update.
+// update-needed.tsx -- the whole window while the service refuses this build as older than it serves: Update required, where the update stands, the one press that moves it on, and the web app, which needs no update; on the web, Reload.
 
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { stayingOnWeb } from "@repo/features/link-open";
-import { VERB } from "@repo/features/words";
-import { HOST_CAPABILITY } from "@repo/settings";
+import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
+import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import {
   UPDATE_ROW_ACTION,
@@ -21,7 +21,9 @@ import {
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { appPlatform } from "../app-platform.js";
+import { useReloadAskedWhole } from "../update-toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /** What the screen and its presses say. */
 const UPDATE_NEEDED_WORDS = {
@@ -32,6 +34,7 @@ const UPDATE_NEEDED_WORDS = {
   RESTART: "Restart to update",
   DOWNLOAD: "Download",
   MOVE: "Move to Applications",
+  RELOAD: "Reload",
 } as const;
 
 /**
@@ -90,19 +93,39 @@ const OPEN_IN_BROWSER: EmptyStateAction = {
 };
 
 /**
- * Whether the window gives way to `UpdateNeeded`: the service refused this
- * build as older than it serves, and the platform updates itself. Note that
- * a platform that offers no updates, the web app, asks for a reload its own
- * way (`apps/web/src/app/web-host.ts`).
+ * The way on where the platform offers no updates, the web app, whose
+ * newer build is live once the origin serves it: the window read again,
+ * drawn primary since it is the screen's point. Note that the browser's own
+ * question about unsaved work stands before it (`apps/web/src/app/page-leave.ts`).
  */
-export function useUpdateNeeded(): boolean {
-  const offered =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true;
+const RELOAD: EmptyStateAction = {
+  label: UPDATE_NEEDED_WORDS.RELOAD,
+  look: EMPTY_STATE_ACTION_LOOK.PRIMARY,
+  onClick: () => location.reload(),
+};
+
+/** Whether the platform updates itself, the desktop, rather than reloading onto the build now live, the web. */
+function useUpdatesOffered(): boolean {
+  return (
+    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true
+  );
+}
+
+/**
+ * Whether the window gives way to `UpdateNeeded`: the service refused this
+ * build as older than it serves, and the platform updates itself, or, with
+ * Unified surfaces on for `workspaceId`, reloads, as the web app does.
+ * Note that the web app without it asks for a reload in a toast alone
+ * (`apps/web/src/app/web-host.ts`).
+ */
+export function useUpdateNeeded(workspaceId: string | undefined): boolean {
+  const offered = useUpdatesOffered();
+  const unified = useWorkspaceExperiment(workspaceId, EXPERIMENT.UNIFIED_SURFACES);
 
   const needed =
     useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true;
 
-  return offered && needed;
+  return needed && (offered || unified);
 }
 
 /**
@@ -113,11 +136,20 @@ export function useUpdateNeeded(): boolean {
  * Open in browser, rather than every list and page saying it could not be
  * read and offering a Retry that cannot mend it. Settings stays a key away.
  * It stands until the service answers with another status, which the live
- * reads' own retries find once the updated build runs.
+ * reads' own retries find once the updated build runs. Where the platform
+ * offers no updates, the web app, it says the build is older than the one
+ * now live, with Reload alone.
  */
 export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX.Element {
+  const offered = useUpdatesOffered();
   const row = updateRow(updates.update, updates.build);
-  const line = updateNeededLine(updates.update, updates.build);
+
+  const line = offered
+    ? updateNeededLine(updates.update, updates.build)
+    : `${BUILD_TOO_OLD_WORDS}.`;
+
+  // Note that the web's toast asking for the same reload is held back, since the window asks it whole.
+  useReloadAskedWhole(!offered);
 
   return (
     <ScrollArea>
@@ -127,8 +159,8 @@ export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX
           icon={<UpdateIcon />}
           title={UPDATE_NEEDED_WORDS.TITLE}
           replayUnmasked
-          action={updatePress(row, updates)}
-          secondary={OPEN_IN_BROWSER}
+          action={offered ? updatePress(row, updates) : RELOAD}
+          secondary={offered ? OPEN_IN_BROWSER : undefined}
         >
           {line}
         </EmptyState>

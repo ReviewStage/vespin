@@ -657,7 +657,7 @@ export function DesktopShell({
 }): React.JSX.Element {
   const { account } = settings;
   const shell = useRef<HTMLDivElement>(null);
-  const updateNeeded = useUpdateNeeded();
+  const updateNeeded = useUpdateNeeded(tasks.workspace?.id);
 
   const gated =
     !updateNeeded && gates.accountRequired && account.status !== ACCOUNT_STATUS.SIGNED_IN;

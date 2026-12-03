@@ -1,5 +1,5 @@
 /**
- * update-toast.ts -- the toasts a release is said in: that one is downloaded and waits on its restart, with Restart, and that the app was updated, once for each version, with the way to what changed.
+ * update-toast.ts -- the toasts a release is said in: that one is downloaded and waits on its restart, with Restart, that the app was updated, once for each version, with the way to what changed, and that a web tab is older than the build now live, with Reload.
  *
  * A release downloaded in the background is news the developer should not
  * have to find in the sidebar's foot, so it is said in a toast that stands,
@@ -13,6 +13,11 @@
  * instead, and offers What's new, the changelog Settings' Changelog row
  * opens. The version it last said is kept in the renderer's storage, so a
  * window drawn again while main still reports it says nothing twice.
+ *
+ * A web tab has no release to install: a newer build is live once the
+ * origin serves it, and a reload is the whole update. The tab's root says
+ * when (`apps/web/src/app/stale-build.ts`), and the toast is said here, in
+ * the shape the desktop's ready toast takes, with Reload in Restart's place.
  */
 
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -27,7 +32,7 @@ import { Option, Schema } from "effect";
 import { useEffect } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { readKeptOption, writeKept } from "./kept-storage.js";
-import { useToast, useWithdrawToast } from "./toast.js";
+import { showToast, useToast, useWithdrawToast, withdrawToast } from "./toast.js";
 import { appStateQuery } from "./use-app-state.js";
 
 /** The storage key the version last announced is kept under. */
@@ -35,6 +40,15 @@ const ANNOUNCED_KEY = "app.update-announced";
 
 /** What the release-ready toast is about, by which it is withdrawn once the release is no longer waiting. */
 const READY_SUBJECT = "update-ready";
+
+/** What the reload toast is about, so a second reason to reload takes the place of the first rather than stacking beside it. */
+const RELOAD_SUBJECT = "update-reload";
+
+/** What the reload toast says under its words. */
+const RELOAD_DETAIL = "Reload to update.";
+
+/** Whether the window asks the reload whole, in a screen the toast would only repeat. */
+let reloadAskedWhole = false;
 
 /** Whether the ready toast stands, from its showing until it is gone however it went. */
 const readyStanding = createStore(false);
@@ -77,6 +91,53 @@ function selectReadyVersion(state: AppStateSnapshot): string | undefined {
   if (!update.installSupported || update.status !== UPDATE_STATUS.READY) return undefined;
 
   return update.latestVersion;
+}
+
+/**
+ * Says, in a toast that stands until it is dismissed, that this web tab is
+ * older than the build now live, in `words`, with Reload, which `reload`
+ * answers. `gone` is told once it is gone however it went, dismissed,
+ * reloaded from, or replaced, so the next reason to reload is asked about
+ * again. Shown from outside React, by the tab's root. Note that nothing is
+ * shown while the window asks the same reload whole (`useReloadAskedWhole`),
+ * and `gone` is told at once.
+ */
+export function showReloadToast(words: string, reload: () => void, gone: () => void): void {
+  if (reloadAskedWhole) {
+    gone();
+
+    return;
+  }
+
+  showToast({
+    words,
+    detail: RELOAD_DETAIL,
+    tone: STATUS_TONE.ATTENTION,
+    glyph: UpdateIcon,
+    replayUnmasked: true,
+    subject: RELOAD_SUBJECT,
+    persists: true,
+    action: { label: "Reload", onPress: reload, replayUnmasked: true },
+    onGone: gone,
+  });
+}
+
+/**
+ * Holds the reload toast back for as long as the caller stands, withdrawing
+ * one already standing, where `whole`: the window gives way to a screen
+ * asking the same reload (`UpdateNeeded`), which a toast over it would only
+ * repeat.
+ */
+export function useReloadAskedWhole(whole: boolean): void {
+  useEffect(() => {
+    if (!whole) return;
+    reloadAskedWhole = true;
+    withdrawToast(RELOAD_SUBJECT);
+
+    return () => {
+      reloadAskedWhole = false;
+    };
+  }, [whole]);
 }
 
 /** Says, once for each version, that the app was updated to the version running. */
