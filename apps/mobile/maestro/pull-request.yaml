@@ -1,4 +1,4 @@
-# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its pending review counted on Review, whose menu asks before Discard pending review… and whose Comment… publishes it with no words, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
+# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, its Chapters and Files changed rows counting what is viewed once Files changed read the files, and on one that has none, its chapters generated; and one in the merge queue, its pending review counted on Review, whose menu asks before Discard pending review… and whose Comment… publishes it with no words, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -125,6 +125,26 @@ env:
 - extendedWaitUntil:
     visible: "Adds Invite by email.*"
     timeout: 10000
+# Once Files changed has read the files and the member's marks on them, the
+# rows count what is viewed, as the panel's tabs do: the two files GitHub
+# holds viewed (`docs/invitations.md`, `test/invites/resend.test.ts`), which
+# together make "Test and document it" whole, so Files changed reads 2/38
+# viewed and Chapters 1/3 viewed. Note that the list is known by a file
+# near its top.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Files changed.*"
+- extendedWaitUntil:
+    visible: "invitations.md"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Chapters.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-viewed-counts
 - scrollUntilVisible:
     element: "Invite a teammate by email #128"
     direction: UP
@@ -210,7 +230,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-foot-row.yaml
     env:
@@ -268,7 +288,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-foot-row.yaml
     env:
@@ -287,7 +307,7 @@ env:
 # is swiped at 60% across rather than scrolled from the screen's center,
 # since a landscape iPad's center falls in the list column beside the task,
 # which never holds the chip; and not further right, since on the folded Duo
-# 85% across is the rail, where the first swipe began on the Activity tab
+# 85% across is the rail, where the first swipe began on the Inbox tab
 # and left the task (run 46871980527, light and dark).
 - repeat:
     while:

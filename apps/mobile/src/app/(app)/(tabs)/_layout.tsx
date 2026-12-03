@@ -1,8 +1,10 @@
-// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, DMs, with its count of unread conversations, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window while the Inbox stands in Select mode, as a conversation's own screen hides it (`TabStack`). An iPad stands the place its sidebar picked, with no tabs.
+// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Home, on the Tasks tab's route, DMs, with its count of unread conversations, the Inbox, with its count, and search, Automations a row of Home's rather than a tab, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window while the Inbox stands in Select mode, as a conversation's own screen hides it (`TabStack`). An iPad stands the place its sidebar picked, with no tabs.
 
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   CallAccessory,
+  FailureNoticeColumn,
   GLYPH,
   useColors,
   useWindowSizeClass,
@@ -67,8 +69,7 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // Note that nothing here draws the bar: the system draws it in Liquid Glass
 // and minimizes it as a list scrolls down. Every tab keeps its label in any window, as Apple's own
 // apps do, since a bar of icons alone read as empty. The selected tab is tinted in the brand's copper,
-// and Activity, the Inbox's tab under a bell, its route still `(inbox)` so
-// links, Handoff, the widget and a push open it as before, carries the
+// and the Inbox, under a bell, carries the
 // panel's count of what waits on you, hidden at
 // none, its fill the attention fill, the light copper in either theme, since
 // the system's white figures read at under 3:1 on the dark theme's accent,
@@ -99,13 +100,15 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // the device's idiom, so nothing mounts again as the window
 // turns or resizes.
 // Each tab's root stands its own
-// list beside its detail in a regular window (`SplitView`), and Tasks keeps
-// Pinned, Following, and the member's sections as groups atop its list.
+// list beside its detail in a regular window (`SplitView`), and Home, the
+// Tasks tab turned over in round 4 (Nov 28, 2026), its route still
+// `(tasks)`, keeps Automations, Unread, Pinned, Following, and the member's
+// sections as groups atop its list (`homeGroups`).
 // Tabs stay mounted across a fold, a rotation, or a resize, so each keeps
 // the open thread or task.
 // DMs, the reader's Managers and agents, carries how many of them read unread
 // (`useDmsBadge`), hidden at none, in the same fill as Activity's.
-// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `dms-tab`, `automations-tab`, `search-tab`),
+// Each tab carries an id of its own (`home-tab`, `dms-tab`, `inbox-tab`, `search-tab`),
 // since a list's title, a back button, and a split view's search field
 // share their names, and a flow taps a tab by it.
 //
@@ -165,7 +168,12 @@ function PlacesSlot() {
     if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
   }, [inboxShown, onInbox, router]);
 
-  return <Slot />;
+  // Note that the page column is the notice's place for a press inside it, as the sidebar and the list are theirs (`app/_layout.tsx`), so a refusal stands within the page rather than across the list's edge.
+  return (
+    <FailureNoticeColumn>
+      <Slot />
+    </FailureNoticeColumn>
+  );
 }
 
 /** The system's tab bar, on an iPhone, the iPhone Duo's either posture included. */
@@ -199,49 +207,58 @@ function AppTabs() {
           <CallWayBack shown={shownAgent} />
         </NativeTabs.BottomAccessory>
       ) : null}
+      {/* Note that the tab is Home in a compact window and Tasks in a regular one, the unfolded Duo's, whose list follows the desktop's sidebar (Dean, Dec 1, 2026); its id stays one, so a flow taps it either way. */}
       <NativeTabs.Trigger
-        name="(inbox)"
-        hidden={!inboxShown}
-        accessibilityLabel="Activity"
-        testID="activity-tab"
+        name="(tasks)"
+        accessibilityLabel={iconOnly ? IOS_PLACE_WORDS.HOME : IOS_PLACE_WORDS.TASKS}
+        testID="home-tab"
       >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
-        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
-        {/* Note that the badge is left out at none rather than marked hidden, since NativeTabs draws a badge that holds a value whatever its hidden says. */}
-        {waiting === 0 ? null : (
-          <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
-        )}
+        <NativeTabs.Trigger.Icon xcasset={iconOnly ? GLYPH.HOME : GLYPH.TASK} />
+        <NativeTabs.Trigger.Label>
+          {iconOnly ? IOS_PLACE_WORDS.HOME : IOS_PLACE_WORDS.TASKS}
+        </NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(tasks)" accessibilityLabel="Tasks" testID="tasks-tab">
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-        <NativeTabs.Trigger.Label>Tasks</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(dms)" accessibilityLabel="DMs" testID="dms-tab">
+      <NativeTabs.Trigger name="(dms)" accessibilityLabel={IOS_PLACE_WORDS.DMS} testID="dms-tab">
         <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-        <NativeTabs.Trigger.Label>DMs</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.DMS}</NativeTabs.Trigger.Label>
         {unreadDms === 0 ? null : (
           <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
+        name="(inbox)"
+        hidden={!inboxShown}
+        accessibilityLabel={IOS_PLACE_WORDS.INBOX}
+        testID="inbox-tab"
+      >
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
+        {/* Note that the badge is left out at none rather than marked hidden, since NativeTabs draws a badge that holds a value whatever its hidden says. */}
+        {waiting === 0 ? null : (
+          <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
+        )}
+      </NativeTabs.Trigger>
+      {/* Note that Automations stands no tab, Home's first row pushing its list instead (round 4, Nov 28, 2026), so the bar holds four; its stack stays, an iPad's Automations place and every link to it standing on it. */}
+      <NativeTabs.Trigger
         name="(automations)"
-        accessibilityLabel="Automations"
+        hidden
+        accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
         testID="automations-tab"
       >
         <NativeTabs.Trigger.Icon xcasset={GLYPH.AUTOMATION} />
-        <NativeTabs.Trigger.Label>Automations</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AUTOMATIONS}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(search)"
         role="search"
         disableAutomaticSearchActivation
         prominent
-        accessibilityLabel="Search"
+        accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
         testID="search-tab"
       >
         {/* Note that Search keeps the system's magnifier, since a search tab is iOS's own chrome. */}
         <NativeTabs.Trigger.Icon sf="magnifyingglass" />
-        <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.SEARCH}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

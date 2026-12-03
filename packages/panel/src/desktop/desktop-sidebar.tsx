@@ -3,6 +3,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type DrawnSection,
@@ -41,9 +42,6 @@ import {
   SidebarPlaces,
   SidebarRule,
   STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   useMenu,
   useResizeEdge,
@@ -647,7 +645,9 @@ function SidebarColumn({
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
-  const openManager = (agentId: string) => arriveFor(() => tasks.agentView.onOpen(agentId));
+
+  const openManager = (agentId: string, home?: string) =>
+    arriveFor(() => tasks.agentView.onOpen(agentId, home));
 
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
@@ -695,7 +695,8 @@ function SidebarColumn({
     () =>
       walkedAgents(
         { pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        managerTops.sorted,
+        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
+        managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),
     [pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
@@ -862,15 +863,8 @@ function SidebarColumn({
               />
             ) : null
           }
-          title={
-            <Text
-              as={TEXT_ELEMENT.H1}
-              variant={TEXT_VARIANT.TOOLBAR_TITLE}
-              className="ui-toolbar-title"
-            >
-              Agents
-            </Text>
-          }
+          title="Agents"
+          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
@@ -943,7 +937,7 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                 />
-                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER ? (
+                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER && !tasks.listKept ? (
                   <AgentRowsSkeleton widths={LIST_SKELETON} />
                 ) : null}
                 {tasks.signedIn ? null : (

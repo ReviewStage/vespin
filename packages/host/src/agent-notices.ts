@@ -4,6 +4,7 @@ import type {
   AccountInboxTask,
 } from "@repo/features/account-inbox-wire";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_FAILURE,
@@ -28,11 +29,6 @@ import type { CompletionSound } from "@repo/wire/app-settings";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
 import type { AppInboxSlice, AppInboxWaitingItem } from "./app-state.js";
 import type { ListMove } from "./list-moves.js";
-
-const WRITING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 const UNNAMED_PUSHES_KEPT = 2;
 
@@ -146,10 +142,6 @@ interface HeldAgent {
   pastTurns: ReadonlySet<string>;
   startedBy: string | undefined;
   title: string | null;
-}
-
-function stillWriting(status: AgentStatus): boolean {
-  return WRITING_STATUSES.has(status);
 }
 
 function waitingOnAccount(
@@ -413,9 +405,13 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return rebadge;
     }
 
-    function observeWaiting(read: AccountInboxAnswer): Effect.Effect<void> {
+    function observeWaiting(
+      read: AccountInboxAnswer & { readonly kept?: true },
+    ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
-      observeAsking(answer);
+
+      // Note that a kept answer is an earlier session's, so it is drawn but says nothing of what came to ask: the service's first answer is still the one asks are told against.
+      if (read.kept !== true) observeAsking(answer);
       const was = waiting;
 
       if (was?.cursor === answer.cursor && was.items.length === answer.items.length) {
@@ -505,11 +501,11 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       const title = next.title ?? was.title;
 
       if (was.turnId === next.turnId) {
-        if (!stillWriting(was.status)) return;
+        if (!agentAtWork(was.status)) return;
         const held = { ...next, pastTurns: was.pastTurns, startedBy, title };
         ledger.set(agentId, held);
 
-        if (stillWriting(next.status)) return;
+        if (agentAtWork(next.status)) return;
         ended(agentId, held);
 
         return;
@@ -521,7 +517,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       const held = { ...next, pastTurns, startedBy, title };
       ledger.set(agentId, held);
 
-      if (!stillWriting(next.status)) ended(agentId, held);
+      if (!agentAtWork(next.status)) ended(agentId, held);
     }
 
     function letGo(agentIds: Iterable<string>): void {

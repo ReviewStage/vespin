@@ -12,6 +12,7 @@ import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
+import { useWithPendingManagers } from "./pending-managers.js";
 import { useWorkspaceManagersRead } from "./use-managers.js";
 
 function selectAccountId(state: AppStateSnapshot): string | undefined {
@@ -27,7 +28,10 @@ export interface DmsShown {
 
 export function useDms(): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
-  const { managers, read: managersRead } = useWorkspaceManagersRead(workspaceId);
+  const listed = useWorkspaceManagersRead(workspaceId);
+  const managersRead = listed.read;
+  // Note that a Manager still on its way stands among them as Starting, sorted as the one it becomes is.
+  const managers = useWithPendingManagers(workspaceId, listed.managers);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   const startedRead = useAgentWindowRead(

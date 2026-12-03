@@ -27,7 +27,7 @@ import type { SlackSender } from "./slack-bot.js";
 const SLACK_NAME_CHARS = 80;
 
 /** A name as it is compared: its words, lowercased, single-spaced. */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");
 }
 

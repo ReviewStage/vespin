@@ -34,22 +34,12 @@ import {
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
-import {
-  openProviderKey,
-  PROVIDER_KEY_UNREADABLE,
-  parseKeyRing,
-} from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import type { Agent } from "@repo/database/models/agent-store";
+import { openProviderKey, PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-  planLimitResetsAt,
-} from "@repo/features/provider-key-wire";
-import { Clock, Effect, Option, type Redacted, Result } from "effect";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { Effect, type Redacted, Result } from "effect";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
@@ -57,10 +47,16 @@ import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
-import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import {
+  deploymentKeyRing,
+  launchPayerOf,
+  planStandsAhead,
+  recordedPayer,
+  subscriptionStanding,
+} from "./agent-runtime-choice.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
-import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
+import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -129,70 +125,6 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
   const { userId } = options;
 
   /**
-   * The setup-token's row of the subscription named, the account's first
-   * where none is, where its plan may pay: refused in the
-   * plan's words where it is gone, refused, or at a limit whose named reset
-   * is still ahead. A launch and every message to a live runner ask it, so a
-   * plan another agent's turn found refused stops this agent's too.
-   */
-  const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const rows = (yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN)).filter(
-      (each) => each.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    );
-
-    const row =
-      subscriptionId === undefined ? rows[0] : rows.find((each) => each.id === subscriptionId);
-
-    if (row === undefined) {
-      return yield* new LaunchRefused({
-        reason: "no setup-token",
-        planRefusal: PLAN_REFUSAL.SIGNED_OUT,
-      });
-    }
-
-    if (row.status === PROVIDER_KEY_STATUS.INVALID) {
-      return yield* new LaunchRefused({
-        reason: "setup-token refused",
-        planRefusal: PLAN_REFUSAL.SIGNED_OUT,
-      });
-    }
-
-    const planResetsAt = planLimitResetsAt(row, yield* Clock.currentTimeMillis);
-
-    if (planResetsAt !== undefined) {
-      return yield* new LaunchRefused({
-        reason: "plan limit reached",
-        planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
-        planResetsAt,
-      });
-    }
-
-    return row;
-  });
-
-  /** Who pays for the agent's turns and on which subscription, as its latest launch chose them; none for an agent from before payers were. */
-  const recordedPayer = (agent: Agent) =>
-    Effect.map(readAgentRouting(userId, agent.id), (routing) => ({
-      payer: Option.getOrUndefined(Option.flatMapNullishOr(routing, (row) => row.payer)),
-      subscriptionId: Option.getOrUndefined(
-        Option.flatMapNullishOr(routing, (row) => row.subscriptionId),
-      ),
-    }));
-
-  /** The deployment's ring, which every sealed credential opens under. */
-  const keyRing = Effect.gen(function* () {
-    const environment = yield* HostedEnvironment;
-    const ring = environment.providerKeyEncryptionKeys;
-    const parsed = ring === undefined ? undefined : parseKeyRing(ring);
-
-    if (parsed === undefined || Result.isFailure(parsed)) {
-      return yield* Effect.fail(new LaunchRefused({ reason: "no key ring" }));
-    }
-
-    return parsed.success;
-  });
-
-  /**
    * The account's Anthropic API key the launch chose opened, as the CLI's documented
    * `ANTHROPIC_API_KEY` (https://code.claude.com/docs/en/agent-sdk/quickstart),
    * for a launch the starter's key pays for, or a Preview's stand-in where
@@ -219,8 +151,8 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   /** The CLI's credential and the variable it is read from: the plan token opened of the subscription the launch chose. */
   const planCredential = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const ring = yield* keyRing;
-    const row = yield* standingPlan(subscriptionId);
+    const ring = yield* deploymentKeyRing;
+    const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId);
 
     const opened = openProviderKey(
       ring,
@@ -253,16 +185,11 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       const model = providerModelOf(agent.model);
 
       if (model === undefined) return yield* Effect.fail(new LaunchRefused({ reason: "model" }));
-      // Note that a device whose runner reads no mode would run one that asks with full access, so it is refused rather than run unasked.
-      const mode = launchPermissionMode(agent);
-
-      if (mode !== undefined && !layout.permissionModes) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CLAUDE_CODE);
 
       const effort = effortOf(agent.effort);
       // Note that the launch chose and recorded who pays before its config is written.
-      const { payer } = yield* recordedPayer(agent);
+      const { payer } = yield* recordedPayer(userId, agent.id);
 
       // Note that an agent paid by an API key keeps the main conversation's prompt cache for an hour rather than the
       // CLI's default five minutes, its subagents left on that default, because a turn resumed within the hour then
@@ -296,30 +223,15 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       return written;
     });
 
-  // The agent's model, effort, and fast mode as they stand go ahead of every message, which a change since the launch takes effect from.
-  // Note that the subscription the runner launched on is asked first, so a message to a live runner on a refused or limited plan is
-  // refused as a launch would be, unless another payer has room (`roomAfterLimit`), as the turn's relaunch on that payer would
-  // choose it, which the message then reaches; a runner idle on another credential than a launch would now choose is launched
-  // again before it gets here (`staleWarm`); an agent on its API key or its machine's own login has no plan to ask, and its runner
-  // holds what it launched with.
+  // The agent's model, effort, and fast mode as they stand go ahead of every message, which a change since the launch takes effect from,
+  // once its plan is asked as every harness asks it (`planStandsAhead`).
   const ahead = (agent: Agent) => {
     const effort = effortOf(agent.effort);
     const model = providerModelOf(agent.model);
 
-    const asked = Effect.gen(function* () {
-      if (agent.machine === AGENT_MACHINE.DEVICE) return;
-      const recorded = yield* recordedPayer(agent);
-
-      if (recorded.payer === AGENT_PAYER.API_KEY) return;
-      yield* standingPlan(recorded.subscriptionId).pipe(
-        Effect.catchTag("LaunchRefused", (refused) =>
-          Effect.flatMap(
-            roomAfterLimit(userId, MODEL_PROVIDER.ANTHROPIC, recorded.subscriptionId),
-            (room) => (room ? Effect.void : Effect.fail(refused)),
-          ),
-        ),
-      );
-    });
+    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.ANTHROPIC, (subscriptionId) =>
+      subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId),
+    );
 
     return Effect.as(asked, {
       lines: [

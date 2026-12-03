@@ -15,7 +15,7 @@ import {
   Button,
   CONFIRM_LOSS,
   ConfirmDialog,
-  FailureNote,
+  ErrorState,
   OneLine,
   PROVIDER_MARK_SIZE,
   ProviderMark,
@@ -75,7 +75,7 @@ export async function signOutSayingFailure(onSignOut: () => Promise<void>): Prom
  * which opens the paste's dialog (`github-dialog.tsx`), where none is. The
  * token is the one the host holds for the account the row is drawn for
  * (`LIVE_READ.GITHUB_TOKEN`), where a save's and a removal's own answer
- * lands too; a read that fails says so under the row in a `FailureNote`
+ * lands too; a read that fails says so under the row in an `ErrorState`
  * whose Retry asks again, and draws neither Add nor ⋯, since what stands is
  * unknown.
  */
@@ -112,12 +112,12 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
             ) : undefined,
           // Note that a row with nothing below draws no `below` at all, since its box keeps a margin.
           below: read.isError ? (
-            <FailureNote
+            <ErrorState
               failure={unreadShown(FAILURE_SURFACE.ACCOUNT_TOKEN_READ)}
               onRetry={() => retry.mutate()}
             >
               {TOKEN_READ_FAILED}
-            </FailureNote>
+            </ErrorState>
           ) : undefined,
         }}
       />

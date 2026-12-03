@@ -35,7 +35,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - assertVisible: "Pinned"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
@@ -65,7 +65,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Activity
+            TAB: Inbox
       - runFlow:
           file: subflows/switcher.yaml
       - assertVisible: "Settings"
@@ -115,7 +115,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - assertVisible: "Weekly digest email"
       - waitForAnimationToEnd
       - takeScreenshot: tab-bar

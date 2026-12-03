@@ -50,8 +50,14 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import {
+  type GestureResponderEvent,
+  type HostInstance,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
@@ -68,11 +74,13 @@ import {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
+  ROW_HEAD_LOOK,
   ROW_TEST_ID,
   type RowAction,
   type RowFold,
   RowFrame,
   RowHead,
+  type RowHeadLook,
   type RowSubmenu,
   type RowSwipe,
   RowTime,
@@ -127,17 +135,40 @@ const LINE_PART = "· ";
 /** What an agent row's long-press menu opens its pull request with. */
 const OPEN_PULL_REQUEST = "Open pull request";
 
-/** How a press-through row's words read: the attention ink for what waits on you, or the body's ink for a place or an act, as the panel's quiet New agent and New sub-task stand. */
+/** How a press-through row's words read: the attention ink for what waits on you, the body's ink for a place or an act, as the panel's quiet New agent and New sub-task stand, or the muted ink for an add that ends a group, as Home's Add task does. */
 export const LINK_ROW_TONE = {
   PLAIN: "plain",
   ATTENTION: "attention",
+  QUIET: "quiet",
 } as const;
 
 export type LinkRowTone = (typeof LINK_ROW_TONE)[keyof typeof LINK_ROW_TONE];
 
+/** Where a press-through row stands: among a list's rows, its glyph past the unread dot's column, or among Home's, its glyph on the task rows' 24 pt column at the margin, as Home's Automations and Add task rows stand. */
+export const LINK_ROW_LOOK = {
+  LIST: "list",
+  HOME: "home",
+} as const;
+
+type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
+
+/** Each look's row head (`ROW_HEAD_LOOK`). */
+const LINK_HEAD_LOOK = {
+  [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,
+  [LINK_ROW_LOOK.HOME]: ROW_HEAD_LOOK.HOME,
+} as const satisfies Record<LinkRowLook, RowHeadLook>;
+
+/** The text style each look's glyph is drawn at, so it grows with Dynamic Type: a list's at its muted line's, and Home's at its title's, as a place's row stands its glyph, nearer the task rows' 24 pt marks beside it. */
+const LINK_GLYPH_STYLE = {
+  [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
+  [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
+} as const satisfies Record<LinkRowLook, (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE]>;
+
 /** The ink a press-through row's words and glyph stand in. */
 function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
+
+  if (tone === LINK_ROW_TONE.QUIET) return colors.TEXT_MUTED;
 
   return colors.TEXT_BODY;
 }
@@ -704,6 +735,8 @@ type LinkRowProps = {
   readonly onPress: () => void;
   /** What its long press holds, in the panel's right-click menu's groups for what it opens, such as a page's Copy link; none for a row that acts rather than opens, such as New agent. */
   readonly menu?: readonly LongPressGroup[] | undefined;
+  /** How its lead and words stand (`LINK_ROW_LOOK`): a list's row where none is given. */
+  readonly look?: LinkRowLook | undefined;
 };
 
 /**
@@ -721,12 +754,24 @@ export function LinkRow({
   disabled: off = false,
   onPress,
   menu,
+  look: rowLook = LINK_ROW_LOOK.LIST,
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const ink = linkInk(colors, tone);
+  const look = LINK_HEAD_LOOK[rowLook];
+
+  // Note that Home's look stands no unread dot's column, its glyph on the task rows' column at the margin, as a task's row stands its ring.
+  const dot = look === ROW_HEAD_LOOK.LIST;
+
+  const placement = rowPlacement(colors, inset, {
+    dot,
+    column: look.column,
+    vertical: look.vertical,
+  });
+
   // Note that a held row stands its place in the list on the frame around its menu, as `RowFrame` does, since the menu wraps the button.
-  const placed = menu === undefined ? rowPlacement(colors, inset) : [];
+  const placed = menu === undefined ? placement : [];
 
   const button = (
     <SwiftUIButton
@@ -743,9 +788,11 @@ export function LinkRow({
       {/* Note that the shape stands on the row's own stack, the button's label, so a press on the row's blank run past its words still goes, since a borderless button answers only where its label is hit. */}
       <HStack modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}>
         <RowHead
+          look={look}
+          dot={dot}
           unread={false}
           faded={false}
-          lead={<LeadGlyph symbol={symbol} ink={ink} />}
+          lead={<LeadGlyph symbol={symbol} ink={ink} textStyle={LINK_GLYPH_STYLE[rowLook]} />}
           title={label}
           ink={ink}
           end={detail === undefined ? null : <EndWords words={detail} />}
@@ -757,9 +804,33 @@ export function LinkRow({
   if (menu === undefined) return button;
 
   return (
-    <HStack modifiers={rowPlacement(colors, inset)}>
+    <HStack modifiers={placement}>
       <LongPressMenu groups={menu}>{button}</LongPressMenu>
     </HStack>
+  );
+}
+
+/**
+ * The row that ends a group of Home's and adds to it, as Home ends a
+ * section with + Add task, as Reminders ends a list with New Reminder: the
+ * system's + on the task rows' column (`LINK_ROW_LOOK.HOME`) and its words
+ * in the muted ink, so it reads as an act rather than a row of the group.
+ */
+export function AddRow({
+  label,
+  onPress,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <LinkRow
+      symbol={GLYPH.ADD}
+      label={label}
+      tone={LINK_ROW_TONE.QUIET}
+      onPress={onPress}
+      look={LINK_ROW_LOOK.HOME}
+    />
   );
 }
 
@@ -1121,6 +1192,37 @@ const STRUCK_OPACITY = 0.62;
 /** How wide a changed section's bar stands, in points. */
 const CHANGE_BAR_WIDTH = 3;
 
+/** Whether a box was never laid out, as a run of words nested in a paragraph is not, its words measured from the paragraph. */
+function unlaid(box: DOMRect): boolean {
+  return box.width === 0 && box.height === 0;
+}
+
+/**
+ * Where a press landed in `frame`, the view whose press it fired, in points
+ * from its top left. Note that React Native measures a press's place from
+ * the native view under the finger, such as a list item's own words, never
+ * from the view that took the press, so a press on a list's second item
+ * read as one on its first. So the view under the finger is found as laid
+ * out, the nearest box from the press's target up (a nested run of words
+ * standing in its paragraph's), and its offset in `frame` is added, both
+ * read from the one layout, which stands true inside hosted views wherever
+ * SwiftUI scrolled them.
+ */
+function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
+  const { locationX, locationY } = event.nativeEvent;
+  // Note that the new architecture hands a press's target as its element, where the old handed its tag.
+  let under: HostInstance["parentElement"] = event.target instanceof Object ? event.target : null;
+
+  while (under !== null && unlaid(under.getBoundingClientRect())) under = under.parentElement;
+
+  if (frame === null || under === null) return { x: locationX, y: locationY };
+
+  const from = frame.getBoundingClientRect();
+  const at = under.getBoundingClientRect();
+
+  return { x: at.left - from.left + locationX, y: at.top - from.top + locationY };
+}
+
 /**
  * A changed section: its words in the page's own column, set in by the
  * bar's room, and the bar standing in that room the words' whole height.
@@ -1245,6 +1347,7 @@ export function WordsRow({
   const colors = useColors();
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
+  const pressed = useRef<HostInstance>(null);
 
   // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
   const blank = placeholder !== undefined && words.trim() === "";
@@ -1253,11 +1356,15 @@ export function WordsRow({
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
       <Pressable
+        ref={pressed}
         accessible={blank}
         accessibilityRole={blank ? "button" : undefined}
         accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
-        onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
+        onPress={(event) => {
+          const { x, y } = pressWithin(event, pressed.current);
+          onPressAt?.(x, y);
+        }}
         // Note that the row stands its words with its insets above and below them, and never under the list's least row height.
         onLayout={
           onRoom === undefined

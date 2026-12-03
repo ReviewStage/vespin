@@ -11,7 +11,7 @@
  */
 
 import type { tasksFindAnswerSchema } from "@repo/features/tasks-view";
-import { keyWordsIn, taskKey } from "@repo/features/workspace-key";
+import { keyWordsIn, taskKey, writtenTaskKeyOf } from "@repo/features/workspace-key";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -22,13 +22,6 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { appStateQuery, useAppStateSlice } from "../use-app-state.js";
 import { taskByNumberQueryOptions } from "./agent-reads.js";
 import { useWordTargets } from "./use-known-names.js";
-
-/** A key's number, the digits after its last hyphen (`ACME-42` is 42); none for words no key could be. */
-function keyNumber(key: string): number | undefined {
-  const number = Number(key.slice(key.lastIndexOf("-") + 1));
-
-  return Number.isSafeInteger(number) && number > 0 ? number : undefined;
-}
 
 /** How long a find stays fresh: a task found, for the session, since its number names it for good; an unanswered find, not at all, so the next chip asks again. */
 function foundStaysFresh(query: {
@@ -41,7 +34,7 @@ function foundStaysFresh(query: {
 
 /** The one workspace whose tasks `key` could name, by its slug; none where none could, or more than one, as two whose names begin alike. */
 function keyedWorkspace(workspaces: readonly Workspace[], key: string): string | undefined {
-  const number = keyNumber(key);
+  const number = writtenTaskKeyOf(key)?.number;
 
   if (number === undefined) return undefined;
 
@@ -66,7 +59,7 @@ function keyedTasks(
 
   return [...keys].flatMap((key) => {
     const workspace = keyedWorkspace(workspaces, key);
-    const number = keyNumber(key);
+    const number = writtenTaskKeyOf(key)?.number;
 
     return workspace === undefined || number === undefined ? [] : [{ workspace, number }];
   });
@@ -125,7 +118,7 @@ export function useKeyTarget(key: string): string | undefined {
   );
 
   const workspace = useQuery({ ...appStateQuery, select }).data;
-  const number = keyNumber(key);
+  const number = writtenTaskKeyOf(key)?.number;
 
   const found = useTaskFound(
     workspace === undefined || number === undefined ? undefined : { workspace, number },

@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { describe, it } from "vitest";
+import { TASK_SECTION_BOUNDS, TASK_SECTION_WRITE, type TaskSections } from "./task-section-wire.js";
+import { applySectionWrite } from "./task-section-writes.js";
+
+/** A section made past the account's bound is refused by the service, so the window must not draw it. */
+
+const WORKSPACE = "00000000-0000-4000-8000-000000000001";
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const holding = (count: number): TaskSections => ({
+  sections: Array.from({ length: count }, (_, n) => ({
+    id: uuid(n + 100),
+    workspaceId: WORKSPACE,
+    title: `Section ${n}`,
+    createdAt: 0,
+  })),
+  entries: [],
+  agentEntries: [],
+});
+
+const create = (id: string) => ({
+  kind: TASK_SECTION_WRITE.CREATE,
+  id,
+  workspaceId: WORKSPACE,
+  title: "New",
+});
+
+describe("applySectionWrite", () => {
+  it("draws a create under the bound and none at it", () => {
+    const under = holding(TASK_SECTION_BOUNDS.MAX_SECTIONS - 1);
+    const full = holding(TASK_SECTION_BOUNDS.MAX_SECTIONS);
+
+    assert.equal(
+      applySectionWrite(under, create(uuid(1)), 1).sections.length,
+      full.sections.length,
+    );
+    assert.equal(applySectionWrite(full, create(uuid(1)), 1), full);
+  });
+});

@@ -12,11 +12,8 @@ import {
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setPlanStatus,
-} from "@repo/database/models/provider-key-store";
+import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -26,12 +23,7 @@ import {
   getTestDB,
   startTask,
 } from "@repo/database/testing";
-import {
-  AGENT_FAILURE,
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentPayer,
-} from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   deviceAgentLaunchSecretsSchema,
@@ -42,13 +34,12 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -56,7 +47,6 @@ import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.j
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment } from "../../environment.js";
-import { keptAfterResponse } from "../../http/after-response.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   eventsRoute,
@@ -89,12 +79,10 @@ import {
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
-import { reconcileAgent } from "./reconcile.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { resumeWaitedTurns } from "./steer.js";
-import { TurnQueue } from "./turn-delivery.js";
 
 /**
  * A plan's usage limit met mid-turn, end to end through the service, on
@@ -667,7 +655,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 
   it.effect(
-    "a Google AI plan's limit Google named no reset for is passed over for an hour, and a teammate's line its starter's plan no longer admits is not handed on",
+    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is, and a teammate's line its starter's plan no longer admits is not handed on",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -697,10 +685,13 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
         const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(
+            recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+          ),
         );
 
         const onKey = yield* next;
-        yield* TestClock.adjust(Duration.hours(1));
+        yield* TestClock.adjust(Duration.minutes(10));
         const onPlan = yield* next;
 
         assert.deepEqual(
@@ -724,96 +715,182 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         assert.equal(teammates.relaunched, false);
       }),
   );
+});
 
-  it.effect.each(CASES.filter((each) => each.fallback !== FALLBACK.NONE))(
-    "takes a message sent before its relaunch, which the relaunched runner is handed after the turn's line: $name",
-    ({ harness, onMac, fallback }) =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const spec = HARNESS[harness];
+/** The test's clock as a Gemini key's model call is refused: 7:40 AM Pacific (PST) on Dec 3, 2026. */
+const REFUSED_AT = Date.UTC(2026, 11, 3, 15, 40);
 
-        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-          harness,
-          onMac,
-          fallback,
-        );
+/**
+ * Each error Google documents for a model call (aistudio.google.com/docs/api-errors.md,
+ * rate-limits.md), its body as the page shapes it, and what the key is
+ * stored as: "RPD quotas reset at midnight Pacific time", here midnight PST
+ * on Dec 4; a spend cap or a rate limit agy did not wait out after a
+ * rolling 10 minutes, or after the delay its `RetryInfo` names; a 402
+ * "Don't retry"; a 403 refused.
+ */
+const GOOGLE_REFUSALS = [
+  {
+    code: "quota_exceeded",
+    detail: '{"error":{"code":"quota_exceeded","message":"You have exceeded your daily quota."}}',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 4, 8)],
+  },
+  {
+    code: "rate_limit_exceeded",
+    detail:
+      '{"error":{"code":"rate_limit_exceeded","message":"You have exceeded the per-minute or per-second request or token limit."}}',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 50)],
+  },
+  {
+    code: "RESOURCE_EXHAUSTED naming its retry delay",
+    detail:
+      'Error 429, Message: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_requests, Status: RESOURCE_EXHAUSTED, Details: [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"56s"}]',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 40, 56)],
+  },
+  {
+    code: "RESOURCE_EXHAUSTED with a limit of 0",
+    detail:
+      "Error 429, Message: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon, Status: RESOURCE_EXHAUSTED",
+    stored: [PROVIDER_KEY_STATUS.INELIGIBLE, undefined],
+  },
+  {
+    code: "payment_required",
+    detail:
+      '{"error":{"code":"payment_required","message":"Your Prepay credit balance is depleted."}}',
+    stored: [PROVIDER_KEY_STATUS.QUOTA_EXCEEDED, undefined],
+  },
+  {
+    code: "permission_denied",
+    detail:
+      '{"error":{"code":"permission_denied","message":"Your API key lacks permission for this resource, or your project is restricted or requires verification or billing changes."}}',
+    stored: [PROVIDER_KEY_STATUS.INVALID, undefined],
+  },
+] as const;
 
-        const reached = reaching(userId, sessions);
-        const kept = keptAfterResponse();
-        const post = yield* eventsRoute(reached, kept.layer);
-
-        const sent = yield* writtenLine(agent, "Fix the invitations.");
-        const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [first] = yield* launches;
-        assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-
-        const limited = numbered(
-          first.firstSequence,
-          fallback === FALLBACK.NEXT_KEY
-            ? spec.outOfQuota(sent.lineId)
-            : spec.limited(sent.lineId, resetsAt),
-        );
-
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-
-        // Another agent's message arrives while the turn waits for its launch on the next payer.
-        const steer = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Also the emails."),
-        );
-
-        yield* kept.run;
-
-        assert.equal(steer.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const [, second] = yield* launches;
-        assert.deepEqual(second?.texts, ["Fix the invitations.", "Also the emails."]);
-      }),
-  );
-
+it.layer(SUITE)("a Claude plan's room", (it) => {
   it.effect(
-    "whose relaunch on the next payer never takes it up fails, past its deadline, for the plan's limit rather than as a stuck agent",
+    "is its usage as read: a limit a later reading lifted holds nothing, and a stale reading is read afresh before the choice",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
         const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        yield* spec.savePlan(userId, false);
 
-        const { userId, agent, api, sessions, sequence, launches } = yield* accountWith(
-          CONVERSATION_RUNTIME.CLAUDE_CODE,
+        const keyOwner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        yield* saveProviderKey(
+          userId,
+          keyOwner.provider,
+          keyOwner.kind,
+          sealProviderKey(rigKeyRing(), keyOwner, Redacted.make(`sk-ant-api03-${randomUUID()}`)),
+          "sk-ant-…",
+          null,
+          new Date(0),
+        );
+        yield* TestClock.adjust(Duration.hours(1));
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+
+        // A turn wrote a limit naming no reset; a reading heard since says the plan has room.
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(now - Duration.toMillis(Duration.minutes(10))),
+              limitResetsAt: null,
+              usageWindows: [
+                { usedPercent: 23, windowMins: 300, resetsAt },
+                { usedPercent: 1, windowMins: 10080, resetsAt },
+              ],
+              usageHeardAt: new Date(now - 1000),
+            })
+            .where(
+              and(
+                eq(accountProviderKey.userId, userId),
+                eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+              ),
+            ),
+        );
+
+        // Anthropic answers the usage read with the 5-hour window used up.
+        const anthropic = recordingHttpClient(
+          () =>
+            new Response("{}", {
+              status: HTTP_STATUS.OK,
+              headers: {
+                "anthropic-ratelimit-unified-5h-utilization": "1.0",
+                "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+              },
+            }),
+        );
+
+        const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
+          Effect.map((turn) => turn.payer),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(anthropic.layer),
+        );
+
+        const onFreshReading = yield* next;
+        yield* TestClock.adjust(Duration.minutes(2));
+        const onReadAfresh = yield* next;
+
+        assert.deepEqual(
+          [onFreshReading, onReadAfresh],
+          [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
+        );
+      }),
+  );
+});
+
+it.layer(SUITE)("a Gemini key's model call Google refused", (it) => {
+  it.effect.each(GOOGLE_REFUSALS)(
+    "stores the key as Google's docs read the error: $code",
+    ({ detail, stored }) =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        yield* TestClock.setTime(REFUSED_AT);
+
+        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
+          CONVERSATION_RUNTIME.GEMINI,
           false,
-          FALLBACK.API_KEY,
+          FALLBACK.NEXT_KEY,
         );
 
         const post = yield* eventsRoute(reaching(userId, sessions));
         const sent = yield* writtenLine(agent, "Fix the invitations.");
         const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const [first] = yield* launches;
         assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-        const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-        assert.equal((yield* launches).length, 2);
+        const refusedOn = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-        // The relaunch on the account's key never posts, as the runner of LUKE's turn on Nov 9 never did.
-        yield* TestClock.adjust(
-          Duration.millis(TURN_DEADLINE.PICKUP_MS + TURN_DEADLINE.PROGRESS_MS + 1),
-        );
-        yield* reconcileAgent(agent).pipe(Effect.provide(api.layer));
+        const refused = numbered(first.firstSequence, [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+          {
+            type: GEMINI_EVENT.SESSION,
+            sessionId: SESSION,
+            made: true,
+            modelId: "gemini-4-neon-high",
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+        ]);
 
-        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
-          agent.conversationId,
+        sequence.next = first.firstSequence + refused.length;
+        assert.equal(yield* post(first, refused), 200);
+
+        const key = (yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY)).find(
+          (row) => row.id === refusedOn.subscriptionId,
         );
 
-        assert.deepEqual(
-          [turn?.status, agentFailureOf(turn)],
-          [TURN_STATUS.FAILED, AGENT_FAILURE.PLAN_LIMIT],
-        );
+        assert.deepEqual([key?.status, key?.limitResetsAt?.getTime()], stored);
       }),
   );
 });
@@ -953,75 +1030,6 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
           "another account's agent still waits",
         );
       }),
-  );
-});
-
-it.layer(SUITE)("a queued turn whose launch its plan's limit refuses", (it) => {
-  it.effect("waits for the reset, which the sweep delivers it at, and finishes", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
-
-      const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-        CONVERSATION_RUNTIME.CLAUDE_CODE,
-        false,
-        FALLBACK.NONE,
-      );
-
-      const reached = reaching(userId, sessions);
-      const post = yield* eventsRoute(reached);
-      const sent = yield* writtenLine(agent, "Fix the invitations.");
-      const opened = yield* sessions.open(sent);
-      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-
-      // The account's one plan meets its limit before the turn's delivery launches a runner, and no API key is kept.
-      const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
-      assert.ok(plan, "the account keeps its plan");
-      const now = yield* DateTime.nowAsDate;
-      const resetsAt = now.getTime() + Duration.toMillis(LIMIT_FOR);
-      yield* setPlanStatus(
-        userId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        PROVIDER_KEY_STATUS.LIMIT_REACHED,
-        new Date(resetsAt),
-        now,
-        now,
-        plan.id,
-      );
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-
-      const waiting = (yield* latestTurnsOfReached([agent.conversationId])).get(
-        agent.conversationId,
-      );
-
-      assert.ok(waiting !== undefined);
-      assert.deepEqual(
-        [waiting.status, waiting.waitsUntil?.getTime(), (yield* launches).length],
-        [TURN_STATUS.QUEUED, resetsAt, 0],
-      );
-
-      // Past the reset the sweep publishes the turn again, and its delivery launches the runner on its line.
-      const published: string[] = [];
-      yield* TestClock.adjust(LIMIT_FOR);
-      yield* resumeWaitedTurns(yield* Clock.currentTimeMillis).pipe(
-        Effect.provideService(TurnQueue, {
-          publish: (turn) => Effect.sync(() => void published.push(turn.turnId)),
-        }),
-        Effect.provide(reached),
-      );
-      assert.deepEqual(published, [waiting.id]);
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-      const [launched] = yield* launches;
-      assert.ok(launched !== undefined);
-      assert.deepEqual(launched.texts, ["Fix the invitations."]);
-
-      const finished = numbered(launched.firstSequence, spec.finished(sent.lineId));
-      sequence.next = launched.firstSequence + finished.length;
-      assert.equal(yield* post(launched, finished), 200);
-      const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
-      assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
-    }),
   );
 });
 

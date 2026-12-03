@@ -73,6 +73,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import {
+  type Href,
   type NativeStackNavigationProp,
   Stack,
   useFocusEffect,
@@ -97,6 +98,7 @@ import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
+import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
@@ -106,7 +108,8 @@ import {
   useSearchRecent,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
-import { SettingsBarButton, useOpenSettings } from "../settings-button.js";
+import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -128,11 +131,11 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = `${readingWords("your tasks")}…`;
+const READING_TASKS = readingWords("your tasks");
 
-const READING_PEOPLE = `${readingWords("the members")}…`;
+const READING_PEOPLE = readingWords("the members");
 
-const READING_AUTOMATIONS = `${readingWords("the automations")}…`;
+const READING_AUTOMATIONS = readingWords("the automations");
 
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
@@ -227,6 +230,13 @@ function dropStalePick(root: SearchRootNavigation | null): void {
   pendingPick = null;
 }
 
+function detailRootHref(route: string): Href {
+  const [pathname = route, query = ""] = route.split("?");
+  const params = Object.fromEntries(new URLSearchParams(query));
+
+  return { pathname, params: { ...params, [DETAIL_ROOT.PARAM]: DETAIL_ROOT.ROOT } };
+}
+
 function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: () => void): void {
   const root = searchRoot;
   const pages = (root?.getState().routes.length ?? 1) - 1;
@@ -237,9 +247,9 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   if (pendingPick !== null) {
     pendingPick = { ...pendingPick, route, kept };
   } else if (root === null || pages === 0) {
-    router.push(route);
+    router.push(detailRootHref(route));
   } else if (pages === 1) {
-    router.replace(route);
+    router.replace(detailRootHref(route));
   } else {
     const stop = root.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
@@ -248,7 +258,7 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
       pendingPick = null;
 
       if (latest === null) return;
-      router.push(latest.route);
+      router.push(detailRootHref(latest.route));
       latest.kept();
     });
 
@@ -282,13 +292,16 @@ function useOpenPicked(
       return;
     }
 
-    leave?.();
+    if (leave === undefined) return router.push(detailRootHref(onTab(route)));
+
+    leave();
     router.push(onTab(route));
   };
 }
 
 function useGoTo(leave: (() => void) | undefined) {
   const router = useRouter();
+  const onTab = useOnTab();
   const openSettings = useOpenSettings();
 
   const go = (place: GoTo) => {
@@ -297,7 +310,9 @@ function useGoTo(leave: (() => void) | undefined) {
     switch (place) {
       case GO_TO.AUTOMATIONS:
         leave?.();
-        router.navigate(AUTOMATIONS_ROUTE);
+        router.navigate(
+          APP_SIDEBAR ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
+        );
 
         return;
       case GO_TO.SETTINGS:
@@ -851,6 +866,7 @@ function SearchStackScreen(words: SearchWords) {
   const placeholder = searchPlaceholder(scope);
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
@@ -882,6 +898,7 @@ function SearchStackScreen(words: SearchWords) {
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         <Stack.Toolbar.Button
           icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
           accessibilityLabel={compose.label}

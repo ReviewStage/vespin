@@ -25,15 +25,6 @@
 // and in the theme's colors, which JavaScript hands. Copy writes the
 // selection's Markdown as plain words, as the desktop's box copies, so a
 // paste back reads its mentions as pills again.
-//
-// A field that edits a document whole, such as a description, is also handed
-// each words run's looks (`@repo/features/markdown-styles`): a heading, bold,
-// code, a list's mark, and the marks that only spell a look. The words are
-// still the Markdown; the looks are drawn over them and kept on the text as
-// an attribute of their own, so they move with every edit until JavaScript
-// hands them again for the words now standing, which restyles in place and
-// leaves the caret and undo alone. The marks that only spell a look are
-// drawn faded.
 
 import ExpoModulesCore
 import SDWebImage
@@ -44,10 +35,10 @@ public final class PillFieldModule: Module {
     Name("PillField")
 
     View(PillFieldView.self) {
-      Events("onWords", "onHeight", "onFocusChange", "onPillPress")
+      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer")
 
       Prop("value") { (view: PillFieldView, value: ValueRecord) in
-        view.take(StyledRuns(value.runs), seen: value.seen)
+        view.take(joinedRuns(value.runs), seen: value.seen)
       }
 
       Prop("look") { (view: PillFieldView, look: LookRecord) in
@@ -66,6 +57,14 @@ public final class PillFieldModule: Module {
         view.editable = editable ?? true
       }
 
+      Prop("offer") { (view: PillFieldView, json: String?) in
+        view.takeOffer(json)
+      }
+
+      Prop("offerBare") { (view: PillFieldView, json: String?) in
+        view.takeOfferBare(json)
+      }
+
       AsyncFunction("insertPills") { (view: PillFieldView, pills: [PillRecord], word: WordRecord?) in
         view.insertPills(pills.map(Pill.init), over: word.map(Word.init))
       }
@@ -79,7 +78,7 @@ public final class PillFieldModule: Module {
       }
 
       AsyncFunction("putBack") { (view: PillFieldView, runs: [RunRecord]) in
-        view.putBack(StyledRuns(runs).runs)
+        view.putBack(joinedRuns(runs))
       }
 
       AsyncFunction("focus") { (view: PillFieldView) in
@@ -92,7 +91,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment", "onMediaElsewhere", "onMediaFailed")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onMediaElsewhere", "onMediaFailed")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -100,6 +99,10 @@ public final class PillFieldModule: Module {
 
       Prop("media") { (view: DocumentFieldView, media: [MediaRecord]?) in
         view.takeMedia(media ?? [])
+      }
+
+      Prop("comments") { (view: DocumentFieldView, comments: [CommentMarkRecord]?) in
+        view.takeComments(comments ?? [])
       }
 
       Prop("look") { (view: DocumentFieldView, look: LookRecord) in
@@ -120,6 +123,14 @@ public final class PillFieldModule: Module {
 
       Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
         view.comment = comment
+      }
+
+      Prop("blockComment") { (view: DocumentFieldView, comment: CommentActRecord?) in
+        view.blockComment = comment
+      }
+
+      Prop("commentableBlocks") { (view: DocumentFieldView, blocks: [Int]?) in
+        view.commentable = Set(blocks ?? [])
       }
 
       Prop("fitsWords") { (view: DocumentFieldView, fits: Bool?) in
@@ -197,8 +208,6 @@ struct PillRecord: Record {
 struct RunRecord: Record {
   @Field var text: String? = nil
   @Field var pill: PillRecord? = nil
-  /// The looks a run of words is drawn with (`MarkStyle`), none for plain words.
-  @Field var styles: [String] = []
 }
 
 /// The words a pick replaces, as JavaScript read them: where they stood in the drawn words, and the words themselves, such as `@Invite li`.
@@ -326,56 +335,32 @@ enum Run: Equatable {
   }
 }
 
-/// A look a span of the words is drawn with, as `@repo/features/markdown-styles`' `MARK_STYLE` names it.
+/// A look the document field lays on a span of its words, as `document-field-native.ts`' `FORMAT_ACT` names its marks.
 enum MarkStyle: String {
-  case heading1 = "heading-1"
-  case heading2 = "heading-2"
-  case heading3 = "heading-3"
   case strong
   case emphasis
   case strike
   case code
-  case codeBlock = "code-block"
-  case quote
-  case link
-  case listMark = "list-mark"
-  case rule
-  case syntax
 }
 
 /// The looks laid on the words as an attribute of their own, so they move with each edit.
 let markStylesKey = NSAttributedString.Key("VespinMarkStyles")
 
-/// The runs JavaScript hands, the words joined as the view holds them, and the looks of each span of the drawn words.
-struct StyledRuns {
-  let runs: [Run]
-  let spans: [(range: NSRange, styles: [String])]
+/// The runs JavaScript hands, side by side words joined as the view holds them.
+func joinedRuns(_ records: [RunRecord]) -> [Run] {
+  var runs: [Run] = []
 
-  init(_ records: [RunRecord]) {
-    var runs: [Run] = []
-    var spans: [(range: NSRange, styles: [String])] = []
-    var at = 0
+  for record in records {
+    guard let run = Run(record) else { continue }
 
-    for record in records {
-      guard let run = Run(record) else { continue }
-
-      // Note that side by side words are joined, as the view holds them, so a handing that only restyles reads as the same words.
-      if case .words(let text) = run, case .words(let before)? = runs.last {
-        runs[runs.count - 1] = .words(before + text)
-      } else {
-        runs.append(run)
-      }
-
-      if case .words = run, !record.styles.isEmpty {
-        spans.append((NSRange(location: at, length: run.drawnLength), record.styles))
-      }
-
-      at += run.drawnLength
+    if case .words(let text) = run, case .words(let before)? = runs.last {
+      runs[runs.count - 1] = .words(before + text)
+    } else {
+      runs.append(run)
     }
-
-    self.runs = runs
-    self.spans = spans
   }
+
+  return runs
 }
 
 /// The colors the field draws in, which follow the app's theme.
@@ -642,6 +627,32 @@ final class PillTextView: UITextView {
     get { field?.heardWords() ?? super.accessibilityValue }
     set { super.accessibilityValue = newValue }
   }
+
+  /// A hardware keyboard's ↑ and ↓ while the field's own list of what an `@` offers stands, and its Return once an arrow has chosen a row, each the list's rather than moving the caret or breaking the line, as the desktop's picker takes them.
+  override var keyCommands: [UIKeyCommand]? {
+    guard let field, field.offerShown else { return super.keyCommands }
+    var commands = [
+      offerCommand(UIKeyCommand.inputUpArrow, key: "up"),
+      offerCommand(UIKeyCommand.inputDownArrow, key: "down"),
+    ]
+    if field.offerChosen { commands.append(offerCommand("\r", key: "pick")) }
+
+    return commands + (super.keyCommands ?? [])
+  }
+
+  /// A key the field's own list of what an `@` offers takes, ahead of the text view's own use of it.
+  private func offerCommand(_ input: String, key: String) -> UIKeyCommand {
+    let command = UIKeyCommand(
+      title: "", action: #selector(offerKey(_:)), input: input, modifierFlags: [], propertyList: key)
+    command.wantsPriorityOverSystemBehavior = true
+
+    return command
+  }
+
+  @objc private func offerKey(_ command: UIKeyCommand) {
+    guard let key = command.propertyList as? String else { return }
+    field?.offerKey(key)
+  }
 }
 
 final class PillFieldView: ExpoView, UITextViewDelegate {
@@ -649,6 +660,49 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
   let onPillPress = EventDispatcher()
+  let onOffer = EventDispatcher()
+
+  /// The field's own list of what an `@` offers, built once the field, settled into the keyboard, first holds what a bare `@` offers, and kept.
+  private lazy var offerList: OfferController = {
+    let list = OfferController()
+    list.model.onPick = { [weak self] group, row in self?.offerPress(group: group, row: row) }
+    list.model.onBack = { [weak self] in self?.offerPressBack() }
+    list.onLetGo = { [weak self] in
+      self?.offerLetGo = true
+      self?.offerHeld = nil
+    }
+    return list
+  }()
+
+  /// What a bare `@` offers, which the list stands the moment an `@` is typed; none where the field offers nothing natively.
+  private var offerBare: OfferTreeData?
+
+  /// The newest tree JavaScript handed for the `@` word, and the words it answers.
+  private var offerNewest: OfferTreeData?
+
+  /// What is typed after the `@` the caret ends, as the field reads it on each change; none while the caret ends no `@` word.
+  private var offerWord: String?
+
+  /// Whether the system let the list go while the `@` word still stands, as VoiceOver's escape does; it stays closed until the word does.
+  private var offerLetGo = false
+
+  /// Whether JavaScript found nothing for the `@` word as it stands, which closes the list and keeps a keystroke from opening it on what a bare `@` offers; a tree it hands later, such as the workspace's archived agents a search finds, opens it again.
+  private var offerFoundNothing = false
+
+  /// A press made while the list's tree was older than the words, held until a tree answering them lands.
+  private enum OfferAct {
+    case pick(String)
+    case back
+  }
+
+  /// A held press and the words it was pressed under, which it acts on only while they still stand.
+  private var offerHeld: (act: OfferAct, word: String)?
+
+  /// Whether the field's own list stands.
+  var offerShown: Bool { offerBare != nil && offerList.shown }
+
+  /// Whether a hardware keyboard's arrows have chosen one of its rows, which Return then picks.
+  var offerChosen: Bool { offerList.model.chosen != nil }
 
   private let textView = PillTextView(usingTextLayoutManager: true)
   private let placeholderLabel = UILabel()
@@ -670,7 +724,6 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       guard look != oldValue else { return }
       drawLook()
       redraw(heldRuns(), force: true)
-      restyle(spans)
     }
   }
 
@@ -693,11 +746,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     didSet { textView.isEditable = editable }
   }
 
-  /// The looks last handed, laid again where the words are drawn anew, such as at a new text size.
-  private var spans: [(range: NSRange, styles: [String])] = []
-
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    // Note that the keyboard is watched from the first field on, so the list's room under a field near the window's top is known by the first `@`.
+    _ = KeyboardWatch.shared
     textView.field = self
     textView.delegate = self
     textView.backgroundColor = .clear
@@ -717,30 +769,23 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     // Note that pills are drawn anew at a new text size, since each measured its words at the old one.
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: PillFieldView, _: UITraitCollection) in
       view.redraw(view.heldRuns(), force: true)
-      view.restyle(view.spans)
     }
   }
 
   // MARK: Doors JavaScript opens
 
   /// Takes the runs JavaScript hands, once it has heard every change typed, redrawing only where they differ from the words held.
-  func take(_ styled: StyledRuns, seen: Int) {
-    guard seen >= changes else { return }
+  func take(_ runs: [Run], seen: Int) {
+    guard seen >= changes, runs != heldRuns() else { return }
 
-    if styled.runs != heldRuns() {
-      // Note that words being composed, as a keyboard of marks or dictation holds them, are committed first, so a reset such as a cleared field lands rather than waiting on a composition that would then tell the old words back.
-      if textView.markedTextRange != nil {
-        quiet = true
-        textView.unmarkText()
-        quiet = false
-      }
-
-      redraw(styled.runs, force: false)
+    // Note that words being composed, as a keyboard of marks or dictation holds them, are committed first, so a reset such as a cleared field lands rather than waiting on a composition that would then tell the old words back.
+    if textView.markedTextRange != nil {
+      quiet = true
+      textView.unmarkText()
+      quiet = false
     }
 
-    // Note that words being composed are left as the keyboard draws them, and take their looks with the handing after they are committed.
-    guard textView.markedTextRange == nil else { return }
-    restyle(styled.spans)
+    redraw(runs, force: false)
   }
 
   /// The range the pills go in: the word a pick replaces where it still stands where JavaScript read it, else the nearest such words before the caret on its line, else the caret, so a pick made while words were still being typed lands rather than being dropped.
@@ -838,6 +883,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
 
     quiet = false
+    // Note that the emptied field stands no `@` word, though it tells no change of its own, so the list a send took the words from under goes with them.
+    followOffer(before: "", selected: false)
     return ["runs": held.map(\.told), "changes": changes]
   }
 
@@ -878,12 +925,16 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     tell()
   }
 
+  // Note that the list's view is built once what a bare `@` offers first lands (`takeOfferBare`), which JavaScript hands once the field has settled into the keyboard, never on the tap that takes it.
   func textViewDidBeginEditing(_ textView: UITextView) {
     onFocusChange(["focused": true])
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
+    if offerBare != nil { offerList.hide() }
+    // Note that an `@` typed before its first tree landed is let go with the keyboard, so time spent away from the field never counts as its open.
+    offerList.cancelOpening()
   }
 
   // MARK: Words
@@ -1020,6 +1071,23 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   /// Tells JavaScript the runs, and when a key typed them in milliseconds of uptime where one did, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
   private func tell(typedAt: TimeInterval? = nil) {
+    let line = caretLine()
+    let selected = textView.selectedRange
+    var words: [String: Any] = [
+      "runs": heldRuns().map(\.told),
+      "before": line.before,
+      "after": line.after,
+      "caret": line.caret,
+      "selected": selected.length > 0,
+      "changes": changes,
+    ]
+    if let typedAt { words["typedAt"] = typedAt * 1000 }
+    onWords(words)
+    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
+  }
+
+  /// The caret's line, its words before the caret and after the selection, each pill the object character.
+  private func caretLine() -> (before: String, after: String, caret: Int) {
     let string = textView.textStorage.string as NSString
     let selected = textView.selectedRange
     let caret = min(selected.location, string.length)
@@ -1030,16 +1098,143 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let nextBreak = string.range(of: "\n", options: [], range: rest)
     let lineEnd = nextBreak.location == NSNotFound ? string.length : nextBreak.location
 
-    var words: [String: Any] = [
-      "runs": heldRuns().map(\.told),
-      "before": string.substring(with: NSRange(location: lineStart, length: caret - lineStart)),
-      "after": string.substring(with: NSRange(location: selectionEnd, length: lineEnd - selectionEnd)),
-      "caret": caret,
-      "selected": selected.length > 0,
-      "changes": changes,
-    ]
-    if let typedAt { words["typedAt"] = typedAt * 1000 }
-    onWords(words)
+    return (
+      string.substring(with: NSRange(location: lineStart, length: caret - lineStart)),
+      string.substring(with: NSRange(location: selectionEnd, length: lineEnd - selectionEnd)),
+      caret
+    )
+  }
+
+  // MARK: What an `@` offers
+
+  /// The `@` word the caret ends, as `@repo/features/at-word` reads it: `@` at a word's start, then up to six words with no bracket, parenthesis, or `@`.
+  private static let atWord = try? NSRegularExpression(
+    pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,5})?)$"
+  )
+
+  /// What is typed after the `@` the caret ends, read from its line's words before it; none where the caret ends no `@` word.
+  private func atWordQuery(_ before: String) -> String? {
+    let range = NSRange(location: 0, length: (before as NSString).length)
+    guard let match = Self.atWord?.firstMatch(in: before, options: [], range: range) else { return nil }
+    let query = match.range(at: 2)
+    return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
+  }
+
+  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands; `typed` where a key typed the change.
+  private func followOffer(before: String, selected: Bool, typed: Bool = false) {
+    let word = selected ? nil : atWordQuery(before)
+    // Note that a bare `@` a key just typed is timed from this keystroke whatever tree is held yet, so a cold open waiting on its first tree counts that wait, and an `@` taken away before any list stood ends its interval (`offerSignposter`).
+    if typed, word == "" { offerList.beginOpening() } else if word == nil { offerList.cancelOpening() }
+    guard offerBare != nil else { return }
+    offerWord = word
+    // Note that a press held under other words is let go, so it never lands on a row the words have moved past.
+    if let held = offerHeld, held.word != word { offerHeld = nil }
+    guard word != nil else {
+      offerLetGo = false
+      offerFoundNothing = false
+      offerHeld = nil
+      offerList.hide()
+      return
+    }
+    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
+    offerList.model.tree = tree
+    offerList.model.chosen = nil
+    offerList.show(over: self)
+  }
+
+  /// Takes the tree JavaScript hands for the `@` word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.
+  func takeOffer(_ json: String?) {
+    let tree = readOfferTree(json)
+    offerNewest = tree
+    guard offerBare != nil else { return }
+    guard let tree else {
+      // Note that nothing found closes the list without letting it go, so a tree that lands later for the same words, as a search of the workspace's agents does, stands it again.
+      if offerWord != nil { offerFoundNothing = true }
+      offerHeld = nil
+      offerList.hide()
+      return
+    }
+    if offerList.model.tree != tree {
+      offerList.model.tree = tree
+      offerList.model.chosen = nil
+    }
+    offerFoundNothing = false
+    if textView.isFirstResponder, !offerList.shown, offerWord != nil, !offerLetGo { offerList.show(over: self) }
+    releaseHeld()
+  }
+
+  /// Takes what a bare `@` offers, which stands the list the moment an `@` is typed; none where the field offers nothing natively.
+  func takeOfferBare(_ json: String?) {
+    let bare = readOfferTree(json)
+    let first = offerBare == nil && bare != nil
+    offerBare = bare
+    if bare == nil {
+      offerList.hide()
+    } else if first, textView.isFirstResponder {
+      offerList.prepare()
+      // Note that the list is handed the tree now, so SwiftUI builds its rows before the first `@` rather than on it.
+      if offerList.model.tree == nil { offerList.model.tree = bare }
+      // Note that an `@` typed before the field held what one offers stands its list now, rather than at the next key.
+      followOffer(before: caretLine().before, selected: textView.selectedRange.length > 0)
+    }
+  }
+
+  /// Whether the newest tree answers the words the field holds now, so a press on it acts on what is typed.
+  private var offerCurrent: OfferTreeData? {
+    guard let tree = offerNewest, let word = offerWord, tree.query == word else { return nil }
+    return tree
+  }
+
+  /// A row pressed: sent at once where the newest tree answers the words, else held until one does.
+  private func offerPress(group: Int, row: Int) {
+    guard let shown = offerList.model.tree, group < shown.groups.count, row < shown.groups[group].rows.count else { return }
+    let id = shown.groups[group].rows[row].id
+    guard let current = offerCurrent, let place = current.find(id) else {
+      offerHeld = offerWord.map { (.pick(id), $0) }
+      return
+    }
+    onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+  }
+
+  /// The way back pressed, sent or held as a row is.
+  private func offerPressBack() {
+    guard let current = offerCurrent else {
+      offerHeld = offerWord.map { (.back, $0) }
+      return
+    }
+    onOffer(["kind": "back", "query": current.query])
+  }
+
+  /// Acts on a press held for a tree answering the words, now that one has landed; a row it no longer holds is let go.
+  private func releaseHeld() {
+    guard let held = offerHeld, let current = offerCurrent, current.query == held.word else { return }
+    offerHeld = nil
+    switch held.act {
+    case .pick(let id):
+      guard let place = current.find(id) else { return }
+      onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+    case .back:
+      onOffer(["kind": "back", "query": current.query])
+    }
+  }
+
+  /// A hardware keyboard's key in the list: ↑ and ↓ step the chosen row, wrapping round its ends, and Return picks it.
+  func offerKey(_ key: String) {
+    let model = offerList.model
+    guard let tree = model.tree else { return }
+    let count = tree.rowCount
+    guard count > 0 else { return }
+    switch key {
+    case "down":
+      model.chosen = model.chosen.map { ($0 + 1) % count } ?? 0
+    case "up":
+      model.chosen = model.chosen.map { ($0 + count - 1) % count } ?? count - 1
+    case "pick":
+      guard let chosen = model.chosen, let place = tree.place(chosen) else { return }
+      offerPress(group: place.group, row: place.row)
+    default:
+      return
+    }
   }
 
   /// Puts the selection's Markdown on the pasteboard as plain words, as the desktop's box copies.
@@ -1057,87 +1252,6 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       case .pill(let pill): return pill.heard
       }
     }.joined()
-  }
-
-  // MARK: Looks
-
-  /// Lays the looks handed on the words they name, in place of those laid before, and draws them.
-  func restyle(_ handed: [(range: NSRange, styles: [String])]) {
-    let storage = textView.textStorage
-    let whole = NSRange(location: 0, length: storage.length)
-    // Note that a field handed no looks, as every composer is, lays none, so its words are never walked again on each key.
-    guard !(handed.isEmpty && spans.isEmpty) else { return }
-    spans = handed
-    // Note that a look changes the words' faces and so their height, which the next layout measures again rather than keeping the height measured before.
-    measured = nil
-
-    quiet = true
-    storage.beginEditing()
-    storage.removeAttribute(markStylesKey, range: whole)
-    for span in handed where NSMaxRange(span.range) <= storage.length {
-      storage.addAttribute(markStylesKey, value: span.styles, range: span.range)
-    }
-    storage.endEditing()
-    quiet = false
-    drawStyles()
-  }
-
-  /// Draws each span of the words in the looks laid on it, and plain words in the body's face.
-  private func drawStyles() {
-    let storage = textView.textStorage
-    let whole = NSRange(location: 0, length: storage.length)
-
-    quiet = true
-    storage.beginEditing()
-    storage.enumerateAttribute(markStylesKey, in: whole) { value, range, _ in
-      let styles = Set(((value as? [String]) ?? []).compactMap(MarkStyle.init))
-      storage.removeAttribute(.strikethroughStyle, range: range)
-      storage.removeAttribute(.underlineStyle, range: range)
-      storage.removeAttribute(.backgroundColor, range: range)
-      storage.addAttributes(lookAttributes(styles), range: range)
-    }
-    // Note that a pill keeps the body's face whatever words it stands among, so its line keeps its height and it its size.
-    storage.enumerateAttribute(.attachment, in: whole) { value, range, _ in
-      guard value is PillAttachment else { return }
-      storage.addAttributes(baseAttributes(), range: range)
-    }
-    storage.endEditing()
-    quiet = false
-    setNeedsLayout()
-  }
-
-  /// The attributes a span is drawn with: its face, sized by the reader's text size, and its color, a mark of syntax faded.
-  private func lookAttributes(_ styles: Set<MarkStyle>) -> [NSAttributedString.Key: Any] {
-    var attributes: [NSAttributedString.Key: Any] = [
-      .font: lookFont(styles),
-      .foregroundColor: styles.isDisjoint(with: [MarkStyle.syntax, .quote, .listMark, .rule]) ? look.text : look.placeholder,
-    ]
-
-    if styles.contains(.strike) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-    if styles.contains(.link) { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-    if styles.contains(.code) { attributes[.backgroundColor] = look.pillFill }
-
-    return attributes
-  }
-
-  /// A span's face: a heading's text style, bold and italic as its looks ask, and code in the monospaced face, each at the reader's text size.
-  private func lookFont(_ styles: Set<MarkStyle>) -> UIFont {
-    let base: UIFont =
-      styles.contains(.heading1) ? .preferredFont(forTextStyle: .title2)
-      : styles.contains(.heading2) ? .preferredFont(forTextStyle: .title3)
-      : styles.contains(.heading3) ? .preferredFont(forTextStyle: .headline)
-      : bodyFont()
-    let bold = styles.contains(.strong) || !styles.isDisjoint(with: [MarkStyle.heading1, .heading2])
-
-    if !styles.isDisjoint(with: [MarkStyle.code, .codeBlock]) {
-      return .monospacedSystemFont(ofSize: base.pointSize * 0.92, weight: bold ? .semibold : .regular)
-    }
-
-    var traits = base.fontDescriptor.symbolicTraits
-    if bold { traits.insert(.traitBold) }
-    if styles.contains(.emphasis) { traits.insert(.traitItalic) }
-
-    return base.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? base
   }
 
   // MARK: Drawing

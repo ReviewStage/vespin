@@ -29,23 +29,85 @@ import type { OfferedModel } from "./model-catalog.js";
 /** The first hosted API version whose clients read `google` as a provider (`client-identity.ts`). */
 const GEMINI_CLIENT_API_VERSION = 12;
 
-/** The efforts Gemini's harness takes of each of its models, the least first. */
+/** The efforts Gemini's harness takes, the least first; Neon and Hydrogen take all four, Carbon the first three. */
 const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 
-/** Each Gemini model's whole window, which its harness manages itself. */
-const GEMINI_CONTEXT_WINDOW = 1_000_000;
+/**
+ * Each Gemini model's efforts, the effort a launch falls back to where an
+ * agent's is none the model takes, and its window as `agy` runs it, since
+ * `agy` manages the window. Neon's 512K is `agy`'s models page
+ * (antigravity.google/docs/models.md); that page gives none for Hydrogen or
+ * Carbon, so those keep the 1,048,576 the API's model pages give, which bounds
+ * them. Efforts are `thinking.md`'s and the models' pages.
+ */
+const GEMINI_MODEL_SPECS = [
+  {
+    id: "google/gemini-4-neon",
+    name: "Gemini 4 Neon",
+    efforts: GEMINI_EFFORTS,
+    fallbackEffort: "high",
+    contextWindow: 512_000,
+  },
+  {
+    id: "google/gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen",
+    efforts: GEMINI_EFFORTS,
+    fallbackEffort: "high",
+    contextWindow: 1_048_576,
+  },
+  {
+    id: "google/gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    efforts: GEMINI_THREE_EFFORTS,
+    fallbackEffort: "medium",
+    contextWindow: 1_048_576,
+  },
+] as const;
 
 /** Gemini's models, Neon first, as Google's default (`AGENT_FALLBACK_CHOICE`). */
-const GEMINI_MODELS: readonly OfferedModel[] = [
-  { id: "google/gemini-4-neon", name: "Gemini 4 Neon" },
-  { id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
-  { id: "google/gemini-4-carbon", name: "Gemini 4 Carbon" },
-].map((model) => ({
-  ...model,
-  provider: MODEL_PROVIDER.GOOGLE,
-  efforts: GEMINI_EFFORTS,
-  contextWindow: GEMINI_CONTEXT_WINDOW,
-}));
+const GEMINI_MODELS: readonly OfferedModel[] = GEMINI_MODEL_SPECS.map(
+  ({ fallbackEffort: _fallback, ...model }) => ({ ...model, provider: MODEL_PROVIDER.GOOGLE }),
+);
+
+/**
+ * The effort a launch of a Gemini model runs at: the agent's where the model
+ * takes it, else the nearest level below it that it does (Carbon at `xhigh`
+ * runs at `high`), else the model's fallback.
+ */
+export function geminiLaunchEffort(modelId: string, effort: string): string | undefined {
+  const spec = GEMINI_MODEL_SPECS.find((candidate) => candidate.id === `google/${modelId}`);
+
+  if (spec === undefined) return undefined;
+
+  const taken: readonly string[] = spec.efforts;
+
+  if (taken.includes(effort)) return effort;
+
+  const wanted = GEMINI_EFFORTS.findIndex((level) => level === effort);
+
+  return wanted < 0 ? spec.fallbackEffort : (taken.at(-1) ?? spec.fallbackEffort);
+}
+
+/**
+ * A saved choice of one of Gemini's models at an effort it no longer takes
+ * (Carbon at `xhigh`), lowered to the level a launch would run it at, so
+ * start validation does not refuse what an automation or default saved
+ * before the picker dropped it. Any other choice is as it was.
+ */
+export function geminiChoiceTaken<
+  Choice extends { readonly model: string; readonly effort: string },
+>(choice: Choice): Choice {
+  const spec = GEMINI_MODEL_SPECS.find((candidate) => candidate.id === choice.model);
+  const taken: readonly string[] | undefined = spec?.efforts;
+
+  // Note that only the retired `xhigh` is lowered; any other effort the model does not take stays for the catalog to refuse.
+  if (choice.effort !== "xhigh" || taken === undefined || taken.includes(choice.effort)) {
+    return choice;
+  }
+
+  return { ...choice, effort: taken.at(-1) ?? choice.effort };
+}
 
 /** Whether the client asking reads Google as a provider: one that names a hosted API version from Gemini's on. */
 export function readsGemini(request: Request): boolean {

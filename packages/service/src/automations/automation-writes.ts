@@ -18,6 +18,7 @@ import {
 } from "@repo/database/models/automation-store";
 import { isWorkspaceMember, personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_STATUS, type AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { handedOnRuns } from "@repo/features/automation-live";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_DEFAULT_GUARDS,
@@ -41,7 +42,7 @@ import { acceptedAgentChoice } from "../agents/coder-host/start.js";
 import {
   type AgentTurnStanding,
   agentFailureOf,
-  agentStatusOf,
+  statusOfStanding,
 } from "../agents/coder-host/status.js";
 import { standingsOf } from "../agents/coder-host/stop.js";
 import {
@@ -101,15 +102,21 @@ const checkedAction = /* @__PURE__ */ Effect.fnUntraced(function* (
   return action;
 });
 
+/**
+ * The agent a run started, as its status reads now. Note that a run whose
+ * agent a later run took up again reads as completed (`handedOnRuns`), as
+ * the live runs read it, since the agent's own status is the newest run's.
+ */
 function agentOf(
   id: string,
   title: string | null,
-  createdAt: Date,
+  agent: { readonly createdAt: Date; readonly brief: AutomationRunInHistory["agentBrief"] },
   ownKey: boolean,
   standing: AgentTurnStanding,
   now: number,
+  handedOn: boolean,
 ): NonNullable<AutomationRunSummary["agent"]> {
-  const status = agentStatusOf(standing.turn, { createdAt, now, boot: standing.boot });
+  const status = handedOn ? AGENT_STATUS.COMPLETED : statusOfStanding(agent, standing, now);
   const failureReason = status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined;
 
   return {
@@ -126,6 +133,7 @@ function runSummaryOf(
   standingOf: (conversationId: string) => AgentTurnStanding,
   now: number,
   readerId: string,
+  handedOn: boolean,
 ): AutomationRunSummary {
   const agent =
     run.agentId === null || run.agentConversationId === null || run.agentCreatedAt === null
@@ -133,10 +141,11 @@ function runSummaryOf(
       : agentOf(
           run.agentId,
           run.agentTitle,
-          run.agentCreatedAt,
+          { createdAt: run.agentCreatedAt, brief: run.agentBrief },
           run.agentUserId === readerId,
           standingOf(run.agentConversationId),
           now,
+          handedOn,
         );
 
   return {
@@ -167,7 +176,9 @@ export const runSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const now = yield* Clock.currentTimeMillis;
 
-  return runs.map((run) => runSummaryOf(run, standingOf, now, readerId));
+  const handedOn = handedOnRuns(runs);
+
+  return runs.map((run) => runSummaryOf(run, standingOf, now, readerId, handedOn.has(run.id)));
 });
 
 export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (

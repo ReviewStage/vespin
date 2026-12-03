@@ -65,6 +65,7 @@ export const RUNTIME_REFUSAL = {
   DEVICE_REMOVED: "device_removed",
   DEVICE_AWAY: "device_away",
   MODES_UNSUPPORTED: "modes_unsupported",
+  MODE_REFUSED: "mode_refused",
 } as const;
 
 export type RuntimeRefusal = (typeof RUNTIME_REFUSAL)[keyof typeof RUNTIME_REFUSAL];
@@ -78,7 +79,7 @@ const SessionFailedSchema = EffectSchema.Struct({
   runtimeRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RUNTIME_REFUSAL))),
 });
 
-export type SessionFailed = typeof SessionFailedSchema.Type;
+type SessionFailed = typeof SessionFailedSchema.Type;
 
 type SessionOpened =
   | { readonly outcome: typeof SESSION_SEND_OUTCOME.ACCEPTED; readonly sessionId: string }

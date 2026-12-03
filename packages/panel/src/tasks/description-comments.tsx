@@ -62,7 +62,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   Fill,
   GAP,
   HoverCard,
@@ -1194,7 +1193,7 @@ function ReplyField({
                 words={each.words}
               />
             ))}
-            <FailureNote
+            <ErrorState
               onRetry={retry}
               failure={failureShown({
                 surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
@@ -1212,7 +1211,7 @@ function ReplyField({
                   {unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY}
                 </ReplayUnmask>
               )}
-            </FailureNote>
+            </ErrorState>
             <ConfirmDialog
               open
               confirm={discard}

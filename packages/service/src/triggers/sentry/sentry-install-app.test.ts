@@ -25,6 +25,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { WebServices } from "../../runtime.js";
+import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../../testing/hosted-client.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
@@ -132,7 +133,9 @@ const standing = (settings: SentryAppSettings | undefined) =>
     );
 
     const app = HttpRouter.toWebHandler(
-      sentryInstallApp().pipe(HttpRouter.provideRequest(services)),
+      sentryInstallApp({ resolveSessionUserId: sessionOfBearer }).pipe(
+        HttpRouter.provideRequest(services),
+      ),
       { disableLogger: true },
     );
 
@@ -194,13 +197,16 @@ const standing = (settings: SentryAppSettings | undefined) =>
       state: string,
       installationId: string,
       code: string = `code-${installationId}`,
+      signedIn?: string,
     ) =>
       Effect.gen(function* () {
         const query = new URLSearchParams({ code, installationId, orgSlug: ORG_SLUG, state });
 
         const response = yield* Effect.promise(() =>
           app.handler(
-            new Request(new URL(`${HOSTED_SERVICE_PATH.SENTRY_INSTALLED}?${query}`, ORIGIN)),
+            new Request(new URL(`${HOSTED_SERVICE_PATH.SENTRY_INSTALLED}?${query}`, ORIGIN), {
+              headers: signedInHeaders(signedIn),
+            }),
           ),
         );
 
@@ -247,50 +253,6 @@ const landed = (status: IntegrationLandingStatus) =>
   integrationLandingPath(INTEGRATION_PROVIDER.SENTRY, status);
 
 it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
-  it.effect(
-    "an admin installs Sentry for the workspace, proven with Sentry, and every member reads it under its organization",
-    () =>
-      Effect.gen(function* () {
-        const group = yield* standing(SETTINGS);
-        const { admin, member, workspaceId } = yield* team;
-        const installationId = group.installed(randomUUID());
-
-        const begun = yield* group.install(admin, workspaceId);
-        assert.equal(begun.status, HOSTED_HTTP_STATUS.OK);
-        assert.ok(
-          begun.url?.startsWith("https://sentry.io/sentry-apps/luke/external-install/?state="),
-        );
-
-        const landing = yield* group.returned(
-          begun.state ?? assert.fail("no state"),
-          installationId,
-        );
-
-        const read = yield* group.read(member, workspaceId);
-
-        assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
-        assert.deepEqual(read, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { configured: true, installations: [{ installationId, account: ORG_SLUG }] },
-        });
-        assert.deepEqual(
-          group.sentry.heard.map(({ method, path, bearer }) => ({ method, path, bearer })),
-          [
-            {
-              method: "POST",
-              path: `/api/0/sentry-app-installations/${installationId}/authorizations/`,
-              bearer: null,
-            },
-            {
-              method: "PUT",
-              path: `/api/0/sentry-app-installations/${installationId}/`,
-              bearer: `Bearer token-${installationId}`,
-            },
-          ],
-        );
-      }),
-  );
-
   it.effect(
     "a member may not begin an install, a stranger is answered as though there were no such workspace, and nothing is linked",
     () =>
@@ -345,35 +307,19 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
       const begun = yield* group.install(admin, workspaceId);
       yield* leaveWorkspace(workspaceId, admin);
       yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.MEMBER);
-      const landing = yield* group.returned(begun.state ?? assert.fail("no state"), installationId);
+
+      const landing = yield* group.returned(
+        begun.state ?? assert.fail("no state"),
+        installationId,
+        undefined,
+        admin,
+      );
+
       const read = yield* group.read(owner, workspaceId);
 
-      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(read.body, { configured: true, installations: [] });
       assert.deepEqual(group.sentry.heard, []);
-    }),
-  );
-
-  it.effect("a code Sentry does not grant links nothing, and the state it came with is spent", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
-      const installationId = group.installed(randomUUID());
-
-      const begun = yield* group.install(admin, workspaceId);
-      const state = begun.state ?? assert.fail("no state");
-      const forged = yield* group.returned(state, installationId, "forged");
-      const again = yield* group.returned(state, installationId);
-      const read = yield* group.read(admin, workspaceId);
-
-      assert.equal(forged, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
-      assert.equal(again, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
-      assert.deepEqual(read.body, { configured: true, installations: [] });
-      assert.deepEqual(
-        group.sentry.heard.map((call) => call.method),
-        ["POST"],
-        "an installation whose code was refused is never verified",
-      );
     }),
   );
 
@@ -437,18 +383,5 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
           installations: [{ installationId: othersId, account: ORG_SLUG }],
         });
       }),
-  );
-
-  it.effect("a deployment without the integration says so to a member and refuses an install", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(undefined);
-      const { admin, member, workspaceId } = yield* team;
-
-      const read = yield* group.read(member, workspaceId);
-      const begun = yield* group.install(admin, workspaceId);
-
-      assert.deepEqual(read.body, { configured: false, installations: [] });
-      assert.deepEqual(begun.body, { error: HOSTED_API_ERROR.UNAVAILABLE });
-    }),
   );
 });

@@ -74,6 +74,104 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.48.0 — 2026-12-03
+
+### Choose the repositories your agents reach
+
+Connect GitHub now lists every repository on its GitHub App and Token tabs,
+each with a checkbox, so your agents reach only the ones you leave checked.
+
+[#12327](https://github.com/ReviewStage/vespin/pull/12327),
+[#12322](https://github.com/ReviewStage/vespin/pull/12322),
+[#12317](https://github.com/ReviewStage/vespin/pull/12317)
+
+### Chief of Staff
+
+Every member now has a Chief of Staff, a Manager of their own that Vespin opens
+on in Home's place. Ask it for anything: ⌘N and Create with an agent now go to
+it, and it starts and follows the agents for you.
+
+[#11960](https://github.com/ReviewStage/vespin/pull/11960),
+[#12299](https://github.com/ReviewStage/vespin/pull/12299),
+[#11961](https://github.com/ReviewStage/vespin/pull/11961),
+[#11955](https://github.com/ReviewStage/vespin/pull/11955),
+[#11944](https://github.com/ReviewStage/vespin/pull/11944),
+[#12248](https://github.com/ReviewStage/vespin/pull/12248),
+[#12135](https://github.com/ReviewStage/vespin/pull/12135)
+
+### Work organized by Manager
+
+The sidebar now lists your agents under their Managers, and a task can be put
+under a Manager, then filtered and grouped by it on the Tasks page. New Manager
+opens on six starter templates, and every Manager keeps instructions of its own
+and works in your workspace's repositories.
+
+[#11979](https://github.com/ReviewStage/vespin/pull/11979),
+[#11971](https://github.com/ReviewStage/vespin/pull/11971),
+[#11954](https://github.com/ReviewStage/vespin/pull/11954),
+[#11957](https://github.com/ReviewStage/vespin/pull/11957),
+[#12305](https://github.com/ReviewStage/vespin/pull/12305),
+[#12115](https://github.com/ReviewStage/vespin/pull/12115),
+[#12116](https://github.com/ReviewStage/vespin/pull/12116)
+
+### Improvements
+
+- Agents on your Mac now use the LLM gateway you set, like `ANTHROPIC_BASE_URL`
+  ([#12087](https://github.com/ReviewStage/vespin/pull/12087))
+- Set up a repository's cloud environment by pressing Set up with agent
+  ([#11897](https://github.com/ReviewStage/vespin/pull/11897),
+  [#11893](https://github.com/ReviewStage/vespin/pull/11893))
+- Automations can now run on a new message in a Slack channel
+  ([#11875](https://github.com/ReviewStage/vespin/pull/11875))
+- The sidebar's rows are bigger, its head is this workspace's menu, and the
+  rail switches workspaces
+  ([#11330](https://github.com/ReviewStage/vespin/pull/11330),
+  [#11931](https://github.com/ReviewStage/vespin/pull/11931))
+- Agents now say how they checked their pull request in its description
+  ([#11895](https://github.com/ReviewStage/vespin/pull/11895),
+  [#11896](https://github.com/ReviewStage/vespin/pull/11896))
+- Vespin now opens, and draws a task and its transcript, at once from what it
+  kept
+  ([#12121](https://github.com/ReviewStage/vespin/pull/12121),
+  [#12120](https://github.com/ReviewStage/vespin/pull/12120),
+  [#12123](https://github.com/ReviewStage/vespin/pull/12123),
+  [#12205](https://github.com/ReviewStage/vespin/pull/12205),
+  [#12202](https://github.com/ReviewStage/vespin/pull/12202),
+  [#12206](https://github.com/ReviewStage/vespin/pull/12206))
+- Thread messages now show whole, and a reaction's hover card names who
+  reacted ([#11874](https://github.com/ReviewStage/vespin/pull/11874),
+  [#11731](https://github.com/ReviewStage/vespin/pull/11731))
+- The Dock badge now says Needs you, or shows a dot for unread
+  ([#11901](https://github.com/ReviewStage/vespin/pull/11901))
+- An automation's run now says what fired it after its task's name
+  ([#11683](https://github.com/ReviewStage/vespin/pull/11683))
+- Agents can now send product feedback for you
+  ([#11840](https://github.com/ReviewStage/vespin/pull/11840))
+
+### Fixes
+
+- Fixed a message's recording not playing inline
+  ([#11775](https://github.com/ReviewStage/vespin/pull/11775))
+- Fixed billing going blank when a refresh failed
+  ([#12037](https://github.com/ReviewStage/vespin/pull/12037),
+  [#12063](https://github.com/ReviewStage/vespin/pull/12063))
+- Fixed Claude Code agents missing their latest instructions after resuming
+  ([#12262](https://github.com/ReviewStage/vespin/pull/12262))
+- Fixed agents at a usage limit waiting past its reset, or not waiting at all
+  ([#12312](https://github.com/ReviewStage/vespin/pull/12312),
+  [#11844](https://github.com/ReviewStage/vespin/pull/11844))
+- Fixed a cloud agent's message not arriving after its machine was replaced
+  ([#11953](https://github.com/ReviewStage/vespin/pull/11953))
+- Fixed a cloud agent's start-up not saying Preparing… throughout
+  ([#12324](https://github.com/ReviewStage/vespin/pull/12324))
+- Fixed Tasks not opening when pressed while the workspace loads
+  ([#12152](https://github.com/ReviewStage/vespin/pull/12152))
+
+### Misc
+
+- Updated the GitHub token step to say "Create a classic token"
+  ([#12083](https://github.com/ReviewStage/vespin/pull/12083))
+
 ## 0.47.0 — 2026-11-30
 
 ### Managers

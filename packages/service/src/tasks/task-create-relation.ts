@@ -50,12 +50,13 @@ import {
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
-  sameRepository,
+  sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
 import {
   TASK_CREATE_RELATION_KIND,
   type TaskBlockRelation,
   type TaskCreateRelation,
+  taskStartDefaults,
 } from "@repo/features/task-wire";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -135,7 +136,7 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (kind !== TASK_CREATE_RELATION_KIND.PARENT_OF) return { kind, taskId };
   const { repository } = header.value;
 
-  if (repositoryAsked !== undefined && !sameRepository(repositoryAsked, repository)) {
+  if (repositoryAsked !== undefined && !sameTreeRepository(repositoryAsked, repository)) {
     return yield* new TaskParentRepositoryDiffers({ repository });
   }
 
@@ -389,37 +390,36 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const childOf = beside.find((each) => each.kind === TASK_CREATE_RELATION_KIND.PARENT_OF);
 
-  // A task in a tree works in the tree's repository: its parent's as a child, and its children's as a parent.
-  const named =
-    parent !== undefined
-      ? parent.repository
-      : childOf?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF
-        ? childOf.repository
-        : repository;
+  // A task in a tree works in the tree's repository, and a child takes its parent's assignee and Manager where it names none.
+  const {
+    repository: named,
+    assigneeId,
+    managerAgentId,
+    inheritedManagerAgentId,
+  } = taskStartDefaults(
+    { repository, assigneeId: assigneeAsked, managerAgentId: managerAsked },
+    {
+      parent,
+      child: childOf?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF ? childOf : undefined,
+    },
+  );
 
   const reached =
-    named === undefined || named === null
+    named === null
       ? { repository: null, githubAccess: GITHUB_ACCESS.APP }
       : yield* Effect.map(workspaceRepository(organizationId, named, userId), (each) => ({
           repository: each.repository.fullName,
           githubAccess: each.access,
         }));
 
-  const assigneeId = assigneeAsked === undefined ? parent?.assigneeId : assigneeAsked;
   // Note that the parent's Manager is handed on as inherited, so the write drops it where it was archived meanwhile rather than refusing the child.
-  const inherited = managerAsked === undefined ? parent?.managerAgentId : undefined;
-
   const started = {
     ...fields,
     organizationId,
     ...reached,
-    ...(assigneeId === null || assigneeId === undefined ? undefined : { assigneeId }),
-    ...(managerAsked === null || managerAsked === undefined
-      ? undefined
-      : { managerAgentId: managerAsked }),
-    ...(inherited === null || inherited === undefined
-      ? undefined
-      : { inheritedManagerAgentId: inherited }),
+    ...(assigneeId === null ? undefined : { assigneeId }),
+    ...(managerAgentId === null ? undefined : { managerAgentId }),
+    ...(inheritedManagerAgentId === null ? undefined : { inheritedManagerAgentId }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
   };
 

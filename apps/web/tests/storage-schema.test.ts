@@ -170,6 +170,7 @@ const DECLARED_TABLES = [
   "workspace_sandbox_script_run",
   "workspace_sandbox_size",
   "workspace_token_repository",
+  "workspace_unchecked_app_repository",
   "write_receipt",
 ].sort();
 

@@ -1,6 +1,6 @@
+import { agentAtWork } from "@repo/features/agent-status";
 import { agentStateWords } from "@repo/features/glyph-state";
 import { cardTitle } from "@repo/features/plain-words";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
@@ -14,6 +14,7 @@ import {
   openCuts,
   StackSubtitle,
   shownMediaIds,
+  TRY_AGAIN_WORDS,
   type TranscriptToggles,
   toggledAt,
   useColors,
@@ -31,6 +32,7 @@ import {
   useHeldTranscript,
   useOlderPages,
   useShownAgent,
+  useTranscriptGaps,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -45,7 +47,7 @@ const NO_PULL_REQUESTS = [] as const;
 const WORKER_WORDS = {
   READING: "Reading the transcript",
   FAILED: "The transcript could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
   SUBAGENT: "Subagent",
 } as const;
 
@@ -68,13 +70,14 @@ export function WorkerScreen() {
   );
 
   const status = transcript?.word?.status ?? standing?.status;
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id, call);
   const openLink = useOpenLink(shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useTranscriptRetry(id, call);
   const older = useOlderPages(id, transcript?.before, call);
+  const gaps = useTranscriptGaps(id, call);
 
   const failed = held?.failed === true || transcript?.failure !== undefined;
 
@@ -88,6 +91,7 @@ export function WorkerScreen() {
         pullRequests: NO_PULL_REQUESTS,
         wholePart: whole.read,
         placeAddress,
+        gaps: transcript?.gaps,
       }),
     [transcript, delegated?.task, failed, writing, readerId, toggles, whole.read, placeAddress],
   );
@@ -133,6 +137,7 @@ export function WorkerScreen() {
               : undefined,
           }}
           older={older}
+          gaps={gaps}
           repository={agent?.repository}
           onOpenLink={openLink}
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}

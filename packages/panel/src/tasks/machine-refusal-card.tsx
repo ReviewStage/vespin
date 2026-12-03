@@ -6,18 +6,7 @@ import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type CallMachine, machineRefusalOf } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  BANNER_GLYPH,
-  BANNER_LOOK,
-  Banner,
-  BUTTON_VARIANT,
-  Button,
-  STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
+import { BANNER_GLYPH, BUTTON_VARIANT, Button, NoticeCard, STATUS_TONE } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
@@ -73,9 +62,9 @@ const MACHINE_REFUSAL_WORDS = {
 /** The tools whose refusals the card answers. */
 const MACHINE_TOOLS: ReadonlySet<string> = new Set([AGENT_TOOL.RUN_ON_MAC, AGENT_TOOL.COMPUTER]);
 
-/** The line a press sends the agent once its default is the machine given, where its next call goes. */
+/** The line a press sends the agent once its default is the machine given, naming the machine's id so the agent may name it in its call. */
 function tryAgainLine(machine: CallMachine): string {
-  return `Try again on ${machine.name}, now your default machine.`;
+  return `Try again on ${machine.name}, now your default machine (id "${machine.id}").`;
 }
 
 /** Why the call reached no machine, in the reader's words: the machine as its chip, as the call's row ends in it, and whose it is where that is why. */
@@ -266,20 +255,14 @@ export function MachineRefusalCard({
 
   return (
     <div className="mt-list-gap mr-0 mb-item-gap ml-transcript-gutter">
-      <Banner
-        look={BANNER_LOOK.CARD}
+      <NoticeCard
         tone={STATUS_TONE.DANGER}
         glyph={<GLYPH.FAILED />}
         glyphLook={BANNER_GLYPH.MARK}
         actions={offers === undefined ? undefined : <>{offers}</>}
-      >
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>
-          <WhyWords why={refusal.why} machine={refusal.machine} />
-        </Text>
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
-        </Text>
-      </Banner>
+        title={<WhyWords why={refusal.why} machine={refusal.machine} />}
+        line={others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
+      />
     </div>
   );
 }

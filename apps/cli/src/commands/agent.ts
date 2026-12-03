@@ -1,6 +1,11 @@
 import { HOSTED_API_ERROR, isWireUuid } from "@repo/features";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
-import type { AgentQueue, QueuedMessage } from "@repo/features/agent-queue-wire";
+import {
+  type AgentQueue,
+  QUEUE_DELIVERY,
+  type QueuedMessage,
+} from "@repo/features/agent-queue-wire";
+import { STARTER_ONLY_WORDS } from "@repo/features/agent-queue-words";
 import {
   AGENT_CURSOR_START,
   AGENT_MACHINE,
@@ -774,14 +779,8 @@ const logsCommand = Command.make(
   ]),
 );
 
-const QUEUED_SEND = {
-  QUEUED: "queued",
-  HANDED_ON: "handed-on",
-} as const;
-
 const QUEUE_REFUSAL_WORDS = {
-  [HOSTED_API_ERROR.NOT_PERMITTED]:
-    "Only the member who started that agent queues to it; send without --queue to steer it instead.",
+  [HOSTED_API_ERROR.NOT_PERMITTED]: `Not queued: ${STARTER_ONLY_WORDS}.`,
   [HOSTED_API_ERROR.INVALID_REQUEST]: "That agent's queue is full.",
 };
 
@@ -796,7 +795,7 @@ const sendCommand = Command.make(
     queue: Flag.Boolean("queue").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        "Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; only the agent's starter queues, and a paused queue sends nothing until `vespin agent queue resume`",
+        `Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it, though ${STARTER_ONLY_WORDS}; a paused queue sends nothing until \`vespin agent queue resume\``,
       ),
     ),
     messageId: Flag.String("message-id").pipe(
@@ -835,7 +834,7 @@ const sendCommand = Command.make(
         yield* answer({
           json: {
             messageId,
-            delivery: queued ? QUEUED_SEND.QUEUED : QUEUED_SEND.HANDED_ON,
+            delivery: queued ? QUEUE_DELIVERY.QUEUED : QUEUE_DELIVERY.HANDED_ON,
             ahead: queued ? ahead : null,
             queue: answered.queue,
           },
@@ -901,7 +900,7 @@ const queueAnswer = (id: string, queue: AgentQueue) =>
   });
 
 const QUEUE_CHANGE_REFUSAL_WORDS = {
-  [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the member who started that agent changes its queue.",
+  [HOSTED_API_ERROR.NOT_PERMITTED]: `Not changed: ${STARTER_ONLY_WORDS}.`,
   [HOSTED_API_ERROR.NOT_FOUND]:
     "No agent of yours has that id, or its queue holds no message of that id, which may have gone already; `vespin agent queue <id>` lists the queue.",
   [HOSTED_API_ERROR.INVALID_REQUEST]:

@@ -241,7 +241,9 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               membersFailed
                 ? WORKSPACE_READ_FAILED.MEMBERS
                 : ownerAlone
-                  ? LEAVE_WORDS.OWNER_NO_ADMIN
+                  ? members?.length === 1
+                    ? LEAVE_WORDS.OWNER_ALONE_ELSEWHERE
+                    : LEAVE_WORDS.OWNER_NO_ADMIN
                   : undefined
             }
             footerTone={membersFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}

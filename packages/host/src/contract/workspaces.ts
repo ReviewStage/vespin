@@ -1,9 +1,21 @@
-import { billingStatusAnswerSchema } from "@repo/features/billing-wire";
-import { workspaceTokenRepositorySchema } from "@repo/features/github-repositories-wire";
+import {
+  billingActivityAnswerSchema,
+  billingBreakdownAnswerSchema,
+  billingDailyUsageAnswerSchema,
+  billingMemberUsageAnswerSchema,
+  billingMonthRequestSchema,
+  billingStatusAnswerSchema,
+  billingTokensAnswerSchema,
+} from "@repo/features/billing-wire";
+import {
+  githubRepositoriesAnswerSchema,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
+  tasksWorkspaceAppRepositorySetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
@@ -227,6 +239,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
+  WORKSPACE_APP_REPOSITORY_SET: hostAct({
+    input: tasksWorkspaceAppRepositorySetParamsSchema,
+    output: githubRepositoriesAnswerSchema,
+    refusal: "Could not change that workspace's repositories on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_ENVIRONMENT_LIST: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: workspaceEnvironmentAnswerSchema,
@@ -304,6 +323,41 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
   }),
+  WORKSPACE_BILLING_MEMBERS: hostAct({
+    input: tasksWorkspaceParamsSchema,
+    output: billingMemberUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by member on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_DAILY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingDailyUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by day on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_BREAKDOWN: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingBreakdownAnswerSchema,
+    refusal: "Could not read that workspace's usage by repository on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_TOKENS: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingTokensAnswerSchema,
+    refusal: "Could not read that workspace's tokens on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_ACTIVITY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingActivityAnswerSchema,
+    refusal: "Could not read that workspace's work this month on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
   WORKSPACE_BILLING_SETUP: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -331,6 +385,12 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
+/** A member's machines as their person page holds them: the workspace, whose Instant surfaces gates keeping them, and the member. */
+const personMachinesFollowSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  userId: EffectSchema.NonEmptyString,
+});
+
 export const WORKSPACE_FOLLOWS = liveFollows({
   WORKSPACE_MEMBERS_FOLLOW: liveFollow({
     slice: LIVE_READ.WORKSPACE_MEMBERS,
@@ -354,6 +414,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
       refusal: "Could not read that workspace's integrations again on this system.",
     },
   }),
+  WORKSPACE_ENVIRONMENT_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_ENVIRONMENT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's environment on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_ENVIRONMENT_RETRY",
+      refusal: "Could not read that workspace's environment again on this system.",
+    },
+  }),
   WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({
     slice: LIVE_READ.SLACK_CHANNELS,
     hold: HOLD.WINDOW,
@@ -374,6 +445,61 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_INVITATIONS_RETRY",
       refusal: "Could not read that workspace's invitations again on this system.",
+    },
+  }),
+  WORKSPACE_SANDBOX_SETUP_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's cloud setup on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_SANDBOX_SETUP_RETRY",
+      refusal: "Could not read that workspace's cloud setup again on this system.",
+    },
+  }),
+  WORKSPACE_SANDBOX_SIZE_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's sandbox size on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_SANDBOX_SIZE_RETRY",
+      refusal: "Could not read that workspace's sandbox size again on this system.",
+    },
+  }),
+  WORKSPACE_PERSON_MACHINES_FOLLOW: liveFollow({
+    slice: LIVE_READ.PERSON_MACHINES,
+    hold: HOLD.WINDOW,
+    key: personMachinesFollowSchema,
+    refusal: "Could not follow that member's machines on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_PERSON_MACHINES_RETRY",
+      refusal: "Could not read that member's machines again on this system.",
+    },
+  }),
+  WORKSPACE_BILLING_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_BILLING,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's billing on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_BILLING_RETRY",
+      refusal: "Could not read that workspace's billing again on this system.",
+    },
+  }),
+  WORKSPACE_BILLING_USAGE_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_BILLING_USAGE,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's usage on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_BILLING_USAGE_RETRY",
+      refusal: "Could not read that workspace's usage again on this system.",
     },
   }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({

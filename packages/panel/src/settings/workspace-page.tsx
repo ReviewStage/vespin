@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { IRREVERSIBLE_WORDS, readFailedWords, readingWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -136,7 +136,7 @@ export const DELETE_WORDS = {
   RUNNING: "Deleting",
   /** The toast once the delete has landed, the workspace's name in it, so it stays masked in a recording. */
   DELETED: (name: string) => `${name} was deleted`,
-  LINE: "Deletes it and everything in it for every member. This can't be undone.",
+  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
   GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
   AGENTS: "Agents still working in it stop.",
   INSTALLED:
@@ -603,6 +603,9 @@ function OwnerLeave({
 
   const [chosenId, setChosenId] = useState<string>();
   const heir = admins.find((each) => each.userId === chosenId) ?? admins[0];
+  // Note that an owner alone in the workspace has no member to promote, so the way out is an invitation or Delete.
+  const alone = members !== undefined && "items" in members && members.items.length === 1;
+  const stuck = alone ? LEAVE_WORDS.OWNER_ALONE : LEAVE_WORDS.OWNER_NO_ADMIN;
 
   const transferAct = useConfirmAct(transferring, {
     send: () =>
@@ -627,7 +630,7 @@ function OwnerLeave({
             Leave <ReplayMask>{workspace.name}</ReplayMask>
           </>
         }
-        description={heir === undefined ? LEAVE_WORDS.OWNER_NO_ADMIN : LEAVE_WORDS.OWNER}
+        description={heir === undefined ? stuck : LEAVE_WORDS.OWNER}
       >
         {() =>
           heir === undefined ? null : (
@@ -1287,7 +1290,7 @@ export function WorkspacePage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line="Your workspaces could not be read."
+          line={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

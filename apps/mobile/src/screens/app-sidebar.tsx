@@ -1,4 +1,5 @@
-import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   AccountBarItem,
   type BarAction,
@@ -19,6 +20,7 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
+import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -44,12 +46,12 @@ const SIDEBAR_PLACE = {
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
 const PLACE_WORDS = {
-  [SIDEBAR_PLACE.CALL]: "Call",
-  [SIDEBAR_PLACE.SEARCH]: "Search",
-  [SIDEBAR_PLACE.INBOX]: "Activity",
-  [SIDEBAR_PLACE.DMS]: "DMs",
-  [SIDEBAR_PLACE.TASKS]: "Tasks",
-  [SIDEBAR_PLACE.AUTOMATIONS]: "Automations",
+  [SIDEBAR_PLACE.CALL]: IOS_PLACE_WORDS.CALL,
+  [SIDEBAR_PLACE.SEARCH]: IOS_PLACE_WORDS.SEARCH,
+  [SIDEBAR_PLACE.INBOX]: IOS_PLACE_WORDS.INBOX,
+  [SIDEBAR_PLACE.DMS]: IOS_PLACE_WORDS.DMS,
+  [SIDEBAR_PLACE.TASKS]: IOS_PLACE_WORDS.TASKS,
+  [SIDEBAR_PLACE.AUTOMATIONS]: IOS_PLACE_WORDS.AUTOMATIONS,
 } as const satisfies Record<SidebarPlace, string>;
 
 type ListColumn = {
@@ -124,7 +126,7 @@ export function AppSidebarPane() {
       case SIDEBAR_PLACE.TASKS:
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate("/automations");
+        return router.navigate(iosRouteOnTab(AUTOMATIONS_ROUTE, undefined));
     }
 
     pickTask(id);

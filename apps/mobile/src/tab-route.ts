@@ -1,15 +1,18 @@
 // tab-route.ts -- which tab's stack a thread, a task, or an agent opens on: the tab standing in a compact window, so Back returns where it was opened from, and the item's own tab in a regular one, whose split view selects it beside its list.
 
 import {
+  IOS_TAB,
   type IosTab,
   iosRouteOnTab,
   iosRouteStanding,
+  iosRouteTab,
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useSegments } from "expo-router";
 import { createContext, useCallback, useContext, useLayoutEffect } from "react";
 import { standingWithoutInbox, useInboxShown } from "./inbox/inbox-shown.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 /** The tab whose stack a screen stands on, which each tab's stack layout hands its screens; none outside the tabs. */
 export const OwnTabContext = createContext<IosTab | undefined>(undefined);
@@ -65,6 +68,18 @@ export function useKeepStandingTab(): void {
 }
 
 /**
+ * The tab a route is opened from (`iosRouteStanding`), but for Automations'
+ * list and pages on an iPhone, which stands no Automations tab (round 4,
+ * Nov 28, 2026), so they open on the tab standing in every window, an
+ * unfolded Duo's included, rather than on a tab no bar shows.
+ */
+function opensFrom(route: string, standing: IosTab | undefined, compact: boolean) {
+  if (!APP_SIDEBAR && iosRouteTab(route) === IOS_TAB.AUTOMATIONS) return standing;
+
+  return iosRouteStanding(route, standing, compact);
+}
+
+/**
  * The route to push for a thread, a task, an agent, or a page under them, as
  * the tab that should open it names it (`iosRouteOnTab`). Note that a compact
  * window opens it on the tab standing, as Mail and Messages push a related
@@ -87,7 +102,7 @@ export function useOnTab(): (route: string) => string {
     (route) =>
       iosRouteOnTab(
         route,
-        standingWithoutInbox(iosRouteStanding(route, iosTabOfGroup(standingGroup), compact), shown),
+        standingWithoutInbox(opensFrom(route, iosTabOfGroup(standingGroup), compact), shown),
       ),
     [compact, shown],
   );

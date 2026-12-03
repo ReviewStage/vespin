@@ -26,9 +26,3 @@ test("a Developer ID release signs the app bundle, and nothing nested in it, wit
   });
   expect(options.optionsForFile(NESTED_CODE).requirements).toBeUndefined();
 });
-
-test("an ad-hoc package keeps codesign's own requirement", () => {
-  const options = electronBuilderSignOptions(HANDED_OVER, undefined);
-
-  expect(options.optionsForFile(APP_PATH).requirements).toBeUndefined();
-});

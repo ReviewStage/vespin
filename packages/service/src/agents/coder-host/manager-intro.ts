@@ -10,10 +10,11 @@
  * what it should be in charge of. It is sent once, as the Manager is made,
  * by every make alike (`introduceMadeManager`: New Manager and
  * `create_manager` through `startManager`, and a member's Chief of Staff
- * through `chiefOfStaffEnsured`), unless a first message made with it opens
- * its first turn instead, and only to a Manager of its starter's that has had no turn
- * and a credential of theirs pays for: the steer refuses one no credential
- * pays for before it writes a line, and nothing asks again. A Chief of
+ * through `chiefOfStaffEnsured`), and only to a Manager of its starter's
+ * that has had no turn. Nothing checks a credential first: a member makes a
+ * Manager only with a credential that pays (a Start refuses one without, and
+ * setup connects an agent before the Chief of Staff is made), and a steer
+ * refused all the same is logged by the make, and nothing asks again. A Chief of
  * Staff differs only in the name it gives. The kickoff goes under one key
  * per conversation, so it is sent at most once.
  */
@@ -27,7 +28,6 @@ import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { HOSTED_API_ERROR } from "../../http/http.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
@@ -60,28 +60,41 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
  */
 function managerKickoff(agent: Pick<Agent, "managerRole" | "title" | "instructions">): string {
   const name = introName(agent);
+  const instructed = (agent.instructions?.trim() ?? "") !== "";
 
-  const script =
-    (agent.instructions?.trim() ?? "") === ""
-      ? [`Hi, I'm ${name}.`, "What do you want me to be in charge of?"]
-      : [
-          `Hi, I'm ${name}.`,
-          "I'll be in charge of {one line on what your instructions have you own}.",
-          "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-        ];
+  const script = instructed
+    ? [
+        `Hi, I'm ${name}.`,
+        "I'll be in charge of {one line on what your instructions have you own}.",
+        "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+      ]
+    : [`Hi, I'm ${name}.`, "What do you want me to be in charge of?"];
+
+  // Note that the last line's suggestions go out as a decide ask, so the user taps one rather than finding an empty reply box.
+  const closing = instructed
+    ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
+    : `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`;
+
+  const firstSuggestion =
+    instructed && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
+      ? [
+          "For your first suggestion, offer to look through the user's repositories and set up a team of Managers.",
+        ]
+      : [];
 
   return [
-    "Send exactly these as separate messages in your chat, filling in the braces, and nothing else:",
+    "Send exactly these as separate messages in your chat, filling in the braces:",
     ...script,
-    `Each line above is its own message: call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, and do nothing else this turn.`,
+    closing,
+    ...firstSuggestion,
   ].join("\n");
 }
 
 /**
- * The Manager's first turn opened on its kickoff where it has had none and
- * its starter can run it: whether this sent it. Note that a refusal of the
- * steer for a credential is answered as nothing sent, so the make it hangs
- * off never fails on it.
+ * The Manager's first turn opened on its kickoff where it has had none:
+ * whether this sent it. Note that a credential is not checked here: a
+ * refusal of the steer, as any message's, fails this, which the make it
+ * hangs off logs.
  */
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
@@ -113,13 +126,6 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
       sender: agentLineSender(agent),
       metadata: APP_LINE_METADATA,
     }),
-  ).pipe(
-    Effect.catchIf(
-      (refusal: HostedRefusal) =>
-        refusal.error === HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING ||
-        refusal.error === HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE,
-      () => Effect.succeed(undefined),
-    ),
   );
 
   return outcome === STEER_OUTCOME.SENT || outcome === STEER_OUTCOME.QUEUED;

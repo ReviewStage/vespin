@@ -1,6 +1,7 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -113,8 +114,18 @@ function workspaceShown(input: SettingsSearchInput): boolean {
   return input.workspace !== undefined;
 }
 
-/** Whether the workspace Settings shows has billing on and the reader manages it, as every Billing section needs. */
+/** Whether the workspace Settings shows has billing on and the reader manages it, as every Billing section but a member's own usage needs. */
 function billingShown(input: SettingsSearchInput): boolean {
+  return billingOn(input) && input.workspace !== undefined && managesWorkspace(input.workspace);
+}
+
+/** Whether the workspace Settings shows has billing on and the reader is a member who does not manage it, who reads their own usage alone. */
+function ownBillingShown(input: SettingsSearchInput): boolean {
+  return billingOn(input) && input.workspace !== undefined && !managesWorkspace(input.workspace);
+}
+
+/** Whether the workspace Settings shows has billing on, so its Billing page stands. */
+function billingOn(input: SettingsSearchInput): boolean {
   return workspaceShown(input) && input.billing === true;
 }
 
@@ -136,6 +147,16 @@ export const SECTION = {
   /** Workspace › Slack's channels, the bot's default repository and each channel's. */
   SLACK_CHANNELS: "workspace-slack-channels",
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
+  BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
+  BILLING_DAILY: SETTINGS_SEARCH_ROW.BILLING_DAILY,
+  BILLING_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_REPOSITORIES,
+  BILLING_AGENTS: SETTINGS_SEARCH_ROW.BILLING_AGENTS,
+  BILLING_TOKENS: SETTINGS_SEARCH_ROW.BILLING_TOKENS,
+  BILLING_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_TOKEN_MEMBERS,
+  BILLING_ACTIVITY: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY,
+  BILLING_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_MEMBERS,
+  BILLING_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_REPOSITORIES,
+  BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
   ENVIRONMENT_VARIABLES: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
@@ -228,6 +249,79 @@ const SETTINGS_SECTIONS = {
     head: "Usage",
     words: "billing usage this month sandbox included free allowance owed cost spend",
     drawn: billingShown,
+  },
+  [SECTION.BILLING_DAILY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Usage by day",
+    words: "billing usage by day daily chart month history past months spend cost graph",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_REPOSITORIES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Usage by repository",
+    words: "billing usage by repository repositories repo project cost spend sessions minutes",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_AGENTS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Top agents",
+    words: "billing usage top agents most costly expensive agent cost spend sessions minutes",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_TOKENS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Tokens by model",
+    words:
+      "billing tokens by model models input output cached turns list price estimate llm ai usage",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_TOKEN_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Tokens by member",
+    words: "billing tokens by member members people input output turns list price estimate usage",
+    drawn: billingShown,
+  },
+  [SECTION.BILLING_ACTIVITY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity",
+    words:
+      "billing activity agents started pull requests merged prs shipped work output this month",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_ACTIVITY_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity by member",
+    words: "billing activity by member members people agents started pull requests merged prs",
+    drawn: billingShown,
+  },
+  [SECTION.BILLING_ACTIVITY_REPOSITORIES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity by repository",
+    words:
+      "billing activity by repository repositories repo agents started pull requests merged prs",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Usage by member",
+    words: "billing usage by member members people team who spend cost this month breakdown",
+    drawn: billingShown,
+  },
+  [SECTION.BILLING_OWN]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Your usage",
+    words: "billing usage my own this month cost spend cloud agents",
+    drawn: ownBillingShown,
   },
   [SECTION.BILLING_STATUS]: {
     found: SECTION_FOUND.HEAD,

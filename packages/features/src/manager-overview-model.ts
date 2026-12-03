@@ -1,3 +1,4 @@
+import { agentAtWork } from "./agent-status.js";
 import {
   AGENT_STATUS,
   type AgentPullRequest,
@@ -15,11 +16,6 @@ import {
 } from "./task-wire.js";
 
 const WEEK_MILLIS = 7 * 24 * 60 * 60 * 1000;
-
-const AT_WORK: ReadonlySet<ListedAgent["status"]> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 const OPEN_PULL_REQUEST: ReadonlySet<AgentPullRequest["state"]> = new Set([
   PULL_REQUEST_STATE.OPEN,
@@ -80,10 +76,6 @@ interface CardAgent {
 interface CardPullRequest {
   readonly agentId: string;
   readonly state: AgentPullRequest["state"];
-}
-
-function agentAtWork(status: ListedAgent["status"]): boolean {
-  return AT_WORK.has(status);
 }
 
 /** Whether a Manager whose own turn finished is still at work through the agents it started. */

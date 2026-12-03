@@ -122,7 +122,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
-import { previewTree, type RowPreview } from "./row-preview-model.js";
+import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
@@ -172,7 +172,7 @@ function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
  * margin, filling its column, 44 pt tall, its unread name in bold, as Slack's
  * channel and DM rows stand (round 4, Nov 27, 2026).
  */
-const ROW_HEAD_LOOK = {
+export const ROW_HEAD_LOOK = {
   LIST: {
     column: LEAD_COLUMN.ROW,
     mark: MARK_SIZE.GLYPH,
@@ -195,7 +195,7 @@ const ROW_HEAD_LOOK = {
   }
 >;
 
-type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
+export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
 
 /** How a row's title is drawn: plain, or as Markdown with a search's words in bold, each by a native text of its own. */
 const TITLE_LOOK = {
@@ -641,12 +641,13 @@ export function useKeptInsetSelection(id: string | undefined) {
   };
 }
 
-/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
+/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one, and the preview it lifts where it has one (`previewTree`). */
 export function longPressTree(
   groups: readonly LongPressGroup[],
   title: string | undefined,
   colors: BrandColors,
   dark: boolean,
+  preview?: PreviewTree | undefined,
 ): string {
   return JSON.stringify({
     title,
@@ -655,6 +656,7 @@ export function longPressTree(
       tone: (tone) => toneColor(colors, tone),
       section: (color) => sectionInk(color, dark),
     }),
+    preview,
   });
 }
 
@@ -667,16 +669,26 @@ export function longPressTree(
  * it (`rowMenu`), as a row's and a section header's are, so the content holds
  * no view of an item nobody opened; a press comes back as the item's place.
  * SwiftUI or React Native views are held through `HeldSwiftMenu` and
- * `HeldMenu`. The content alone where it offers nothing.
+ * `HeldMenu`. The content alone where it offers nothing. With `ground`, the
+ * content stands on it, rounded, and lifts as that one rounded card, as
+ * Messages lifts a bubble and Slack a message's row, capped to half the
+ * window's height so a long message lifts its first lines with the menu
+ * beside them rather than under its glass (`rowMenu`'s `card`). Note that the
+ * system lifts the content as it draws, and that content of no ground of its
+ * own, such as a message's words, lifted see-through: shrunk and moved beside
+ * the menu, the page behind it read through its words.
  */
 export function LongPressMenu({
   groups,
   title,
+  ground,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
   /** What heads the menu, such as when a message was sent, as Messages heads a held message's menu by its time; none where it says nothing over its acts. */
   readonly title?: string | undefined;
+  /** The colors the content stands on while lifted, bottom first: the page's own, then any wash its row lays over it, so it shows nothing at rest; none for content that draws its own, such as a picture. */
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -685,9 +697,23 @@ export function LongPressMenu({
   if (filledGroups(groups).length === 0) return children;
 
   const tree = longPressTree(groups, title, colors, dark);
+  const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD });
 
   return (
-    <HStack modifiers={[rowMenu(tree, false, (path) => menuPressAt(groups, path)?.())]}>
+    <HStack
+      modifiers={[
+        // Note that each layer is laid behind the ones before it, so the page's own stands at the bottom and a row's wash over it, as they stand at rest.
+        ...(ground === undefined
+          ? []
+          : [...ground].reverse().map((color) => background(color, card))),
+        rowMenu(
+          tree,
+          false,
+          (path) => menuPressAt(groups, path)?.(),
+          ground === undefined ? 0 : RADIUS.CARD,
+        ),
+      ]}
+    >
       {children}
     </HStack>
   );

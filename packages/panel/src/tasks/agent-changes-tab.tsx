@@ -1,5 +1,9 @@
 import { localAgentRefusalWords } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, type AgentTurnChangesAnswerView } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentTurnChangesAnswerView,
+  PULL_REQUEST_PART,
+} from "@repo/features/agent-view";
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -17,6 +21,8 @@ import {
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_SIZE,
   Button,
@@ -49,7 +55,7 @@ import {
   ImageIcon,
   UnfoldVerticalIcon,
 } from "@repo/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -73,9 +79,19 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import { readHeld, repositoryFileQuery } from "../live-reads.js";
+import {
+  agentTurnChangesQuery,
+  agentTurnChangesRetryMutation,
+  readHeld,
+  repositoryFileQuery,
+  repositoryPullRequestChangesQuery,
+  repositoryPullRequestPartRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { useRegained } from "../use-regained.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import {
   agentTurnChangesQueryOptions,
   ChangesFailed,
@@ -1450,6 +1466,8 @@ type ChangesPullRequest = Extract<
 
 export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
+  /** Whether the host asks the files again itself as the pull request's head moves, so the tab asks nothing of its own then. */
+  readonly headFollowed: boolean;
   readonly refreshFailed: boolean;
   readonly out: boolean;
   readonly ask: () => void;
@@ -1458,7 +1476,11 @@ export interface ChangesReads {
   readonly viewedFiles: ViewedFiles;
 }
 
-export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
+/** What Files changed draws of its read, however it is read. */
+type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
+
+/** The changed files read in the window's own query, asked as the tab first shows, on Try again, and as the window comes back while the read is out or failed; nothing is asked where `on` is not. */
+function useQueriedChanges(source: PullRequestSource, shown: boolean, on: boolean): ChangesRead {
   const changes = useQuery({
     ...pullRequestChangesQueryOptions(source.pullRequest),
     enabled: false,
@@ -1470,19 +1492,78 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
   const asked = useRef(false);
 
   useEffect(() => {
-    if (!shown || asked.current) return;
+    if (!on || !shown || asked.current) return;
     asked.current = true;
     ask();
-  }, [shown, ask]);
+  }, [on, shown, ask]);
 
   const failure =
     error instanceof ChangesFailed ? error.answer : error === null ? undefined : UNANSWERED;
 
   useRegained(() => {
-    if (shown && (out || failure !== undefined)) ask();
+    if (on && shown && (out || failure !== undefined)) ask();
   });
   const answer: RepositoryChangesAnswerView | undefined = good ?? failure;
   const refreshFailed = good !== undefined && failure !== undefined;
+
+  return { answer, refreshFailed, out, ask };
+}
+
+/**
+ * The changed files as the host holds them (`LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES`),
+ * held from the tab's first showing while `on`: what the device kept drawn
+ * at once, asked again as the head moves and on Try again, and a failed
+ * refresh leaving what stands. Note that each answer is laid in the
+ * window's own query too, which the people a pull request's row names read
+ * (`changes-people.ts`).
+ */
+function useHeldChanges(source: PullRequestSource, shown: boolean, on: boolean): ChangesRead {
+  const [asked, setAsked] = useState(false);
+
+  if (on && shown && !asked) setAsked(true);
+
+  const held = useHeld(
+    repositoryPullRequestChangesQuery(on && asked ? source.pullRequest : undefined),
+  );
+
+  const value = heldValue(held);
+  const client = useQueryClient();
+  const { workspaceId, repository, number } = source.pullRequest;
+
+  useEffect(() => {
+    if (!on || value === undefined || "failure" in value) return;
+    client.setQueryData(
+      pullRequestChangesQueryOptions({ workspaceId, repository, number }).queryKey,
+      value,
+    );
+  }, [on, value, client, workspaceId, repository, number]);
+
+  const { mutateAsync: retry, isPending: out } = useMutation(
+    repositoryPullRequestPartRetryMutation(),
+  );
+
+  const ask = useCallback(
+    () =>
+      void retry({ part: PULL_REQUEST_PART.CHANGES, workspaceId, repository, number }).catch(
+        () => undefined,
+      ),
+    [retry, workspaceId, repository, number],
+  );
+
+  const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
+
+  return { answer, refreshFailed: false, out, ask };
+}
+
+export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
+  const instant = useWorkspaceExperiment(
+    source.pullRequest.workspaceId,
+    EXPERIMENT.INSTANT_SURFACES,
+  );
+
+  const queried = useQueriedChanges(source, shown, !instant);
+  const held = useHeldChanges(source, shown, instant);
+  const { answer, refreshFailed, out, ask } = instant ? held : queried;
 
   const reads = useRef<{ readonly of: unknown; readonly count: number }>({
     of: undefined,
@@ -1497,7 +1578,16 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
     pullRequest === null ? undefined : reads.current.count,
   );
 
-  return { answer, refreshFailed, out, ask, count: reads.current.count, pullRequest, viewedFiles };
+  return {
+    answer,
+    headFollowed: instant,
+    refreshFailed,
+    out,
+    ask,
+    count: reads.current.count,
+    pullRequest,
+    viewedFiles,
+  };
 }
 
 export interface FileReveal {
@@ -1792,23 +1882,87 @@ const UNANSWERED_TURN_CHANGES: AgentTurnChangesAnswerView = {
   failure: AGENT_CALL_FAILURE.UNANSWERED,
 };
 
+const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
+
+/** What Turn changes draws of its read, however it is read: the answer, none while it is out, and its Try again. */
+interface TurnChangesRead {
+  readonly answer: AgentTurnChangesAnswerView | undefined;
+  readonly retry: () => void;
+}
+
+/** A turn's changed files read in the window's own query, asked as the tab shows while `on`, as before they were kept. */
+function useQueriedTurnChanges(
+  agentId: string,
+  messageId: string,
+  shown: boolean,
+  on: boolean,
+): TurnChangesRead {
+  const changes = useQuery({
+    ...agentTurnChangesQueryOptions(agentId, messageId),
+    enabled: on && shown,
+  });
+
+  const { refetch } = changes;
+  const retry = useCallback(() => void refetch(), [refetch]);
+
+  return {
+    answer: changes.data ?? (changes.error === null ? undefined : UNANSWERED_TURN_CHANGES),
+    retry,
+  };
+}
+
+/**
+ * A turn's changed files as the host holds them (`LIVE_READ.AGENT_TURN_CHANGES`),
+ * held from the tab's first showing while `on`: what the device kept drawn
+ * at once after a relaunch, asked again as the window comes forward and on
+ * Try again, and a failed refresh leaving the files drawn.
+ */
+function useHeldTurnChanges(
+  agentId: string,
+  messageId: string,
+  shown: boolean,
+  on: boolean,
+): TurnChangesRead {
+  const [asked, setAsked] = useState(false);
+
+  if (on && shown && !asked) setAsked(true);
+
+  const held = useHeld(agentTurnChangesQuery(on && asked ? agentId : undefined, messageId));
+  const { mutateAsync } = useMutation(agentTurnChangesRetryMutation());
+
+  const retry = useCallback(
+    () => void mutateAsync({ agentId, messageId }).catch(() => undefined),
+    [mutateAsync, agentId, messageId],
+  );
+
+  const answer =
+    heldValue(held) ??
+    (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED_TURN_CHANGES : undefined);
+
+  return { answer, retry };
+}
+
 export function TurnChangesTab({
   agentId,
   messageId,
+  workspaceId,
   shown,
   tree,
 }: {
   agentId: string;
   messageId: string;
+  /** The workspace of the task the agent works on, whose Instant surfaces keeps the turn's files. */
+  workspaceId: string | undefined;
   shown: boolean;
   tree: TreeShown;
 }): React.JSX.Element {
-  const changes = useQuery({ ...agentTurnChangesQueryOptions(agentId, messageId), enabled: shown });
-
-  const answer: AgentTurnChangesAnswerView | undefined =
-    changes.data ?? (changes.error === null ? undefined : UNANSWERED_TURN_CHANGES);
-
-  const retry = () => void changes.refetch();
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  // Note that a tab restored after the account turned Turn changes off reads as before, so the service's refusal stands rather than files kept while it was on.
+  const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
+  const kept = instant && turnChanges;
+  const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
+  const held = useHeldTurnChanges(agentId, messageId, shown, kept);
+  const { answer, retry } = kept ? held : queried;
   const files = answer !== undefined && "files" in answer ? answer.files : NO_TURN_FILES;
 
   const changed = useMemo(() => {

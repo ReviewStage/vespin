@@ -94,11 +94,12 @@ import { agentSandboxName } from "../agent-sandbox-open.js";
 import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import { isEndedWell, managerTurnEnd } from "../coder-host/manager-turn-end.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
-import { TURN_PUBLISH, TurnQueue } from "../coder-host/turn-delivery.js";
+import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -191,7 +192,8 @@ const PLAN_ROW: Partial<
   },
 };
 
-const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+/** How long a Google AI plan's limit Google named no reset for is passed over: Google's nearest documented reset, as a key's (`gemini-moments.ts`). */
+const GEMINI_PLAN_LIMIT_RETRY = Duration.minutes(10);
 
 function unnamedPlanReset(
   payer: AgentPayer | undefined,
@@ -226,7 +228,7 @@ export interface RunnerEnded {
   readonly sessionId: string | undefined;
   readonly sequence: number;
   readonly reason?: RunnerEnd | undefined;
-  readonly launch?: number | undefined;
+  readonly launch: number;
 }
 
 export interface RunnerEventsOptions<R = never> {
@@ -268,7 +270,7 @@ export function sandboxAtRunnerEnd(
     }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.flatMap((left) =>
-        left === RUNNER_ENDED.LINES_WAITING ? waitingRepublished(ended) : Effect.void,
+        left === RUNNER_ENDED.LINES_WAITING ? queuedTurnRepublished(ended.target) : Effect.void,
       ),
       Effect.catch((failure) =>
         Effect.logWarning(`runner-events: a launch's end was not handed on: ${failure._tag}`),
@@ -276,16 +278,6 @@ export function sandboxAtRunnerEnd(
     ),
   );
 }
-
-const waitingRepublished = (ended: RunnerEnded) =>
-  Effect.gen(function* () {
-    const { userId, conversationId } = ended.target;
-    const queued = yield* queuedTurnOf(conversationId);
-
-    if (Option.isNone(queued)) return;
-    const queue = yield* TurnQueue;
-    yield* queue.publish({ userId, conversationId, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
-  });
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
@@ -515,11 +507,14 @@ function landWrite(
       if (row === undefined || subscriptionId === undefined) return Effect.void;
       const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
+      // Note that a key's limit is stored as out of credit, which pays again only once a turn finds it lifted, but for a Gemini key's limit with a reset, which pays again at its reset.
+      const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
+
       return setPlanStatus(
         target.userId,
         row.provider,
         row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
         resetsAt === undefined ? undefined : new Date(resetsAt),
@@ -560,6 +555,13 @@ function landWrites(applying: Applying, writes: readonly NativeWrite[], now: num
 
     for (const [index, write] of writes.entries()) {
       if (write.kind === NATIVE_WRITE.CONTEXT && index !== lastContext) continue;
+
+      // Note that a turn's end that ended well lands only once the events before it have, so a Manager's end reads what its turn said (`managerTurnEnd`).
+      if (write.kind === NATIVE_WRITE.EVENT && isEndedWell(write.event)) {
+        yield* landEvents(applying, events);
+        events = [yield* managerTurnEnd(applying.target, write.event)];
+        continue;
+      }
 
       if (write.kind === NATIVE_WRITE.EVENT) {
         events.push(write.event);
@@ -835,7 +837,7 @@ function landedNothing(sequence: number | null): BatchResult {
 function landInOne<R>(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   apply: (
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
@@ -925,7 +927,7 @@ function sayPassedOver(
 function passOver(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -957,7 +959,7 @@ function landEventByEvent(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return Effect.gen(function* () {
     let landed: Landed | undefined;
@@ -983,7 +985,7 @@ function landBatch(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return landInOne(applying, bearerDigest, launch, (held) =>
     applyBatch(applying, batch, held),
@@ -1196,6 +1198,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
       target,
       sessionId: runner.runtimeSessionId,
       sequence: applied.idle,
+      launch: runner.launch,
     });
   }
 

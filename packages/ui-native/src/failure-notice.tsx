@@ -26,6 +26,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -38,6 +39,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import {
   NO_NOTICE,
   NOTICE_KIND,
@@ -59,7 +61,6 @@ import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What the banner's one button says, as the panel's refusals and its Undo toast offer it. */
-const TRY_AGAIN = "Try again";
 const UNDO = "Undo";
 
 /** How long a notice stands before it goes on its own, in milliseconds: long enough to read a sentence, longer where it offers a press, and longest while VoiceOver reads it, so its Try again or Undo can still be reached. */
@@ -120,17 +121,22 @@ export interface FailureNotices {
   readonly online: () => void;
   /** Lets every notice go, its Try again or Undo with it, as the account it was said for is signed out or changed. */
   readonly clear: () => void;
+  /** The column of an iPad's split view a press last landed in, for a write to read as it starts and hand its notice (`NoticeAsk`'s `column`), so a press elsewhere while it waits on the service never moves it; none where no column stands. */
+  readonly pressedColumn: () => string | undefined;
 }
 
 const Notices = createContext<FailureNotices | undefined>(undefined);
 
-/** Where the one notice stands: the notice itself, the layer drawn last (the sheet on top), how a layer comes and goes, and how far down the tab in front starts its bars. */
+/** Where the one notice stands: the notice itself, the layer drawn last (the sheet on top), how a layer comes and goes, how far down the tab in front starts its bars, and the columns of an iPad's split view standing, with the one pressed last. */
 interface NoticeStage {
   readonly shown: ShownNotice | undefined;
   readonly top: string | undefined;
   readonly gone: (serial: number) => void;
   readonly enter: (layer: string) => () => void;
   readonly standBars: (place: string, top: number) => () => void;
+  readonly columns: ReadonlySet<string>;
+  readonly standColumn: (column: string) => () => void;
+  readonly pressIn: (column: string) => void;
 }
 
 /** How far down the tab in front starts its bars, under any tab bar floating over it, or none before a tab says. */
@@ -155,7 +161,7 @@ function noticePress(
   notice: ShownNotice,
 ): { readonly label: string; readonly identifier: string; readonly act: () => void } | undefined {
   if (notice.retry !== undefined) {
-    return { label: TRY_AGAIN, identifier: "failure-notice-retry", act: notice.retry };
+    return { label: TRY_AGAIN_WORDS, identifier: "failure-notice-retry", act: notice.retry };
   }
 
   return notice.undo === undefined
@@ -387,7 +393,9 @@ function NoticeBanner({
  * once a stretch offline
  * (`failure-notice-model.ts`). It draws over the root while no sheet stands,
  * and in the sheet on top while one does (`FailureNoticeLayer`), since a
- * sheet is a view of its own over the root, which would hide it.
+ * sheet is a view of its own over the root, which would hide it; on an
+ * iPad, inside the column of its split view the press that asked for it
+ * landed in (`FailureNoticeColumn`).
  */
 export function FailureNoticeProvider({
   children,
@@ -400,16 +408,22 @@ export function FailureNoticeProvider({
   const [state, setState] = useState(NO_NOTICE);
   const [layers, setLayers] = useState<readonly string[]>([]);
   const [bars, setBars] = useState<readonly { readonly place: string; readonly top: number }[]>([]);
+  const [columns, setColumns] = useState<ReadonlySet<string>>(new Set());
+  // The column of an iPad's split view a press last landed in, which a notice asked now stands inside.
+  const pressed = useRef<string | undefined>(undefined);
 
   const notices = useMemo<FailureNotices>(
     () => ({
       say: (asked) => {
-        setState((was) => noticeAsked(was, asked));
+        // Note that the notice takes the column of the press that asked for it, the one its write read as it started or else the one pressed last, rather than the one its write was built in, because an iPad's lists are read above the split view (`SidebarTasksProvider`), so the hook that writes stands in no column, while the press that asked for it landed in one.
+        const placed = { ...asked, column: "column" in asked ? asked.column : pressed.current };
+        setState((was) => noticeAsked(was, placed));
 
-        return () => setState((was) => noticeWithdrawn(was, asked));
+        return () => setState((was) => noticeWithdrawn(was, placed));
       },
       online: () => setState(noticeOnline),
       clear: () => setState(noticeCleared),
+      pressedColumn: () => pressed.current,
     }),
     [],
   );
@@ -430,11 +444,27 @@ export function FailureNoticeProvider({
     return () => setBars((were) => were.filter((was) => was.place !== place));
   }, []);
 
+  const standColumn = useCallback((column: string) => {
+    setColumns((were) => new Set([...were, column]));
+
+    return () => {
+      if (pressed.current === column) pressed.current = undefined;
+      setColumns((were) => new Set([...were].filter((was) => was !== column)));
+    };
+  }, []);
+
+  const pressIn = useCallback((column: string) => {
+    pressed.current = column;
+  }, []);
+
   const top = layers.at(-1);
+  const { shown } = state;
+  // Note that a notice said in a column that no longer stands, such as one folded away as the window turned or the list column the Inbox feed narrows to no width, stands over the root, across the window, as one said in no column does.
+  const columnStands = shown?.column !== undefined && columns.has(shown.column);
 
   const stage = useMemo<NoticeStage>(
-    () => ({ shown: state.shown, top, gone, enter, standBars }),
-    [state.shown, top, gone, enter, standBars],
+    () => ({ shown, top, gone, enter, standBars, columns, standColumn, pressIn }),
+    [shown, top, gone, enter, standBars, columns, standColumn, pressIn],
   );
 
   return (
@@ -444,7 +474,7 @@ export function FailureNoticeProvider({
           {children}
           <BarsTop value={bars.at(-1)?.top}>
             <NoticeBanner
-              notice={top === undefined ? state.shown : undefined}
+              notice={top === undefined && !columnStands ? shown : undefined}
               onGone={gone}
               sheet={false}
             />
@@ -482,6 +512,47 @@ export function FailureNoticeLayer({
     <View style={styles.layer}>
       {children}
       <NoticeBanner notice={top === layer ? shown : undefined} onGone={gone} sheet />
+    </View>
+  );
+}
+
+/**
+ * A column of an iPad's split view as the notice's place: wraps the
+ * column's view, and draws a notice asked by a press inside the column over
+ * it, under its bar, so the notice stands within that column, never across
+ * its neighbor's edge, as a column's own words stand (STAG-7984). A notice
+ * a sheet stands over draws in the sheet, and one asked by no column's
+ * press, or one whose column no longer stands or stands at no width, over
+ * the root.
+ */
+export function FailureNoticeColumn({ children }: { readonly children: ReactNode }) {
+  const stage = useContext(Stage);
+  const column = useId();
+
+  if (stage === undefined) throw new Error("A column drew a notice place outside its provider.");
+
+  const { standColumn, pressIn, top, shown, gone, columns } = stage;
+  // Whether the column stands at any width, since the split view keeps a column it narrows to none mounted, as the list beside the Inbox feed.
+  const [wide, setWide] = useState(false);
+
+  useEffect(() => (wide ? standColumn(column) : undefined), [wide, standColumn, column]);
+
+  // Note that the column hears a touch landing anywhere inside it, a SwiftUI list's included, since React Native's touch handler sees every touch on its surface, so it never takes the press from what is pressed.
+  return (
+    <View
+      style={styles.layer}
+      onTouchStart={() => pressIn(column)}
+      onLayout={(event) => setWide(event.nativeEvent.layout.width > 0)}
+    >
+      {children}
+      <NoticeBanner
+        // Note that the column holds its notice only while it stands as a place, the same check the root's banner makes, so a column narrowed to no width hands its notice to the root whole, never timing it out or saying it aloud a second time from where it cannot be seen.
+        notice={
+          top === undefined && shown?.column === column && columns.has(column) ? shown : undefined
+        }
+        onGone={gone}
+        sheet={false}
+      />
     </View>
   );
 }

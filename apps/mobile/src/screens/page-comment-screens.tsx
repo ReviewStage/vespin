@@ -3,20 +3,17 @@ import { readFailedWords, readingWords } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
-  Composer,
   EmptyState,
   GLYPH,
-  GlassDock,
   LIST_LOOK,
   RowForEach,
   RowList,
   Screen,
-  ThreadPage,
+  TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
-import { type Href, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { useMemberPictures } from "../member-pictures.js";
-import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import {
   commentAgents,
@@ -25,34 +22,23 @@ import {
   useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
-import {
-  type PageElement,
-  type PageSpot,
-  usePageCommentStart,
-} from "../tasks/use-page-comments.js";
+import type { PageElement } from "../tasks/use-page-comments.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import {
   COMMENT_ROUTE,
   CommentSheetBar,
   commentPath,
-  fieldHead,
-  quoteOf,
   useOpenCommentThread,
 } from "./comment-screens.js";
 import { CommentRow } from "./task-screens.js";
 
-const PAGE_COMMENT_ROUTE = {
-  NEW: "/task-comment/page",
-  THREADS: "/task-comment/page-threads",
-} as const;
+const PAGE_THREADS_ROUTE = "/task-comment/page-threads";
 
 const WORDS = {
-  ADD_COMMENT: "Add a comment",
-  WHOLE_PAGE: "The whole page",
   NONE: "No comments on this page",
   READING: readingWords("the comments"),
   UNREAD: readFailedWords("the comments"),
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
 } as const;
 
 const NO_THREADS: readonly DescriptionCommentThread[] = [];
@@ -72,7 +58,7 @@ export function useOpenNewPageComment(): (
 
   return ({ taskId, pageId, version, title }, element) =>
     router.push({
-      pathname: PAGE_COMMENT_ROUTE.NEW,
+      pathname: COMMENT_ROUTE.NEW,
       params: { task: taskId, page: pageId, version: `${version}`, title, ...element },
     });
 }
@@ -81,118 +67,7 @@ export function useOpenPageThreads(): (taskId: string, pageId: string) => void {
   const router = useRouter();
 
   return (taskId, pageId) =>
-    router.push({ pathname: PAGE_COMMENT_ROUTE.THREADS, params: { task: taskId, page: pageId } });
-}
-
-export function NewPageCommentScreen() {
-  const {
-    task = "",
-    page = "",
-    version = "",
-    title = "",
-    path,
-    quote = "",
-    section = "",
-  } = useLocalSearchParams<{
-    task: string;
-    page: string;
-    version: string;
-    title: string;
-    path?: string;
-    quote?: string;
-    section?: string;
-  }>();
-
-  const spot = useMemo<PageSpot>(
-    () => ({
-      pageId: page,
-      version: Number(version),
-      element: path === undefined ? undefined : { path, quote, section },
-    }),
-    [page, version, path, quote, section],
-  );
-
-  const field = useMemo<Href>(
-    () => ({
-      pathname: PAGE_COMMENT_ROUTE.NEW,
-      params: {
-        task,
-        page,
-        version,
-        title,
-        ...(path === undefined ? undefined : { path, quote, section }),
-      },
-    }),
-    [task, page, version, title, path, quote, section],
-  );
-
-  return <NewPageComment taskId={task} spot={spot} title={title} field={field} />;
-}
-
-function NewPageComment({
-  taskId,
-  spot,
-  title,
-  field,
-}: {
-  readonly taskId: string;
-  readonly spot: PageSpot;
-  readonly title: string;
-  readonly field: Href;
-}) {
-  const router = useRouter();
-  const half = useSheetAtHalf();
-  const overview = useTaskOverview(taskId);
-  const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
-  const task = overview?.task.id ?? taskId;
-  const start = usePageCommentStart(task, spot, field);
-  const path = commentPath(overview);
-
-  const send = (typed: string): boolean => {
-    const threadId = start.send(typed);
-
-    if (threadId === undefined) return false;
-    router.replace({
-      pathname: COMMENT_ROUTE.THREAD,
-      params: { id: threadId, task, page: spot.pageId },
-    });
-
-    return true;
-  };
-
-  const composer = {
-    placeholder: WORDS.ADD_COMMENT,
-    autoFocus: true,
-    words: start.words,
-    onWords: start.onWords,
-    sendable: start.sendable,
-    onSend: send,
-    head: fieldHead(start.pictures, start.note),
-    onAdd: start.pictures.attach,
-    onDropPictures: start.pictures.drop,
-  };
-
-  const heading =
-    spot.element === undefined ? title.trim() || WORDS.WHOLE_PAGE : quoteOf(spot.element.quote);
-
-  return (
-    <>
-      <CommentSheetBar path={path} half={half} />
-      <GlassDock bar={<Composer {...composer} />}>
-        <Screen clear={half}>
-          <ThreadPage
-            quoted
-            path={path}
-            status={overview?.task.status}
-            title={heading}
-            messages={[]}
-            repository={overview?.task.repository}
-            onOpenLink={openLink}
-          />
-        </Screen>
-      </GlassDock>
-    </>
-  );
+    router.push({ pathname: PAGE_THREADS_ROUTE, params: { task: taskId, page: pageId } });
 }
 
 export function PageThreadsScreen() {

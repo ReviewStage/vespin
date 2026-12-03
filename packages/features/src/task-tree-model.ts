@@ -324,6 +324,11 @@ export interface TaskRowLook {
   readonly at: number;
 }
 
+/** Whether a task reads unread for the reader (`read-mark.ts`): marked so by hand, or changed since they read it through, as its row draws it and Home's Unread gathers it. */
+export function taskReadsUnread(task: TaskSummary): boolean {
+  return readsUnread(task, taskTime(task, TASK_ORDER.UPDATED));
+}
+
 /**
  * A task's row as the sidebar draws it (`SidebarTask`): unread where it was
  * marked so or moved since it was read, how many threads of it wait on the
@@ -338,7 +343,7 @@ export function taskRowLook(
   const at = taskTime(task, TASK_ORDER.UPDATED);
 
   return {
-    unread: readsUnread(task, at),
+    unread: taskReadsUnread(task),
     waiting,
     agents: taskAgentsStatus(task.agents, pullRequestsOfTask(taskPullRequests, task.id)),
     at,

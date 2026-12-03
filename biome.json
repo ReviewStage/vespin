@@ -17,7 +17,6 @@
       "!packages/features/fixtures",
       "!packages/features/scripts/strict-read-sets.json",
       "!packages/features/src/generated/emoji-data.ts",
-      "!packages/service/fixtures",
       "!packages/wire/fixtures",
       "!tools/oxlint/anti-slop"
     ]

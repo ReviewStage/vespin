@@ -2,6 +2,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  base64Bytes,
   type MessageComment,
 } from "@repo/features/agent-wire";
 import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire";
@@ -102,13 +103,9 @@ export function browserNotesMessage(
   return { text, attachments, comment: notesComment(notes, said) };
 }
 
-function bytesOf(base64: string): number {
-  return Math.floor((base64.length * 3) / 4);
-}
-
 export function notesFit(notes: readonly BrowserNote[], summary = ""): boolean {
   const { text, attachments, comment } = browserNotesMessage(notes, summary);
-  const bytes = attachments.reduce((sum, attachment) => sum + bytesOf(attachment.data), 0);
+  const bytes = attachments.reduce((sum, attachment) => sum + base64Bytes(attachment.data), 0);
 
   return (
     attachments.length <= AGENT_BOUNDS.MAX_ATTACHMENTS &&

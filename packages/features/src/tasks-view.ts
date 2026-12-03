@@ -1,13 +1,9 @@
 import { taskFollowerSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
+import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
-import {
-  AGENT_STATUS,
-  type ListedAgent,
-  listedAgentSchema,
-  localAgentRefusalSchema,
-} from "./agent-wire.js";
+import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
 import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { githubContract } from "./contract/github.js";
@@ -91,6 +87,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -195,10 +192,12 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   /**
-   * Whether the task list's lists have been drawn, as they are from the
-   * list's first drawing, from disk or followed live: what a reader waiting
-   * on the list's agents or pull requests reads, since the lists themselves
-   * reach a window on their own channel. Absent before the first drawing.
+   * Whether the task list's lists have been drawn, its agents among them,
+   * from disk or followed live: what a reader waiting on the list's agents
+   * or pull requests reads, since the lists themselves reach a window on
+   * their own channel. Absent before the first drawing that holds every
+   * agent, as while the tasks a launch kept are drawn and their agents
+   * still fill in behind them.
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   /**
@@ -211,6 +210,14 @@ export const tasksViewSchema = EffectSchema.Struct({
    * ends.
    */
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
+   * Whether the device holds a kept list it is still drawing, its tasks and
+   * agents together, so a surface draws neither a reading line nor a
+   * skeleton for the moment it takes: the list stands at once with the rows
+   * the device kept. Only while the list is not yet `READY`, and only where
+   * Instant surfaces is on in one of the account's workspaces.
+   */
+  listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
@@ -328,9 +335,7 @@ export function listedApart(listed: ListedTasksView): ListedApart {
  * then this counts none.
  */
 export function workingAgentCount(agents: readonly ListedAgent[] | undefined): number {
-  return (agents ?? []).filter(
-    (agent) => agent.status === AGENT_STATUS.STARTING || agent.status === AGENT_STATUS.RUNNING,
-  ).length;
+  return (agents ?? []).filter((agent) => agentAtWork(agent.status)).length;
 }
 
 /**
@@ -1048,11 +1053,17 @@ export const tasksPageParamsSchema = EffectSchema.Struct({
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
-/** One page of a task as a client drawing it whole asks for it: at the version it names, or at the newest where it names none, as a link opens a page. */
+/**
+ * One page of a task as a client drawing it whole asks for it: at the
+ * version it names, or at the newest where it names none, as a link opens a
+ * page. `kept` asks for the version the host keeps of it alone, never the
+ * service, so a page draws at once from the disk while its newest is read.
+ */
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
+  kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** A page frame's read of one version, as the window's process hears it: the version with its HTML, or that the service did not answer. */
@@ -1190,6 +1201,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
+
+/** A repository the workspace's GitHub App installation reaches, checked or unchecked for the workspace, as setup's Connect GitHub asks it. */
+export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+
+export type TasksWorkspaceAppRepositorySetParams =
+  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
 /** A workspace's token repositories, as the window hears them after a read, an add, or a removal: as they then stand, or why there are none. */
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([

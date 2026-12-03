@@ -9,6 +9,7 @@ import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-appro
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
+  agentAtWork,
   agentStatusOf,
   type StatusStart,
   type StatusTurn,
@@ -48,13 +49,13 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
-import { agentMarkedPullRequest, standingFailures } from "./task-agents-model.js";
+import { agentMarkedPullRequest, newestStarted, standingFailures } from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -367,7 +368,7 @@ export const TASK_LIST_READ = liveRead({
     /**
      * The workspaces in which the account reaches any task, whatever the
      * list holds of them: whether it has ever had a task there, which the
-     * first-run welcome and a workspace's "No tasks yet." read. Absent from a
+     * first-run welcome and a workspace's `noneYetWords(TERM.TASK)` read. Absent from a
      * service before it was answered.
      */
     taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
@@ -530,7 +531,7 @@ export const PERSON_PAGE_AGENTS = 50;
  * with is counted as having none.
  */
 export const PERSON_PAGE_READ = liveRead({
-  name: "personPage",
+  name: LIVE_READ.PERSON_PAGE,
   path: HOSTED_SERVICE_PATH.LIVE_PERSON_PAGE,
   params: {
     workspaceId: LIVE_PARAM.TEXT,
@@ -570,12 +571,6 @@ export interface GracedAgent {
   readonly row: AgentLiveRow;
   readonly pastGrace: boolean;
 }
-
-/** The statuses under which an agent is at work. */
-const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 /** The order a plan's pull requests stand in: those still to act on first, then merged, then closed. */
 const PULL_REQUEST_RANK = {
@@ -635,13 +630,6 @@ function runStartedAt(row: AgentLiveRow): number | undefined {
 /** When the agent last did something settled, as the service's `agentActivityAt` reads it: its start, or its newest turn to end's end, whichever is later; a turn's start is none. A statement from before that end was carried names the newest turn's own. */
 function activityAt(row: AgentLiveRow): number {
   return Math.max(row.createdAt, row.lastSettledAt ?? row.settledAt ?? 0);
-}
-
-/** Newest started first, and the first started among those of one instant, as the held read sums a plan's agents. */
-function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
-  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */
@@ -777,7 +765,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => WORKING_STATUSES.has(status)).length,
+    working: standing.filter(({ status }) => agentAtWork(status)).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,
@@ -1178,19 +1166,6 @@ export function taskPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly Tas
     const pullRequests = pullRequestLinesOf(agents);
 
     return pullRequests.length === 0 ? [] : [{ taskId, pullRequests }];
-  });
-}
-
-/**
- * The pull request of every agent whose row keeps one,
- * the archived among them, as the service last read it on GitHub: what a
- * plan's or an agent's tabs offer each agent's Changes by.
- */
-export function agentPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly ListedPullRequest[] {
-  return rows.agents.flatMap((row) => {
-    const pullRequest = agentPullRequestOf(row);
-
-    return pullRequest === undefined ? [] : [pullRequest];
   });
 }
 

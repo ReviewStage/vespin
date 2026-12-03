@@ -1,5 +1,5 @@
 /**
- * automations.ts -- the account's automations (`automation-wire.ts`), as procedures: list and make them, read, change and delete one, run one now, and read its runs.
+ * automations.ts -- the account's automations (`automation-wire.ts`), as procedures: list and make them, read, change and delete one, run one now, read its runs, and read a page of a workspace's runs.
  *
  * Every output is its wire schema flipped, so oRPC's output check encodes the
  * handler's value into the bytes the wire carries
@@ -39,9 +39,10 @@ import {
   automationRunAnswerSchema,
   automationRunRequestSchema,
   automationRunsAnswerSchema,
+  automationWorkspaceRunsAnswerSchema,
 } from "../automation-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
-import { HOSTED_API_ERROR } from "../service-wire.js";
+import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 
 /**
@@ -135,9 +136,20 @@ export const automationsContract = {
         }),
       ),
     ),
+  /** The automation's newest runs, or, with `before`, the page of them fired before the run it names; a client released before paging sends none. */
   runs: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs` as const }))
-    .input(EffectSchema.Struct(pathId))
+    .input(EffectSchema.Struct({ ...pathId, before: EffectSchema.optionalKey(wireUuidSchema) }))
     .output(EffectSchema.flip(automationRunsAnswerSchema)),
+  /** The page of a workspace's runs fired before the run `before` names, the page below the newest its live read follows; no client released before paging asks it. */
+  workspaceRuns: declaredProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.AUTOMATION_WORKSPACE_RUNS }))
+    .input(
+      EffectSchema.Struct({
+        workspaceId: EffectSchema.NonEmptyString,
+        before: wireUuidSchema,
+      }),
+    )
+    .output(EffectSchema.flip(automationWorkspaceRunsAnswerSchema)),
 };

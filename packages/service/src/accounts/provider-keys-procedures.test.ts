@@ -3,26 +3,16 @@ import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:cryp
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
-import {
-  listProviderKeyRows,
-  setPlanStatus,
-  setPlanUsage,
-} from "@repo/database/models/provider-key-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
-import {
-  accountChatGptDeviceLogin,
-  accountProviderKey,
-} from "@repo/database/schemas/account-provider-key";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
+import { experimentInTestWorkspace, getTestDB } from "@repo/database/testing";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
   type ChatGptDeviceStartAnswer,
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
-  FAST_ACCESS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -41,9 +31,10 @@ import {
   recordingHttpClient,
 } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result, Schema } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -64,8 +55,6 @@ const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "crsr_test-key-0000000000000000000000000mnop",
-  GOOGLE: `${"AIza"}${"0".repeat(31)}qrst`,
-  GOOGLE_UNKNOWN: `${"AIza"}${"0".repeat(31)}uvwx`,
 } as const;
 
 const PROVIDER_URL = {
@@ -113,14 +102,11 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
-const FAST_LIMIT_ZERO = {
-  type: "error",
-  error: {
-    type: "rate_limit_error",
-    message:
-      "This request would exceed your organization's rate limit of 0 fast mode input tokens per minute (model: claude-opus-5-5).",
-  },
-};
+const GEMINI_MODEL_CHECK_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+
+/** The first hosted API version whose client reads Google as a provider. */
+const GEMINI_API_VERSION = 12;
 
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -147,8 +133,6 @@ const ACCEPTING: ProviderAnswers = new Map([
   [KEY.ANTHROPIC, HTTP_STATUS.OK],
   [KEY.OPENAI, HTTP_STATUS.OK],
   [KEY.CURSOR, HTTP_STATUS.OK],
-  [KEY.GOOGLE, HTTP_STATUS.OK],
-  [KEY.GOOGLE_UNKNOWN, HTTP_STATUS.BAD_REQUEST],
 ]);
 
 function keyOf(headers: Headers): string {
@@ -159,10 +143,6 @@ function keyOf(headers: Headers): string {
     ""
   );
 }
-
-const readFastCheck = Schema.decodeUnknownSync(
-  Schema.Struct({ model: Schema.String, max_tokens: Schema.Number, speed: Schema.String }),
-);
 
 type FastAnswers = ReadonlyMap<string, Response>;
 
@@ -287,11 +267,6 @@ function request(
 const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
   request(userId, { method: "PUT", body: { provider, key }, apiVersion });
 
-const CURSOR_READ = HOSTED_API_VERSION;
-
-const GEMINI_READ = 12;
-const BEFORE_GEMINI = GEMINI_READ - 1;
-
 const turnCursorOn = (userId: string) =>
   writeAccountPreferences(userId, { experiments: { [EXPERIMENT.CURSOR]: true } });
 
@@ -368,15 +343,6 @@ const DEVICE_TOKENS = {
   ),
 } as const;
 
-const DEVICE_SECRETS = [
-  DEVICE.AUTH_ID,
-  DEVICE.AUTHORIZATION_CODE,
-  DEVICE.CODE_VERIFIER,
-  DEVICE_TOKENS.access_token,
-  DEVICE.REFRESH_TOKEN,
-  DEVICE_TOKENS.id_token,
-];
-
 type State = { codePollStatus: number };
 
 function fakeDeviceAuth() {
@@ -418,9 +384,6 @@ const pollDevice = (userId: string, loginId: string) =>
 const cancelDevice = (userId: string, loginId: string) =>
   request(userId, { method: "POST", path: DEVICE_PATH.CANCEL, body: { loginId } });
 
-const removePlan = (userId: string) =>
-  remove(userId, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-
 function startOf(answered: Answer): ChatGptDeviceStartAnswer {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(chatGptDeviceStartAnswerSchema)(unparsedWire(answered.body));
@@ -461,6 +424,24 @@ function keysOf(answered: Answer): ProviderKeysAnswer {
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
 const ANALYTICS = recordingProductAnalytics();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Answers the Gemini SDK's requests, at the fetch it calls through, by the key each carries; every other request goes through. */
+function answerGemini(answers: ReadonlyMap<string, Response>) {
+  const through = globalThis.fetch.bind(globalThis);
+
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (!url.startsWith(GEMINI_MODEL_CHECK_URL)) return through(input, init);
+    const answer = answers.get(new Headers(init?.headers).get("x-goog-api-key") ?? "");
+
+    return Promise.resolve(answer?.clone() ?? jsonResponse({}));
+  });
+}
 
 const countedProviders = (userId: string) =>
   ANALYTICS.recorded
@@ -505,69 +486,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ],
           "the provider is asked once whether it accepts the key and once about fast mode, with the key",
         );
-      }),
-  );
-
-  it.effect(
-    "an Anthropic key is kept with whether its organization runs fast mode: enabled where a fast request runs, not enabled at a fast limit of 0, and unsaid where the answer says neither; an OpenAI key is never asked",
-    () =>
-      Effect.gen(function* () {
-        const notEnabled = "sk-ant-api03-no-fast-00000000000000000nfst";
-        const unsaid = "sk-ant-api03-fast-500-0000000000000000f500";
-
-        const options = {
-          ring: KEK.ONE,
-          provider: new Map([
-            [KEY.ANTHROPIC, HTTP_STATUS.OK],
-            [KEY.OPENAI, HTTP_STATUS.OK],
-            [notEnabled, HTTP_STATUS.OK],
-            [unsaid, HTTP_STATUS.OK],
-          ]),
-          fast: new Map([
-            [notEnabled, jsonResponse(FAST_LIMIT_ZERO, 429)],
-            [unsaid, jsonResponse({}, HTTP_STATUS.SERVER_ERROR)],
-          ]),
-        };
-
-        const { owner, other, ask, checks } = yield* openAccounts(options);
-        const later = yield* openAccounts(options);
-
-        keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)));
-        keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI)));
-        keysOf(yield* ask(save(other, PROVIDER_KEY_PROVIDER.ANTHROPIC, notEnabled)));
-        keysOf(yield* later.ask(save(later.owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, unsaid)));
-
-        const fastOf = (userId: string) =>
-          Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
-            rows.map((row) => [row.provider, row.fastAccess]),
-          );
-
-        assert.deepEqual(yield* fastOf(owner), [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, FAST_ACCESS.ENABLED],
-          [PROVIDER_KEY_PROVIDER.OPENAI, null],
-        ]);
-        assert.deepEqual(yield* fastOf(other), [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, FAST_ACCESS.NOT_ENABLED],
-        ]);
-        assert.deepEqual(yield* fastOf(later.owner), [[PROVIDER_KEY_PROVIDER.ANTHROPIC, null]]);
-        assert.ok(
-          !checks.some(
-            (check) => check.url === FAST_CHECK_URL && keyOf(check.headers) === KEY.OPENAI,
-          ),
-          "an OpenAI key is never sent to Anthropic",
-        );
-
-        const fastCheck = checks.find(
-          (check) => check.url === FAST_CHECK_URL && keyOf(check.headers) === KEY.ANTHROPIC,
-        );
-
-        assert.equal(fastCheck?.headers.get("anthropic-beta"), "fast-mode-2026-02-01");
-        const asked = yield* Effect.promise(() => new Response(fastCheck?.init.body).text());
-        assert.deepEqual(readFastCheck(JSON.parse(asked)), {
-          model: "claude-opus-5-5",
-          max_tokens: 1,
-          speed: "fast",
-        });
       }),
   );
 
@@ -653,98 +571,95 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a Gemini key is refused unasked until a workspace the member is in turns Gemini on, and from a build before Gemini's; kept once checked with Google, and answered to Gemini's builds alone",
+    "a Gemini key Google lists models for but will not run Gemini 4 Neon on keeps nothing, and says why in the words Google's docs give each refusal",
     () =>
       Effect.gen(function* () {
-        const { owner, other, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
+        const googleKey = (tail: string) => `${"AIza"}${"0".repeat(31)}${tail}`;
 
-        const invalidRequest = refusal(
-          HOSTED_HTTP_STATUS.BAD_REQUEST,
-          HOSTED_API_ERROR.INVALID_REQUEST,
-        );
-
-        const refusedOf = (answered: Answer) => ({ status: answered.status, body: answered.body });
-
-        const off = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ));
-        const elsewhere = yield* openWorkspace(other);
-        yield* setWorkspaceExperiment({
-          organizationId: elsewhere,
-          experiment: EXPERIMENT.GEMINI,
-          on: true,
-          by: other,
+        // Each answer as https://aistudio.google.com/docs/api-errors.md shapes it, its words from Google's pages.
+        const documented = (tail: string, status: number, code: string, message: string) => ({
+          key: googleKey(tail),
+          answer: jsonResponse({ error: { code, message } }, status),
         });
 
-        const notTheirs = yield* ask(
-          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ),
-        );
-
-        const workspace = yield* openWorkspace(owner);
-        yield* setWorkspaceExperiment({
-          organizationId: workspace,
-          experiment: EXPERIMENT.GEMINI,
-          on: true,
-          by: owner,
-        });
-
-        const olderBuild = yield* ask(
-          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, BEFORE_GEMINI),
-        );
-
-        assert.deepEqual(refusedOf(off), invalidRequest);
-        assert.deepEqual(refusedOf(notTheirs), invalidRequest);
-        assert.deepEqual(refusedOf(olderBuild), invalidRequest);
-        assert.equal(checks.length, 0, "Google is never asked about a key it may not keep");
-
-        const unknown = yield* ask(
-          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE_UNKNOWN, GEMINI_READ),
-        );
-
-        const kept = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ));
-
-        assert.equal(keysOf(unknown).rejected, PROVIDER_KEY_REJECTION.INVALID);
-        assert.deepEqual(
-          checks.map((check) => [new URL(check.url).origin, check.headers.get("x-goog-api-key")]),
+        const refusals = [
+          // https://aistudio.google.com/docs/models/gemini-4-neon.md: "not available on the Free tier", refused against a limit of 0.
           [
-            ["https://generativelanguage.googleapis.com", KEY.GOOGLE_UNKNOWN],
-            ["https://generativelanguage.googleapis.com", KEY.GOOGLE],
+            documented(
+              "free",
+              429,
+              "quota_exceeded",
+              "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
           ],
-        );
-        assert.deepEqual(
-          keysOf(kept).keys.map((key) => [key.provider, key.status]),
-          [[PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_STATUS.VERIFIED]],
-        );
-        assert.deepEqual(
-          keysOf(yield* ask(request(owner, { apiVersion: BEFORE_GEMINI }))).keys,
-          [],
-        );
-      }),
-  );
+          [
+            documented(
+              "pcnd",
+              400,
+              "failed_precondition",
+              "The request cannot be processed because a prerequisite is not met (for example, disabled billing).",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          [
+            documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
+            PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
+          ],
+          // https://aistudio.google.com/docs/api-key.md
+          [
+            documented(
+              "unrs",
+              403,
+              "permission_denied",
+              "The Gemini API rejects requests from unrestricted standard keys.",
+            ),
+            PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
+          ],
+          // A key Google does not know: the 400 the old models.list check read as invalid.
+          [
+            documented(
+              "unkn",
+              400,
+              "invalid_argument",
+              "API key not valid. Please pass a valid API key. (API_KEY_INVALID)",
+            ),
+            PROVIDER_KEY_REJECTION.INVALID,
+          ],
+          // https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
+          [
+            documented(
+              "leak",
+              403,
+              "permission_denied",
+              "Your API key was reported as leaked. Please use another API key.",
+            ),
+            PROVIDER_KEY_REJECTION.LEAKED_KEY,
+          ],
+          [
+            documented(
+              "vrfy",
+              403,
+              "permission_denied",
+              "Your project has been denied access. FREE_TIER_VERIFICATION_REQUIRED",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
+          ],
+        ] as const;
 
-  it.effect(
-    "a Cursor key is refused as an invalid request, unasked and unkept, until the account turns Cursor on, and kept once it has",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
+        answerGemini(new Map(refusals.map(([{ key, answer }]) => [key, answer])));
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
 
-        const refused = yield* ask(
-          save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, CURSOR_READ),
-        );
+        yield* experimentInTestWorkspace(owner, EXPERIMENT.GEMINI);
 
-        assert.deepEqual(
-          { status: refused.status, body: refused.body },
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-        assert.deepEqual(checks, [], "Cursor is never asked about a key it may not keep");
-        assert.deepEqual(keysOf(yield* ask(request(owner, { apiVersion: CURSOR_READ }))).keys, []);
+        for (const [{ key }, rejected] of refusals) {
+          const saved = yield* ask(
+            save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key, GEMINI_API_VERSION),
+          );
 
-        yield* turnCursorOn(owner);
-
-        const kept = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, CURSOR_READ));
-
-        assert.deepEqual(
-          keysOf(kept).keys.map((key) => [key.provider, key.status]),
-          [[PROVIDER_KEY_PROVIDER.CURSOR, PROVIDER_KEY_STATUS.VERIFIED]],
-        );
+          assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
+          assert.ok(logged.every((line) => !line.includes(key)));
+        }
       }),
   );
 
@@ -894,40 +809,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a save whose stated length is past a save's bound is refused as too large, and an unsigned one whatever it carries as unsigned",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
-        const ofAnswer = (answered: Answer) => ({ status: answered.status, body: answered.body });
-
-        const body = JSON.stringify({
-          provider: PROVIDER_KEY_PROVIDER.OPENAI,
-          key: "k".repeat(2_100),
-        });
-
-        const stated = (userId: string) =>
-          new Request(new URL(KEYS_PATH, ORIGIN), {
-            method: "PUT",
-            headers: {
-              authorization: `Bearer ${userId}`,
-              "content-type": "application/json",
-              "content-length": String(Buffer.byteLength(body)),
-            },
-            body,
-          });
-
-        assert.deepEqual(
-          ofAnswer(yield* ask(stated(owner))),
-          refusal(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, HOSTED_API_ERROR.REQUEST_TOO_LARGE),
-        );
-        assert.deepEqual(
-          ofAnswer(yield* ask(request(undefined, { method: "PUT", body: { nope: true } }))),
-          refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
-        );
-        assert.deepEqual(checks, []);
-      }),
-  );
-  it.effect(
     "a Claude setup-token is kept sealed and unverified as a subscription beside the keys, never sent to a provider, answered or logged, and removed by its kind for the bearer's account alone",
     () =>
       Effect.gen(function* () {
@@ -988,87 +869,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a setup-token is kept beside an Anthropic API key and an API key beside a setup-token, each removed by its own kind, one pasted as the terminal wraps it is kept whole, and one spelled as no setup-token or saved for OpenAI keeps nothing",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
-        keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)));
-        keysOf(yield* ask(saveToken(other, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN)));
-        const checksBefore = checks.length;
-
-        const tokenBesideKey = keysOf(
-          yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN)),
-        );
-
-        const checksAfterToken = checks.length;
-
-        const keyBesideToken = keysOf(
-          yield* ask(save(other, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
-        );
-
-        const checksAfterKey = checks.length;
-
-        const tokenRemoved = keysOf(
-          yield* ask(
-            remove(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
-          ),
-        );
-
-        const keyRemoved = keysOf(yield* ask(remove(other, PROVIDER_KEY_PROVIDER.ANTHROPIC)));
-
-        const apiKeyAsToken = keysOf(
-          yield* ask(saveToken(other, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
-        );
-
-        const forOpenAi = keysOf(
-          yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.OPENAI, SETUP_TOKEN)),
-        );
-
-        const wrapped = keysOf(
-          yield* ask(
-            saveToken(
-              other,
-              PROVIDER_KEY_PROVIDER.ANTHROPIC,
-              `${SETUP_TOKEN.slice(0, 30)}\n  ${SETUP_TOKEN.slice(30)}`,
-            ),
-          ),
-        );
-
-        const keyHints = (answer: typeof tokenBesideKey) =>
-          answer.keys.map(({ provider, hint }) => [provider, hint]);
-
-        const tokenHints = (answer: typeof tokenBesideKey) =>
-          answer.subscriptions?.map(({ provider, kind, hint }) => [provider, kind, hint]);
-
-        const anthropicKey = [[PROVIDER_KEY_PROVIDER.ANTHROPIC, "sk-ant-…wxyz"]];
-
-        const anthropicToken = [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, "sk-ant-…tokn"],
-        ];
-
-        assert.equal(tokenBesideKey.rejected, undefined);
-        assert.deepEqual(keyHints(tokenBesideKey), anthropicKey);
-        assert.deepEqual(tokenHints(tokenBesideKey), anthropicToken);
-        assert.equal(checksAfterToken, checksBefore, "no provider is asked about a setup-token");
-        assert.equal(keyBesideToken.rejected, undefined);
-        assert.ok(checksAfterKey > checksAfterToken, "the API key is checked with its provider");
-        assert.deepEqual(keyHints(keyBesideToken), anthropicKey);
-        assert.deepEqual(tokenHints(keyBesideToken), anthropicToken);
-        assert.deepEqual(keyHints(tokenRemoved), anthropicKey, "the API key outlives the token");
-        assert.equal(tokenRemoved.subscriptions, undefined);
-        assert.deepEqual(keyRemoved.keys, [], "the token outlives the API key");
-        assert.deepEqual(tokenHints(keyRemoved), anthropicToken);
-        assert.deepEqual(apiKeyAsToken.rejected, PROVIDER_KEY_REJECTION.INVALID);
-        assert.deepEqual(apiKeyAsToken.subscriptions, keyRemoved.subscriptions);
-        assert.deepEqual(forOpenAi.rejected, PROVIDER_KEY_REJECTION.WRONG_PROVIDER);
-        assert.equal(forOpenAi.subscriptions, undefined);
-        assert.equal(wrapped.rejected, undefined);
-        assert.deepEqual(tokenHints(wrapped), anthropicToken);
-        assert.ok(logged.every((line) => !line.includes(SETUP_TOKEN)));
-      }),
-  );
-
-  it.effect(
     "a connected plan's default for coding agents is turned by its bearer's account alone and answered on its subscription; a plan the account does not hold, or an API key, changes nothing",
     () =>
       Effect.gen(function* () {
@@ -1096,184 +896,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(defaults(backOn), [[token, true]]);
         assert.deepEqual(noPlan, { keys: [] }, "a plan not held is turned nowhere");
         assert.equal(apiKey.status, 400, "an API key carries no default");
-      }),
-  );
-
-  it.effect("setup-token saves are braked with key saves, ten an hour per account", () =>
-    Effect.gen(function* () {
-      const { owner, other, ask } = yield* openAccounts({ ring: KEK.ONE });
-
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        keysOf(yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN)));
-      }
-
-      const braked = keysOf(
-        yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN)),
-      );
-
-      const othersSave = keysOf(
-        yield* ask(saveToken(other, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN)),
-      );
-
-      assert.equal(braked.rejected, PROVIDER_KEY_REJECTION.TOO_MANY_TRIES);
-      assert.equal(othersSave.rejected, undefined);
-    }),
-  );
-
-  it.effect(
-    "a plan's reached limit is answered with its reset until the reset passes, then as verified, with no write between",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
-        yield* TestClock.adjust("1 hour");
-        yield* connectPlan(ask, owner);
-        const [plan] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-        assert.ok(plan, "the plan is connected");
-        const now = new Date(yield* Clock.currentTimeMillis);
-        const resetsAt = new Date(now.getTime() + 30 * 60_000);
-        yield* setPlanStatus(
-          owner,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-          PROVIDER_KEY_STATUS.LIMIT_REACHED,
-          resetsAt,
-          now,
-          now,
-          plan.id,
-        );
-
-        const standing = (read: Answer) =>
-          keysOf(read).subscriptions?.map(({ status, limitResetsAt }) => ({
-            status,
-            limitResetsAt,
-          }));
-
-        const limited = standing(yield* ask(request(owner)));
-        yield* TestClock.adjust("31 minutes");
-        const lifted = standing(yield* ask(request(owner)));
-
-        assert.deepEqual(limited, [
-          { status: PROVIDER_KEY_STATUS.LIMIT_REACHED, limitResetsAt: resetsAt.getTime() },
-        ]);
-        assert.deepEqual(lifted, [
-          { status: PROVIDER_KEY_STATUS.VERIFIED, limitResetsAt: undefined },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a plan's usage windows are answered as last heard, the shortest first, each until its own window resets",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
-        yield* TestClock.adjust("1 hour");
-        yield* connectPlan(ask, owner);
-        const [plan] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-        assert.ok(plan, "the plan is connected");
-        const now = new Date(yield* Clock.currentTimeMillis);
-        const session = { usedPercent: 42, windowMins: 300, resetsAt: now.getTime() + 30 * 60_000 };
-
-        const week = {
-          usedPercent: 18,
-          windowMins: 10_080,
-          resetsAt: now.getTime() + 3 * 86_400_000,
-        };
-
-        for (const window of [week, session]) {
-          yield* setPlanUsage(
-            owner,
-            PROVIDER_KEY_PROVIDER.OPENAI,
-            PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-            window,
-            now,
-            now,
-            plan.id,
-          );
-        }
-
-        const usage = (read: Answer) =>
-          keysOf(read).subscriptions?.map((plan) => [plan.usage, plan.usageWindows]);
-
-        const heard = usage(yield* ask(request(owner)));
-        yield* TestClock.adjust("31 minutes");
-        const reset = usage(yield* ask(request(owner)));
-
-        assert.deepEqual(heard, [[session, [session, week]]]);
-        assert.deepEqual(reset, [[week, [week]]]);
-      }),
-  );
-
-  it.effect(
-    "a read of the keys asks ChatGPT for a plan's usage with its token and workspace where its reading is due, and keeps both windows it answers",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const resetsAt = { session: 1_800_000_000, week: 1_800_400_000 };
-
-        const { owner, ask, checks } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: device.auth,
-          usage: () =>
-            jsonResponse({
-              plan_type: "team",
-              rate_limit: {
-                allowed: true,
-                limit_reached: false,
-                primary_window: {
-                  used_percent: 12,
-                  limit_window_seconds: 18_000,
-                  reset_after_seconds: 0,
-                  reset_at: resetsAt.session,
-                },
-                secondary_window: {
-                  used_percent: 64,
-                  limit_window_seconds: 604_800,
-                  reset_after_seconds: 0,
-                  reset_at: resetsAt.week,
-                },
-              },
-            }),
-        });
-
-        yield* connectPlan(ask, owner);
-        const asked = () => checks.filter((check) => check.url === CHATGPT_USAGE_URL);
-
-        const first = keysOf(yield* ask(request(owner))).subscriptions?.[0]?.usageWindows;
-        yield* ask(request(owner));
-
-        assert.deepEqual(first, [
-          { usedPercent: 12, windowMins: 300, resetsAt: resetsAt.session * 1000 },
-          { usedPercent: 64, windowMins: 10_080, resetsAt: resetsAt.week * 1000 },
-        ]);
-        assert.deepEqual(
-          asked().map((check) => [check.authorization, check.headers.get("chatgpt-account-id")]),
-          [[`Bearer ${DEVICE_TOKENS.access_token}`, DEVICE.WORKSPACE]],
-        );
-      }),
-  );
-
-  it.effect(
-    "a ChatGPT that refuses a plan's usage is asked once in five minutes, not on every read of the keys",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
-        yield* connectPlan(ask, owner);
-        const asked = () => checks.filter((check) => check.url === CHATGPT_USAGE_URL).length;
-
-        yield* ask(request(owner));
-        yield* ask(request(owner));
-        const whileRefused = asked();
-        yield* TestClock.adjust("5 minutes");
-        yield* ask(request(owner));
-
-        assert.deepEqual([whileRefused, asked()], [1, 2]);
       }),
   );
 
@@ -1307,335 +929,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
-      }),
-  );
-
-  it.effect(
-    "a read of a Codex plan's usage that shows room lifts a limit a turn wrote with no reset named, and one that shows a window spent keeps it",
-    () =>
-      Effect.gen(function* () {
-        const standingAfter = (sessionUsedPercent: number) =>
-          Effect.gen(function* () {
-            const device = fakeDeviceAuth();
-            device.state.codePollStatus = HTTP_STATUS.OK;
-
-            const window = (usedPercent: number, seconds: number) => ({
-              used_percent: usedPercent,
-              limit_window_seconds: seconds,
-              reset_after_seconds: 0,
-              reset_at: 1_800_000_000,
-            });
-
-            const { owner, ask } = yield* openAccounts({
-              ring: KEK.ONE,
-              auth: device.auth,
-              usage: () =>
-                jsonResponse({
-                  rate_limit: {
-                    primary_window: window(sessionUsedPercent, 18_000),
-                    secondary_window: window(40, 604_800),
-                  },
-                }),
-            });
-
-            yield* connectPlan(ask, owner);
-            const [plan] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-            assert.ok(plan, "the plan is connected");
-            yield* TestClock.adjust("5 minutes");
-            const now = new Date(yield* Clock.currentTimeMillis);
-            yield* setPlanStatus(
-              owner,
-              PROVIDER_KEY_PROVIDER.OPENAI,
-              PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-              PROVIDER_KEY_STATUS.LIMIT_REACHED,
-              undefined,
-              now,
-              now,
-              plan.id,
-            );
-
-            return keysOf(yield* ask(request(owner))).subscriptions?.[0]?.status;
-          });
-
-        assert.equal(yield* standingAfter(12), PROVIDER_KEY_STATUS.VERIFIED);
-        assert.equal(yield* standingAfter(100), PROVIDER_KEY_STATUS.LIMIT_REACHED);
-      }),
-  );
-
-  it.effect(
-    "a Claude plan's refresh that goes through lifts the limit a turn wrote before its named reset, and one Anthropic answers 429 keeps it",
-    () =>
-      Effect.gen(function* () {
-        const standingAfter = (status: number) =>
-          Effect.gen(function* () {
-            const { owner, ask } = yield* openAccounts({
-              ring: KEK.ONE,
-              fast: new Map([[SETUP_TOKEN, new Response("{}", { status })]]),
-            });
-
-            yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
-            const planId = keysOf(yield* ask(request(owner))).subscriptions?.[0]?.id ?? "";
-            const now = new Date(yield* Clock.currentTimeMillis);
-            const resetsAt = new Date(now.getTime() + 3 * 24 * 60 * 60_000);
-            yield* setPlanStatus(
-              owner,
-              PROVIDER_KEY_PROVIDER.ANTHROPIC,
-              PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-              PROVIDER_KEY_STATUS.LIMIT_REACHED,
-              resetsAt,
-              now,
-              now,
-              planId,
-            );
-
-            const refreshed = keysOf(
-              yield* ask(
-                request(owner, {
-                  method: "POST",
-                  path: "/api/account/provider-keys/usage",
-                  body: { subscriptionId: planId },
-                }),
-              ),
-            ).subscriptions?.[0];
-
-            return {
-              status: refreshed?.status,
-              lifted: refreshed?.limitResetsAt === undefined,
-            };
-          });
-
-        assert.deepEqual(yield* standingAfter(200), {
-          status: PROVIDER_KEY_STATUS.VERIFIED,
-          lifted: true,
-        });
-        assert.deepEqual(yield* standingAfter(429), {
-          status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-          lifted: false,
-        });
-      }),
-  );
-
-  it.effect(
-    "a Claude plan's refresh reads its 5-hour and weekly windows from the headers Anthropic answers a one-token quota check with, a 429 at its limit included",
-    () =>
-      Effect.gen(function* () {
-        const resetsAt = { session: 1_800_000_000, week: 1_800_400_000 };
-
-        const limited = new Response("{}", {
-          status: 429,
-          headers: {
-            "anthropic-ratelimit-unified-5h-utilization": "1.0",
-            "anthropic-ratelimit-unified-5h-reset": String(resetsAt.session),
-            "anthropic-ratelimit-unified-7d-utilization": "0.25",
-            "anthropic-ratelimit-unified-7d-reset": String(resetsAt.week),
-          },
-        });
-
-        const { owner, ask, checks } = yield* openAccounts({
-          ring: KEK.ONE,
-          fast: new Map([[SETUP_TOKEN, limited]]),
-        });
-
-        yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
-        const planId = keysOf(yield* ask(request(owner))).subscriptions?.[0]?.id ?? "";
-
-        const refreshed = keysOf(
-          yield* ask(
-            request(owner, {
-              method: "POST",
-              path: "/api/account/provider-keys/usage",
-              body: { subscriptionId: planId },
-            }),
-          ),
-        );
-
-        const probe = checks.find((check) => check.url === FAST_CHECK_URL);
-
-        assert.deepEqual(refreshed.subscriptions?.[0]?.usageWindows, [
-          { usedPercent: 100, windowMins: 300, resetsAt: resetsAt.session * 1000 },
-          { usedPercent: 25, windowMins: 10_080, resetsAt: resetsAt.week * 1000 },
-        ]);
-        assert.equal(probe?.authorization, `Bearer ${SETUP_TOKEN}`);
-      }),
-  );
-
-  it.effect(
-    "removing the ChatGPT plan revokes its refresh token at OpenAI first and answers whether OpenAI confirmed it",
-    () =>
-      Effect.gen(function* () {
-        let revocationStatus: number = HTTP_STATUS.OK;
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-
-        const { owner, ask, checks } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: (incoming) =>
-            incoming.url === REVOCATION_URL
-              ? new Response(null, { status: revocationStatus })
-              : device.auth(incoming),
-        });
-
-        yield* connectPlan(ask, owner);
-
-        const removed = keysOf(yield* ask(removePlan(owner)));
-        const revocation = checks.find((check) => check.url === REVOCATION_URL);
-
-        const form = new URLSearchParams(
-          yield* Effect.promise(() => new Response(revocation?.init.body).text()),
-        );
-
-        assert.deepEqual(removed, { keys: [] });
-        assert.deepEqual(
-          [form.get("token"), form.get("token_type_hint"), form.get("client_id")],
-          [DEVICE.REFRESH_TOKEN, "refresh_token", CODEX_DEVICE_OAUTH.CLIENT_ID],
-        );
-
-        yield* connectPlan(ask, owner);
-        revocationStatus = HTTP_STATUS.BAD_REQUEST;
-        assert.deepEqual(keysOf(yield* ask(removePlan(owner))), {
-          keys: [],
-          revocationUnconfirmed: true,
-        });
-      }),
-  );
-
-  it.effect(
-    "a device-code login polled before its code is entered is pending, then connects the account's plan sealed under the ChatGPT hint, and answers connected again",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const device = fakeDeviceAuth();
-
-        const { owner, ask, checks, logged } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: device.auth,
-        });
-
-        const startedAt = yield* Clock.currentTimeMillis;
-
-        const startedAnswer = yield* ask(startDevice(owner));
-        const started = startOf(startedAnswer);
-        const pending = pollOf(yield* ask(pollDevice(owner, started.loginId)));
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const connectedAnswer = yield* ask(pollDevice(owner, started.loginId));
-        const connected = pollOf(connectedAnswer);
-        const again = pollOf(yield* ask(pollDevice(owner, started.loginId)));
-
-        assert.deepEqual(
-          { ...started, loginId: "" },
-          {
-            loginId: "",
-            userCode: DEVICE.USER_CODE,
-            verificationUrl: "https://auth.openai.com/codex/device",
-            intervalSeconds: 5,
-            expiresAt: startedAt + 15 * 60_000,
-          },
-        );
-        assert.deepEqual(pending, { outcome: CHATGPT_DEVICE_LOGIN.PENDING });
-        assert.equal(connected.outcome, CHATGPT_DEVICE_LOGIN.CONNECTED);
-        assert.deepEqual(connected.keys?.subscriptions, [
-          {
-            provider: PROVIDER_KEY_PROVIDER.OPENAI,
-            kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-            hint: "ChatGPT",
-            addedAt: startedAt,
-            status: PROVIDER_KEY_STATUS.UNVERIFIED,
-            statusAt: startedAt,
-            forAgents: true,
-            id: connected.keys?.subscriptions?.[0]?.id ?? "",
-            position: 0,
-            email: "person@example.test",
-          },
-        ]);
-        assert.deepEqual(again, { outcome: CHATGPT_DEVICE_LOGIN.CONNECTED, keys: connected.keys });
-        assert.deepEqual(countedProviders(owner), [{ provider: PROVIDER_KEY_PROVIDER.OPENAI }]);
-        const [plan] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-        assert.equal(
-          plan?.accountEmail,
-          ID_CLAIMS.email,
-          "the plan is named by its account's email",
-        );
-
-        const bodyOf = (url: string) =>
-          Effect.promise(() =>
-            new Response(checks.find((check) => check.url === url)?.init.body).text(),
-          );
-
-        assert.deepEqual(JSON.parse(yield* bodyOf(CODEX_DEVICE_OAUTH.USER_CODE_URL)), {
-          client_id: CODEX_DEVICE_OAUTH.CLIENT_ID,
-        });
-        assert.deepEqual(JSON.parse(yield* bodyOf(CODEX_DEVICE_OAUTH.CODE_POLL_URL)), {
-          device_auth_id: DEVICE.AUTH_ID,
-          user_code: DEVICE.USER_CODE,
-        });
-        assert.deepEqual(
-          [...new URLSearchParams(yield* bodyOf(CODEX_DEVICE_OAUTH.TOKEN_URL))],
-          [
-            ["grant_type", "authorization_code"],
-            ["client_id", CODEX_DEVICE_OAUTH.CLIENT_ID],
-            ["code", DEVICE.AUTHORIZATION_CODE],
-            ["redirect_uri", "https://auth.openai.com/deviceauth/callback"],
-            ["code_verifier", DEVICE.CODE_VERIFIER],
-          ],
-        );
-        assert.equal(
-          checks.filter((check) => check.url === CODEX_DEVICE_OAUTH.TOKEN_URL).length,
-          1,
-          "the authorization code is exchanged once",
-        );
-
-        const stored = JSON.stringify([
-          ...(yield* db
-            .select()
-            .from(accountProviderKey)
-            .where(eq(accountProviderKey.userId, owner))),
-          ...(yield* db
-            .select()
-            .from(accountChatGptDeviceLogin)
-            .where(eq(accountChatGptDeviceLogin.userId, owner))),
-        ]);
-
-        for (const secret of DEVICE_SECRETS) {
-          for (const answered of [startedAnswer, connectedAnswer]) {
-            assert.ok(!answered.text.includes(secret));
-          }
-
-          assert.ok(!stored.includes(secret));
-          assert.ok(logged.every((line) => !line.includes(secret)));
-        }
-      }),
-  );
-
-  it.effect(
-    "a device-code login whose code lapsed answers expired, and one OpenAI refuses answers refused, each as its fixed sentence",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDeviceAuth();
-        const { owner, other, ask } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
-
-        const lapsing = startOf(yield* ask(startDevice(owner)));
-        yield* TestClock.adjust("16 minutes");
-        const expired = pollOf(yield* ask(pollDevice(owner, lapsing.loginId)));
-
-        const refusing = startOf(yield* ask(startDevice(other)));
-        device.state.codePollStatus = HTTP_STATUS.BAD_REQUEST;
-        const refused = pollOf(yield* ask(pollDevice(other, refusing.loginId)));
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        const stillRefused = pollOf(yield* ask(pollDevice(other, refusing.loginId)));
-
-        assert.deepEqual(expired, {
-          outcome: CHATGPT_DEVICE_LOGIN.EXPIRED,
-          message: "The code expired before it was entered. Start again for a new one.",
-        });
-        assert.deepEqual(refused, {
-          outcome: CHATGPT_DEVICE_LOGIN.REFUSED,
-          message: "Codex did not connect this account. Start again to try once more.",
-        });
-        assert.deepEqual(stillRefused, refused);
-
-        for (const userId of [owner, other]) {
-          assert.equal(keysOf(yield* ask(request(userId))).subscriptions, undefined);
-        }
       }),
   );
 

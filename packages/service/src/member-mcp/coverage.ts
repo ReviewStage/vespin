@@ -345,11 +345,16 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatEdit: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
+  automations: {
+    workspaceRuns: SCREEN_ONLY,
+  },
   github: {
     connect: NEEDS_BROWSER,
     claim: NEEDS_BROWSER,
     // Note that Better Auth's unlink asks a fresh session, which no OAuth token is, so it stays the app's.
     disconnect: SECURITY,
+    // Which of the App's repositories a workspace reaches is checked in setup's Connect GitHub; a tool for it could follow.
+    setAppRepository: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {
@@ -379,6 +384,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     inbox: SCREEN_ONLY,
     inboxItems: SCREEN_ONLY,
     inboxOlder: SCREEN_ONLY,
+    inboxThread: SCREEN_ONLY,
     inboxSearch: SCREEN_ONLY,
     taskRecord: SCREEN_ONLY,
     taskPages: SCREEN_ONLY,
@@ -387,6 +393,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
+    managerChatThread: SCREEN_ONLY,
     managerThreads: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,
@@ -415,6 +422,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
+    workspaceSandboxMoved: SCREEN_ONLY,
+    workspaceEnvironment: SCREEN_ONLY,
     pullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestMoved: SCREEN_ONLY,
@@ -481,8 +490,17 @@ export const MEMBER_MCP_EXCLUSIONS = {
     // Note that a follower's card reads their machines; an agent's own calls are refused naming the machines they could reach.
     machines: SCREEN_ONLY,
   },
-  // Billing is an owner's or admin's, read on the Billing page and set up and managed on Stripe's own pages.
-  billing: { status: SCREEN_ONLY, setup: NEEDS_BROWSER, portal: NEEDS_BROWSER },
+  // Billing is read on the Billing page, the whole of it by an owner or admin and a member's own usage by the member, and set up and managed on Stripe's own pages.
+  billing: {
+    status: SCREEN_ONLY,
+    members: SCREEN_ONLY,
+    daily: SCREEN_ONLY,
+    breakdown: SCREEN_ONLY,
+    tokens: SCREEN_ONLY,
+    activity: SCREEN_ONLY,
+    setup: NEEDS_BROWSER,
+    portal: NEEDS_BROWSER,
+  },
   // Note that a skill's folder is sent as the desktop's Settings › Skills read it from the Mac, and a paste is drafted into Create skill's form; an agent installs one through `install_skill`.
   installedSkills: {
     importFolder: SCREEN_ONLY,

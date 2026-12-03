@@ -6,8 +6,12 @@ import {
   automationFollowSchema,
   automationIdParamsSchema,
   automationRunParamsSchema,
+  automationRunsOlderParamsSchema,
+  automationRunsOlderViewSchema,
   automationRunViewSchema,
   automationViewSchema,
+  automationWorkspaceRunsOlderParamsSchema,
+  automationWorkspaceRunsOlderViewSchema,
 } from "@repo/features/automation-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT } from "@repo/sync";
@@ -55,6 +59,22 @@ export const AUTOMATION_ACTS = declaredActs({
     refusal: "Could not make a new webhook secret on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  AUTOMATIONS_RUNS_OLDER: hostAct({
+    input: automationRunsOlderParamsSchema,
+    output: automationRunsOlderViewSchema,
+    refusal: "Could not read the automation's earlier runs on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AUTOMATIONS_WORKSPACE_RUNS_OLDER: hostAct({
+    input: automationWorkspaceRunsOlderParamsSchema,
+    output: automationWorkspaceRunsOlderViewSchema,
+    refusal: "Could not read the workspace's earlier runs on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
 });

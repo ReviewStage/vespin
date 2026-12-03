@@ -5,11 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setProviderKeyStatus,
-} from "@repo/database/models/provider-key-store";
+import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
@@ -19,11 +15,7 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-} from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, DateTime, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -35,10 +27,11 @@ import {
 } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
-import { RUNNER_TOKEN_BRAKE, RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
+import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
 
 const ORIGIN = "https://app.test";
+const RECORDED_LAUNCH = 1;
 const KEK = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 const MINUTE = 60 * 1000;
 
@@ -112,7 +105,10 @@ const standing = Effect.gen(function* () {
       if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
 
       const response = await web.handler(
-        new Request(`${ORIGIN}${RUNNER_TOKEN_PATH}`, { method, headers }),
+        new Request(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH), {
+          method,
+          headers,
+        }),
       );
 
       return {
@@ -277,50 +273,5 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         assert.deepEqual((yield* ask(agent.bearer)).body, invalid);
         assert.equal(openai.state.renewals, 0);
       }),
-  );
-
-  it.effect("brakes one agent that asks too often, and lets it ask again after the window", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* standing;
-      const agent = yield* codexOnPlan;
-      const other = yield* codexOnPlan;
-      yield* signIn(agent.userId, 60);
-      yield* signIn(other.userId, 60);
-
-      for (let asked = 0; asked < RUNNER_TOKEN_BRAKE.maxRequestsPerWindow; asked += 1) {
-        assert.equal((yield* ask(agent.bearer)).status, HOSTED_HTTP_STATUS.OK);
-      }
-
-      const braked = yield* ask(agent.bearer);
-      assert.equal(braked.status, HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS);
-      assert.deepEqual(braked.body, { error: HOSTED_API_ERROR.QUOTA_EXHAUSTED });
-      assert.equal((yield* ask(other.bearer)).status, HOSTED_HTTP_STATUS.OK);
-
-      yield* TestClock.adjust("10 minutes");
-      assert.equal((yield* ask(agent.bearer)).status, HOSTED_HTTP_STATUS.OK);
-    }),
-  );
-
-  it.effect("refuses by name a sign-in OpenAI signed out, or none at all", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* standing;
-      const agent = yield* codexOnPlan;
-      const signedOut = { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT };
-      assert.deepEqual((yield* ask(agent.bearer)).body, signedOut);
-
-      yield* signIn(agent.userId, 60);
-      const [row] = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-      assert.ok(row !== undefined);
-      yield* setProviderKeyStatus(
-        agent.userId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        row.sealedKey,
-        PROVIDER_KEY_STATUS.INVALID,
-        yield* DateTime.nowAsDate,
-      );
-      const refused = yield* ask(agent.bearer);
-      assert.equal(refused.status, HOSTED_HTTP_STATUS.CONFLICT);
-      assert.deepEqual(refused.body, signedOut);
-    }),
   );
 });

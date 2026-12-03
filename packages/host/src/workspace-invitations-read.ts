@@ -42,9 +42,11 @@ import {
 } from "@repo/features/workspace-live";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   type Refused,
   ROW_GONE,
   type WriteDeclaration,
@@ -294,6 +296,7 @@ export function workspaceInvitationsReads(
       );
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_INVITATIONS, string>({
+      kept: ephemeral(NOT_KEPT.POOL),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,

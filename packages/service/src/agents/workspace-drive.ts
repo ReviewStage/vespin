@@ -17,9 +17,11 @@ import { causeKind } from "@repo/runtime/effect";
 import {
   deletedIfStill,
   filledDrive,
+  isSandboxError,
   type ListedSandbox,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxError,
   SandboxUnavailable,
   UP_STATUSES,
 } from "@repo/sandbox";
@@ -33,6 +35,7 @@ import {
   ErrorReporter,
   Layer,
   Option,
+  Predicate,
 } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { GitHubApp } from "../github/github-app.js";
@@ -107,7 +110,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   }
 }
 
-export class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
+class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
 }> {
   override get message(): string {
@@ -115,13 +118,31 @@ export class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDead
   }
 }
 
+const isSandboxFailure = (failure: unknown): failure is SandboxError =>
+  Predicate.hasProperty(failure, "_tag") &&
+  Predicate.isString(failure._tag) &&
+  isSandboxError({ _tag: failure._tag });
+
+/**
+ * Why a fill failed, as a log line may say it: a sandbox failure's own
+ * message, which names the call and what Vercel answered with its secrets
+ * redacted, and any other failure's kind alone.
+ */
+export function brokenDetail(cause: Cause.Cause<unknown>): string {
+  const failure = Cause.squash(cause);
+
+  return isSandboxFailure(failure) ? failure.message : causeKind(cause);
+}
+
 export function reportedBroken(
   workspaceId: string,
   broken: DriveBroken,
   detail?: string,
 ): Effect.Effect<void> {
+  const why = detail === undefined ? "" : ` (${detail})`;
+
   return Effect.andThen(
-    Effect.logError(`a workspace's drive is not whole: ${broken}`).pipe(
+    Effect.logError(`a workspace's drive is not whole: ${broken}${why}`).pipe(
       Effect.annotateLogs({ workspaceId, broken }),
     ),
     ErrorReporter.report(Cause.fail(new WorkspaceDriveBroken({ workspaceId, broken, detail }))),
@@ -205,7 +226,7 @@ export const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(functi
 const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
   Cause.hasInterruptsOnly(cause)
     ? Effect.failCause(cause)
-    : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, causeKind(cause));
+    : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
 const heldBatch = (
   sandbox: RepositorySandbox,
@@ -375,7 +396,7 @@ export const pruneWorkspaceDriveTo = Effect.fn("web/pruneWorkspaceDriveTo")(func
   );
 });
 
-export const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
+const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
   run: SandboxRunner,
   image: string,
   workspace: BaseDriveWorkspace,
@@ -403,7 +424,7 @@ const prunedFor = (workspace: Option.Option<BaseDriveWorkspace>) =>
             : reportedBroken(
                 workspace.value.workspaceId,
                 DRIVE_BROKEN.FILL_FAILED,
-                causeKind(cause),
+                brokenDetail(cause),
               ),
         ),
         Effect.provideService(Sandbox, sandbox.value),

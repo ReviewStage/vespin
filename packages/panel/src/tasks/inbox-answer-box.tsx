@@ -109,14 +109,24 @@ interface AnswerBoxProps {
   threadReply?: boolean | undefined;
 }
 
+/** Where a start stands behind Instant surfaces: its item's workspace, and the task whose Inbox it is started in, none for the account's own. */
+export interface InstantStartIn {
+  readonly workspaceId: string;
+  readonly taskId: string | null;
+}
+
 export interface NewThreadStart {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly clientKey: string;
+  /** Where the item it is started from stands, where Instant surfaces is on in its workspace, so the host draws it beside that item while it goes and keeps it across a relaunch: the workspace, and the task whose Inbox holds it. */
+  readonly instantIn?: InstantStartIn | undefined;
 }
 
 export interface AnswerNewThread {
   readonly agent: ReactNode;
+  /** Whether the start stands at once as Sending on the thread, so the box takes the next words while it goes (`EXPERIMENT.INSTANT_SURFACES`). */
+  readonly instant: boolean;
   readonly onStart: (start: NewThreadStart) => Promise<string | undefined>;
 }
 
@@ -226,11 +236,15 @@ function AnswerCard({
     const text = draft.note.trim();
     const { attachments } = draft;
     setRefusal(undefined);
-    setStarting(true);
     control.onDraft(item, { ...draft, note: "", attachments: [] });
+
+    if (offer.instant) setAsNew(false);
+    else setStarting(true);
     void offer.onStart({ text, attachments, clientKey: crypto.randomUUID() }).then((refused) => {
       setStarting(false);
-      setAsNew(false);
+
+      // Note that an instant start let go of Send as new as it went, so a choice made since stands.
+      if (!offer.instant) setAsNew(false);
 
       if (refused !== undefined) setRefusal(refused);
     });

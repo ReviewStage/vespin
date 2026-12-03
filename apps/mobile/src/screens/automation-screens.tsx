@@ -106,11 +106,11 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
+import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
@@ -211,7 +211,14 @@ function automationsTabs(
 }
 
 export function AutomationsScreen() {
-  return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
+  const own = useOwnTab();
+  const pushed = own !== IOS_TAB.AUTOMATIONS;
+
+  return APP_SIDEBAR && !pushed ? (
+    <AutomationsPageScreen />
+  ) : (
+    <AutomationsStackScreen pushed={pushed} />
+  );
 }
 
 function AutomationsPageScreen() {
@@ -267,7 +274,13 @@ export function AutomationsListColumn() {
         chosen === undefined ? null : (
           <OwnTabContext value={IOS_TAB.AUTOMATIONS}>
             {tab === AUTOMATIONS_TAB.RUNS ? (
-              <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+              <WorkspaceRunsList
+                key={chosen.id}
+                workspaceId={chosen.id}
+                read={runs}
+                tabs={tabs}
+                search={search}
+              />
             ) : (
               <AutomationsList
                 key={chosen.id}
@@ -296,10 +309,11 @@ export function AutomationsListColumn() {
   );
 }
 
-function AutomationsStackScreen() {
+function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
@@ -318,7 +332,9 @@ function AutomationsStackScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.TITLE }}>
+      <Stack.Screen
+        options={{ title: AUTOMATION_PHONE_WORDS.TITLE, headerLargeTitleEnabled: !pushed }}
+      >
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_AUTOMATIONS}
@@ -328,8 +344,10 @@ function AutomationsStackScreen() {
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
+        {/* Note that a pushed Automations page, as Home pushes it, keeps its toolbar free of the switcher, as it keeps the bar's leading edge free of it. */}
+        {pushed ? null : railSwitcher}
         {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
@@ -338,17 +356,25 @@ function AutomationsStackScreen() {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {pushed ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
-          <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+          <WorkspaceRunsList
+            key={chosen.id}
+            workspaceId={chosen.id}
+            read={runs}
+            tabs={tabs}
+            search={search}
+          />
         ) : (
           <AutomationsList
             key={chosen.id}

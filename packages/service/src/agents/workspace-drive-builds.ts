@@ -29,6 +29,7 @@ import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/q
 import { builtBootResumed } from "./coder-host/boot.js";
 import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
+  brokenDetail,
   DRIVE_BROKEN,
   fillWorkspaceDrive,
   pruneWorkspaceDriveTo,
@@ -82,14 +83,14 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, causeKind(cause)),
+              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
               BUILD.DONE,
             ),
       ),
     );
   });
 
-export const consumeWorkspaceDriveBuild = (
+const consumeWorkspaceDriveBuild = (
   workspaceId: string,
   sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
@@ -150,7 +151,7 @@ export const unusedSince = Effect.map(
   (now) => new Date(now - Duration.toMillis(UNUSED_AFTER)),
 );
 
-export const consumeWorkspaceDriveCleanup = (
+const consumeWorkspaceDriveCleanup = (
   workspaceId: string,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
   Effect.gen(function* () {
@@ -233,7 +234,7 @@ const inProcessPublish = (
     yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
   });
 
-export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
+const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
   "@repo/service/WorkspaceDriveBuilds",
   { defaultValue: () => ({ publish: inProcessPublish }) },
 );

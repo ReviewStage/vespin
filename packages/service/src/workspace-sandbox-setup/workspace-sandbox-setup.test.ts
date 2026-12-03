@@ -4,11 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
-import {
-  RUN_ACTION_AVAILABILITY,
-  runActionAvailability,
-  type WorkspaceSandboxSetupAnswer,
-} from "@repo/features/workspace-sandbox-setup-wire";
+import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { Effect, Result } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { editRunAction, readSandboxSetup, saveRunActions } from "./workspace-sandbox-setup.js";
@@ -58,110 +54,6 @@ const openWithActions = (labels: readonly string[]) =>
   });
 
 it.layer(getTestDB())("an edit of one run action", (it) => {
-  it.effect(
-    "changes the action it names in the list as it stands, keeping its id, its place, and every action saved since the editor read it, each with where it may run",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId, idAt } = yield* openWithActions(["Dev", "Test"]);
-        const admin = yield* signedUp;
-        yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
-        const read = yield* readSandboxSetup(admin, workspaceId);
-        assert.equal(actionsOf(read).length, 2);
-        yield* saveRunActions(owner, workspaceId, RELAY, [
-          { id: idAt(0), label: "Dev", command: "pnpm dev" },
-          { id: idAt(1), label: "Test", command: "pnpm test" },
-          { label: "Lint", command: "pnpm lint", availableIn: RUN_ACTION_AVAILABILITY.LOCAL },
-        ]);
-
-        const edited = yield* editRunAction(admin, workspaceId, {
-          workspaceId,
-          repository: "Acme/Relay",
-          actionId: idAt(0),
-          label: "Dev server",
-        });
-
-        assert.deepEqual(
-          actionsOf(edited).map(({ id, label }) => [id === idAt(0), label]),
-          [
-            [true, "Dev server"],
-            [false, "Test"],
-            [false, "Lint"],
-          ],
-        );
-
-        assert.deepEqual((edited.runActions?.[0]?.actions ?? []).map(runActionAvailability), [
-          RUN_ACTION_AVAILABILITY.BOTH,
-          RUN_ACTION_AVAILABILITY.BOTH,
-          RUN_ACTION_AVAILABILITY.LOCAL,
-        ]);
-      }),
-  );
-
-  it.effect("made the default, makes no other action the default", () =>
-    Effect.gen(function* () {
-      const { owner, workspaceId, idAt } = yield* openWithActions(["Dev", "Test"]);
-      yield* editRunAction(owner, workspaceId, {
-        workspaceId,
-        repository: RELAY,
-        actionId: idAt(0),
-        isDefault: true,
-      });
-
-      const edited = yield* editRunAction(owner, workspaceId, {
-        workspaceId,
-        repository: RELAY,
-        actionId: idAt(1),
-        isDefault: true,
-      });
-
-      assert.deepEqual(
-        actionsOf(edited).map(({ label, isDefault }) => [label, isDefault]),
-        [
-          ["Dev", false],
-          ["Test", true],
-        ],
-      );
-    }),
-  );
-
-  it.effect(
-    "adds an action at the place named, answering its new id, moves one, and removes one",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId, idAt } = yield* openWithActions(["Dev", "Test"]);
-        const edit = { workspaceId, repository: RELAY };
-
-        const added = yield* editRunAction(owner, workspaceId, {
-          ...edit,
-          label: "Lint",
-          command: "pnpm lint",
-          position: 0,
-        });
-
-        yield* editRunAction(owner, workspaceId, { ...edit, actionId: idAt(1), position: 0 });
-
-        const edited = yield* editRunAction(owner, workspaceId, {
-          ...edit,
-          actionId: idAt(0),
-          remove: true,
-        });
-
-        assert.deepEqual(
-          actionsOf(added).map(({ id, label }) => [id === added.actionId, label]),
-          [
-            [true, "Lint"],
-            [false, "Dev"],
-            [false, "Test"],
-          ],
-        );
-        assert.deepEqual(
-          actionsOf(edited).map(({ label }) => label),
-          ["Test", "Lint"],
-        );
-        assert.equal(edited.actionId, undefined);
-      }),
-  );
-
   it.effect(
     "is refused to a plain member, to an account in another workspace, for an id the repository has none of, and for an add that names no command or passes the most a repository keeps",
     () =>

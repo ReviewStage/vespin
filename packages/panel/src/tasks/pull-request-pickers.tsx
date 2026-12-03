@@ -13,6 +13,8 @@ import {
   type PullRequestActionRequest,
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
+import { VERB } from "@repo/features/words";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -34,7 +36,7 @@ import {
   type SameValue,
 } from "@repo/ui/pending-values";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { PlusIcon, UsersRoundIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
@@ -43,6 +45,7 @@ import { type ActionSearch, ActionSearchMenu } from "../desktop/action-search-me
 import {
   repositoryPullRequestPartRetryMutation,
   repositoryReviewOptionsQuery,
+  useHeld,
 } from "../live-reads.js";
 import { usePendingNow } from "../pending-clock.js";
 import { useNamer } from "./pull-request-people.js";
@@ -126,14 +129,14 @@ export function useReviewOptions(pullRequest: RepositoryPullRequestParams): Revi
   const scope = writeScopeOf(pullRequest);
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [retrying, setRetrying] = useState(false);
-  const held = useQuery(repositoryReviewOptionsQuery(asked === scope ? pullRequest : undefined));
+  const held = useHeld(repositoryReviewOptionsQuery(asked === scope ? pullRequest : undefined));
   const { mutateAsync: retry } = useMutation(repositoryPullRequestPartRetryMutation());
-  const answer = held.data;
+  const answer = heldValue(held);
 
   const read: OptionsRead =
     asked !== scope
       ? { kind: OPTIONS.UNASKED }
-      : retrying || (answer === undefined && held.isPending)
+      : retrying || (answer === undefined && held.standing === HELD_STANDING.NEVER)
         ? { kind: OPTIONS.READING }
         : answer === undefined || "failure" in answer
           ? { kind: OPTIONS.FAILED }
@@ -163,7 +166,7 @@ function optionsNote(options: ReviewOptions, offered: number, none: string): Rea
       <MenuNoteRow
         glyph={<GLYPH.RETRY aria-hidden="true" />}
         label={PICKER_WORDS.FAILED}
-        end={{ action: PICKER_WORDS.RETRY, onClick: options.ask }}
+        end={{ action: VERB.TRY_AGAIN, onClick: options.ask }}
       />
     );
   }

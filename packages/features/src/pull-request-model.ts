@@ -113,7 +113,6 @@ export const REVIEW_PICKER_WORDS = {
   TEAM: "Team",
   READING: "Reading the repository…",
   FAILED: "The repository could not be read.",
-  RETRY: "Retry",
   NO_REVIEWERS: "Nobody else may be asked.",
   NO_LABELS: "This repository has no labels.",
 } as const;
@@ -745,4 +744,24 @@ export const PULL_REQUEST_READ_WORDS = {
   /** What the conversation says of the earlier entries a read left on GitHub, by how many. */
   earlierCount: (count: number) =>
     `${count} earlier ${count === 1 ? "comment" : "comments"} on GitHub`,
+  /** What the conversation says of the earlier entries it reads as the reader scrolls to them, by how many. */
+  earlierToRead: (count: number) => `${count} earlier ${count === 1 ? "comment" : "comments"}`,
+  READING_EARLIER: "Reading earlier comments",
+  EARLIER_FAILED: "The earlier comments could not be read.",
 } as const;
+
+/**
+ * The entry a conversation's older page is read below: the oldest it holds,
+ * where GitHub holds earlier ones and every entry carries its id, as a
+ * conversation read in pages under Instant surfaces does; none otherwise, so
+ * a surface links the earlier entries on GitHub instead.
+ */
+export function conversationOlderBefore(
+  conversation: Pick<AgentOverviewConversation, "conversation" | "earlier"> | undefined,
+): string | undefined {
+  if (conversation === undefined || conversation.earlier === 0) return undefined;
+
+  return conversation.conversation.every((entry) => entry.id !== undefined)
+    ? conversation.conversation[0]?.id
+    : undefined;
+}

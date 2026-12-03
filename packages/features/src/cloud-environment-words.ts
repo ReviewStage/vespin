@@ -1,6 +1,7 @@
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Schema } from "effect";
 import { PRODUCT_NAME } from "./product-name.js";
+import { type Noun, noneYetWords } from "./words.js";
 import {
   type WorkspaceVariable,
   workspaceVariableNameSchema,
@@ -22,9 +23,11 @@ export const SANDBOX_SIZE_WORDS = {
   READ_FAILED: "The sandbox size could not be read.",
 } as const;
 
+const VARIABLE: Noun = { one: "variable", many: "variables" };
+
 export const VARIABLE_WORDS = {
   CAPTION: "Cloud agents, setup scripts, and run actions start with these.",
-  NONE: "No variables yet.",
+  NONE: noneYetWords(VARIABLE),
   READ_FAILED: "The variables could not be read.",
   ADDED: "Added",
   UPDATED: "Updated",
@@ -34,6 +37,8 @@ export const VARIABLE_WORDS = {
   NEXT: "Next",
   VALUE: "Value",
   NAME_SPELLING: "Use letters, digits, and _, not starting with a digit.",
+  /** Under a variable a save drew at once, until the service takes it. */
+  SAVING: "Saving…",
 } as const;
 
 export const SECRET_VARIABLE_WORDS = {

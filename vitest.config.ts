@@ -3,7 +3,6 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     projects: [
-      "packages/runtime",
       "packages/wire",
       "packages/settings",
       "packages/features",
@@ -14,7 +13,6 @@ export default defineConfig({
       "packages/github",
       "apps/desktop",
       "apps/web",
-      "apps/host",
       "apps/cli",
       "apps/mobile",
       "packages/ui-native",

@@ -6,7 +6,8 @@ import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model
 import { repositoryFailureNote } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { countWords, orList, readingWords } from "@repo/features/words";
-import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
+import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
@@ -191,9 +192,7 @@ type UseOwnersToAskResult = {
 export function useOwnersToAsk(workspaceId: string | undefined): UseOwnersToAskResult {
   const members = useQuery(workspaceMembersQuery(workspaceId)).data?.members;
 
-  const owners = (members ?? []).filter(
-    (each) => each.role === WORKSPACE_ROLE.OWNER || each.role === WORKSPACE_ROLE.ADMIN,
-  );
+  const owners = (members ?? []).filter((each) => managesAs(each.role));
 
   const named = owners.slice(0, NAMED_OWNERS);
 
@@ -267,11 +266,6 @@ function repositoryRows(
   );
 }
 
-/** Whether two `owner/name`s name one repository, as GitHub spells it or not. */
-function sameName(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase();
-}
-
 /** Where a repository's menu stands, whatever it lists; closing hands focus back to its opener, as a native menu returns it to its trigger. */
 function useMenuPlace() {
   const [open, setOpen] = useState(false);
@@ -342,13 +336,6 @@ function repositoryMenu(
       onLeave={place.leave}
     />
   ) : null;
-}
-
-/** The rows of `rows` whose repository is among `picked`, by the id each row spells it with, which a pick may spell in another case. */
-function checkedAmong(rows: readonly MenuRow[], picked: readonly string[]): ReadonlySet<string> {
-  return new Set(
-    rows.flatMap((row) => (picked.some((each) => sameName(each, row.id)) ? [row.id] : [])),
-  );
 }
 
 /** The owner's picture of the repository picked, at a chip's glyph size. */
@@ -656,45 +643,6 @@ export function RepositoryChip(props: RepositoryMenuProps & ChipStanding): React
       named={props.value !== null}
     />
   );
-}
-
-/**
- * A press named `label` among a row's outlined buttons, over rows its caller
- * lists, as setup's Add repositories is: each pick checked, the menu standing
- * open between presses, and the press keeping its words, since what is
- * picked is listed beside it.
- */
-export function CheckedRepositoryChip(props: {
-  rows: readonly MenuRow[];
-  picked: readonly string[];
-  label: string;
-  note: React.ReactNode;
-  onToggle: (repository: string) => void;
-  onOpen: () => void;
-}): React.JSX.Element {
-  const place = useMenuPlace();
-
-  const menu: RepositoryMenu = {
-    ...place,
-    label: props.label,
-    hint: undefined,
-    glyph: <GLYPH.ADD />,
-    card: undefined,
-    press: (from) => {
-      if (!place.open) props.onOpen();
-      place.press(from);
-    },
-    menu: repositoryMenu(place, {
-      rows: props.rows,
-      value: undefined,
-      checked: checkedAmong(props.rows, props.picked),
-      note: props.note,
-      align: POPOVER_ALIGN.START,
-      onPick: props.onToggle,
-    }),
-  };
-
-  return <MenuChip place={CHIP_PLACE.ACTION} menu={menu} named={false} />;
 }
 
 /**

@@ -11,7 +11,7 @@ import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
-import { conversations, messages } from "@repo/database/schemas/storage";
+import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, startTask } from "@repo/database/testing";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
@@ -30,7 +30,6 @@ import {
   type Context,
   Duration,
   Effect,
-  Fiber,
   Latch,
   Layer,
   Option,
@@ -46,7 +45,6 @@ import { agentsApp } from "../agents/agents-app.js";
 import { agentsProcedures } from "../agents/agents-procedures.js";
 import type { MessageReceivedPart } from "../agents/attached-files.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
-import { CODER } from "../agents/coder-host/bounds.js";
 import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
@@ -102,11 +100,9 @@ import {
   connectWorkspaceGitHub,
   type FakeGitHub,
   githubReaching,
-  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
   type RepositoryScript,
-  type SentToGitHub,
   standingGithubRow,
 } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
@@ -126,11 +122,14 @@ export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
 
+/** Where a change to an agent's queue lands. */
+export const AGENT_QUEUE = "/api/agents/queue";
+
 /** A person's message to a Manager's chat, by the flattened key the router's public path is named by here. */
 export const AGENT_CHAT_MESSAGES = "/api/agents/chat-messages";
-export const SUBAGENT_MESSAGES = "/api/agents/subagent-messages";
+const SUBAGENT_MESSAGES = "/api/agents/subagent-messages";
 export const AGENT_NEWEST = "/api/agents/messages-newest";
-export const SUBAGENT_NEWEST = "/api/agents/subagent-messages-newest";
+const SUBAGENT_NEWEST = "/api/agents/subagent-messages-newest";
 export const AGENT_STARTS = "/api/agents/agents";
 export const AGENT = "/api/agents/agent";
 export const AGENT_INBOX = "/api/agents/{id}/inbox";
@@ -209,11 +208,8 @@ export const SOL = "openai/gpt-6.1-sol";
 /** A model offering two context windows, as OpenAI prices its long context apart. */
 const GPT_LONG = "openai/gpt-5.5";
 
-/** How many long turns a long source's transcript holds past its brief. */
-export const LONG_TURNS = 30;
-
 /** A model with a small window, which a long replay does not fit whole. */
-export const SMALL_WINDOW = { model: "anthropic/claude-sonnet-4.9", tokens: 60_000 } as const;
+const SMALL_WINDOW = { model: "anthropic/claude-sonnet-4.9", tokens: 60_000 } as const;
 
 /** The models offered, each with its prices in dollars per token, one with two windows. */
 const CATALOG: readonly OfferedModel[] = [
@@ -438,17 +434,8 @@ const NO_KEYS: HostedEnvironmentValues = {
 /** What the endpoints counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** How many of one event the account was counted for. */
-export const countedFor = (userId: string, name: string) => countedWith(userId, name).length;
-
 /** The properties of each of one event the account was counted for, in order. */
 export const countedWith = (userId: string, name: string) =>
-  ANALYTICS.recorded
-    .filter((event) => event.userId === userId && event.name === name)
-    .map((event) => event.properties);
-
-/** The properties of each event of one name the account was counted for, in the order they were counted. */
-export const countedProperties = (userId: string, name: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === name)
     .map((event) => event.properties);
@@ -805,38 +792,6 @@ export function readAnswer<S extends Schema.ConstraintDecoder<unknown>>(
 
 export const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** The steps a read held while its agent starts is driven by: past its hold, and under the grace an agent with no turn reads as starting within. */
-const STARTING_READ_STEPS =
-  Math.floor(
-    (Duration.toMillis(CODER.STARTING_GRACE) - Duration.toMillis(CODER.MESSAGES_HOLD)) /
-      Duration.toMillis(CODER.MESSAGES_POLL),
-  ) - 1;
-
-/**
- * A held read of a starting agent driven to its answer, each step taken
- * only after a round trip to the test's database. Note that the steps are
- * paced by the database rather than by the loop, because the read reaches
- * its hold only after queries of its own: steps the loop races ahead with
- * either pass the hold before the read waits on it, leaving its join
- * waiting on a clock nothing moves, or, unbounded, carry the clock past the
- * grace so the page reads the agent failed. A round trip queued behind the
- * read's own keeps the two in step, and the bound keeps the clock inside
- * the grace whatever the database's pace.
- */
-export const drivenWhileStarting = <A, E>(fiber: Fiber.Fiber<A, E>) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < STARTING_READ_STEPS; attempt += 1) {
-      if (fiber.pollUnsafe() !== undefined) return yield* Fiber.join(fiber);
-      yield* Effect.orDie(
-        Database.use((db) => db.select({ id: conversations.id }).from(conversations).limit(1)),
-      );
-      yield* TestClock.adjust(CODER.MESSAGES_POLL);
-      yield* Effect.yieldNow;
-    }
-
-    return yield* Fiber.join(fiber);
-  });
-
 /**
  * An owner who holds one task on the repository, its workspace connected to
  * an installation reaching it, another account beside them, and the group
@@ -928,7 +883,7 @@ export const PUBLISHED = {
 
 /** The repository answering the published pull request's reads, its overview's among them: no checks, no comments, no reviews. */
 /** The same, the pull request a draft while `draft` says it is, its head the commit given, GitHub's short fixture one unless told. */
-export const publishedPullRequestDrafted =
+const publishedPullRequestDrafted =
   (draft: () => boolean, headSha: string = PUBLISHED.headSha): RepositoryScript =>
   (sent) => {
     const repository = `/repos/${RELAY.owner}/${RELAY.name}`;
@@ -975,32 +930,10 @@ export const publishedPullRequestDrafted =
     }
   };
 
-export const publishedPullRequest = publishedPullRequestDrafted(() => false);
-
-/** What GitHub was asked on the way to a repository token: the installation read, the reach's read of the one repository and the token minted for it, the listing (which a reach never pages), and the repository's own token. */
-export function reachRequests(sent: readonly SentToGitHub[], installationId: number) {
-  const app = `https://api.github.com/app/installations/${installationId}`;
-  const mints = sent.filter((one) => one.url === `${app}/access_tokens`);
-
-  return {
-    installationReads: sent.filter((one) => one.url === app).length,
-    repositoryReads: sent.filter((one) =>
-      /^\/repos\/[^/]+\/[^/]+$/u.test(new URL(one.url).pathname),
-    ).length,
-    reachMints: mints.filter((one) => !handedRepositoryMint(one)).length,
-    listings: sent.filter((one) => new URL(one.url).pathname === "/installation/repositories")
-      .length,
-    repositoryMints: mints.filter(handedRepositoryMint).length,
-  };
-}
+const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";
-export const AGENT_PULL_REQUEST = "/api/agents/pull-request";
-
-/** The agent's changes, the files Files changed draws. */
-export const AGENT_CHANGES = "/api/agents/changes";
-export const AGENT_OVERVIEW_PULL_REQUEST = AGENT_OVERVIEW[0];
 
 /** The GraphQL id GitHub gives the published pull request. */
 export const PULL_REQUEST_NODE_ID = "PR_kwDOfixture12";

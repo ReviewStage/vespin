@@ -29,6 +29,5 @@ export {
   toolPartType,
   UI_PART_STATE,
   UI_PART_TYPE,
-  userMessage,
   userMetadataOf,
 } from "./ui-messages.js";

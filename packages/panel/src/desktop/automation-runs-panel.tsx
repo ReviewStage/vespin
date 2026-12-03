@@ -4,8 +4,10 @@ import {
   automationRunLine,
   automationRunStanding,
   automationRunTitle,
+  NO_RUNS_WORDS,
 } from "@repo/features/automation-list-model";
 import { AUTOMATION_FIRING, type AutomationRunSummary } from "@repo/features/automation-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -35,15 +37,17 @@ import {
   Time,
   Tooltip,
   useMinute,
+  useNearView,
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { ClockIcon, ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, automationRunActor } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { stateEndMark } from "../state-glyph.js";
@@ -59,8 +63,6 @@ const RUNS = "Runs";
 export const CREATOR = "its creator";
 
 const RUN_THING = "Run";
-
-const NO_RUNS_LINE = "No runs yet.";
 
 const READING_RUNS = "Reading its runs…";
 
@@ -212,12 +214,33 @@ export function RunsSkeleton(): React.JSX.Element {
   );
 }
 
+/**
+ * The foot of a run history that reads its older runs as it comes within a
+ * screenful of the reader. Note that it stands under the oldest run drawn,
+ * keyed by it, so each page laid under it places a foot anew, and a foot
+ * still near once a page lands asks for the next.
+ */
+export function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear();
+  }, [near, onNear]);
+
+  return <div ref={place} className="automation-runs-foot" aria-hidden />;
+}
+
 interface RunsShown {
   mine: boolean;
   created: boolean;
   automationId: string | undefined;
   linkedRun?: string | undefined;
   runs: RunsRead;
+  /** Reads the runs older than those drawn, none where the history is not paged. */
+  onOlder?: (() => void) | undefined;
+  /** Whether the last read of the older runs failed, and the retry that reads them again. */
+  olderFailed?: boolean | undefined;
+  onRetryOlder?: (() => void) | undefined;
   onRetry: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenSetup: () => void;
@@ -230,11 +253,23 @@ function RunsBody({
   automationId,
   linkedRun,
   runs,
+  onOlder,
+  olderFailed = false,
+  onRetryOlder,
   onRetry,
   onOpenAgent,
   onOpenSetup,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
+
+  const linkedDrawn =
+    runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
+
+  // Note that a run linked to that the runs drawn do not reach yet is paged to, a page at a time, as a reader scrolling to it would, until it is drawn or the history's start is.
+  useEffect(() => {
+    if (linkedRun !== undefined && reached !== undefined && !linkedDrawn) onOlder?.();
+  }, [linkedRun, reached, linkedDrawn, onOlder]);
 
   return (
     <ScrollArea>
@@ -247,7 +282,9 @@ function RunsBody({
           </div>
         ) : null}
         {!created ? (
-          <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {NO_RUNS_WORDS}
+          </EmptyState>
         ) : runs === undefined ? (
           <RunsSkeleton />
         ) : "failed" in runs ? (
@@ -259,22 +296,38 @@ function RunsBody({
             Its runs could not be read.
           </ErrorState>
         ) : runs.runs.length === 0 ? (
-          <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {NO_RUNS_WORDS}
+          </EmptyState>
         ) : (
-          <List label="Runs">
-            {runs.runs.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                keyHolder={mine ? undefined : CREATOR}
-                automationId={automationId}
-                linked={run.id === linkedRun}
-                now={now}
-                onOpenAgent={onOpenAgent}
-                onOpenAutomation={onOpenSetup}
-              />
-            ))}
-          </List>
+          <>
+            <List label="Runs">
+              {runs.runs.map((run) => (
+                <RunRow
+                  key={run.id}
+                  run={run}
+                  keyHolder={mine ? undefined : CREATOR}
+                  automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
+                  linked={run.id === linkedRun}
+                  now={now}
+                  onOpenAgent={onOpenAgent}
+                  onOpenAutomation={onOpenSetup}
+                />
+              ))}
+            </List>
+            {onOlder === undefined ? null : (
+              <OlderRunsFoot key={runs.runs.at(-1)?.id} onNear={onOlder} />
+            )}
+            {olderFailed && onRetryOlder !== undefined ? (
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ, { automationId })}
+                onRetry={onRetryOlder}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                Older runs could not be read.
+              </ErrorState>
+            ) : null}
+          </>
         )}
       </div>
     </ScrollArea>
@@ -347,7 +400,8 @@ export function AutomationRunsScreen({
         end={<PhoneFindButton />}
       />
       <ReplayUnmask>
-        <RunsBody headed={false} {...shown} />
+        {/* Note that a hidden screen stands at no size, which reads as near, so it pages nothing until it is shown. */}
+        <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
       </ReplayUnmask>
     </Fill>
   );

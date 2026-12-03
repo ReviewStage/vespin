@@ -3,7 +3,7 @@
  *
  * A failure is shown by an error toast (`toast.tsx`), whose notice cannot be
  * built without the failure it says, or by a failure drawn in place of what
- * could not be (`FailureNote`), which takes it the same way; each hands it
+ * could not be (`ErrorState`), which takes it the same way; each hands it
  * here as it is shown, so no failure reaches a screen unreported. The
  * window's shell installs the reporter: the desktop's windows and the web's
  * tab answer it with their Sentry SDK (`@repo/features/shown-failure`),
@@ -22,13 +22,13 @@
  * copy from what showed it (`shownFailureDetails`): the same facts, with the
  * time, the app's version, and the Sentry event id and trace the reporter
  * answered, so what they send with a report of the problem finds the very
- * line and issue that were sent. A refusal answers none, so it offers no
- * copy: its own words already say what happened, and nothing went wrong to
- * report.
+ * line and issue that were sent; one already reported answers them too, so
+ * its turn's ids find the service's report. A refusal answers none, so it
+ * offers no copy: its own words already say what happened, and nothing went
+ * wrong to report.
  *
- * A failure drawn in place (`@repo/ui`'s `ErrorState`, `FailureNote`,
- * `ErrorLine` and the rows and dialogs that draw one) is handed as
- * `failureShown` answers it, and stands for as long as what failed does,
+ * A failure drawn in place (`@repo/ui`'s `ErrorState`, `ErrorLine` and
+ * the rows and dialogs that draw one) is handed as `failureShown` answers it, and stands for as long as what failed does,
  * drawn again on every render and on every remount, such as a tab switched
  * away and back. So it is reported once, as it first stands, and again only
  * for another failure, or for the same one come back. A failure is the same
@@ -85,6 +85,8 @@ export interface ShownFailure {
   readonly act?: PortActKind;
   /** Whether something named it as a refusal, where the cause alone cannot say so. */
   readonly refused?: true;
+  /** Whether the service already reported it where it happened, so it opens no second issue here. */
+  readonly reported?: true;
   /** The live stream's state as it was shown, where one stands under the surface. */
   readonly live?: string;
 }
@@ -173,9 +175,10 @@ function namesRefusal(cause: unknown): boolean {
 /**
  * Whether a failure was named, and so expected: one its surface says was
  * refused, an act's answer that refused it, a client's answer naming a
- * failure the service worded, or the act port's refusal; any other failure
- * is unexpected. An act's refused answer that carries what failed beneath
- * it is judged by that.
+ * failure the service worded, or the act port's refusal; else whether its
+ * surface says the service already reported it; any other failure is
+ * unexpected. An act's refused answer that carries what failed beneath it
+ * is judged by that.
  */
 function kindOf(failure: ShownFailure): FailureKind {
   const { cause } = failure;
@@ -186,9 +189,11 @@ function kindOf(failure: ShownFailure): FailureKind {
     return kindOf({ ...failure, cause: cause.cause });
   }
 
-  return failure.refused === true || answered || namesRefusal(cause) || carriesRefusal(cause)
-    ? FAILURE_KIND.REFUSED
-    : FAILURE_KIND.UNEXPECTED;
+  if (failure.refused === true || answered || namesRefusal(cause) || carriesRefusal(cause)) {
+    return FAILURE_KIND.REFUSED;
+  }
+
+  return failure.reported === true ? FAILURE_KIND.REPORTED : FAILURE_KIND.UNEXPECTED;
 }
 
 /** Whether `one` and `other` are the same failure: shown on the same surface, about the same ids, with the same cause. */
@@ -365,7 +370,8 @@ function sent(report: ShownFailureReport): ShownFailureSent | undefined {
 /**
  * Hands one failure just shown at `at` to the window's reporter, with the
  * app's state now, and answers the details a person may copy of it, where it
- * was unexpected; a refusal answers none. A window with no reporter, such as the site's admin page, which installs no
+ * was the app's, unexpected or already reported; a refusal answers none. A
+ * window with no reporter, such as the site's admin page, which installs no
  * clipboard either, reports nothing and answers no details, so nothing there
  * offers a copy that could only fail. Note that a report or a reading that throws is
  * let go with a line on the console, answering no details, because whoever
@@ -394,7 +400,7 @@ export function reportShownFailure(failure: ShownFailure, at: number): string | 
 
     const told = { at, version: state?.run.appVersion, sent: sent(report) };
 
-    return report.kind === FAILURE_KIND.UNEXPECTED ? shownFailureDetails(report, told) : undefined;
+    return report.kind === FAILURE_KIND.REFUSED ? undefined : shownFailureDetails(report, told);
   } catch (error) {
     console.error("A failure shown could not be reported.", error);
 

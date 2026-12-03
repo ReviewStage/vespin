@@ -6,6 +6,7 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { MessageWashProvider } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
@@ -250,7 +251,8 @@ export function MessageRow({
       ) : (
         <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
           <ReminderLine reminded={reminded} />
-          {seated}
+          {/* Note that a held message under the tint lifts on it, so its card leaves no cut of the page in the tint. */}
+          <MessageWashProvider color={colors.ATTENTION_TINT}>{seated}</MessageWashProvider>
         </View>
       )}
     </View>

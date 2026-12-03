@@ -37,7 +37,14 @@ import {
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
-import { TURN_OPEN, TURN_STATUS, TURN_TERMINAL, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  TURN_TERMINAL,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -196,6 +203,8 @@ export interface Agent {
   readonly automationOrigin: StoredAutomationOrigin | null;
   /** The automation run the agent belongs to: the run that started it, or the run whose agent started it; null for one no run owns, and once that run is deleted. */
   readonly automationRunId: string | null;
+  /** The automation that run belongs to (`AGENT_RUN_AUTOMATION`); null where no run owns the agent. */
+  readonly runAutomationId: string | null;
   /** The agent of the same plan this one was started from, with its replay's counts; null for one started afresh. */
   readonly startedFrom: StoredStartedFrom | null;
   /** What outside the app the agent was started from, a Slack message; null for one started in the app, and absent where a caller built the agent without it. */
@@ -390,6 +399,11 @@ export interface AgentRouting {
   readonly pendingSwitch: WireValue | null;
 }
 
+/** The automation the run the agent a statement reads belongs to (`automationRunId`) belongs to; null where no run owns it. Every read of an agent, held or live, names its owning run's automation by this. */
+export const AGENT_RUN_AUTOMATION = sql<
+  string | null
+>`(select ${automationRun.automationId} from ${automationRun} where ${automationRun.id} = ${agentTable.automationRunId})`;
+
 /** The columns every read and every `returning` projects, so a row decodes one way whatever wrote it. */
 const AGENT_COLUMNS = {
   id: agentTable.id,
@@ -399,6 +413,7 @@ const AGENT_COLUMNS = {
   automationId: agentTable.automationId,
   automationOrigin: agentTable.automationOrigin,
   automationRunId: agentTable.automationRunId,
+  runAutomationId: AGENT_RUN_AUTOMATION,
   startedFrom: agentTable.startedFrom,
   source: agentTable.source,
   startedByAgentId: agentTable.startedByAgentId,
@@ -435,6 +450,13 @@ const AGENT_COLUMNS = {
  * Note that the lists read these, because they read every agent of every
  * listed task on every refresh, and the text columns are the bulk of a row.
  */
+/** What an agent was handed as its first message, read from its row as `agentBriefOf` reads it: its prompt, else the description, else nothing. */
+export const AGENT_BRIEF_OF_ROW = sql<AgentBrief>`case
+    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
+    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
+    else ${AGENT_BRIEF.BLANK}
+  end`;
+
 const AGENT_LINE_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -443,6 +465,7 @@ const AGENT_LINE_COLUMNS = {
   automationId: agentTable.automationId,
   automationName: agentAutomationNameSql(agentTable),
   automationRunId: agentTable.automationRunId,
+  runAutomationId: AGENT_RUN_AUTOMATION,
   startedFrom: agentTable.startedFrom,
   source: agentTable.source,
   startedByAgentId: agentTable.startedByAgentId,
@@ -450,11 +473,7 @@ const AGENT_LINE_COLUMNS = {
   model: agentTable.model,
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
-  brief: sql<AgentBrief>`case
-    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
-    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
-    else ${AGENT_BRIEF.BLANK}
-  end`,
+  brief: AGENT_BRIEF_OF_ROW,
   repository: agentTable.repository,
   branch: agentTable.branch,
   startBranch: agentTable.startBranch,
@@ -556,6 +575,7 @@ const AgentRowSchema = Schema.Struct({
   automationId: Schema.NullOr(Schema.String),
   automationOrigin: AutomationOriginColumnSchema,
   automationRunId: Schema.NullOr(Schema.String),
+  runAutomationId: Schema.NullOr(Schema.String),
   startedFrom: StartedFromColumnSchema,
   source: Schema.NullOr(agentSourceSchema),
   startedByAgentId: Schema.NullOr(Schema.String),
@@ -1433,11 +1453,17 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-/** The runtimes whose sandbox we open ourselves, with a runner in it: the native harnesses. */
-const NATIVE_RUNTIMES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX] as const;
-
-/** A sandbox's agent id as its tag spells it, before a query takes it as a `uuid`. */
-const AGENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/**
+ * The runtimes whose sandbox we open ourselves, with a runner in it: every
+ * native harness, every runtime but the retired one. Note that it is read
+ * off the runtime set itself, because a harness left out reads as the
+ * retired runtime, which takes any model as a plain pick, so a pick of
+ * another provider's model never switched it.
+ */
+const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
+  (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
+    runtime !== CONVERSATION_RUNTIME.RETIRED,
+);
 
 /**
  * The conversation of the agent under this id, where it stands undeleted on a
@@ -3304,18 +3330,6 @@ export function updateAgentChoiceCommitted(
   );
 }
 
-/** The MCP servers switched off for the agent, the whole list, which its next turn on is not handed; nothing for an agent of a workspace the account is not in. */
-export function updateAgentServers(
-  userId: string,
-  agentId: string,
-  disabledServers: readonly string[],
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(
-    updateAgentServersCommitted(userId, agentId, disabledServers),
-    Option.map(agentOf),
-  );
-}
-
 /** The agent's MCP servers switched, as `updateAgentServers` switches them, and the transaction its row was written in. */
 export function updateAgentServersCommitted(
   userId: string,
@@ -4092,7 +4106,7 @@ function readNativeRunStandings(
   agentIds: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
   return Effect.gen(function* () {
-    const ids = agentIds.filter((agentId) => AGENT_ID_PATTERN.test(agentId));
+    const ids = agentIds.filter(isUuid);
 
     if (ids.length === 0) return new Map();
     const found = yield* findNativeAgentConversations({ agentIds: ids });

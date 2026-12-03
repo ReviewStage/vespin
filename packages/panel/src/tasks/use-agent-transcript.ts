@@ -1,5 +1,6 @@
 import { type AgentBoot, bootHolds } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { SendingMessage } from "@repo/features/agent-view";
 import {
   type AgentTranscriptKey,
@@ -21,9 +22,13 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppTranscript, type AppTranscriptRead, OWN_TRANSCRIPT } from "@repo/host/app-state";
+import {
+  type AppTranscript,
+  type AppTranscriptGap,
+  type AppTranscriptRead,
+  OWN_TRANSCRIPT,
+} from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -111,6 +116,8 @@ export interface AgentTranscriptControl {
   runStartedAt: number | undefined;
   /** Where the agent, or the worker, stood as the last page said; nothing before one landed. */
   pageStatus: AgentStatus | undefined;
+  /** Whether `pageStatus` is the one a launch before kept, which says how the agent stood then, not now, until this session's first page replaces it. */
+  statusKept: boolean;
   /** Whether the last page read came back short, so every message written by then past the oldest held is read. */
   caughtUp: boolean;
   /** Whether messages older than the oldest held stand, which `loadOlder` reads. */
@@ -121,6 +128,10 @@ export interface AgentTranscriptControl {
   olderFailed: boolean;
   /** Reads the page older than the oldest message held and has it laid before them; nothing while one is out or none stands. */
   loadOlder: () => void;
+  /** The runs of messages not read between those held, newest first, each laid where it stands as the reader reaches it (`readGap`). */
+  gaps: readonly AppTranscriptGap[];
+  /** Reads a gap's next page, below where it is read, and has it laid inside the gap. */
+  readGap: (gap: AppTranscriptGap) => Promise<AgentTranscriptOlderAnswer>;
   /** How many pages have been read, which an ask counts from to know a page landed after it. */
   pages: number;
   /** What the agent, or the worker, is titled as the last page said; nothing before one landed or a title did. */
@@ -154,6 +165,9 @@ export interface AgentTranscriptControl {
 
 /** No messages, for a transcript not read yet. */
 const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
+
+/** No gap, as a transcript held unbroken stands. */
+const NO_GAPS: readonly AppTranscriptGap[] = [];
 
 /** No message on its way, as a transcript stands before the member sends one. */
 const NO_SENDING: readonly SendingMessage[] = [];
@@ -401,6 +415,12 @@ export function useAgentTranscript(input: {
     if (out === 0) askOlder({ ...transcript, before });
   }, [askOlder, queryClient, transcript, before, loadingOlder]);
 
+  // Note that a gap is read through the same reader as an older page, which the host lays inside the gap it names (`withGapPage`).
+  const readGap = useCallback(
+    (gap: AppTranscriptGap) => latest.current.older({ ...transcript, before: gap.before }),
+    [transcript],
+  );
+
   const { agentId: retriedAgent, callId: retriedCall } = transcript;
 
   const onRetry = useCallback(() => {
@@ -429,8 +449,7 @@ export function useAgentTranscript(input: {
   const failed = held?.failure !== undefined || neverRead;
 
   // Note that an agent whose first launch still holds its first message has no line yet, so its page read empty is no read still out.
-  const writing =
-    word === undefined || (agentStillWriting(word.status) && !bootHolds(word.boot?.phase));
+  const writing = word === undefined || (agentAtWork(word.status) && !bootHolds(word.boot?.phase));
 
   return {
     messages,
@@ -442,12 +461,15 @@ export function useAgentTranscript(input: {
     context: word?.context,
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
+    statusKept: word !== undefined && held?.pages === 0,
     caughtUp: word?.caughtUp ?? false,
     hasOlder: before !== undefined,
     // Note that a read is out only while the messages still begin where it was asked, so a newer page that took their place ends it.
     loadingOlder,
     olderFailed,
     loadOlder,
+    gaps: held?.gaps ?? NO_GAPS,
+    readGap,
     pages: held?.pages ?? 0,
     pageTitle: word?.title ?? undefined,
     subagentTitles,

@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentSandboxRelease,
   markAgentSandboxReleasing,
+  recordAgentSandboxesUnused,
   releasableAgentSandboxes,
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
@@ -139,7 +140,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
-export const SANDBOX_RELEASE_OUTCOME = {
+const SANDBOX_RELEASE_OUTCOME = {
   RELEASED: "released",
   USED_SINCE: "used-since",
   NOT_RELEASING: "not-releasing",
@@ -166,6 +167,25 @@ function sandboxReleaseDue(usedAt: Date, now: number, turnOpen: boolean): boolea
   return !turnOpen && usedAt.getTime() <= unusedSince(now).getTime();
 }
 
+/**
+ * The agent's LIVE sandboxes read as unused for the release bound as of
+ * `now`, so the next sweep releases each, and the drive it owns, as it
+ * releases one left unused that long: what an automation run's own archive
+ * asks for its agents, which no one comes back to. A failed write is logged
+ * and leaves them to the bound.
+ */
+export const releasedAtNextSweep = (
+  agentId: string,
+  now: number,
+): Effect.Effect<void, never, DatabaseServices> =>
+  recordAgentSandboxesUnused(agentId, unusedSince(now)).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `an archived run agent's sandbox was not marked for release: ${failureKind(failure)}`,
+      ),
+    ),
+  );
+
 const releasedHolding = (sandboxName: string) =>
   Effect.gen(function* () {
     const row = yield* agentSandboxRelease(sandboxName);
@@ -190,7 +210,7 @@ const releasedHolding = (sandboxName: string) =>
     return SANDBOX_RELEASE_OUTCOME.RELEASED;
   });
 
-export const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
+const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
   function* (
     sandboxName: string,
   ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | Sandbox> {
@@ -290,10 +310,9 @@ const inProcessRelease = (
 ): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
   Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
 
-export const SandboxReleases = Context.Reference<SandboxReleasesService>(
-  "@repo/service/SandboxReleases",
-  { defaultValue: () => ({ publish: inProcessRelease }) },
-);
+const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
+  defaultValue: () => ({ publish: inProcessRelease }),
+});
 
 export const sandboxReleasesFromEnvironment = Layer.effect(
   SandboxReleases,

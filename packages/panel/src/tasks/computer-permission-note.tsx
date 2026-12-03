@@ -9,6 +9,7 @@ import {
   machineCommandMachineId,
 } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { ErrorState } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
@@ -17,7 +18,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords, askAct } from "../act.js";
-import { workspaceToolsQuery } from "../live-reads.js";
+import { useHeld, workspaceToolsQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { appStateQuery, selectCapability, selectMachineCommandDevice } from "../use-app-state.js";
 import { OnMachine, useMacOwner } from "./transcript-blocks.js";
@@ -72,12 +73,13 @@ function useOnMachine(machineId: string | undefined): boolean {
 export function useOnThatMac(agentId: string | undefined): boolean | undefined {
   const runsCommands = useRunsCommands();
   const asked = runsCommands ? agentId : undefined;
-  const standing = useQuery(workspaceToolsQuery(asked));
-  const onMachine = useOnMachine(standing.data?.runOnMac?.machine?.id);
+  const standing = useHeld(workspaceToolsQuery(asked));
+  const tools = heldValue(standing);
+  const onMachine = useOnMachine(tools?.runOnMac?.machine?.id);
 
-  if (asked === undefined || standing.data !== undefined) return onMachine;
+  if (asked === undefined || tools !== undefined) return onMachine;
 
-  return standing.isPending ? undefined : false;
+  return standing.standing === HELD_STANDING.NEVER ? undefined : false;
 }
 
 export function ComputerPermissionNote({

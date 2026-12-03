@@ -24,7 +24,7 @@ export const TERM = {
   TASK: { one: "task", many: "tasks" },
   PAGE: { one: "page", many: "pages" },
   AGENT: { one: "agent", many: "agents" },
-  MANAGER: { one: "manager", many: "managers" },
+  MANAGER: { one: "Manager", many: "Managers" },
   WORKER: { one: "worker", many: "workers" },
   INBOX_ITEM: { one: "item", many: "items" },
   MEMBER: { one: "member", many: "members" },
@@ -40,6 +40,7 @@ export const TERM = {
   MEMORY: { one: "memory", many: "memories" },
   CHANNEL: { one: "channel", many: "channels" },
   AUTOMATION: { one: "automation", many: "automations" },
+  RUN: { one: "run", many: "runs" },
 } as const satisfies Record<string, Noun>;
 
 /** The glossary's verbs: the one label each act goes by. */
@@ -243,7 +244,7 @@ export const REFRESH_FAILED_WORDS = "Could not refresh";
 
 /** What a client says of the changes made while the service could not be reached that it refused once they were sent again. */
 export function offlineRefusedWords(count: number): string {
-  return `Couldn't save ${countWords(count, { one: "change", many: "changes" })} you made offline.`;
+  return `Could not save ${countWords(count, { one: "change", many: "changes" })} you made offline.`;
 }
 
 /** What an act that failed on its way to the service says, as the reader's connection, whatever the failure's own text: a person reads this, and the text goes to the log. */

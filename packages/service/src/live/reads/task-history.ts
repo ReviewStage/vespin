@@ -18,7 +18,7 @@
 
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskSeenBy } from "@repo/database/models/workspace-store";
+import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -83,11 +83,7 @@ function revisionsStatement(userId: string, taskId: string) {
         .select(selection)
         .from(descriptionRevision)
         .innerJoin(task, eq(task.id, descriptionRevision.taskId))
-        // Note that membership is a join, as the record's live read reads it, rather than the held read's subquery.
-        .innerJoin(
-          member,
-          and(eq(member.organizationId, task.organizationId), eq(member.userId, userId)),
-        )
+        .innerJoin(member, taskReachedByJoin(userId))
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
         .leftJoin(
@@ -98,11 +94,7 @@ function revisionsStatement(userId: string, taskId: string) {
           ),
         )
         .where(
-          and(
-            eq(descriptionRevision.taskId, taskId),
-            taskSeenBy(userId),
-            inArray(descriptionRevision.seq, newest),
-          ),
+          and(eq(descriptionRevision.taskId, taskId), inArray(descriptionRevision.seq, newest)),
         ),
   );
 }

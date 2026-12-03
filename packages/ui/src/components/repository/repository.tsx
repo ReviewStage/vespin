@@ -1,5 +1,6 @@
-import { NO_REPOSITORY, repositoryParts } from "@repo/features/task-list-model";
+import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
+import { repositoryParts } from "@repo/wire";
 import { Fragment, useRef, useState } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { FolderXIcon, GLYPH } from "../../icons/icons.js";
@@ -112,7 +113,7 @@ export function RepositoryName({
   /** Whether owners' pictures are drawn at all: not in a fixture run. */
   pictures: boolean;
 }): React.JSX.Element {
-  const words = repository === null ? NO_REPOSITORY : (label ?? repositoryParts(repository).name);
+  const words = repository === null ? NO_REPOSITORY : (label ?? repositoryParts(repository).repo);
 
   return (
     <span className="ui-repository-name inline-flex min-w-0 items-center gap-icon-gap">
@@ -150,7 +151,7 @@ export function RepositoryCard({
   /** Whether owners' pictures are drawn at all: not in a fixture run. */
   pictures: boolean;
 }): React.JSX.Element {
-  const { owner, name } = repositoryParts(repository);
+  const { owner, repo: name } = repositoryParts(repository);
 
   return (
     <HoverCard data-repository-card="">
@@ -177,7 +178,7 @@ export function repositoryMenuRow(
   pictures: boolean,
   marks: RepositoryRowMarks = {},
 ): MenuRow {
-  const { owner, name } = repositoryParts(repository);
+  const { owner, repo: name } = repositoryParts(repository);
   const badges = marks.token === true ? [TOKEN_LABEL] : [];
 
   return {

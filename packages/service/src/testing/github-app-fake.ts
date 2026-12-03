@@ -21,6 +21,7 @@ import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
 import { account, user } from "@repo/database/schemas/auth";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
 import { fakeHttpClient, fakeHttpClientLayer } from "@repo/wire/testing";
 import { symmetricEncrypt } from "better-auth/crypto";
@@ -28,7 +29,6 @@ import Bottleneck from "bottleneck";
 import { Clock, Effect, Layer, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
-  GITHUB_PROVIDER_ID,
   GitHubApp,
   type GitHubAppSettings,
   GitHubAppThrottle,
@@ -161,7 +161,7 @@ export const GITHUB_FIXTURE_MEMBER = {
 export const GITHUB_FIXTURE_INSTALLATION_TOKEN = "ghs_fixture_installation_token";
 
 /** The token the fake App mints for listing one installation's repositories, naming the installation so the listing knows whose it is. */
-export function listingTokenOf(installationId: number): string {
+function listingTokenOf(installationId: number): string {
   return `ghs_fixture_listing_${installationId}`;
 }
 
@@ -390,7 +390,7 @@ function sliceOf<A>(items: readonly A[], url: string): readonly A[] {
 }
 
 /** The answer's init for a page of a listing that has a next one, as GitHub links it from the page asked at `url`. */
-export function nextPageOf(url: string): ResponseInit {
+function nextPageOf(url: string): ResponseInit {
   const next = new URL(url);
   next.searchParams.set("page", String(pageOf(url).page + 1));
 
@@ -694,7 +694,7 @@ export const openGithubUser = (standing?: GitHubAccountRow) =>
   });
 
 /** The GitHub account row a sign-in through the App leaves on a user who already stands, as `openGithubUser` leaves it. */
-export const signInWithGitHub = (userId: string, standing?: GitHubAccountRow) =>
+const signInWithGitHub = (userId: string, standing?: GitHubAccountRow) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const now = yield* Clock.currentTimeMillis;
@@ -702,7 +702,7 @@ export const signInWithGitHub = (userId: string, standing?: GitHubAccountRow) =>
     yield* db.insert(account).values({
       id: `account-${randomUUID()}`,
       accountId: GITHUB_FIXTURE_MEMBER.ID,
-      providerId: GITHUB_PROVIDER_ID,
+      providerId: SOCIAL_PROVIDER.GITHUB,
       userId,
       accessToken: yield* sealed(row.accessToken),
       refreshToken: row.refreshToken === null ? null : yield* sealed(row.refreshToken),

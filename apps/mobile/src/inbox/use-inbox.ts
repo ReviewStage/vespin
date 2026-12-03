@@ -69,6 +69,7 @@ import {
   selectInboxOlder,
   selectInboxReader,
   selectTaskListStatus,
+  selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import type { HeldStanding } from "@repo/host/held-read";
@@ -79,6 +80,7 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
+import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -193,6 +195,22 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
+/** Whether any item the kept older rows hold stands among `drawn`, the list's items the screen displays. */
+function holdsDrawn(
+  older: AppInboxItems | undefined,
+  drawn: readonly { readonly item: { readonly id: string } }[],
+): boolean {
+  if (older === undefined) return false;
+  const ids = new Set(drawn.map(({ item }) => item.id));
+
+  const lists = [
+    ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(older.agents ?? {}),
+  ];
+
+  return lists.some((items) => items.some(({ id }) => ids.has(id)));
+}
+
 export function useInboxListing(view: {
   readonly show: InboxShow;
   readonly search: string;
@@ -223,7 +241,13 @@ export function useInboxListing(view: {
 
   const place = service.asks ? view.searchPlace : undefined;
 
-  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
+  const {
+    groups: reached,
+    listed: reachedListed,
+    whole,
+    read,
+    chosen: chosenWorkspace,
+  } = useChosenInbox(reach, place);
 
   const { agent } = view;
 
@@ -244,8 +268,6 @@ export function useInboxListing(view: {
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
-  const olderPaging = useInboxOlderPages(readerId, listsOlder && read);
-  const olderPages = listsOlder ? olderPaging : undefined;
 
   const held = useInboxStanding(read);
   const { show, search, chosen, pinnedFirst = false, whose = MINE } = view;
@@ -277,7 +299,7 @@ export function useInboxListing(view: {
   const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   const [keep] = useState(answerKeeper<InboxListing>);
 
-  const listing = useMemo(() => {
+  const { standing, list } = useMemo(() => {
     const now = Date.now();
     const standing = inboxAtNow(groups, now);
     const listedStanding = listedGroups === groups ? standing : inboxAtNow(listedGroups, now);
@@ -292,33 +314,43 @@ export function useInboxListing(view: {
       folded,
     });
 
-    return keep({
-      listed: list.items,
-      shown: inboxShownItems(list, chosen),
-      runs: inboxPinnedRuns(list),
-      held,
-      counts: inboxCounts(standing, readerId, whose),
-      readerId,
-      wordsOf,
-      olderPages,
-      searching: service.searching,
-    });
-  }, [
-    keep,
-    groups,
-    listedGroups,
-    wordsOf,
-    readerId,
-    held,
-    show,
-    search,
-    chosen,
-    pinnedFirst,
-    whose,
-    folded,
-    olderPages,
-    service.searching,
-  ]);
+    return { standing, list };
+  }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
+
+  // Note that the row stays until an older item the list displays stands: rows kept for another workspace, rows with Instant surfaces off here, and rows in a folded run hide nothing.
+  const { data: instantHere = false } = useQuery({
+    ...appStateQuery,
+    select: selectWorkspaceExperiment(chosenWorkspace?.id, EXPERIMENT.INSTANT_SURFACES),
+  });
+
+  const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
+
+  const keptOlder = useMemo(() => {
+    // Note that sections draw only their unfolded runs, and the flat list draws every item where no section stands.
+    const runs = inboxPinnedRuns(list);
+    const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
+
+    return instantHere && holdsDrawn(olderHeld, displayed);
+  }, [instantHere, olderHeld, list]);
+
+  const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
+  const olderPages = listsOlder ? olderPaging : undefined;
+
+  const listing = useMemo(
+    () =>
+      keep({
+        listed: list.items,
+        shown: inboxShownItems(list, chosen),
+        runs: inboxPinnedRuns(list),
+        held,
+        counts: inboxCounts(standing, readerId, whose),
+        readerId,
+        wordsOf,
+        olderPages,
+        searching: service.searching,
+      }),
+    [keep, list, standing, chosen, held, readerId, whose, wordsOf, olderPages, service.searching],
+  );
 
   const olderDrawn = olderPages?.onDrawn;
   const drawsOlder = listing.listed.length > 0 || tokens.length > 0;

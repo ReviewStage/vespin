@@ -1,0 +1,6 @@
+{
+  "packages/panel/src/tasks/use-feed-threads.ts": {
+    "task": "STAG-10093",
+    "reason": "The experiment-off path of INSTANT_SURFACES reads Manager threads the old way, as the experiment's kill switch; delete this row when the experiment graduates and the branch goes."
+  }
+}

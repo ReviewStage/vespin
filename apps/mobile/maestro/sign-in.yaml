@@ -35,18 +35,18 @@ appId: dev.vespin.ios
 - tapOn: "Continue with GitHub"
 # Signed in, the Inbox asks for notifications in place rather than raising
 # iOS's prompt at once (`src/notification-ask.tsx`): its first row says why,
-# and Turn On Notifications raises the prompt. The flow answers Don't Allow,
+# and Turn on notifications raises the prompt. The flow answers Don't Allow,
 # because at an accessibility text size Allow stands below the alert's fold,
 # where no tap reaches it; nothing grants the permission before, since
 # Maestro 2.12.1's `permissions` hands applesimutils no notifications and the
 # run unsets a grant before each suite (`scripts/simulator-screenshots.sh`).
-# Refused, the row offers iOS's Settings instead, and Not Now lets it go.
+# Refused, the row offers iOS's Settings instead, and Not now lets it go.
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: inbox-notification-ask
-- tapOn: "Turn On Notifications"
+- tapOn: "Turn on notifications"
 - extendedWaitUntil:
     visible: "Don.t Allow"
     timeout: 10000
@@ -54,12 +54,12 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Notifications are off"
     timeout: 10000
-- assertVisible: "Open Settings"
+- assertVisible: "Open iOS Settings"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-notification-refused
-- tapOn: "Not Now"
+- tapOn: "Not now"
 - assertNotVisible: "Notifications are off"
-- assertVisible: "Activity"
+- assertVisible: "Inbox"
 # The next launch reads the tokens back from the settings file and opens on
 # the Inbox, never the sign-in screen.
 - stopApp
@@ -67,15 +67,13 @@ appId: dev.vespin.ios
     arguments:
       authServer: stub
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 # The workspace switcher leads the Inbox's bar, and its menu's account,
 # its last row, Settings, opens it.
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    id: "workspace-switcher"
+    file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
 - takeScreenshot: inbox-account
 - runFlow:

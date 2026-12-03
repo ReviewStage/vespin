@@ -1,8 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
 import {
-  AUTOMATION_NEXT,
-  AUTOMATION_RUN_STANDING,
   AUTOMATIONS_ORDER,
   AUTOMATIONS_ORDER_WORDS,
   AUTOMATIONS_TAB,
@@ -12,12 +10,6 @@ import {
   type AutomationsOrder,
   automationFoldsWith,
   automationGroups,
-  automationManager,
-  automationNext,
-  automationOwner,
-  automationRanLine,
-  automationRunStanding,
-  automationTriggerText,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
   RUNS_SHOWN,
@@ -29,39 +21,28 @@ import {
   type AutomationPresetName,
   automationPreset,
 } from "@repo/features/automation-presets";
-import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import {
   AUTOMATION_LIST_GROUP,
   AUTOMATION_SCOPE,
   type AutomationListGroup,
-  type AutomationScope,
   type AutomationSummary,
   type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_FINISHED,
   AUTOMATION_PHONE_WORDS,
-  AUTOMATION_RUN_REFUSAL_WORDS,
   AUTOMATION_SUGGESTION_WORDS,
-  AUTOMATION_TAKE_OVER_WORDS,
-  automationLastRunWords,
-  automationNextText,
-  automationOwnerFor,
   automationOwnerName,
-  automationPhoneLine,
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
@@ -73,38 +54,26 @@ import {
   COLLECTION_STATE,
   CollectionPage,
   type CollectionState,
-  ConfirmDialog,
   DetailPage,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailedMark,
-  FiringGlyph,
   GAP,
   Inline,
-  ListRow,
   NOT_FOUND_THING,
   NotFound,
-  OneLine,
   PAGE_FRAME,
   ProviderMark,
-  RowHint,
-  RowHintOptions,
   STATUS_TONE,
   SuggestionCard,
   SuggestionCards,
   type SuggestionNeeds,
-  SwitchRoom,
-  TIME_LOOK,
-  Time,
   TOOLBAR_INSET,
   Toolbar,
   type ToolbarProps,
   Tooltip,
   useMinute,
-  VisuallyHidden,
 } from "@repo/ui";
-import { ACTOR_KIND, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarClockIcon,
@@ -112,86 +81,61 @@ import {
   ClockIcon,
   GLYPH,
   HistoryIcon,
-  PowerIcon,
-  PowerOffIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { PlusIcon, ZapIcon } from "lucide-react";
-import { Fragment, useCallback, useMemo, useState } from "react";
-import { unreachedAs } from "../act.js";
+import { PlusIcon } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor-ref.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
-import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
-import { MemberDirectory, useCreator } from "../member-directory.js";
+import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { agentActor } from "../tasks/agent-model.js";
-import { SendingAgent } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
-import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff, useWorkspaceManagers } from "../tasks/workspace-managers.js";
-import { useToast } from "../toast.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
-import { type MenuAction, type MenuEntry, rowMenu } from "./action-menu.js";
+import type { MenuEntry } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
-import {
-  AutomationEditor,
-  AutomationPageSkeleton,
-  AutomationSwitch,
-  automationActionGroups,
-  runNowAction,
-  type SentryOffer,
-  useAutomationTurn,
-} from "./automation-editor.js";
+import { AutomationEditor, AutomationPageSkeleton, type SentryOffer } from "./automation-editor.js";
 import {
   AutomationGroupList,
   AutomationListHeads,
   AutomationListSkeleton,
-  AutomationOwnerFrame,
-  AutomationRowMeta,
   AutomationsToolbar,
 } from "./automation-list-frame.js";
+import { AutomationListRow } from "./automation-list-row.js";
 import { OWNER_MARK_SIZE, OwnerMark } from "./automation-owner.js";
-import { RunsSkeleton, STANDING_GLYPH } from "./automation-runs-panel.js";
+import { RunsSkeleton } from "./automation-runs-panel.js";
 import { runningRuns, runsCount, runsShownChoices, WorkspaceRuns } from "./automation-runs-tab.js";
-import { automationDeleteQuestion } from "./automation-words.js";
 import { PhoneHead, PlaceMore, phoneBar, phoneFindGroups, useMenuAsk } from "./phone-head.js";
-import { useWorkspaceRuns, type WorkspaceRunsRead } from "./use-automation-runs.js";
 import {
-  type AutomationWriteAnswer,
-  useAutomationDeletion,
-  useAutomations,
-} from "./use-automations.js";
+  useWorkspaceOlderRuns,
+  useWorkspaceRuns,
+  type WorkspaceRunsRead,
+} from "./use-automation-runs.js";
+import { useAutomations } from "./use-automations.js";
 import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
 const NO_RUNS: readonly AutomationWorkspaceRun[] = [];
-
-const OPEN_MANAGER = "Open";
-
-const RAN_WORD = "Ran";
-
-const ROW_THING = "Automation";
 
 const AUTOMATIONS = "Automations";
 
@@ -256,404 +200,13 @@ function orderEntries({ order, onOrder }: AutomationsOrdering): MenuEntry[][] {
   ];
 }
 
-function OwnerCell({
-  owner,
-  mine,
-  workspace,
-}: {
-  owner: AutomationScope;
-  mine: boolean;
-  workspace: Workspace | undefined;
-}): React.JSX.Element {
-  const name = automationOwnerName(owner, workspace?.name, mine);
-
-  return (
-    <Tooltip label={name}>
-      <AutomationOwnerFrame
-        owner={owner}
-        mark={
-          <OwnerMark
-            owner={owner}
-            workspace={workspace}
-            mine={mine}
-            size={OWNER_MARK_SIZE.INLINE}
-          />
-        }
-        name={
-          <OneLine className="automation-owner-name" words={name}>
-            {owner === AUTOMATION_SCOPE.WORKSPACE ? <ReplayMask>{name}</ReplayMask> : name}
-          </OneLine>
-        }
-      />
-    </Tooltip>
-  );
-}
-
-function MakerCell({
-  automation,
-  workspace,
-}: {
-  automation: AutomationSummary;
-  workspace: Workspace | undefined;
-}): React.JSX.Element {
-  const maker = useCreator(
-    automation.creatorId === undefined ? {} : { ownerId: automation.creatorId },
-  );
-
-  const owner = automationOwner(automation);
-  const mine = automation.mine === true;
-
-  if (maker.kind === ACTOR_KIND.SOMEONE) {
-    return <OwnerCell owner={owner} mine={mine} workspace={workspace} />;
-  }
-
-  const name = actorName(maker);
-
-  return (
-    <Tooltip label={`${name}, ${automationOwnerFor(owner, workspace?.name, mine)}`}>
-      <AutomationOwnerFrame
-        owner={owner}
-        mark={<ActorMark actor={maker} size={ACTOR_SIZE.INLINE} />}
-        name={
-          <OneLine className="automation-owner-name" words={name}>
-            <ReplayMask>{name}</ReplayMask>
-          </OneLine>
-        }
-      />
-    </Tooltip>
-  );
-}
-
-function ManagerMark({ manager }: { manager: ListedAgent }): React.JSX.Element {
-  const name = agentName(manager);
-
-  return (
-    <Tooltip label={name}>
-      <span className="automation-manager inline-flex min-w-0 items-center gap-item-gap">
-        <ActorMark actor={agentActor(manager, name)} size={ACTOR_SIZE.INLINE} />
-        <OneLine className="automation-manager-name" words={name}>
-          <ReplayMask>{name}</ReplayMask>
-        </OneLine>
-      </span>
-    </Tooltip>
-  );
-}
-
-type UseRunNowResult = { readonly running: boolean; readonly run: () => void };
-
-function useRunNow(automationId: string): UseRunNowResult {
-  const runAutomation = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
-  const toast = useToast();
-
-  const run = () => {
-    runAutomation
-      .mutateAsync({ automationId, idempotencyKey: crypto.randomUUID() })
-      .catch(unreachedAs(AUTOMATION_CALL_FAILURE.UNANSWERED))
-      .then((answer) => {
-        if ("failure" in answer) {
-          toast({
-            words: AUTOMATION_RUN_REFUSAL_WORDS[answer.failure],
-            replayUnmasked: true,
-            tone: STATUS_TONE.DANGER,
-            failure: {
-              surface: FAILURE_SURFACE.AUTOMATION_RUN,
-              cause: answer,
-              about: { automationId },
-            },
-          });
-        }
-      });
-  };
-
-  return { running: runAutomation.isPending, run };
-}
-
-const TAKING_ROLES: ReadonlySet<string> = new Set([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]);
-
-function useTakeOver(
-  automation: AutomationSummary,
-  workspace: Workspace | undefined,
-  onTakeOver: () => Promise<AutomationWriteAnswer>,
-): MenuAction | undefined {
-  const toast = useToast();
-
-  const maker = useCreator(
-    automation.creatorId === undefined ? {} : { ownerId: automation.creatorId },
-  );
-
-  const left = maker.kind === ACTOR_KIND.SOMEONE && maker.reason === SOMEONE_REASON.FORMER;
-
-  if (!left || workspace === undefined || !TAKING_ROLES.has(workspace.role)) return undefined;
-
-  return {
-    label: AUTOMATION_TAKE_OVER_WORDS.ACT,
-    icon: <GLYPH.PERSON />,
-    onSelect: () => {
-      void onTakeOver().then((answer) => {
-        if ("failure" in answer) {
-          toast({
-            words: AUTOMATION_TAKE_OVER_WORDS.REFUSED,
-            replayUnmasked: true,
-            tone: STATUS_TONE.DANGER,
-            failure: {
-              surface: FAILURE_SURFACE.AUTOMATION_SAVE,
-              cause: answer,
-              about: { automationId: automation.id },
-            },
-          });
-        }
-      });
-    },
-  };
-}
-
-interface AutomationRowProps {
-  automation: AutomationSummary;
-  workspace: Workspace | undefined;
-  managers: readonly ListedAgent[] | undefined;
-  now: number;
-  onOpen: () => void;
-  onToggle: (enabled: boolean) => Promise<AutomationWriteAnswer>;
-  onTakeOver: () => Promise<AutomationWriteAnswer>;
-  onDelete: () => void;
-}
-
-function AutomationRow({
-  narrow,
-  ...row
-}: AutomationRowProps & { narrow: boolean }): React.JSX.Element {
-  return narrow ? <PhoneAutomationRow {...row} /> : <WideAutomationRow {...row} />;
-}
-
-function WideAutomationRow({
-  automation,
-  workspace,
-  managers,
-  now,
-  onOpen,
-  onToggle,
-  onTakeOver,
-  onDelete,
-}: AutomationRowProps): React.JSX.Element {
-  const runNow = useRunNow(automation.id);
-  const takeOver = useTakeOver(automation, workspace, onTakeOver);
-  const state = STANDING_GLYPH[automationRunStanding(automation.lastRun)];
-  const next = automationNext(automation);
-  const nextWords = automationNextText(automation, now);
-  const links = useLinkItems()({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id });
-
-  const openInTab = useOpenInTab()({
-    kind: LINK_DESTINATION.AUTOMATION,
-    automationId: automation.id,
-  });
-
-  const working = state === GLYPH_STATE.WORKING ? glyphStateWords(state, false) : undefined;
-  const ran = next.kind === AUTOMATION_NEXT.RAN ? automation.lastRun : null;
-
-  const line =
-    ran === null
-      ? automationTriggerText(automation.trigger, automation.repositories ?? [])
-      : automationRanLine(ran);
-
-  const hiddenWorking = working === undefined ? null : <VisuallyHidden>{working}</VisuallyHidden>;
-  const coarse = useCoarsePointer();
-
-  return (
-    <RowHintOptions
-      card={<AutomationCard automation={automation} workspaceName={workspace?.name} />}
-    >
-      <ListRow
-        leading={<ActorMark actor={automationActor(automation)} size={ACTOR_SIZE.ROW} />}
-        title={<span className="automation-row-name">{automation.name}</span>}
-        muted={!automation.enabled}
-        titleReplayMasked
-        description={line}
-        descriptionReplayMasked
-        metaPresses
-        meta={
-          <AutomationRowMeta
-            lead={hiddenWorking}
-            manager={managerColumn(automation, managers)}
-            owner={<MakerCell automation={automation} workspace={workspace} />}
-            next={
-              <>
-                {stateEndMark(state, true)}
-                {ran !== null ? (
-                  <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>
-                      {RAN_WORD}{" "}
-                      <Time at={ran.firedAt} now={now} look={TIME_LOOK.PROVENANCE} hint />
-                    </ReplayUnmask>
-                  </OneLine>
-                ) : next.kind === AUTOMATION_NEXT.AT ? (
-                  <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>
-                      Next: <Time at={next.at} now={now} look={TIME_LOOK.SCHEDULED} hint />
-                    </ReplayUnmask>
-                  </OneLine>
-                ) : nextWords === undefined ? null : (
-                  <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>{nextWords}</ReplayUnmask>
-                  </OneLine>
-                )}
-              </>
-            }
-          />
-        }
-        actions={
-          ran === null ? (
-            <AutomationSwitch automation={automation} write={onToggle} />
-          ) : (
-            <SwitchRoom />
-          )
-        }
-        hint={{ Hint: RowHint, label: automation.name }}
-        onPress={onOpen}
-        onOpenInTab={openInTab}
-        menu={rowMenu(
-          ROW_THING,
-          automationActionGroups({
-            links,
-            runNow: runNowAction(runNow.running, runNow.run),
-            takeOver,
-            onDelete,
-          }),
-          undefined,
-          true,
-        )}
-        more={!coarse}
-      />
-    </RowHintOptions>
-  );
-}
-
-function managerColumn(
-  automation: AutomationSummary,
-  managers: readonly ListedAgent[] | undefined,
-): React.ReactNode {
-  if (managers === undefined) return undefined;
-  const manager = automationManager(automation, managers);
-
-  if (manager === undefined) return null;
-  const name = agentName(manager);
-
-  return (
-    <ReplayMask>
-      <SendingAgent actor={agentActor(manager, name)} agentId={manager.id} />
-    </ReplayMask>
-  );
-}
-
-function PhoneRowMark({ automation }: { automation: AutomationSummary }): React.JSX.Element {
-  const state = STANDING_GLYPH[automationRunStanding(automation.lastRun)];
-
-  return (
-    <StateGlyph
-      state={state}
-      glyph={
-        state === GLYPH_STATE.FAILED ? <FailedMark /> : <FiringGlyph of={automation.trigger} />
-      }
-    />
-  );
-}
-
-function PhoneAutomationRow({
-  automation,
-  workspace,
-  managers,
-  now,
-  onOpen,
-  onToggle,
-  onTakeOver,
-  onDelete,
-}: AutomationRowProps): React.JSX.Element {
-  const runNow = useRunNow(automation.id);
-  const takeOver = useTakeOver(automation, workspace, onTakeOver);
-  const turn = useAutomationTurn(automation, onToggle);
-  const links = useLinkItems()({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id });
-  const coarse = useCoarsePointer();
-  const run = automation.lastRun;
-  const working = run !== null && automationRunStanding(run) === AUTOMATION_RUN_STANDING.WORKING;
-  const manager = managers === undefined ? undefined : automationManager(automation, managers);
-  const openPlace = useOpenPlace();
-
-  const openManager =
-    manager === undefined || openPlace === undefined
-      ? undefined
-      : {
-          label: `${OPEN_MANAGER} ${agentName(manager)}`,
-          icon: (
-            <ActorMark actor={agentActor(manager, agentName(manager))} size={ACTOR_SIZE.INLINE} />
-          ),
-          onSelect: () => openPlace({ kind: LINK_DESTINATION.AGENT, agentId: manager.id }),
-          replayMasked: true,
-        };
-
-  return (
-    <RowHintOptions
-      card={<AutomationCard automation={automation} workspaceName={workspace?.name} />}
-    >
-      <ListRow
-        leading={<PhoneRowMark automation={automation} />}
-        title={<span className="automation-row-name">{automation.name}</span>}
-        muted={!automation.enabled}
-        titleReplayMasked
-        description={automationPhoneLine(automation, now)}
-        descriptionReplayMasked
-        foot={
-          manager === undefined ? (
-            <ReplayUnmask>{automationLastRunWords(automation)}</ReplayUnmask>
-          ) : (
-            <Inline gap={GAP.TIGHT}>
-              <ManagerMark manager={manager} />
-              <ReplayUnmask>· {automationLastRunWords(automation)}</ReplayUnmask>
-            </Inline>
-          )
-        }
-        meta={
-          run === null || working ? undefined : (
-            <ReplayUnmask>
-              <Time at={run.firedAt} now={now} />
-            </ReplayUnmask>
-          )
-        }
-        chevron
-        hint={{ Hint: RowHint, label: automation.name }}
-        onPress={onOpen}
-        menu={rowMenu(
-          ROW_THING,
-          automationActionGroups({
-            openManager,
-            links,
-            runNow: runNowAction(runNow.running, runNow.run),
-            turn: {
-              label: automation.enabled
-                ? AUTOMATION_PHONE_WORDS.TURN_OFF
-                : AUTOMATION_PHONE_WORDS.TURN_ON,
-              icon: automation.enabled ? <PowerOffIcon /> : <PowerIcon />,
-              onSelect: () => turn(!automation.enabled),
-            },
-            takeOver,
-            onDelete,
-          }),
-          undefined,
-          true,
-        )}
-        more={!coarse}
-      />
-    </RowHintOptions>
-  );
-}
-
 interface AutomationRowsShown {
   workspace: Workspace | undefined;
   managers: readonly ListedAgent[] | undefined;
   now: number;
   narrow: boolean;
   onOpen: (automation: AutomationSummary) => void;
-  onToggle: (automation: AutomationSummary, enabled: boolean) => Promise<AutomationWriteAnswer>;
-  onTakeOver: (automation: AutomationSummary) => Promise<AutomationWriteAnswer>;
-  onDelete: (automation: AutomationSummary) => void;
+  onDeleted: (automationId: string) => void;
 }
 
 function AutomationGroupRows({
@@ -666,7 +219,7 @@ function AutomationGroupRows({
   return (
     <>
       {automations.map((automation) => (
-        <AutomationRow
+        <AutomationListRow
           key={automation.id}
           automation={automation}
           workspace={shown.workspace}
@@ -674,9 +227,7 @@ function AutomationGroupRows({
           now={shown.now}
           narrow={shown.narrow}
           onOpen={() => shown.onOpen(automation)}
-          onToggle={(enabled) => shown.onToggle(automation, enabled)}
-          onTakeOver={() => shown.onTakeOver(automation)}
-          onDelete={() => shown.onDelete(automation)}
+          onDeleted={shown.onDeleted}
         />
       ))}
     </>
@@ -767,29 +318,6 @@ function listState(
   if (read === undefined) return COLLECTION_STATE.LOADING;
 
   return "failure" in read ? COLLECTION_STATE.ERROR : COLLECTION_STATE.READY;
-}
-
-function useRowDeletion(
-  listed: readonly AutomationSummary[],
-  onDeleted: (automationId: string) => void,
-) {
-  const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
-
-  const asked =
-    asking !== undefined && listed.some((each) => each.id === asking.id) ? asking : undefined;
-
-  const confirm = useAutomationDeletion(asked?.id, onDeleted);
-  const { ask: askConfirm } = confirm;
-
-  const ask = useCallback(
-    (automation: AutomationSummary) => {
-      setAsking(automation);
-      askConfirm();
-    },
-    [askConfirm],
-  );
-
-  return { asked, confirm, ask };
 }
 
 function AutomationsHead({
@@ -1023,7 +551,6 @@ export function AutomationRows({
   workspace,
   managers,
   narrow,
-  automations,
   onOpen,
   onDeleted,
 }: {
@@ -1032,36 +559,22 @@ export function AutomationRows({
   workspace: Workspace | undefined;
   managers?: readonly ListedAgent[] | undefined;
   narrow: boolean;
-  automations: Pick<ReturnType<typeof useAutomations>, "toggle" | "change">;
   onOpen: (automation: AutomationSummary) => void;
   onDeleted: (automationId: string) => void;
 }): React.JSX.Element {
   const now = useMinute();
-  const { toggle, change } = automations;
-  const deletion = useRowDeletion(listed, onDeleted);
 
   return (
-    <>
-      <AutomationList
-        groups={automationGroups(listed, order)}
-        finished={finishedAutomations(listed)}
-        workspace={workspace}
-        managers={managers}
-        now={now}
-        narrow={narrow}
-        onOpen={onOpen}
-        onToggle={(automation, enabled) => toggle(automation.id, enabled)}
-        onTakeOver={(automation) =>
-          change({ automationId: automation.id, change: { takeOver: true } })
-        }
-        onDelete={deletion.ask}
-      />
-      <ConfirmDialog
-        open
-        confirm={deletion.confirm}
-        question={automationDeleteQuestion(deletion.asked?.name)}
-      />
-    </>
+    <AutomationList
+      groups={automationGroups(listed, order)}
+      finished={finishedAutomations(listed)}
+      workspace={workspace}
+      managers={managers}
+      now={now}
+      narrow={narrow}
+      onOpen={onOpen}
+      onDeleted={onDeleted}
+    />
   );
 }
 
@@ -1138,7 +651,9 @@ function ListPage({
       >
         {listed.length === 0 ? (
           <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
-            <EmptyState icon={<ZapIcon />}>No automations yet.</EmptyState>
+            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+              {AUTOMATION_PHONE_WORDS.EMPTY}
+            </EmptyState>
             <SuggestedAutomations tasks={tasks} listed={listed} />
           </div>
         ) : null}
@@ -1148,7 +663,6 @@ function ListPage({
           workspace={workspace}
           managers={managers}
           narrow={room === SHELL_ROOM.NARROW}
-          automations={automations}
           onOpen={(automation) =>
             door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
           }
@@ -1225,6 +739,7 @@ function RunsPage({
   const now = useMinute();
   const workspace = tasks.workspace;
   const { read, reload } = useWorkspaceRuns(workspace?.id);
+  const older = useWorkspaceOlderRuns(workspace?.id, read);
   const workspacesRead = useWorkspacesRead();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
 
@@ -1288,6 +803,7 @@ function RunsPage({
         {read !== undefined && "runs" in read ? (
           <WorkspaceRuns
             runs={read.runs}
+            older={older}
             shown={shown}
             mine={mine}
             now={now}

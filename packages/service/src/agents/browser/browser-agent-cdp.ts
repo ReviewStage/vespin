@@ -1,3 +1,4 @@
+import { base64Bytes } from "@repo/features/agent-wire";
 import {
   BROWSER_AGENT_ACTION,
   BROWSER_AGENT_LIMITS,
@@ -18,7 +19,7 @@ import {
   type BrowserRecordingStopped,
   backendNodeIdOf,
 } from "@repo/features/browser-agent-actions";
-import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { cutText, EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
   Clock,
@@ -34,7 +35,6 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import { cutText } from "../text-cut.js";
 import { snapshotTextOf } from "./browser-agent-snapshot.js";
 import {
   CDP_FAILURE,
@@ -46,7 +46,7 @@ import {
 
 const WAIT_POLL = Duration.millis(250);
 
-export const BROWSER_CURSOR_BEAT = Duration.millis(250);
+const BROWSER_CURSOR_BEAT = Duration.millis(250);
 
 export const BROWSER_RECORDING_POINTER_MARK = "agent.recordingCursor";
 
@@ -920,12 +920,6 @@ function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
   );
 }
 
-function bytesOf(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return (base64.length / 4) * 3 - padding;
-}
-
 function capture(page: Page, params: CdpParams) {
   const method = "Page.captureScreenshot";
 
@@ -981,11 +975,11 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
       });
 
       const smaller =
-        bytesOf(png.data) < bytesOf(jpeg.data)
+        base64Bytes(png.data) < base64Bytes(jpeg.data)
           ? { mime: BROWSER_KEPT_SCREENSHOT.PNG, data: png.data }
           : { mime: BROWSER_KEPT_SCREENSHOT.JPEG, data: jpeg.data };
 
-      if (bytesOf(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
+      if (base64Bytes(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
         return { ...smaller, width, height };
       }
     }
@@ -1030,7 +1024,7 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
         captureBeyondViewport: false,
       });
 
-      if (bytesOf(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
+      if (base64Bytes(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
 
       const image = {
         mime: BROWSER_SCREENSHOT.MIME,

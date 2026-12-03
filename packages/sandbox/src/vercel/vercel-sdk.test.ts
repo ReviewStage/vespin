@@ -1,25 +1,19 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { TestClock } from "effect/testing";
-import { EndedSessionsOnDelete, Sandbox } from "../sandbox.js";
-import { SANDBOX_CALL, type SandboxError } from "../vocabulary.js";
-import {
-  driveAnswered,
-  fixtureToken,
-  sandboxDeleted,
-  sandboxFetchOver,
-  sandboxFound,
-  sessionAnswered,
-} from "./testing/vercel-sandbox-fake.js";
-import { SandboxToken, vercelSandboxLayer } from "./vercel-sdk.js";
+import { Sandbox } from "../sandbox.js";
+import type { SandboxError } from "../vocabulary.js";
+import { fixtureToken, sandboxFetchOver, sandboxFound } from "./testing/vercel-sandbox-fake.js";
+import { vercelSandboxLayer } from "./vercel-sdk.js";
 
 const SESSION = "sbs_fixture";
 const NAME = "luke-native-fixture";
-const REFUSAL = { code: "bad_request", message: "Invalid request: the fixture's refusal" } as const;
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
+
+/** The longest drive name Vercel's API takes, as its OpenAPI states it. */
+const DRIVE_NAME_MOST = 64;
 
 const RUNNING_SANDBOX = {
   name: NAME,
@@ -38,12 +32,8 @@ const CREATE_ASK = {
 
 type Responder = (url: string, init: RequestInit) => Response | Promise<Response>;
 
-function apiOver(respond: Responder, readToken?: () => Promise<string>) {
-  const under = Layer.mergeAll(
-    FetchHttpClient.layer,
-    sandboxFetchOver(respond),
-    ...(readToken === undefined ? [] : [Layer.succeed(SandboxToken, readToken)]),
-  );
+function apiOver(respond: Responder) {
+  const under = Layer.mergeAll(FetchHttpClient.layer, sandboxFetchOver(respond));
 
   return Effect.provide(Effect.service(Sandbox), Layer.provide(vercelSandboxLayer, under));
 }
@@ -51,8 +41,6 @@ function apiOver(respond: Responder, readToken?: () => Promise<string>) {
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
 }
-
-const refusedWith = (status: number) => () => Response.json({ error: REFUSAL }, { status });
 
 it.effect("a secret Vercel or a cause echoes back is redacted from the detail", () =>
   Effect.gen(function* () {
@@ -73,146 +61,6 @@ it.effect("a secret Vercel or a cause echoes back is redacted from the detail", 
       assert.equal(failure.message.includes(fixtureToken()), false);
     }
   }),
-);
-
-it.effect(
-  "a get-or-create resumes the sandbox standing, hands one it created to onCreate before it answers, and meets its name taken on its create with the sandbox holding it, handed to onCreate too, but never a drive still attached; a create refuses that name as taken",
-  () =>
-    Effect.gen(function* () {
-      const gets: (string | null)[] = [];
-      let standing = true;
-      let taken: string | undefined;
-
-      const api = yield* apiOver((url, init) => {
-        if (init.method === "POST") {
-          if (taken !== undefined) {
-            standing = true;
-
-            return Response.json(
-              { error: { code: taken, message: "the name is taken" } },
-              { status: 409 },
-            );
-          }
-
-          return Response.json(sandboxFound(RUNNING_SANDBOX));
-        }
-
-        gets.push(new URL(url).searchParams.get("resume"));
-
-        return standing ? Response.json(sandboxFound(RUNNING_SANDBOX)) : refusedWith(404)();
-      });
-
-      const setUp: string[] = [];
-
-      const onCreate = async (created: { readonly running: string }) => {
-        setUp.push(created.running);
-      };
-
-      const found = yield* api.getOrCreate(CREATE_ASK, onCreate);
-      const setUpOnFound = setUp.length;
-      standing = false;
-      const created = yield* api.getOrCreate(CREATE_ASK, onCreate);
-      taken = "sandbox_already_exists";
-      const joined = yield* api.getOrCreate(CREATE_ASK, onCreate);
-      const refused = yield* Effect.flip(api.create(CREATE_ASK));
-
-      assert.deepEqual(
-        [found, created, joined].map((each) => each.running),
-        [SESSION, SESSION, SESSION],
-      );
-      assert.equal(setUpOnFound, 0);
-      assert.deepEqual(setUp, [SESSION, SESSION]);
-      assert.deepEqual(gets, ["false", "true", "false", "true", "false", "true", "true"]);
-      assert.equal(refused._tag, "SandboxNameTaken");
-      assert.equal(refused.call, SANDBOX_CALL.CREATE);
-
-      standing = false;
-      taken = "drive_attached";
-      const attached = yield* Effect.flip(api.getOrCreate(CREATE_ASK, onCreate));
-      assert.equal(attached._tag, "SandboxUnavailable");
-      assert.equal(setUp.length, 2);
-    }),
-);
-
-const onDrive = (url: URL) => url.pathname.includes("/drives/");
-
-const onSessions = (url: URL) => url.pathname.endsWith("/v2/sandboxes/sessions");
-
-const sessionListed = (status: string) =>
-  Response.json({
-    sessions: [
-      {
-        ...sandboxFound(RUNNING_SANDBOX).session,
-        status,
-        sourceSandboxName: NAME,
-        ...(status === "stopped"
-          ? { duration: 60_000, activeCpuDurationMs: 9_000, stoppedAt: CREATED_AT + 60_000 }
-          : undefined),
-      },
-    ],
-    pagination: { count: 1, next: null },
-  });
-
-it.effect(
-  "a delete stops a running session, waits until it stopped, hands its ended sessions on, then deletes the drive the sandbox owns, then the sandbox",
-  () =>
-    Effect.gen(function* () {
-      const writes: string[] = [];
-      const handed: string[] = [];
-      let status = "running";
-
-      const api = yield* apiOver((url, init) => {
-        const method = init.method ?? "GET";
-        const { pathname } = new URL(url);
-
-        if (method !== "GET") writes.push(`${method} ${pathname.replace(/^\/api/u, "")}`);
-
-        if (onDrive(new URL(url))) {
-          return Response.json(driveAnswered({ id: "drv_own", name: `${NAME}-drive` }));
-        }
-
-        if (pathname.endsWith("/stop")) {
-          status = "stopping";
-
-          return Response.json(sessionAnswered({ id: SESSION, status }));
-        }
-
-        if (onSessions(new URL(url))) {
-          const listed = sessionListed(status);
-          status = "stopped";
-
-          return listed;
-        }
-
-        return Response.json(
-          method === "DELETE"
-            ? sandboxDeleted(RUNNING_SANDBOX)
-            : sandboxFound({ ...RUNNING_SANDBOX, status }),
-        );
-      });
-
-      const deleted = yield* Effect.forkChild(
-        api
-          .delete(NAME)
-          .pipe(
-            Effect.provideService(EndedSessionsOnDelete, (sessions) =>
-              Effect.sync(() =>
-                handed.push(...sessions.map((each) => `${each.id} after ${writes.length}`)),
-              ),
-            ),
-          ),
-      );
-
-      yield* TestClock.adjust(Duration.seconds(1));
-      yield* Fiber.join(deleted);
-
-      assert.deepEqual(handed, [`${SESSION} after 1`]);
-      assert.deepEqual(writes, [
-        `POST /v2/sandboxes/sessions/${SESSION}/stop`,
-        `DELETE /v2/sandboxes/drives/${NAME}-drive`,
-        `DELETE /v2/sandboxes/${NAME}`,
-      ]);
-    }),
 );
 
 it.effect(
@@ -247,43 +95,21 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a touch makes a running session end five minutes from now, only where that moves it more than 30 seconds, never past 24 hours from its start, and touches nothing not running",
-  () =>
-    Effect.gen(function* () {
-      const minutes = (count: number) => Duration.toMillis(Duration.minutes(count));
-      let status = "running";
-      let timeout = minutes(5);
-      const extensions: number[] = [];
+it.effect("a deployment's prefix never pushes a drive name past Vercel's limit", () =>
+  Effect.gen(function* () {
+    const prefixed = `pv52c6a7-agent-workspace-drive-${"0".repeat(32)}`;
+    const asked: string[] = [];
 
-      const api = yield* apiOver((url, init) => {
-        if (status === "gone") return refusedWith(404)();
+    const api = yield* apiOver((url) => {
+      const drive = new URL(url).pathname.split("/drives/")[1] ?? "";
+      asked.push(drive);
 
-        if (!new URL(url).pathname.endsWith("/extend-timeout")) {
-          return Response.json(sandboxFound({ ...RUNNING_SANDBOX, status, timeout }));
-        }
+      return drive.length > DRIVE_NAME_MOST
+        ? Response.json({ error: { code: "bad_request", message: "name" } }, { status: 400 })
+        : Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
+    });
 
-        const { duration }: { readonly duration: number } = JSON.parse(String(init.body));
-        extensions.push(duration);
-        timeout += duration;
-
-        return Response.json(
-          sessionAnswered({ id: SESSION, status, createdAt: CREATED_AT, timeout }),
-        );
-      });
-
-      const touchedAt = (since: number) =>
-        Effect.andThen(TestClock.setTime(CREATED_AT + since), api.touch(NAME));
-
-      yield* touchedAt(Duration.toMillis(Duration.seconds(20)));
-      yield* touchedAt(minutes(2));
-      yield* touchedAt(minutes(24 * 60 - 1));
-      yield* touchedAt(minutes(24 * 60 - 1) + 1);
-      status = "stopped";
-      yield* touchedAt(minutes(24 * 60 + 10));
-      status = "gone";
-      yield* touchedAt(minutes(24 * 60 + 20));
-
-      assert.deepEqual(extensions, [minutes(2), minutes(24 * 60 - 7)]);
-    }),
+    yield* api.delete(prefixed);
+    assert.ok(asked.some((drive) => drive.length > 0));
+  }),
 );

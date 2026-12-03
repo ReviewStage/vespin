@@ -61,7 +61,6 @@ import { ERROR_LINES_EXAMPLE } from "./examples/error-lines";
 import { ERROR_STATES_EXAMPLE } from "./examples/error-states";
 import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
-import { FAILURE_NOTES_EXAMPLE } from "./examples/failure-notes";
 import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
@@ -254,7 +253,6 @@ export const EXAMPLES: readonly Example[] = [
   ERROR_LINES_EXAMPLE,
   ERROR_STATES_EXAMPLE,
   FACTS_EXAMPLE,
-  FAILURE_NOTES_EXAMPLE,
   TURN_ENDS_EXAMPLE,
   FILE_PICKERS_EXAMPLE,
   FILE_TEXT_EXAMPLE,

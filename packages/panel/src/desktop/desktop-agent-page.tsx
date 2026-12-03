@@ -26,7 +26,6 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
-  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -98,7 +97,7 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { appStateQuery, selectExperiment, selectManagerChatAsks } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
@@ -236,6 +235,21 @@ function useOwnAgents(
       keywords,
     };
   }, [control, agent, pullRequest, skills, keywords]);
+}
+
+function asksOverDocument(
+  document: ReadonlyMap<string, InboxItem> | undefined,
+  held: ReadonlyMap<string, InboxItem>,
+): ReadonlyMap<string, InboxItem> {
+  const asks = new Map(document);
+
+  for (const [messageId, item] of held) {
+    const drawn = asks.get(messageId);
+
+    if (drawn === undefined || item.revision >= drawn.revision) asks.set(messageId, item);
+  }
+
+  return asks;
 }
 
 interface OwnAgentThreads {
@@ -538,16 +552,32 @@ function OwnAgentPage({
 
   const resolveAsk = useInboxResolver();
 
+  const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
+  const documentAsks = useQuery({ ...appStateQuery, select: selectAsks }).data;
+
   const asks: ManagerAsks = useMemo(
     () => ({
-      byMessage: chatAsksByMessage([...openItems, ...settledItems], agent.id),
+      byMessage: asksOverDocument(
+        documentAsks,
+        chatAsksByMessage([...openItems, ...settledItems], agent.id),
+      ),
       inbox,
       agents,
       readerId: tasks.me,
       workspaceId: agent.workspaceId,
       onResolve: resolveAsk,
     }),
-    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId, resolveAsk],
+    [
+      documentAsks,
+      openItems,
+      settledItems,
+      agent.id,
+      inbox,
+      agents,
+      tasks.me,
+      agent.workspaceId,
+      resolveAsk,
+    ],
   );
 
   const views = useTabViews();
@@ -975,11 +1005,13 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-const CHIEF_OF_STAFF_MISSING = {
-  TITLE: "Your Chief of Staff isn't here yet",
-  DETAIL: "It's set up as you join a workspace. Check back in a moment.",
-} as const;
-
+/**
+ * The workspace's root: the reader's Chief of Staff, opened as soon as the
+ * window holds it. Note that until then it draws the Manager page's
+ * skeleton, never an empty state, because a Chief of Staff the loaded list
+ * holds none of is one still being made (setup's Finish lets the app in
+ * before the service makes it), and none can be archived.
+ */
 export function ChiefOfStaffHome({
   tasks,
   away,
@@ -1002,30 +1034,10 @@ export function ChiefOfStaffHome({
     });
   }, [navigate, chiefId, step]);
 
-  const back = away === undefined ? undefined : null;
-  const missing = chief.read && chief.agent === undefined;
-
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
       <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
-        {missing ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <EmptyState
-              icon={<GLYPH.MANAGER />}
-              title={CHIEF_OF_STAFF_MISSING.TITLE}
-              replayUnmasked
-            >
-              {CHIEF_OF_STAFF_MISSING.DETAIL}
-            </EmptyState>
-          </>
-        ) : (
-          <ManagerPageSkeleton back={back} />
-        )}
+        <ManagerPageSkeleton back={away === undefined ? undefined : null} />
       </Fill>
     </div>
   );

@@ -1,6 +1,6 @@
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
-import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
+import type { DevicePlatform } from "@repo/features/device-agent-wire";
+import { DEVICE_PLATFORM_NAME, devicePlatformOf } from "@repo/features/device-platform";
 import { type HostStanding, MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
 import {
   ComputerUseIcon,
@@ -54,11 +54,6 @@ function GlyphFact({
   );
 }
 
-/** A machine's platform as a list names it; a Linux server where none is known, as a service older than platforms listed only those. */
-function platformOf(platform: DevicePlatform | undefined): DevicePlatform {
-  return platform ?? DEVICE_PLATFORM.LINUX;
-}
-
 /** A machine's mark, by its platform, as Runs on draws it, wearing its standing's dot where that can be told. */
 export function MachineMark({
   platform,
@@ -67,7 +62,7 @@ export function MachineMark({
   platform: DevicePlatform | undefined;
   standing?: HostStanding | undefined;
 }): React.JSX.Element {
-  const device = { platform: platformOf(platform) };
+  const device = { platform: devicePlatformOf({ platform }) };
 
   return (
     <SettingsRowMark>
@@ -99,7 +94,7 @@ export function MachineStandingLine({
           {MACHINE_STANDING_WORDS[standing]}
         </SettingsRowStateLine>
       ) : null}
-      <span>{DEVICE_PLATFORM_NAME[platformOf(platform)]}</span>
+      <span>{DEVICE_PLATFORM_NAME[devicePlatformOf({ platform })]}</span>
       {facts === undefined ? null : (
         <GlyphFact glyph={<TerminalIcon />}>{facts.commands}</GlyphFact>
       )}

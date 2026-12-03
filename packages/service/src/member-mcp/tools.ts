@@ -3,8 +3,7 @@
  *
  * A tool is declared once here and registered with the SDK by `server.ts`,
  * which runs its effect through the one promise door. Its input is a wire
- * schema: the node a model is shown is wire's own emission, recorded as a
- * golden under `fixtures/json-schema/member-mcp/`, and the SDK is handed the
+ * schema: the node a model is shown is wire's own emission, and the SDK is handed the
  * same declaration as a Standard Schema (`standardSchemaOf`), so a call's
  * arguments are checked against what the model was shown. Its annotations
  * tell the client what the tool does to the member's world, a read touching
@@ -59,7 +58,8 @@ import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
 import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
-import { AGENT_QUEUE_BOUNDS } from "@repo/features/agent-queue-wire";
+import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
+import { STARTER_ONLY_WORDS } from "@repo/features/agent-queue-words";
 import { RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -488,7 +488,7 @@ export type MemberMcpServices =
   | AdmittedMember;
 
 /** A tool's input declaration: a wire schema the emitter can show and the reader can read. */
-export type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
+type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
 
 /** What a tool answers: a record the agent reads as JSON. */
 export type MemberMcpToolResult = object;
@@ -755,7 +755,7 @@ const WORKSPACE_WORDS =
 /** `list_workspaces` takes nothing: the member's workspaces are the member's. */
 const NoInputSchema = Schema.Struct({});
 
-export const LIST_WORKSPACES_TOOL = memberMcpTool({
+const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
     "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, and the member's role in it (owner, admin, or member). Call it first to learn which workspace to work in.",
@@ -1855,17 +1855,9 @@ const MessageAgentInputSchema = Schema.Struct({
 
 type MessageAgentInput = typeof MessageAgentInputSchema.Type;
 
-/** What a queued message came to: waiting behind the turn, or handed on at once to an agent standing idle. */
-const MEMBER_QUEUE_DELIVERY = {
-  QUEUED: "queued",
-  HANDED_ON: "handed-on",
-} as const;
-
 /** Why a queued message was not queued, in the member's tool's words: an agent only its starter messages, a full queue, or the service. */
 const QUEUE_MESSAGE_REFUSAL = {
-  NOT_STARTER:
-    "Not queued: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it queues to it.",
+  NOT_STARTER: `Not queued: ${STARTER_ONLY_WORDS}.`,
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
   UNAVAILABLE: "Not queued: the service could not take the message just now.",
 } as const;
@@ -1902,7 +1894,7 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      delivery: place === -1 ? MEMBER_QUEUE_DELIVERY.HANDED_ON : MEMBER_QUEUE_DELIVERY.QUEUED,
+      delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
       ...(place === -1 ? undefined : { ahead: place }),
       ...(queued.success.paused === undefined ? undefined : { paused: queued.success.paused }),
       agent: { id: agent.id, title: agentName(agent), model: agent.model },
@@ -2035,9 +2027,7 @@ type ChangeAgentQueueInput = typeof ChangeAgentQueueInputSchema.Type;
 
 /** Why a queue change changed nothing, in the member's tool's words. */
 const CHANGE_QUEUE_REFUSAL = {
-  NOT_STARTER:
-    "Not changed: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it changes its queue.",
+  NOT_STARTER: `Not changed: ${STARTER_ONLY_WORDS}.`,
   NO_MESSAGE:
     "Not changed: that agent's queue holds no message of that id; it may have gone already. " +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists the queue.`,
@@ -3055,7 +3045,10 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
         const listed = yield* listWorkspaceRepositories(userId, workspaceId);
         const added = yield* workspaceTokenRepositories(userId, workspaceId);
 
-        return { ...listed, tokenRepositories: added.repositories };
+        // Note that the App repositories a member unchecked are left out, because no task of the workspace may use them.
+        const { unchecked: _unchecked, ...reachable } = listed;
+
+        return { ...reachable, tokenRepositories: added.repositories };
       }),
     ),
 });

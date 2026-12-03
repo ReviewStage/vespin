@@ -22,7 +22,7 @@ export function runOnMacStanding(agent: Agent, target: ConversationTarget) {
       return undefined;
     }
 
-    const route = yield* routedCall(target, MACHINE_COMMAND_KIND.SHELL);
+    const route = yield* routedCall(target, MACHINE_COMMAND_KIND.SHELL, undefined);
 
     const machine = route.kind === MACHINE_ROUTE.ACCOUNT ? undefined : route.machine;
 

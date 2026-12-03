@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
+import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -40,6 +41,7 @@ const homes: string[] = [];
 
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 function sandboxEnv() {
@@ -93,8 +95,30 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
 
+/** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
+const LISTED_TOOLS = [
+  {
+    name: "send_to_user",
+    inputSchema: { type: "object" },
+    _meta: { "anthropic/alwaysLoad": true },
+  },
+  { name: "read_slack", inputSchema: { type: "object" }, _meta: {} },
+];
+
 function fakeService(watchFor?: string) {
-  return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor });
+  const service = makeFakeService({
+    url: EVENTS_URL,
+    firstSequence: FIRST_SEQUENCE,
+    watchFor,
+    mcp: { url: MCP_URL, tools: LISTED_TOOLS },
+  });
+
+  // Note that the eager listing reaches our server through the MCP SDK, which calls fetch itself.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    service.respond(String(input), init ?? {}),
+  );
+
+  return service;
 }
 
 function launch(
@@ -136,7 +160,7 @@ function promptWords(prompts: readonly Schema.Json[]): string[] {
 }
 
 it.effect(
-  "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model set, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
+  "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
   () =>
     Effect.gen(function* () {
       const service = fakeService(RUNNER_EVENT.IDLE);
@@ -152,7 +176,7 @@ it.effect(
       yield* service.seen;
       assert.match(
         readFileSync(agy.spawned[0]?.env.BASH_ENV ?? "", "utf8"),
-        /^unset GEMINI_API_KEY BASH_ENV$/m,
+        /^unset GEMINI_API_KEY VESPIN_AGY_MCP_BEARER BASH_ENV$/m,
       );
       yield* write({ type: INPUT_LINE.RETIRE });
 
@@ -161,34 +185,48 @@ it.effect(
       assert.ok(!existsSync(process?.env.BASH_ENV ?? ""), "the launch removes its file as it ends");
       assert.equal(agy.installs[0]?.slice(0, 3).join(" "), "-n sh -c");
       assert.equal(process?.program, agyPath());
-      assert.deepEqual(process?.args, ["acp", "--disable-telemetry"]);
+      assert.deepEqual(process?.args, [
+        "acp",
+        "--disable-telemetry",
+        "--log-file",
+        join(env.HOME ?? "", ".gemini/antigravity-cli/vespin-acp.log"),
+      ]);
       assert.equal(process?.cwd, CONFIG.cwd);
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], GEMINI_KEY);
       assert.equal(process?.env[RUNNER_ENV.BEARER], undefined);
       assert.equal(process?.env[RUNNER_ENV.OPENAI_API_KEY], undefined);
-      assert.equal(process?.env.AGY_CLI_DISABLE_AUTO_UPDATE, "1");
+      assert.equal(process?.env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
 
       const settings = JSON.parse(
         readFileSync(join(env.HOME ?? "", ".gemini/antigravity-cli/settings.json"), "utf8"),
       );
 
       assert.equal(settings.modelProvider, "gemini");
+      // Our server reaches agy through its own config, lazily but for the tools the service loads always, through a relay holding no credential.
       assert.deepEqual(receivedParams(process, "session/new"), [
-        {
-          cwd: CONFIG.cwd,
-          mcpServers: [
-            {
-              type: "http",
-              name: "team",
-              url: MCP_URL,
-              headers: [{ name: "Authorization", value: `Bearer ${BEARER}` }],
-            },
-          ],
-        },
+        { cwd: CONFIG.cwd, mcpServers: [] },
       ]);
-      assert.deepEqual(receivedParams(process, "session/set_model"), [
-        { sessionId: FAKE_SESSION, modelId: "gemini-4-neon-high" },
+
+      const mcpConfig = readFileSync(
+        join(env.HOME ?? "", ".gemini/config/mcp_config.json"),
+        "utf8",
+      );
+
+      assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
+        command: globalThis.process.execPath,
+        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team"],
+        timeoutSeconds: 800,
+        tools: { send_to_user: { eager: true } },
+      });
+      assert.ok(!mcpConfig.includes(BEARER));
+      assert.equal(process?.env[AGY_RELAY_BEARER], BEARER);
+      // Google's ACP guide: the model and its thinking level are two pickers, set through
+      // `session/set_config_option` since ACP removed `session/set_model`.
+      assert.deepEqual(receivedParams(process, "session/set_config_option"), [
+        { sessionId: FAKE_SESSION, configId: "model", value: "gemini-4-neon" },
+        { sessionId: FAKE_SESSION, configId: "thought_level", value: "high" },
       ]);
+      assert.deepEqual(receivedParams(process, "session/set_model"), []);
       const prompts = promptWords(receivedParams(process, "session/prompt"));
       assert.equal(prompts.length, 2);
       assert.ok(prompts[0]?.includes(INSTRUCTIONS) && prompts[0].includes("Run the tests."));
@@ -318,4 +356,100 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect(
+  "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
+  () =>
+    Effect.gen(function* () {
+      const nullFields = {
+        toolCallId: "5beca05f-0000-4000-8000-000000000002",
+        kind: "edit",
+        title: null,
+        locations: null,
+        rawInput: null,
+      };
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            prompts: [
+              {
+                permissions: [
+                  {
+                    toolCall: nullFields,
+                    options: [
+                      { optionId: "always-allow", name: "Always allow", kind: "allow_always" },
+                      { optionId: "always-reject", name: "Always reject", kind: "reject_always" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        fakeService(),
+      );
+
+      yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.FULL_ACCESS });
+      yield* write(message("Edit the file.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const answers = (agy.spawned[0]?.received ?? []).filter((each) => each.method === undefined);
+      assert.deepEqual(
+        answers.map((each) => each.result),
+        [{ outcome: { outcome: "selected", optionId: "always-allow" } }],
+      );
+    }),
+);
+
+/** What agy wrote in the agent's place when Google kept answering 503 for the model (production, Dec 3, 2026). */
+const NETWORK_ISSUE = "⚠ There was a network issue connecting to the server, please try again.";
+
+const QUOTA_REFUSAL =
+  "⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED";
+
+it.effect.each([
+  {
+    name: "fails a turn whose only words are agy's own executor error, a Gemini quota refusal, naming it",
+    said: `\n${QUOTA_REFUSAL}\n`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: QUOTA_REFUSAL },
+  },
+  {
+    name: "fails a turn whose only words are any other error agy writes in the agent's place, naming it",
+    said: `\n${NETWORK_ISSUE}\n`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: NETWORK_ISSUE },
+  },
+  {
+    name: "ends a turn whose reply only quotes such an error as answered",
+    said: `That key hit its quota:\n\n\`\`\`\n${QUOTA_REFUSAL}\n\`\`\`\n\nTurn on billing for it.`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+  },
+])("$name", ({ said, end }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { write, run } = yield* launch(
+      [
+        {
+          prompts: [
+            {
+              updates: [
+                { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } },
+              ],
+            },
+          ],
+        },
+      ],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
+
+    assert.deepEqual(
+      [yield* Fiber.join(run), messagesOf(service.applied).at(-1)],
+      [end.reason, end],
+    );
+  }),
 );

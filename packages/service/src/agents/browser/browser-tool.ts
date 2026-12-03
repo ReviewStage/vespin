@@ -26,7 +26,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { webmDimensions } from "@repo/features/video-signature";
-import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import { cutText, isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { DateTime, Duration, Effect, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -37,7 +37,6 @@ import {
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "../recording-keep.js";
-import { cutText } from "../text-cut.js";
 import { AgentBrowser, type BrowserUnreachable } from "./agent-browser.js";
 import {
   type BrowserCursor,
@@ -82,7 +81,7 @@ export const BROWSER_TOOL = {
   inputSchema: BROWSER_INPUT,
 } as const;
 
-export const BROWSER_TOOL_STATUS = {
+const BROWSER_TOOL_STATUS = {
   RAN: "ran",
   NOT_RUN: "not-run",
 } as const;

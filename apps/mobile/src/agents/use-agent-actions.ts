@@ -6,13 +6,13 @@ import {
   RENAME_FAILED,
   UNARCHIVE_FAILED,
 } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   MANAGER_FACE_FAILED,
   type ManagerFace,
   sameManagerFace,
 } from "@repo/features/manager-face";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import {
   archiveStopWords,
   deleteAgentWords,
@@ -24,6 +24,7 @@ import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
+import { heldNote } from "../refusal-place.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
@@ -66,7 +67,7 @@ export function useArchiveAsk(agentId: string): ArchiveAsk {
   const heldWorks = (asked: string): boolean | undefined => {
     const held = marks.agent(asked);
 
-    return held === undefined ? undefined : agentStillWriting(held.status);
+    return held === undefined ? undefined : agentAtWork(held.status);
   };
 
   useFocusEffect(
@@ -79,7 +80,7 @@ export function useArchiveAsk(agentId: string): ArchiveAsk {
   );
 
   const works = (asked: string): Promise<boolean> =>
-    readAgent(asked).then((fresh) => fresh === undefined || agentStillWriting(fresh.status));
+    readAgent(asked).then((fresh) => fresh === undefined || agentAtWork(fresh.status));
 
   const read = (asked: string): Promise<boolean | undefined> => {
     latest.current += 1;
@@ -158,6 +159,8 @@ export interface AgentActions {
   readonly remove: (onDeleted: () => void) => void;
   readonly note: string | undefined;
   readonly clearNote: () => void;
+  /** The screen commits to closing, so a refusal from here on is said in the app's notice. */
+  readonly leaving: () => void;
 }
 
 export function useAgentActions(agentId: string, address: string | undefined): AgentActions {
@@ -173,6 +176,14 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     if (broughtBack && listedBack) setBroughtBack(false);
   }, [broughtBack, listedBack]);
   const archiveAsk = useArchiveAsk(agentId);
+  // Note that a refusal landing after the screen that holds the note closed, as the Manager settings sheet's Done closes it, is said in the app's notice instead, never silently.
+  const [heldOwnNote] = useState(() => heldNote(setNote));
+  useEffect(() => {
+    heldOwnNote.hold();
+
+    return heldOwnNote.letGo;
+  }, [heldOwnNote]);
+  const { inPlace } = heldOwnNote;
 
   const send = (
     sent: () => Promise<{ readonly failure: string } | object>,
@@ -184,7 +195,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     write(sent, {
       refused: (answer) => ("failure" in answer ? refusedAs(answer.failure) : undefined),
       unanswered: failed,
-      inPlace: setNote,
+      inPlace,
       went: BUZZ.SUCCESS,
     }).then((went) => {
       if (went) onTaken?.();
@@ -254,5 +265,6 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       ),
     note,
     clearNote: () => setNote(undefined),
+    leaving: heldOwnNote.letGo,
   };
 }

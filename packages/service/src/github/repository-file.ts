@@ -13,9 +13,10 @@
  */
 
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import { type GitHubBearer, githubRead, readOptional, repositoryParts } from "./github-app.js";
+import { type GitHubBearer, githubRead, readOptional } from "./github-app.js";
 
 /** What GitHub answers for a regular file: its size, and its bytes in base64 where it carries them (up to a megabyte). */
 const FileContentsSchema = Schema.Struct({

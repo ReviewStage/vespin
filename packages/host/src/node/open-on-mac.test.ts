@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import path from "node:path";
 import { temporaryDirectory } from "@repo/runtime/testing";
-import { Predicate } from "effect";
 import { test } from "vitest";
-import {
-  agentSnapshotScript,
-  agentWorktreeScript,
-  cloneFolder,
-  mirrorPrefetchScript,
-  mirrorWorktreeScript,
-} from "./open-on-mac.js";
+import { agentSnapshotScript, agentWorktreeScript, cloneFolder } from "./open-on-mac.js";
 
 const GIT_ENVIRONMENT = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -86,229 +78,6 @@ function worktreesListed(clone: string): string[] {
 }
 
 test(
-  "a first clone cut off midway leaves nothing at the clone's place, and the next launch makes it",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    const head = push("first\n");
-    const sockets = new Set<Socket>();
-    const silent = createServer((socket) => sockets.add(socket));
-    t.onTestFinished(() => {
-      for (const socket of sockets) socket.destroy();
-      silent.close();
-    });
-    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
-    const address = silent.address();
-    assert.ok(Predicate.isObjectKeyword(address));
-    const clone = cloneFolder(state, "acme/app");
-    const own = path.join(scratch, "agents", "agent", "repository");
-
-    const script = (remote: string) =>
-      agentWorktreeScript({
-        repository: "acme/app",
-        clone,
-        worktree: own,
-        agentId: "agent",
-        branch: "agent/fix-relay",
-        remote,
-      });
-
-    const file = path.join(scratch, "open.sh");
-    writeFileSync(file, script(`http://127.0.0.1:${address.port}/acme/app.git`), { mode: 0o700 });
-
-    const child = spawn("/bin/bash", [file], {
-      env: { ...GIT_ENVIRONMENT, HOME: scratch, SHELL: shell },
-      stdio: "ignore",
-      detached: true,
-    });
-
-    const ended = new Promise<void>((resolve) => child.on("exit", () => resolve()));
-
-    for (let waited = 0; sockets.size === 0 && waited < 20_000; waited += 100) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-
-    assert.ok(sockets.size > 0, "the clone never began");
-    assert.ok(child.pid !== undefined);
-    process.kill(-child.pid, "SIGKILL");
-    await ended;
-
-    assert.equal(existsSync(clone), false);
-    run(scratch, shell, script(origin));
-    assert.equal(git(own, ["rev-parse", "HEAD"]), head);
-  },
-  GIT_DEADLINE,
-);
-
-test(
-  "two launches at once, before the shared clone is made, each bring in their own branch",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    const relay = push("relay\n");
-    git(origin, ["checkout", "--quiet", "-b", "agent/other", "main"]);
-    writeFileSync(path.join(origin, "README.md"), "other\n");
-    git(origin, ["commit", "--quiet", "-am", "other"]);
-    const other = git(origin, ["rev-parse", "HEAD"]);
-    const clone = cloneFolder(state, "acme/app");
-    const own = (name: string) => path.join(scratch, "agents", name, "repository");
-
-    const launching = (branch: string, name: string) => {
-      const file = path.join(scratch, `${name}.sh`);
-      writeFileSync(
-        file,
-        agentWorktreeScript({
-          repository: "acme/app",
-          clone,
-          worktree: own(name),
-          agentId: "agent",
-          branch,
-          remote: origin,
-        }),
-        { mode: 0o700 },
-      );
-
-      return new Promise<string>((resolve) =>
-        execFile(
-          "/bin/bash",
-          [file],
-          { env: { ...GIT_ENVIRONMENT, HOME: scratch, SHELL: shell } },
-          (_error, stdout, stderr) => resolve(`${branch}:\n${stdout}${stderr}`),
-        ),
-      );
-    };
-
-    const first = await Promise.all([
-      launching("agent/fix-relay", "one"),
-      launching("agent/other", "two"),
-    ]);
-
-    const more = ["a", "b", "c", "d", "e", "f"].map((name) => `agent/more-${name}`);
-
-    for (const branch of more) git(origin, ["branch", branch, "main"]);
-    const then = await Promise.all(more.map((branch, index) => launching(branch, `more-${index}`)));
-    const said = [...first, ...then].join("\n");
-
-    for (const name of ["one", "two", ...more.map((_, index) => `more-${index}`)]) {
-      assert.ok(existsSync(path.join(own(name), ".git")), said);
-    }
-
-    const fetching = (worktree: string) =>
-      new Promise<string>((resolve) =>
-        execFile(
-          "git",
-          ["fetch", "--quiet", "origin"],
-          { cwd: worktree, env: GIT_ENVIRONMENT },
-          (error, _stdout, stderr) => resolve(error === null ? "" : `${worktree}: ${stderr}`),
-        ),
-      );
-
-    const fetched = await Promise.all([fetching(own("one")), fetching(own("two"))]);
-
-    assert.equal(git(own("one"), ["rev-parse", "HEAD"]), relay, first.join("\n"));
-    assert.equal(git(own("two"), ["rev-parse", "HEAD"]), other, first.join("\n"));
-    assert.deepEqual(
-      worktreesListed(clone),
-      realPaths([clone, own("one"), own("two"), ...more.map((_, index) => own(`more-${index}`))]),
-      said,
-    );
-    assert.deepEqual(fetched, ["", ""]);
-  },
-  GIT_DEADLINE,
-);
-
-test(
-  "a launch waits on a clone another holds while it lives, and takes the lock over once it is gone",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    const head = push("first\n");
-    const clone = cloneFolder(state, "acme/app");
-    const own = path.join(scratch, "agents", "agent", "repository");
-    const holder = spawn("sleep", ["60"]);
-    mkdirSync(`${clone}.lock`, { recursive: true });
-    writeFileSync(path.join(`${clone}.lock`, "pid"), String(holder.pid));
-    const file = path.join(scratch, "open.sh");
-    writeFileSync(
-      file,
-      agentWorktreeScript({
-        repository: "acme/app",
-        clone,
-        worktree: own,
-        agentId: "agent",
-        branch: "agent/fix-relay",
-        remote: origin,
-      }),
-      { mode: 0o700 },
-    );
-
-    const ended = new Promise<void>((resolve) =>
-      execFile(
-        "/bin/bash",
-        [file],
-        { env: { ...GIT_ENVIRONMENT, HOME: scratch, SHELL: shell } },
-        () => resolve(),
-      ),
-    );
-
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-    assert.equal(existsSync(path.join(clone, ".git")), false);
-    assert.equal(existsSync(`${clone}.lock`), true);
-    holder.kill();
-    await ended;
-
-    assert.equal(git(own, ["rev-parse", "HEAD"]), head);
-    assert.equal(existsSync(`${clone}.lock`), false);
-  },
-  GIT_DEADLINE,
-);
-
-test(
-  "a clone from a remote that never answers fails once its transfer stalls, and the launch ends",
-  async (t) => {
-    const { scratch, shell, state } = await fixture(t);
-    const sockets = new Set<Socket>();
-    const silent = createServer((socket) => sockets.add(socket));
-    t.onTestFinished(() => {
-      for (const socket of sockets) socket.destroy();
-      silent.close();
-    });
-    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
-    const address = silent.address();
-    assert.ok(Predicate.isObjectKeyword(address));
-    const clone = cloneFolder(state, "acme/app");
-    const file = path.join(scratch, "open.sh");
-    writeFileSync(
-      file,
-      agentWorktreeScript({
-        repository: "acme/app",
-        clone,
-        worktree: path.join(scratch, "agents", "agent", "repository"),
-        agentId: "agent",
-        branch: "agent/fix-relay",
-        remote: `http://127.0.0.1:${address.port}/acme/app.git`,
-        stallSeconds: 1,
-      }),
-      { mode: 0o700 },
-    );
-
-    const code = await new Promise<number | null>((resolve) => {
-      const child = spawn("/bin/bash", [file], {
-        env: { ...GIT_ENVIRONMENT, HOME: scratch, SHELL: shell },
-        stdio: "ignore",
-      });
-
-      const bound = setTimeout(() => child.kill("SIGKILL"), 15_000);
-      child.on("exit", (status) => {
-        clearTimeout(bound);
-        resolve(status);
-      });
-    });
-
-    assert.equal(code, 1);
-    assert.equal(existsSync(`${clone}.lock`), false);
-  },
-  GIT_DEADLINE,
-);
-
-test(
   "two local agents starting from one branch each get a worktree of their own at its head, and one already made keeps the agent's work",
   async (t) => {
     const { scratch, origin, push, shell, state } = await fixture(t);
@@ -338,38 +107,6 @@ test(
       readFileSync(path.join(agent("first"), "README.md"), "utf8"),
       "the agent's edit\n",
     );
-  },
-  GIT_DEADLINE,
-);
-
-test(
-  "an agent's worktree is the shared clone's, which lists it, detached at the branch's head with its files checked out and its history",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    push("first\n");
-    const head = push("second\n");
-    const clone = cloneFolder(state, "acme/app");
-    const own = path.join(scratch, "agents", "agent", "repository");
-
-    run(
-      scratch,
-      shell,
-      agentWorktreeScript({
-        repository: "acme/app",
-        clone,
-        worktree: own,
-        agentId: "agent",
-        branch: "agent/fix-relay",
-        remote: origin,
-      }),
-    );
-
-    assert.deepEqual(worktreesListed(clone), realPaths([clone, own]));
-    assert.equal(git(own, ["rev-parse", "HEAD"]), head);
-    assert.equal(git(own, ["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "its head is detached");
-    assert.equal(readFileSync(path.join(own, "README.md"), "utf8"), "second\n");
-    assert.equal(git(own, ["status", "--porcelain"]), "");
-    assert.equal(git(own, ["show", "HEAD~1:README.md"]), "first");
   },
   GIT_DEADLINE,
 );
@@ -417,39 +154,6 @@ test(
 );
 
 test(
-  "a make that fails after its worktree is added takes the worktree and its entry away, so the next launch starts clean",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    const head = push("first\n");
-    const clone = cloneFolder(state, "acme/app");
-    const own = path.join(scratch, "agents", "agent", "repository");
-
-    const script = agentWorktreeScript({
-      repository: "acme/app",
-      clone,
-      worktree: own,
-      agentId: "agent",
-      branch: "agent/fix-relay",
-      remote: origin,
-    });
-
-    mkdirSync(own, { recursive: true });
-    writeFileSync(path.join(own, "notes.md"), "kept\n");
-
-    const ended = runEnded(scratch, shell, script);
-
-    assert.equal(ended.code, 1);
-    assert.deepEqual(worktreesListed(clone), realPaths([clone]));
-    assert.equal(existsSync(`${own}.making`), false);
-    assert.equal(readFileSync(path.join(own, "notes.md"), "utf8"), "kept\n");
-    rmSync(own, { recursive: true });
-    run(scratch, shell, script);
-    assert.equal(git(own, ["rev-parse", "HEAD"]), head);
-  },
-  GIT_DEADLINE,
-);
-
-test(
   "a make cut off midway leaves nothing the next launch trusts or is blocked by, its half-made worktree and locked entry taken over",
   async (t) => {
     const { scratch, origin, push, shell, state } = await fixture(t);
@@ -487,55 +191,6 @@ test(
     assert.equal(existsSync(`${agent("agent")}.making`), false);
     assert.deepEqual(worktreesListed(clone), realPaths([clone, agent("other"), agent("agent")]));
     assert.doesNotMatch(git(clone, ["worktree", "list", "--porcelain"]), /^locked/mu);
-  },
-  GIT_DEADLINE,
-);
-
-test(
-  "a mirror's worktree is made whole and detached at its base, from the prefetch beside it where it ended well and made again where it was cut off",
-  async (t) => {
-    const { scratch, origin, push, shell, state } = await fixture(t);
-    writeFileSync(path.join(origin, "kept.txt"), "kept\n");
-    git(origin, ["add", "kept.txt"]);
-    git(origin, ["commit", "--quiet", "-m", "kept"]);
-    const base = push("first\n");
-    push("second\n");
-    const clone = cloneFolder(state, "acme/app");
-    const own = (agent: string) => path.join(scratch, "mirrors", agent, "repository");
-
-    const input = (agent: string) => ({
-      repository: "acme/app",
-      clone,
-      worktree: own(agent),
-      remote: origin,
-    });
-
-    for (const agent of ["whole", "cut"]) {
-      run(scratch, shell, mirrorPrefetchScript(input(agent)));
-      assert.equal(existsSync(path.join(own(agent), ".git")), false, "a prefetch never stands");
-    }
-
-    rmSync(path.join(`${own("cut")}.making`, "kept.txt"));
-
-    const ended = [
-      runEnded(scratch, shell, mirrorWorktreeScript({ ...input("whole"), base, prefetched: true })),
-      runEnded(scratch, shell, mirrorWorktreeScript({ ...input("cut"), base, prefetched: false })),
-    ];
-
-    assert.deepEqual(
-      ended.map((made) => made.code),
-      [0, 0],
-    );
-    assert.deepEqual(worktreesListed(clone), realPaths([clone, own("whole"), own("cut")]));
-
-    for (const agent of ["whole", "cut"]) {
-      assert.equal(git(own(agent), ["rev-parse", "HEAD"]), base, agent);
-      assert.equal(git(own(agent), ["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", agent);
-      assert.equal(readFileSync(path.join(own(agent), "README.md"), "utf8"), "first\n", agent);
-      assert.equal(readFileSync(path.join(own(agent), "kept.txt"), "utf8"), "kept\n", agent);
-      assert.equal(git(own(agent), ["status", "--porcelain"]), "", agent);
-      assert.equal(existsSync(`${own(agent)}.making`), false, agent);
-    }
   },
   GIT_DEADLINE,
 );

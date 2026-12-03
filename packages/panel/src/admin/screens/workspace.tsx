@@ -23,6 +23,8 @@ import {
   GAP,
   Inline,
   MARK_PROVIDER,
+  NOT_FOUND_THING,
+  NotFound,
   QuietWords,
   SKELETON_KIND,
   Skeleton,
@@ -43,7 +45,6 @@ import {
 } from "@repo/ui/data-table";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { NOT_FOUND_THING, NotFound } from "../../not-found.js";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
 import { useAdminDoors } from "../admin-doors.js";
 import { adminWorkspaceQuery, useAdminSignOut } from "../admin-queries.js";
@@ -404,7 +405,7 @@ export function WorkspaceScreen({
     missing: () =>
       frame(
         <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
-          <NotFound thing={NOT_FOUND_THING.WORKSPACE} />
+          <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>

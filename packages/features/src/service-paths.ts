@@ -198,6 +198,13 @@ export const HOSTED_SERVICE_PATH = {
    * `inbox-live.ts` declares the answer.
    */
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
+  /**
+   * One inbox thread's messages under `?id=`: the newest the items read
+   * carries of it, or, past `?before=`, the page of those older than that
+   * message, each with its files: none of an item the account may not
+   * read. `inbox-live.ts` declares the answer.
+   */
+  LIVE_INBOX_THREAD: "/api/live/inbox-thread",
   /** One task's pages and calls under `?id=`, each part's mark sealed for following over Neon Realtime (GET), or `not-found` or `unavailable`. */
   LIVE_TASK_RECORD: "/api/live/task-record",
   /** One task's pages under `?id=`, each at its newest version, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. */
@@ -218,6 +225,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  LIVE_MANAGER_CHAT_THREAD: "/api/live/manager-chat-thread",
   /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
   LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */
@@ -258,6 +266,10 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_WORKSPACE_MEMORIES: "/api/live/workspace-memories",
   /** One workspace's Sentry installations and Slack bot under `?workspaceId=`, sealed for following over Neon Realtime (GET), with whether this deployment holds each integration, or `not-found`, or their rows inline where polled. `workspace-integrations-live.ts` declares the answer. */
   LIVE_WORKSPACE_INTEGRATIONS: "/api/live/workspace-integrations",
+  /** When one workspace's sandbox setup or size last moved under `?workspaceId=`, sealed for following over Neon Realtime (GET), or `not-found`. `workspace-sandbox-moved-live.ts` declares the answer. */
+  LIVE_WORKSPACE_SANDBOX_MOVED: "/api/live/workspace-sandbox-moved",
+  /** One workspace's environment variables under `?workspaceId=`, sealed for following over Neon Realtime (GET), each with when and by whom it was added and last changed, a config's value beside them and never a secret's, or `not-found`, or their rows inline where polled. `workspace-environment-live.ts` declares the answer. */
+  LIVE_WORKSPACE_ENVIRONMENT: "/api/live/workspace-environment",
   /** The account's hosts, sealed for following over Neon Realtime (GET), with the install script's address on the service's own origin, or their rows inline where polled. `host-live.ts` declares the answer. */
   LIVE_HOSTS: "/api/live/hosts",
   /** The account's machines with their settings for agents' commands and apps, sealed for following over Neon Realtime (GET), or their rows inline where polled. `machine-live.ts` declares the answer. */
@@ -373,6 +385,13 @@ export const HOSTED_SERVICE_PATH = {
    * declares the bodies.
    */
   AUTOMATIONS: "/api/automations",
+  /**
+   * The page of a workspace's runs, of every automation the account reads,
+   * fired before the run `?before=` names, under `?workspaceId=` (GET):
+   * the page below the newest its live read follows. `automation-wire.ts`
+   * declares the answer.
+   */
+  AUTOMATION_WORKSPACE_RUNS: "/api/automation-workspace-runs",
   /**
    * The skills members install into the app: the ones the account sees in a
    * workspace under `?workspaceId=` (GET), or skills installed from a
@@ -503,6 +522,13 @@ export const HOSTED_SERVICE_PATH = {
    * `github-repositories-wire.ts` declares the answer.
    */
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace (PUT), answered with the workspace's
+   * repositories as they then stand, as `GITHUB_REPOSITORIES` lists them.
+   * `github-repositories-wire.ts` declares the answer.
+   */
+  GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
   /** Whether the account has connected its GitHub (GET). `github-connection-wire.ts` declares the answer. */
   GITHUB_CONNECTION: "/api/github/connection",
   /**
@@ -555,6 +581,16 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SANDBOX_SETUP_RUN_ACTION: "/api/workspaces/sandbox-setup/run-action",
   /** A workspace's billing, whether it is on, set up, and blocked, to an owner or admin (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
   BILLING_STATUS: "/api/workspaces/billing",
+  /** This month's usage by member, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_MEMBERS: "/api/workspaces/billing/members",
+  /** A UTC month's usage by day and member, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_DAILY: "/api/workspaces/billing/daily",
+  /** A UTC month's usage by repository and its most costly agents, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_BREAKDOWN: "/api/workspaces/billing/breakdown",
+  /** A UTC month's tokens by member and model with their list-price estimate, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_TOKENS: "/api/workspaces/billing/tokens",
+  /** A UTC month's coding agents started and pull requests merged, by member and repository, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_ACTIVITY: "/api/workspaces/billing/activity",
   /** Where an owner or admin sets a workspace's billing up (POST): a Stripe Checkout page in setup mode. */
   BILLING_SETUP: "/api/workspaces/billing/setup",
   /** Where an owner or admin manages a workspace's billing, its card and invoices (POST): a Stripe Customer Portal page. */

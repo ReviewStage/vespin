@@ -92,6 +92,7 @@ export const MESSAGE_REFUSALS = [
   HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
   HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE,
   HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
+  HOSTED_API_ERROR.PERMISSION_MODE_REFUSED,
 ] as const;
 
 /** A read of an agent's or a worker's transcript, or of one of its parts, refuses one not found: an agent the caller does not reach, a call or an index that names none. A cursor that is none is an invalid request. */

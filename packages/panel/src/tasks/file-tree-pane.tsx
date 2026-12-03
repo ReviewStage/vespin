@@ -3,8 +3,8 @@ import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { noMatchWords, readingWords, TERM } from "@repo/features/words";
 import {
   cssCustomProperties,
-  FAILURE_NOTE_LOOK,
-  FailureNote,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
   Fill,
   NOTE_LINE_LOOK,
   NoteLine,
@@ -32,6 +32,7 @@ import {
 import { usePhoneRoom } from "../stage-room.js";
 import { useRegained } from "../use-regained.js";
 import type { PaneOver } from "./file-view.js";
+import type { FollowFolders } from "./folder-follow.js";
 import { entriesOf } from "./folder-listings.js";
 
 const SEARCH_SCOPE = {
@@ -69,13 +70,13 @@ export function FileTreeStage({
 }): React.JSX.Element {
   if (module === undefined) {
     return missed ? (
-      <FailureNote
+      <ErrorState
         failure={unreadShown(FAILURE_SURFACE.BUNDLE_LOAD)}
-        look={FAILURE_NOTE_LOOK.LIST}
+        placement={ERROR_STATE_PLACEMENT.ROWS}
         onRetry={onRetryBundle}
       >
         {TREE_LOAD_FAILED}
-      </FailureNote>
+      </ErrorState>
     ) : (
       <SpinnerRegion delay label={TREE_WORDS.READING} />
     );
@@ -89,13 +90,13 @@ export function FileTreeStage({
         <SpinnerRegion delay label={TREE_WORDS.READING} />
       ) : null}
       {standing.kind === TREE_STANDING.FAILED ? (
-        <FailureNote
+        <ErrorState
           failure={unreadShown(FAILURE_SURFACE.FILE_TREE_READ)}
-          look={FAILURE_NOTE_LOOK.LIST}
+          placement={ERROR_STATE_PLACEMENT.ROWS}
           onRetry={standing.retry ? onRetry : undefined}
         >
           {standing.notice}
-        </FailureNote>
+        </ErrorState>
       ) : null}
       {standing.kind === TREE_STANDING.NO_MATCH ? (
         <NoteLine look={NOTE_LINE_LOOK.LIST}>{TREE_WORDS.NO_MATCH}</NoteLine>
@@ -145,6 +146,8 @@ interface FileTreeBodyProps {
   marks?: readonly FileMark[] | undefined;
   search?: { readonly query: string; readonly onQuery: (query: string) => void } | undefined;
   listFolder: ReadFolder;
+  /** Lists the tree's folders from what the host keeps of them and follows each as it lands, in place of `listFolder`, where Instant surfaces keeps them; none lists each once. */
+  followFolders?: FollowFolders | undefined;
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
   onViewed?: ((path: string) => void) | undefined;
@@ -156,6 +159,7 @@ function FileTreeBody({
   marks,
   search,
   listFolder,
+  followFolders,
   readWhole,
   onOpen,
   onViewed,
@@ -178,16 +182,23 @@ function FileTreeBody({
   const [scope, setScope] = useState<SearchScope>(SEARCH_SCOPE.UNREAD);
   const [standing, setStanding] = useState<TreeStanding>(TREE_READING);
   const everything = useRef<readonly FolderEntry[] | undefined>(undefined);
-  const latest = useRef({ listFolder, onOpen, onViewed, file, query, only, marks });
-  latest.current = { listFolder, onOpen, onViewed, file, query, only, marks };
+  const latest = useRef({ listFolder, followFolders, onOpen, onViewed, file, query, only, marks });
+  latest.current = { listFolder, followFolders, onOpen, onViewed, file, query, only, marks };
+  // Note that the tree is mounted again where Instant surfaces turns on or off under it, as its workspace's choice lands after a launch, so its folders are read the way the gate says from the first.
+  const following = followFolders !== undefined;
 
   useEffect(() => {
     const element = host.current;
 
     if (module === undefined || element === null) return undefined;
 
+    // Note that the tree's folders are followed for as long as it stands, each live answer laid over its rows in place.
+    const followed = following
+      ? latest.current.followFolders?.((path, listing) => handle.current?.listed(path, listing))
+      : undefined;
+
     const mounted = module.mount(element, {
-      readFolder: (path) => latest.current.listFolder(path),
+      readFolder: (path) => followed?.read(path) ?? latest.current.listFolder(path),
       onStanding: setStanding,
       onOpen: (path, newTab) => latest.current.onOpen(path, newTab),
       onViewed: (path) => latest.current.onViewed?.(path),
@@ -205,8 +216,9 @@ function FileTreeBody({
     return () => {
       handle.current = undefined;
       mounted.unmount();
+      followed?.release();
     };
-  }, [module]);
+  }, [module, following]);
 
   useEffect(() => {
     if (handle.current === undefined || revealed.current === file) return;

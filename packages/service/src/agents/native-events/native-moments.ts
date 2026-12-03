@@ -4,6 +4,7 @@ import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import type { CompactedNotice, GoalNotice } from "@repo/wire/ui-messages";
+import { DateTime, Duration } from "effect";
 
 export const NATIVE_MOMENT = {
   LINE_ACCEPTED: "line_accepted",
@@ -57,6 +58,31 @@ export const PLAN_STATUS = {
 } as const;
 
 export type PlanStatus = (typeof PLAN_STATUS)[keyof typeof PLAN_STATUS];
+
+export const LIMIT_RESET = {
+  AFTER: "after",
+  MIDNIGHT: "midnight",
+} as const;
+
+/** When a limit an API key reached resets, by the rule its provider documents: after a span, or at the next midnight in a zone. */
+export type LimitReset =
+  | { readonly kind: typeof LIMIT_RESET.AFTER; readonly after: Duration.Duration }
+  | { readonly kind: typeof LIMIT_RESET.MIDNIGHT; readonly timeZone: DateTime.TimeZone };
+
+/** When `reset` falls for a limit reached at `now`, in epoch milliseconds. */
+export function limitResetAt(reset: LimitReset, now: number): number {
+  switch (reset.kind) {
+    case LIMIT_RESET.AFTER:
+      return now + Duration.toMillis(reset.after);
+    case LIMIT_RESET.MIDNIGHT:
+      return DateTime.toEpochMillis(
+        DateTime.makeZonedUnsafe(now, { timeZone: reset.timeZone }).pipe(
+          DateTime.startOf("day"),
+          DateTime.add({ days: 1 }),
+        ),
+      );
+  }
+}
 
 export type NativeMoment =
   | {
@@ -131,7 +157,12 @@ export type NativeMoment =
       readonly model?: string;
       readonly resetsAt?: number;
     }
-  | { readonly kind: typeof NATIVE_MOMENT.PLAN; readonly status: PlanStatus }
+  | {
+      readonly kind: typeof NATIVE_MOMENT.PLAN;
+      readonly status: PlanStatus;
+      /** When a limit a key or a plan reached resets, where the harness's words name no time but its provider documents one. */
+      readonly keyResets?: LimitReset;
+    }
   | { readonly kind: typeof NATIVE_MOMENT.WAITING }
   | { readonly kind: typeof NATIVE_MOMENT.CONNECTION_LOST; readonly host: string }
   | {

@@ -11,6 +11,14 @@
  * refuses by failing (`failed`, as `actMutation`'s acts do). A refusal the
  * question says before anything is sent, a field left empty say, is held
  * here beside the mutation's, until the next answer or until it is let go.
+ *
+ * An act the host draws at once as a pool write, taken back where the
+ * service refuses it, may close its question as it is pressed (`atOnce`):
+ * the send goes on apart from the question, which stands busy on none, and
+ * a refusal, the row already back, is said where `atOnce` says it, a toast,
+ * since the question that asked has gone. Until a press waits again, the
+ * question reads that send as gone, its answer said, even where what said
+ * so has gone with the write, a row and the workspace read off it.
  */
 
 import type { ConfirmAct } from "@repo/ui/confirm-state";
@@ -52,26 +60,66 @@ export function sameAnswer(answer: ActionResult): ActionResult {
   return answer;
 }
 
-/** The act `mutation` stands for, sent and read as `act` says. */
+/** How a question whose act is drawn at once goes as it is pressed: whether it is, its send's answer read as the act's, and where a refusal is said once the question has gone. */
+export interface ConfirmAtOnce<Sent> {
+  readonly on: boolean;
+  readonly answered: (sent: Sent | undefined) => ActionResult;
+  readonly said: (refusal: ActionResult) => void;
+}
+
+/**
+ * The act `mutation` stands for, sent and read as `act` says; where
+ * `atOnce` is on, sent apart from the question as it is pressed, its
+ * question going at once and a refusal said through `atOnce`.
+ */
 export function useConfirmAct<Answer, Sent>(
   mutation: ConfirmMutation<Answer>,
   act: ConfirmSend<Answer, Sent>,
+  atOnce?: ConfirmAtOnce<Sent>,
 ): ConfirmAct {
   const [first, setFirst] = useState<ActionResult | undefined>(undefined);
+  // Whether the newest press went at once. Note that until a press waits again, the question reads none of the mutation's state, because the write drawn may take with it what said it goes at once (its row, and the workspace read off it), and its answer was said in a toast.
+  const [wentAtOnce, setWentAtOnce] = useState(false);
   const { isPending, data, error, reset } = mutation;
 
   const answer =
     error !== null ? act.failed?.(error) : data === undefined ? undefined : act.answered(data);
 
+  if (atOnce?.on === true) {
+    return {
+      run: () => {
+        const refusal = act.refusedFirst?.();
+        setFirst(refusal);
+
+        if (refusal !== undefined) return Promise.resolve();
+
+        // Note that the send is heard apart from the question, which has gone by the time it answers.
+        const sent = async (): Promise<Sent | undefined> => (await act.send()) ?? undefined;
+        setWentAtOnce(true);
+
+        void sent().then(
+          (heard) => atOnce.said(atOnce.answered(heard)),
+          (thrown: Error) => atOnce.said(act.failed?.(thrown) ?? refusedWith(thrown)),
+        );
+
+        return Promise.resolve();
+      },
+      busy: false,
+      refused: first,
+      reset: () => setFirst(undefined),
+    };
+  }
+
   return {
     run: () => {
       const refusal = act.refusedFirst?.();
       setFirst(refusal);
+      setWentAtOnce(false);
 
       return refusal === undefined ? act.send().then(() => undefined) : Promise.resolve();
     },
-    busy: isPending,
-    refused: isPending ? undefined : (first ?? answer),
+    busy: !wentAtOnce && isPending,
+    refused: wentAtOnce ? first : isPending ? undefined : (first ?? answer),
     reset: () => {
       setFirst(undefined);
       reset();

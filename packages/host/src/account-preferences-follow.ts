@@ -13,6 +13,8 @@ import type {
   AgentDefaultAnswer,
   ChaptersProviderAnswer,
   ChaptersProviderWriteParams,
+  SoundAddAnswerView,
+  SoundAddParams,
   SoundChoiceAnswerView,
   SoundChoiceParams,
   SoundRenameParams,
@@ -27,21 +29,23 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
-import { SOUND_CLIP_SLOT } from "@repo/features/sound-clip-wire";
+import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import type {
   TasksWorkspaceSlackBotAnswer,
   TasksWorkspaceSlackBotNotificationsParams,
 } from "@repo/features/tasks-view";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -135,6 +139,7 @@ function followPreferences(
       const row: HeldRows<AccountPreferencesPoolRow> = yield* dependencies.pool.stand(
         ACCOUNT_PREFERENCES,
         {
+          kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => drawn,
           confirmation: () => {
             const handed = wait;
@@ -268,10 +273,11 @@ export function heldAccountPreferences(
     tell: dependencies.tell,
     kept:
       kept === undefined
-        ? undefined
+        ? NOT_STORED
         : {
             loaded: kept.loaded,
             forget: kept.forget,
+            ...turningOf(kept),
             keep: (userId) => {
               const answered = confirmed.get(userId);
 
@@ -400,6 +406,63 @@ export function soundChosen(
     send: (choice) =>
       Effect.map(send(choice), (answer) =>
         "slot" in answer ? { answer, txid: answer.txid } : { refused: answer },
+      ),
+  };
+}
+
+/** A sound added as the pool holds it: what was asked, and the id it is drawn under until the service names its own. */
+export interface SoundAdding {
+  readonly add: SoundAddParams;
+  readonly drawnId: string;
+}
+
+/** `sounds` with `sound` among them where it is not yet, playing in `slot` where one is named. */
+function soundWith(
+  sounds: AccountSounds,
+  sound: Sound,
+  slot: SoundAddParams["slot"],
+): AccountSounds {
+  return {
+    list: sounds.list.some((each) => each.id === sound.id) ? sounds.list : [...sounds.list, sound],
+    choices: slot === undefined ? sounds.choices : { ...sounds.choices, [slot]: sound.id },
+  };
+}
+
+/**
+ * A sound added, in the list at once under an id the host mints, and
+ * playing in the slot the press named, as the service plays it. An add
+ * answers no transaction, so once the service answers, the sound it kept
+ * is taken in the drawn one's place until the read carries it. Its hash is
+ * unknown until then (`UNSAVED_SOUND_SHA256`), so nothing names it by its
+ * minted id or finds its clip by its hash while it is drawn.
+ */
+export function soundAdded(
+  send: (add: SoundAddParams) => Effect.Effect<SoundAddAnswerView>,
+  readerId: () => string | undefined,
+): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, SoundAdding, SoundAddAnswerView> {
+  return {
+    kind: ACCOUNT_PREFERENCES,
+    keys: () => readerRow(readerId),
+    change:
+      ({ add, drawnId }) =>
+      ({ sounds }) => ({
+        sounds: soundWith(
+          sounds,
+          { id: drawnId, name: add.name, sha256: UNSAVED_SOUND_SHA256 },
+          add.slot,
+        ),
+      }),
+    send: ({ add }) =>
+      Effect.map(send(add), (answer) =>
+        "sound" in answer
+          ? {
+              answer,
+              txid: undefined,
+              taken: ({ sounds }: AccountPreferencesPoolRow) => ({
+                sounds: soundWith(sounds, answer.sound, add.slot),
+              }),
+            }
+          : { refused: answer },
       ),
   };
 }

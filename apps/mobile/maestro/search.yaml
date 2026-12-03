@@ -14,7 +14,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 # Note that the tab is tapped by its id, since a list's round search button
 # in a compact window's bar, and a split view's search field in a regular
@@ -56,6 +56,22 @@ env:
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
 - assertNotVisible: "Weekly digest email"
+# Note that a phone's results are swiped high in their list, since on the
+# folded Duo the window's middle is the search field over the keyboard,
+# where a swipe scrolled nothing (run 46871980527, light and dark).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Fix ledger rounding"
+          commands:
+            - swipe:
+                start: "40%, 42%"
+                end: "40%, 12%"
+                duration: 1200
 - scrollUntilVisible:
     element: "Fix ledger rounding"
     direction: DOWN
@@ -87,32 +103,41 @@ env:
 # Search's stack, in the iPhone Duo's regular one in the Tasks tab, as its
 # row there opens it, and on an iPad in Search's own detail column, beside
 # the results, which stay, as Mail and Notes open a search's result.
-# Note that the agent's row names its task too, so the task's own row is found
-# as the one above the agent.
+# Note that the task's own row is found by its id, since the agent's row and
+# an Inbox thread's row name its task too, and a row found as the "Ledger
+# rounding" above the agent's opened a thread on the folded Duo (run
+# 47004709431); the results list from their top again, where the task row
+# leads them.
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
-      above: "Fix ledger rounding"
+      id: "task-row"
     direction: UP
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
-    above: "Fix ledger rounding"
+    id: "task-row"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
 # On an iPad the results stand beside the task, so an agent and a person
 # found open in the same detail column in its place, the row picked standing
 # selected; a person's row ends in no chevron, since nothing is pushed over
-# the list. The scopes, a row of chips that fades at the column's edge, narrow
-# the results beside what is open.
+# the list. Each result picked stands as the detail's root, as Mail's
+# message does, with no Back to the empty detail it replaced. The scopes, a
+# row of chips that fades at the column's edge, narrow the results beside
+# what is open.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - assertNotVisible:
+          id: "BackButton"
       - assertVisible: "Fix ledger rounding"
       - tapOn: "Fix ledger rounding"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
+      - assertNotVisible:
+          id: "BackButton"
       - takeScreenshot: search-opened-agent
       - tapOn: "rounding"
       - eraseText

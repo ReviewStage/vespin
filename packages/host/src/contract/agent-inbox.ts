@@ -20,6 +20,10 @@ import {
   agentInboxStartParamsSchema,
   agentInboxTakeBackParamsSchema,
   agentInboxTakenBackViewSchema,
+  agentInboxThreadOlderAnswerSchema,
+  agentInboxThreadOlderKeySchema,
+  agentInboxThreadOlderParamsSchema,
+  agentInboxThreadOlderSlidParamsSchema,
   agentPictureParamsSchema,
 } from "@repo/features/agent-view";
 import {
@@ -107,6 +111,21 @@ export const AGENT_INBOX_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: UNANSWERED,
   }),
+  AGENTS_INBOX_THREAD_OLDER: hostAct({
+    input: agentInboxThreadOlderParamsSchema,
+    output: EffectSchema.toType(agentInboxThreadOlderAnswerSchema),
+    refusal: "Could not read the thread's earlier messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_THREAD_OLDER_SLID: hostAct({
+    input: agentInboxThreadOlderSlidParamsSchema,
+    output: EffectSchema.Void,
+    refusal: "Could not keep the thread's earlier messages on this system.",
+    panelOnly: true,
+    door: ACT.LOCAL_WRITE,
+  }),
   AGENTS_INBOX_SEARCH: hostAct({
     input: agentInboxSearchParamsSchema,
     output: agentInboxSearchAnswerSchema,
@@ -159,6 +178,13 @@ export const AGENT_INBOX_FOLLOWS = liveFollows({
       name: "AGENTS_INBOX_RETRY",
       refusal: "Could not read the inbox again on this system.",
     },
+  }),
+  AGENTS_INBOX_THREAD_OLDER_FOLLOW: liveFollow({
+    slice: LIVE_READ.INBOX_THREAD_OLDER,
+    hold: HOLD.WINDOW,
+    key: agentInboxThreadOlderKeySchema,
+    refusal: "Could not hold the thread's earlier messages on this system.",
+    panelOnly: true,
   }),
 });
 

@@ -55,7 +55,6 @@ import {
   WEEKDAYS,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
-import { parseAutomationClock } from "@repo/features/automation-list-model";
 import { type AutomationPresetName, automationPreset } from "@repo/features/automation-presets";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
@@ -81,7 +80,7 @@ import {
   automationOwnerName,
   automationToggleRefusal,
 } from "@repo/features/automation-words";
-import { readerZone } from "@repo/features/date-mention";
+import { clockOfWords, readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -119,7 +118,6 @@ import {
   cssCustomProperties,
   DetailPage,
   ErrorState,
-  FailureNote,
   Fill,
   FiringGlyph,
   FoldingButton,
@@ -340,7 +338,7 @@ function ClockField({
   onUnreadable: (unreadable: boolean) => void;
 }): React.JSX.Element {
   const [typed, setTyped] = useState<string | undefined>(undefined);
-  const unreadable = typed !== undefined && parseAutomationClock(typed) === undefined;
+  const unreadable = typed !== undefined && clockOfWords(typed) === undefined;
   useEffect(() => {
     onUnreadable(unreadable);
 
@@ -357,7 +355,7 @@ function ClockField({
       onEscape={() => inputRef.current?.blur()}
       onChange={(text) => {
         setTyped(text);
-        const clock = parseAutomationClock(text);
+        const clock = clockOfWords(text);
 
         if (clock !== undefined) onClock(clock);
       }}
@@ -1494,7 +1492,7 @@ function WebhookRows({
   if (automation === undefined || url === undefined) {
     return (
       <SettingsRow
-        label={<ReplayUnmask>Address</ReplayUnmask>}
+        label={<ReplayUnmask>{WEBHOOK_WORDS.ADDRESS}</ReplayUnmask>}
         description={<ReplayUnmask>{WEBHOOK_WORDS.SAVE_FIRST}</ReplayUnmask>}
       >
         {() => null}
@@ -1505,7 +1503,7 @@ function WebhookRows({
   return (
     <>
       <SettingsRow
-        label={<ReplayUnmask>Address</ReplayUnmask>}
+        label={<ReplayUnmask>{WEBHOOK_WORDS.ADDRESS}</ReplayUnmask>}
         description={
           <ReplayUnmask>
             POST with the secret as <code>Authorization: Bearer</code>. The body shows in the run's
@@ -1515,7 +1513,12 @@ function WebhookRows({
       >
         {() => (
           <>
-            <CopyField label="Webhook address" value={url} what="address" copy={copyThroughShell} />
+            <CopyField
+              label={WEBHOOK_WORDS.ADDRESS}
+              value={url}
+              what="URL"
+              copy={copyThroughShell}
+            />
           </>
         )}
       </SettingsRow>
@@ -2317,7 +2320,7 @@ function EditorRefusal({
   if (refusal === undefined) return null;
 
   return (
-    <FailureNote
+    <ErrorState
       failure={failureShown({
         surface: FAILURE_SURFACE.AUTOMATION_SAVE,
         cause: FAILURE_CONDITION.REFUSED,
@@ -2326,7 +2329,7 @@ function EditorRefusal({
       })}
     >
       <ReplayUnmask>{refusal}</ReplayUnmask>
-    </FailureNote>
+    </ErrorState>
   );
 }
 
@@ -2374,7 +2377,7 @@ export function AutomationEditor({
   sentry: SentryOffer;
   slackBot: boolean | undefined;
 }): React.JSX.Element {
-  const runs = useAutomationRuns(automation?.id);
+  const runs = useAutomationRuns(automation?.id, workspace?.id);
   const linkedRun = linked?.runId;
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -2526,7 +2529,7 @@ export function AutomationEditor({
       ? Promise.resolve<AutomationView>({ failure: AUTOMATION_CALL_FAILURE.NOT_FOUND })
       : writes.toggle(automation.id, enabled);
 
-  const deletion = useAutomationDeletion(automation?.id, (automationId) =>
+  const deletion = useAutomationDeletion(automation?.id, workspace?.id, (automationId) =>
     placeLeave.pass(() => onDeleted(automationId)),
   );
 
@@ -2546,6 +2549,9 @@ export function AutomationEditor({
     automationId: automation?.id,
     linkedRun,
     runs: runs.read,
+    onOlder: runs.loadOlder,
+    olderFailed: runs.olderFailed,
+    onRetryOlder: runs.retryOlder,
     onRetry: runs.reload,
     onOpenAgent,
     onOpenSetup: openSetup,
@@ -2594,9 +2600,9 @@ export function AutomationEditor({
       setup={
         <AutomationSetup>
           {shownProblems && problems[DRAFT_FIELD.NAME] !== undefined ? (
-            <FailureNote failure={UNREPORTED.INPUT}>
+            <ErrorState failure={UNREPORTED.INPUT}>
               <ReplayUnmask>{problems[DRAFT_FIELD.NAME]}</ReplayUnmask>
-            </FailureNote>
+            </ErrorState>
           ) : null}
           <EditorRefusal refusal={saving.refusal} automationId={automation?.id} />
           <EditorRefusal refusal={starting.refusal} automationId={automation?.id} />

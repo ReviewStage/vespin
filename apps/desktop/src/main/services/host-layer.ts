@@ -7,7 +7,12 @@ import type { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
-import { GateWatch, type SecretCipher as SecretCipherSeam } from "@repo/host";
+import {
+  DrawsGaps,
+  GateWatch,
+  ReadsThreadsApart,
+  type SecretCipher as SecretCipherSeam,
+} from "@repo/host";
 import { serviceReachLayer } from "@repo/host/client";
 import {
   ALL_HOST_PLATFORM_CONCERNS,
@@ -96,6 +101,9 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
     // Each step of the account gate's opening is a step of the launch's trace.
     Layer.succeed(GateWatch, watchLaunchGate),
+    // The panel draws a chat's and a transcript's gaps where they stand.
+    Layer.succeed(DrawsGaps, true),
+    Layer.succeed(ReadsThreadsApart, true),
   );
 }
 

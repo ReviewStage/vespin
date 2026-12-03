@@ -42,6 +42,7 @@ import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { type InPlace, saidInPlace } from "./refusal-place.js";
 
 /** How a write's caller reads what came back, and where its refusal is said. */
 interface WriteSaying<Answer> {
@@ -71,9 +72,11 @@ interface WriteSaying<Answer> {
    * Says the refusal in place, beside what the write came from, rather than
    * in the notice, such as a send whose words go back into its field; it is
    * told the refusal's words, the offline hint among them, and whether the
-   * offline notice already said it, and the error buzz still plays.
+   * offline notice already said it, and the error buzz still plays. It
+   * answers false where nothing holds its words any more, such as a sheet
+   * that closed before the refusal came back, and the notice says it instead.
    */
-  readonly inPlace?: ((words: string, noticed: boolean) => void) | undefined;
+  readonly inPlace?: InPlace | undefined;
 }
 
 /** Sends `act`, says what came back, and answers whether it went. Never rejects. */
@@ -95,6 +98,8 @@ export const WRITE_SUBJECT = {
   AGENT_PIN: "agent-pin",
   AGENT_NAME: "agent-name",
   AGENT_DEFAULT_MACHINE: "agent-default-machine",
+  /** A Manager's chat's read mark: Mark all as read's read and Mark as unread from a message alike, so a Try again never sends an older mark over a newer one. */
+  AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",
   TASK_REPOSITORY: "task-repository",
@@ -213,6 +218,8 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        // Note that the write keeps the column its press landed in as it starts, so its notice stands there however long the service takes, whatever is pressed meanwhile.
+        const column = notices.pressedColumn();
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
 
@@ -227,14 +234,16 @@ export function useWrite(): Write {
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
           const said = offline ? LIVE_MARK_WORDS[now].hint : words;
 
-          if (offline) notices.say({ kind: NOTICE_KIND.OFFLINE, words: said });
+          if (offline) notices.say({ kind: NOTICE_KIND.OFFLINE, words: said, column });
 
-          if (saying.inPlace !== undefined) saying.inPlace(said, offline);
-          else if (!offline) {
+          if (saidInPlace(saying.inPlace, said, offline)) return false;
+
+          if (!offline) {
             notices.say({
               kind: NOTICE_KIND.REFUSED,
               words,
               retry: retry ? again : undefined,
+              column,
             });
           }
 

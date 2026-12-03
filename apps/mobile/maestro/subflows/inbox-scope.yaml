@@ -1,4 +1,4 @@
-# inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: by its segment where the scopes stand as the segmented control under the title, as in a compact window, or else by the menu picker a split view's narrow list column stands them in, opened first by its button, which names the scope shown.
+# inbox-scope.yaml -- shows the Inbox's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: by its segment where the scopes stand as the segmented control under the title, as in a compact window, or else by the menu picker a split view's narrow list column stands them in, opened first by its button, which names the scope shown.
 #
 # Note that the scopes stand as the list's first row, so a list scrolled
 # down is drawn back up until they show, and then once more, at the

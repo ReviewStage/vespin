@@ -1,3 +1,4 @@
+import { GITHUB_SSO_URL_PATTERN } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -12,8 +13,10 @@ import { workspaceIdSchema } from "./task-wire.js";
  * installation connected, one GitHub no longer runs, one on another account
  * than the repository's owner, one on the owner that was never given the
  * repository, one that sees all of the owner's repositories and still not
- * this one, or the owner's installation connected to another workspace the
- * account is in. The reason travels beside the refusal's `error`, so a
+ * this one, one that reaches it where a member unchecked it for the
+ * workspace, or the owner's installation connected to another workspace the
+ * account is in. A build older than the unchecked reason drops the reason
+ * and reads the refusal by its `error` alone. The reason travels beside the refusal's `error`, so a
  * build that reads `error` alone reads the refusal as it always did.
  *
  * A member who saved their own personal access token is answered on it
@@ -35,6 +38,8 @@ export const REPOSITORY_UNREACHED = {
   NOT_SELECTED: "not-selected",
   /** The installation sees every repository of the owner and not this one: renamed, transferred, or deleted. */
   GONE: "gone",
+  /** The workspace's installation reaches the repository, and a member unchecked it for the workspace. */
+  UNCHECKED: "unchecked",
   /** The owner's installation is connected to another workspace the account is in, which the task can move to. */
   OTHER_WORKSPACE: "other-workspace",
   /** The member's GitHub token cannot be opened, so there is none to use. */
@@ -52,10 +57,6 @@ export const REPOSITORY_UNREACHED = {
 /** Where GitHub's installation settings may live: GitHub's own site and nothing else, so an answer cannot send the desktop elsewhere. */
 const GITHUB_SETTINGS_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9/_.-]+$/u;
 
-/** Where GitHub's SAML SSO authorization may live: a page of GitHub's own site, with the query GitHub gives it. */
-const GITHUB_SSO_URL_PATTERN =
-  /^https:\/\/github\.com\/[A-Za-z0-9/_.-]+(?:\?[A-Za-z0-9_.~=&%+-]*)?$/u;
-
 /** A workspace as the reason names it: its id, for the move, and its name, for the sentence. */
 const reachingWorkspaceSchema = EffectSchema.Struct({
   id: workspaceIdSchema,
@@ -67,6 +68,7 @@ const unreachedBare = (
     | typeof REPOSITORY_UNREACHED.NOT_CONNECTED
     | typeof REPOSITORY_UNREACHED.CONNECTION_LAPSED
     | typeof REPOSITORY_UNREACHED.GONE
+    | typeof REPOSITORY_UNREACHED.UNCHECKED
     | typeof REPOSITORY_UNREACHED.NO_TOKEN
     | typeof REPOSITORY_UNREACHED.TOKEN_INVALID
     | typeof REPOSITORY_UNREACHED.TOKEN_NO_ACCESS
@@ -82,6 +84,7 @@ export const repositoryUnreachedSchema = EffectSchema.Union([
   unreachedBare(REPOSITORY_UNREACHED.NOT_CONNECTED),
   unreachedBare(REPOSITORY_UNREACHED.CONNECTION_LAPSED),
   unreachedBare(REPOSITORY_UNREACHED.GONE),
+  unreachedBare(REPOSITORY_UNREACHED.UNCHECKED),
   unreachedBare(REPOSITORY_UNREACHED.NO_TOKEN),
   unreachedBare(REPOSITORY_UNREACHED.TOKEN_INVALID),
   unreachedBare(REPOSITORY_UNREACHED.TOKEN_NO_ACCESS),

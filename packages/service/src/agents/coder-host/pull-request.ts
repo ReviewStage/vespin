@@ -20,7 +20,12 @@ import {
   githubRepositoryFullNameSchema,
 } from "@repo/features/github-repositories-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { ACTION_RESULT_STATUS, EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  EXCESS_KEYS,
+  repositoryParts,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
@@ -28,12 +33,7 @@ import {
   SERVER_EVENT,
   SERVER_PULL_REQUEST_OPENER,
 } from "../../events/server-events.js";
-import {
-  GitHubApp,
-  type GitHubBearer,
-  githubRead,
-  repositoryParts,
-} from "../../github/github-app.js";
+import { GitHubApp, type GitHubBearer, githubRead } from "../../github/github-app.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";

@@ -196,7 +196,11 @@ export function NewManagerScreen() {
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
   const model = useModelPick(workspace?.id);
-  const create = useCreateManager(workspace?.id);
+
+  const create = useCreateManager(workspace?.id, (agentId) =>
+    router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.DMS)),
+  );
+
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");
   const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
@@ -231,6 +235,13 @@ export function NewManagerScreen() {
     void making.run(() =>
       create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
         if ("refused" in made) return made.refused;
+
+        // Note that with Instant surfaces on, the sheet closes at once and the Manager stands in DMs as Starting while it goes.
+        if ("pending" in made) {
+          leave();
+
+          return undefined;
+        }
 
         leaveThen(() => router.push(iosRouteOnTab(iosAgentRoute(made.agentId), IOS_TAB.DMS)));
 
@@ -362,7 +373,10 @@ export function ManagerSettingsScreen() {
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
 
+  // Note that the note is let go before the rename is sent, because closing waits on the focused field and a refusal landing meanwhile would go to a sheet about to close.
   const done = () => {
+    actions.leaving();
+
     if (typed !== "" && typed !== named) actions.rename(typed);
     leave();
   };

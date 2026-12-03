@@ -2,13 +2,18 @@ import type {
   InstalledSkillContent,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
+import {
+  INSTALLED_SKILL_CALL_FAILURE,
+  type InstalledSkillContentView,
+} from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import { formatBytes } from "@repo/features/number-format";
+import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
@@ -20,9 +25,10 @@ import {
   skillActions,
   skillGroups,
 } from "@repo/features/skills-settings-words";
-import { readingWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -66,15 +72,20 @@ import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import {
+  installedSkillContentQuery,
+  installedSkillContentRetryMutation,
   installedSkillsQuery,
   installedSkillsRetryMutation,
+  useHeld,
   workspaceMembersQuery,
 } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
+import { useWithPendingSkills } from "./pending-skills.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
@@ -101,7 +112,10 @@ import type { WorkspaceSettingsControl } from "./workspace-page.js";
  * alone in its ⋯, which opens its `SKILL.md` and its files over the window.
  * Each group's heading holds its New skill, which opens the form creating
  * for that group's people, whose skill lands in the list as it answers,
- * its row lit once. The page draws the skills as the host holds them,
+ * its row lit once; under Instant surfaces the form goes as Create is
+ * pressed, and the skill stands as Saving…, its name and description alone,
+ * with nothing to open, until the skill the service made takes its slot
+ * (`pending-skills.ts`). The page draws the skills as the host holds them,
  * followed live on the service (`LIVE_READ.INSTALLED_SKILLS`), so one a
  * teammate installs or removes draws while the page is open, and the host
  * draws each removal the moment it is asked.
@@ -192,21 +206,61 @@ function contentRead(
   return { kind: LIST.READ, content: content.data };
 }
 
+/** Where View's read stands as the host holds it: its answer or failure, kept or live, drawn at once; reading while it holds none; failed where it never answered. */
+function heldContentRead(held: HeldRead<InstalledSkillContentView>): ContentRead {
+  const view = heldValue(held);
+
+  if (view === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED
+      ? { kind: LIST.FAILED, line: SKILLS_LINE.VIEW_FAILED }
+      : READING;
+  }
+
+  if ("failure" in view) return { kind: LIST.FAILED, line: failureLine(view) };
+
+  return { kind: LIST.READ, content: view };
+}
+
+/** View's read of one skill whole, and its Try again. */
+interface SkillContent {
+  readonly read: ContentRead;
+  readonly retry: () => void;
+}
+
+/**
+ * View's read of one skill whole: under Instant surfaces in the workspace
+ * the host holds it (`LIVE_READ.INSTALLED_SKILL_CONTENT`) for the session,
+ * never on the device's disk, so View opened again draws it at once while
+ * it is read again; otherwise read here as before.
+ */
+function useSkillContent(workspaceId: string, skillId: string): SkillContent {
+  const instant = useInstantWorkspaceWrites(workspaceId);
+  const held = useHeld(installedSkillContentQuery(instant ? workspaceId : undefined, skillId));
+  const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
+  const content = useQuery({ ...installedSkillQueryOptions(skillId), enabled: !instant });
+
+  return instant
+    ? { read: heldContentRead(held), retry: () => readAgain({ workspaceId, skillId }) }
+    : { read: contentRead(content), retry: () => void content.refetch() };
+}
+
 /** View: a skill's `SKILL.md` drawn as written, and every file it carries with its size. */
 function SkillFileDialog({
   open,
+  workspaceId,
   skill,
   onClose,
   onExited,
 }: {
   /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
+  /** The workspace the skill is listed in, whose Instant surfaces gates holding it. */
+  workspaceId: string;
   skill: InstalledSkillSummary;
   onClose: () => void;
   onExited: () => void;
 }): React.JSX.Element {
-  const content = useQuery(installedSkillQueryOptions(skill.id));
-  const read = contentRead(content);
+  const { read, retry } = useSkillContent(workspaceId, skill.id);
 
   return (
     <Dialog
@@ -224,10 +278,7 @@ function SkillFileDialog({
           <SpinnerRegion label={`Reading ${skill.name}`} delay />
         </ReplayMask>
       ) : read.kind === LIST.FAILED ? (
-        <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
-          onRetry={() => void content.refetch()}
-        >
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
           <ReplayMask>{read.line}</ReplayMask>
         </ErrorState>
       ) : (
@@ -294,12 +345,26 @@ function SkillRowView({
   // Note that the form keeps what is typed while it is drawn, from its opening until its fade has run, so each Edit starts from the skill.
   const edited = useDrawnThroughExit(editing);
 
-  const removalAct = useConfirmAct(removing, {
-    send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
-    answered: (answer): ActionResult =>
-      "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED,
-    failed: () => rejected(UNANSWERED_LINE),
-  });
+  const removeAnswered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED;
+
+  // Note that under Instant surfaces the host draws the skill gone the moment Remove is pressed, so the question goes with it, and a refusal, the skill back, is said in a toast.
+  const removeAtOnce = useInstantWorkspaceWrites(workspace.id);
+  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_REMOVE);
+
+  const removalAct = useConfirmAct(
+    removing,
+    {
+      send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
+      answered: removeAnswered,
+      failed: () => rejected(UNANSWERED_LINE),
+    },
+    {
+      on: removeAtOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
+      said: removeRefusalToast,
+    },
+  );
 
   const removal = useConfirmDialog(
     { subject: true, surfaceOpen: true },
@@ -365,6 +430,7 @@ function SkillRowView({
       {viewed.drawn ? (
         <SkillFileDialog
           open={viewing}
+          workspaceId={workspace.id}
           skill={skill}
           onClose={() => setViewing(false)}
           onExited={viewed.onExited}
@@ -384,6 +450,32 @@ function SkillRowView({
   );
 }
 
+/** A skill still on its way: its name and description, Saving…, with no ⋯ and nothing to open, until the skill it becomes lands in its slot. */
+function PendingSkillRowView({ row }: { row: SkillRow }): React.JSX.Element {
+  const { skill } = row;
+
+  return (
+    <MenuRow
+      thing={skill.name}
+      actions={[]}
+      row={{
+        leading: (
+          <SettingsRowMark>
+            <SkillMark />
+          </SettingsRowMark>
+        ),
+        label: <ReplayMask>{skill.name}</ReplayMask>,
+        description: (
+          <>
+            <ReplayMask>{skill.description}</ReplayMask>
+            <SettingsRowStateLine block>{PENDING_SKILL_LINE}</SettingsRowStateLine>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
 /** The page over one workspace: its skills as the host holds them. */
 function ShownSkills({
   workspace,
@@ -396,6 +488,8 @@ function ShownSkills({
   const held = useQuery(installedSkillsQuery(workspace.id));
   const retry = useMutation(installedSkillsRetryMutation());
   const [adding, setAdding] = useState(false);
+  // Each opening of the form, which keys it, so one opened while the last still fades out starts afresh rather than on the last one's fields and scope.
+  const [opening, setOpening] = useState(0);
 
   // Note that whom the form creates for outlives its closing, so its fade shows the choice it was opened on.
   const [addingFor, setAddingFor] = useState<SkillFormSubject>({
@@ -407,12 +501,23 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = held.data;
+  // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
+  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
 
   // Note that a skill made lights its own row, once; the host draws it.
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
   }, []);
+
+  // A create refused after its form went opens the form again, its fields as they were left.
+  const editAgain = useCallback(
+    ({ scope, form }: { readonly scope: InstalledSkillScope; readonly form: SkillForm }) => {
+      setAddingFor({ scope, left: form });
+      setOpening((was) => was + 1);
+      setAdding(true);
+    },
+    [],
+  );
 
   const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
@@ -423,14 +528,18 @@ function ShownSkills({
     ) : shown.length === 0 ? (
       <SettingsLine>{none}</SettingsLine>
     ) : (
-      shown.map((row) => (
-        <SkillRowView
-          key={row.skill.id}
-          row={row}
-          workspace={workspace}
-          landed={landed.has(row.skill.id)}
-        />
-      ))
+      shown.map((row) =>
+        isPendingSkill(row.skill) ? (
+          <PendingSkillRowView key={row.skill.id} row={row} />
+        ) : (
+          <SkillRowView
+            key={row.skill.id}
+            row={row}
+            workspace={workspace}
+            landed={landed.has(row.skill.id)}
+          />
+        ),
+      )
     );
 
   // A group's New skill, on its heading, opening the form to create for that group's people.
@@ -440,6 +549,7 @@ function ShownSkills({
       icon={<PlusIcon />}
       onClick={() => {
         setAddingFor({ scope });
+        setOpening((was) => was + 1);
         setAdding(true);
       }}
     >
@@ -487,10 +597,13 @@ function ShownSkills({
       )}
       {added.drawn ? (
         <SkillFormDialog
+          key={opening}
           open={adding}
           workspace={workspace}
+          readerId={readerId}
           subject={addingFor}
           onWritten={created}
+          onEditAgain={editAgain}
           onClose={() => setAdding(false)}
           onExited={added.onExited}
         />
@@ -516,7 +629,7 @@ export function SkillsPage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line="Your workspaces could not be read."
+          line={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

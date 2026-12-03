@@ -19,7 +19,7 @@
  * (`cutReply`).
  */
 
-import { fenceAfter } from "./description-sections.js";
+import { fenceAfter } from "./markdown-fence.js";
 
 const ELLIPSIS = "…";
 const NEWLINE = "\n";

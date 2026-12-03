@@ -53,6 +53,22 @@ import type { TaskSummary } from "./task-wire.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
+/** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
+export const INBOX_EARLIER_WORDS = {
+  EARLIER_MESSAGES: "Earlier messages",
+  READING_EARLIER: "Reading earlier messages…",
+  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+} as const;
+
+/** What the Inbox's list, its pane, and its feed say where they hold nothing, on every client: one set of words, the caught-up state the one both lists reach. */
+export const INBOX_FEED_EMPTY = {
+  NOTHING: "Nothing here",
+  NOTHING_UNREAD: "Nothing unread",
+  CAUGHT_UP: "You're all caught up",
+  CAUGHT_UP_LINE: "Nothing is waiting on you.",
+  SHOW_ALL: "Show all",
+} as const;
+
 export const INBOX_READ_MARK = {
   READ: "Mark as read",
   UNREAD: "Mark as unread",
@@ -64,13 +80,13 @@ export const READING_INBOX = "Reading your inbox…";
 
 export const READING_OLDER_INBOX = "Reading older items…";
 
+export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
+
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-export const RETRY = "Retry";
-
-export const NOTHING_HERE = "Nothing here";
+export const NOTHING_HERE = INBOX_FEED_EMPTY.NOTHING;
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 

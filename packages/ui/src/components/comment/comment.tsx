@@ -1,7 +1,6 @@
 import { createElement, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarOutline } from "../avatar/avatar.js";
-import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 
@@ -23,7 +22,6 @@ export interface CommentAuthor {
 
 const FRAME = "ui-comment grid grid-cols-[auto_minmax(0,1fr)] gap-x-icon-gap gap-y-tight-gap";
 
-const SKELETON_FACE = "var(--spacing-avatar-row)";
 const FACE = "ui-comment-face col-start-1 row-start-1 inline-flex self-center";
 
 const HEAD =
@@ -136,35 +134,6 @@ export function Comment({
         {trailing === undefined ? null : <span className={TRAILING}>{trailing}</span>}
       </HeadLine>
       {children === undefined ? null : <BodyCell>{children}</BodyCell>}
-    </Frame>
-  );
-}
-
-export interface CommentSkeletonLine {
-  readonly key: string;
-  readonly width: string;
-}
-
-export function CommentSkeleton({
-  name,
-  lines,
-}: {
-  name: string;
-  lines: readonly CommentSkeletonLine[];
-}): React.JSX.Element {
-  return (
-    <Frame as={COMMENT_ELEMENT.DIV}>
-      <FaceCell>
-        <Skeleton kind={SKELETON_KIND.CIRCLE} width={SKELETON_FACE} />
-      </FaceCell>
-      <HeadLine>
-        <Skeleton width={name} />
-      </HeadLine>
-      <BodyCell>
-        {lines.map((line) => (
-          <Skeleton key={line.key} width={line.width} />
-        ))}
-      </BodyCell>
     </Frame>
   );
 }

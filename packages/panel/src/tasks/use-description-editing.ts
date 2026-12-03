@@ -21,6 +21,7 @@ import {
 import { type ConflictWords, KEEP_MINE } from "@repo/features/description-edit-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
+import { VERB } from "@repo/features/words";
 import { STATUS_TONE, useWait } from "@repo/ui";
 import { MutationObserver, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useCreateStore, useSelector } from "@tanstack/react-store";
@@ -93,7 +94,6 @@ function mark<Key>(marks: Store<readonly Key[]>, key: Key, unsaved: boolean): vo
 /** What the toast over words a task was left with says, and its action, by whether they wait on a conflict. */
 const LEFT_UNSAVED = {
   WORDS: "Your description edits could not be saved.",
-  RETRY: "Retry",
   KEEP_MINE,
 } as const;
 
@@ -171,7 +171,7 @@ function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: u
     subject: taskId,
     persists: true,
     action: {
-      label: conflict ? LEFT_UNSAVED.KEEP_MINE : LEFT_UNSAVED.RETRY,
+      label: conflict ? LEFT_UNSAVED.KEEP_MINE : VERB.TRY_AGAIN,
       replayUnmasked: true,
       onPress: press,
     },

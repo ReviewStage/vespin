@@ -79,10 +79,15 @@ export function repositoryPullRequestProcedures(seams: RepositoryPullRequestProc
 
       return yield* overviewOf(reached, context.userId, overviewChecksRead);
     }),
+    /** Its conversation, the page the query names where it names one (`conversation-pages.ts`), and the newest entries up to the bound where it names none, as every build before paging is answered. */
     overviewConversation: signedIn.overviewConversation.effect(function* ({ input, context }) {
-      const reached = yield* reachedOverview(context.userId, input);
+      const { page, cursor, ...query } = input;
+      const reached = yield* reachedOverview(context.userId, query);
+      const paging = page === undefined ? undefined : { page, cursor };
 
-      return yield* overviewOf(reached, context.userId, overviewConversationRead);
+      return yield* overviewOf(reached, context.userId, (bearer, subject, pullRequest, userId) =>
+        overviewConversationRead(bearer, subject, pullRequest, userId, paging),
+      );
     }),
   };
 }

@@ -2,7 +2,6 @@ import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import {
   INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
-  INVITATION_ROLE,
   type InvitationAcceptQuery,
   invitationAcceptQuery,
   type WorkspaceInvitation,
@@ -16,6 +15,7 @@ import {
   Avatar,
   BUTTON_VARIANT,
   Button,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
 } from "@repo/ui";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
@@ -28,6 +28,7 @@ import { useSocialSignIn } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
@@ -101,12 +102,6 @@ type View =
     };
 
 const WORKING: View = { kind: VIEW.WORKING };
-
-/** How the offer names the role it joins as: an admin alone, since a member is what joining makes anyone. */
-const ROLE_WORDS = {
-  [INVITATION_ROLE.MEMBER]: "",
-  [INVITATION_ROLE.ADMIN]: ", as an admin",
-} as const satisfies Record<WorkspaceInvitation["role"], string>;
 
 const SPENT: View = said(
   "This invitation is no longer valid",
@@ -294,13 +289,13 @@ function descriptionOf(view: View): React.ReactNode {
   if (view.kind === VIEW.OPENING) return undefined;
 
   if (view.kind !== VIEW.OFFER) return view.body;
-  const as = ROLE_WORDS[view.role];
+  const as = INVITED_ROLE_WORDS[view.role];
 
   if (view.inviter === undefined) {
-    return `You're invited to work in ${view.name} on ${PRODUCT_NAME}${as}.`;
+    return `You're invited to join ${view.name} on ${PRODUCT_NAME}${as}.`;
   }
 
-  return `${view.inviter} invited you to work in ${view.name} on ${PRODUCT_NAME}${as}.`;
+  return `${view.inviter} invited you to join ${view.name} on ${PRODUCT_NAME}${as}.`;
 }
 
 /** The mark each view opens on: the invitation's workspace on its offer, else the app's, badged as it ended. */
@@ -344,16 +339,16 @@ function SignInCard({
   body: string;
   footnote: string | undefined;
 }): React.JSX.Element {
-  const { pending, failed, begin } = useSocialSignIn(authClient);
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
 
   return (
     <SocialSignInCard
-      mark={<AuthMark />}
       title={title}
       description={body}
       footnote={footnote}
+      lastUsed={lastUsed}
       pending={pending}
-      failed={failed ? UNREPORTED.NO_REPORTER : undefined}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}
     />
   );

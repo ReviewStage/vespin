@@ -33,6 +33,7 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
   type ReviewState,
+  type ReviewThread,
 } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -271,6 +272,9 @@ const INVITE_STACK = [
   },
 ];
 
+/** The ready pull request's head commit, which its files are read at too. */
+const READY_HEAD_SHA = "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e";
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -291,7 +295,7 @@ const READY = pullRequestOf(
       queue: false,
       queued: null,
       autoMerge: null,
-      headSha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+      headSha: READY_HEAD_SHA,
       review: REVIEW_DECISION.APPROVED,
       checks: CHECK_SUMMARY.PASSING,
     },
@@ -446,6 +450,38 @@ function pendingDraft(id: string, path: string, line: number, body: string, ago:
   };
 }
 
+/** The review bot's thread on the ready pull request's resend, on the line that renews an expired invitation, so a file's diff stands a thread under its line; resolved, so the ready pull request still reads Ready to merge with nothing unresolved, as the failing one alone stands a thread open. */
+const RESEND_THREAD = {
+  path: "src/invites/resend.ts",
+  line: 16,
+  startLine: null,
+  originalLine: 16,
+  originalStartLine: null,
+  side: DIFF_SIDE.RIGHT,
+  startSide: null,
+  diffHunk: "",
+  resolved: true,
+  outdated: false,
+  comments: [
+    {
+      by: REVIEW_BOT,
+      html: "<p>Should a renewed invite keep its original sender?</p>",
+      body: "Should a renewed invite keep its original sender?",
+      at: LANDED - 30 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1701`,
+    },
+    {
+      by: ADA,
+      html: "<p>Yes, kept as is.</p>",
+      body: "Yes, kept as is.",
+      at: LANDED - 25 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1702`,
+    },
+  ],
+  more: 0,
+  id: "PRRT_resend",
+} satisfies ReviewThread;
+
 /** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first; the queued one's with the member's pending review of two comments, which nobody else sees until they submit it. */
 const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerView> = new Map([
   [
@@ -457,13 +493,16 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
         ],
         conversation: [
-          entry(
-            128,
-            REVIEW_BOT,
-            "One note on the expiry check; the rest reads well.",
-            30 * MINUTE,
-            REVIEW_STATE.COMMENTED,
-          ),
+          {
+            ...entry(
+              128,
+              REVIEW_BOT,
+              "One note on the expiry check; the rest reads well.",
+              30 * MINUTE,
+              REVIEW_STATE.COMMENTED,
+            ),
+            threads: [RESEND_THREAD],
+          },
           entry(
             128,
             GRACE,
@@ -906,6 +945,8 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
+      // Note that the files are read at the pull request's own head, so a comment on one of their lines names a commit it has, and its threads stand on them.
+      headSha: READY_HEAD_SHA,
       files: READY_FILES,
       truncated: false,
     },
@@ -1023,10 +1064,13 @@ export function fixtureGeneratedChapters(number: number): PullRequestChaptersAns
   return chaptersOf(number, toldFor(asked.merging.headSha));
 }
 
-/** The file of the ready pull request the member marked viewed, so Files changed draws one ticked. */
-const VIEWED_PATH = "docs/invitations.md";
+/** The files of the ready pull request the member marked viewed, so Files changed draws them ticked, and the chapter they make up, "Test and document it", counts viewed on the page's Chapters row. */
+const VIEWED_PATHS: ReadonlySet<string> = new Set([
+  "docs/invitations.md",
+  "test/invites/resend.test.ts",
+]);
 
-/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: one of the ready one's files viewed. */
+/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: two of the ready one's files viewed. */
 function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerView> {
   return new Map([
     [
@@ -1035,7 +1079,9 @@ function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerVie
         outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
         files: READY_FILES.map((file) => ({
           path: file.path,
-          state: file.path === VIEWED_PATH ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED,
+          state: VIEWED_PATHS.has(file.path)
+            ? FILE_VIEWED_STATE.VIEWED
+            : FILE_VIEWED_STATE.UNVIEWED,
         })),
       },
     ],

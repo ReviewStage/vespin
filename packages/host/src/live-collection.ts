@@ -27,6 +27,7 @@ import type { LiveRead } from "@repo/features/live-wire";
 import {
   type EntityPool,
   type FieldChange,
+  keptOf,
   type ROW_GONE,
   type RowCollection,
   type RowKind,
@@ -59,7 +60,7 @@ import {
   type KEYS_ON,
   UNREAD,
 } from "./app-state.js";
-import type { HeldKept } from "./held-kept.js";
+import type { HeldKeeping } from "./held-kept.js";
 import { TX_WAIT_TIMEOUT } from "./live-follow.js";
 
 /** Every row a collection, or a live query, shows now, what a standing write drew among them. */
@@ -417,6 +418,8 @@ interface HeldReads<Key> {
   readonly hold: (key: Key) => Effect.Effect<void, never, Scope.Scope>;
   /** Whether any window holds `key` now, rather than having let it go lately or never held it. */
   readonly held: (key: Key) => boolean;
+  /** Every key a window holds now. */
+  readonly holding: () => readonly Key[];
   /** Opens `key`'s read again at once, as Try again asks, where a window holds it, or let it go lately and it stands open; nothing otherwise. */
   readonly reopen: (key: Key) => Effect.Effect<void>;
   /** Opens every read a window holds again, as the account signing in asks, so a hold taken while nobody was signed in reads now. */
@@ -483,6 +486,7 @@ function heldReads<Key>(
           yield* Effect.addFinalizer(() => release(key));
         }),
       held: (key) => holdersOf(key) > 0,
+      holding: () => [...MutableHashMap.keys(holders)],
       reopen: (key) =>
         Effect.suspend(() =>
           holdersOf(key) > 0 || (!letGo.pause && recent.some((other) => Equal.equals(other, key)))
@@ -573,8 +577,17 @@ export interface HeldRows<Key, Rows> {
    * stands laid until one holds it and lets it go, or the session ends.
    */
   readonly lay: (key: Key, rows: Rows) => void;
+  /**
+   * Lays `step` over `key`'s rows as a page its read answered apart from its
+   * follow, such as an older page a window asked for: over the rows drawn and
+   * over those the service answered alike, so what the read keeps holds it
+   * too; false, and nothing laid, where `step` answers none for the rows drawn.
+   */
+  readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
   /** Lets go of what the device kept of `key`'s read, and of the rows it holds in memory, as a thing deleted asks, keeping nothing more of it for the session. */
   readonly forget: (key: Key) => Effect.Effect<void>;
+  /** Lets go of the service's last answer at `key`, as a refusal heard elsewhere asks once it let go of its kept copy, so nothing is kept of it until the service answers again; what it draws stands. */
+  readonly unserve: (key: Key) => void;
 }
 
 /** `keyed` with `read` laid at `path`, or the key there dropped where it is none, every other key and level the very one held. */
@@ -642,7 +655,11 @@ const KEEP_EVERY = Duration.seconds(10);
  * holds it and nothing stands, before its follow first answers, and keeps
  * the service's answers at most once every ten seconds, the latest as each
  * stretch ends, and again as a
- * window lets it go, apart from the answer's own fiber. Note that the
+ * window lets it go, apart from the answer's own fiber. One whose kept copy
+ * is drawn behind an experiment (`HeldKept.behindExperiment`) lays it again
+ * on every key a window holds where nothing stands as the experiment turns
+ * on (`HeldKept.turnedOn`), since a hold taken before the account's
+ * workspaces stood read it as off and drew nothing kept. Note that the
  * slice is told as a statement, the moment it moves, so a follow that
  * answers from a callback tells it as one that answers from a fiber does.
  */
@@ -659,14 +676,16 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly pause?: boolean;
   /** What the keys let go lately may come to; none keeps the latest `RECENT_READS`. */
   readonly budget?: HeldBudget;
-  /** What the read keeps of its answers across a launch (`held-kept.ts`); none keeps nothing past the session. */
-  readonly kept?: HeldKept<Key, AppHostReads[Slice]> | undefined;
+  /** What the read keeps of its answers across a launch (`held-kept.ts`), or that it keeps nothing past the session, and why. */
+  readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   /** Whether rows its follow answered say it was refused for good, a thing deleted or no longer reached, which let go of the device's kept copy at once rather than being kept; none says none are. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
+  /** Whether a kept copy whose read failed says so beside its rows, as a read a window's callback reads once (`readHeld`) must, so it fails rather than waiting for good; none leaves the kept copy standing as it is. */
+  readonly keptFails?: boolean | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
-    const keptAnswers = options.kept;
+    const keptAnswers = keptOf(options.kept);
     /** The keys whose answer is to be kept, or whose kept copy let go, written by a fiber of their own so no answer waits on the disk. */
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
     /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */
@@ -677,6 +696,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const sizes = MutableHashMap.empty<Key, number>();
     /** Each key's rows as the service last answered them (`answered`), what a keep writes, never rows laid over them from what stands (`lay`, `redrawn`), such as a write drawn before the service takes it. */
     const served = MutableHashMap.empty<Key, AppHostReads[Slice]>();
+    /** The keys whose read the service last refused for good, until it answers again, on which no kept copy is laid as the experiment turns on, since their copy is let go. */
+    const refusedNow = MutableHashMap.empty<Key, true>();
 
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
@@ -728,6 +749,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
       answered: (rows, confirmedRows) => {
+        MutableHashMap.remove(refusedNow, key);
         // Note that a read that draws writes over what it tells keeps the service's rows alone (`confirmedRows`), since a launch that ends before the service answers a write still out would draw it next time as the account's.
         MutableHashMap.set(
           served,
@@ -744,6 +766,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       // Note that a refusal lets go of the service's last answer too, so no keep after it, the window's let-go among them, writes back what was deleted.
       refused: (cause) => {
         MutableHashMap.remove(served, key);
+        MutableHashMap.set(refusedNow, key, true);
         lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
 
         if (keptAnswers !== undefined) Queue.offerUnsafe(keeping, { key, forget: true });
@@ -758,9 +781,35 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         if (read?.rows === undefined && !repeated) {
           lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
         }
+
+        // Note that a copy kept from an earlier launch whose first read failed says so beside its rows, which a window still draws, so a callback waiting for the service's answer (`readHeld`) takes the kept copy rather than waiting for good.
+        // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+        const rows = read?.rows as AppHostReads[Slice] | undefined;
+
+        if (
+          options.keptFails === true &&
+          rows !== undefined &&
+          read?.kept === true &&
+          read.failed !== true
+        ) {
+          lay(
+            key,
+            cause === undefined
+              ? { rows, kept: true, failed: true }
+              : { rows, kept: true, failed: true, cause },
+          );
+        }
       },
       retried: () => {
-        if (readOf(key)?.failed === true) lay(key, UNREAD);
+        const read = readOf(key);
+
+        if (read?.failed !== true) return;
+        // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+        const rows = read.rows as AppHostReads[Slice] | undefined;
+
+        // Note that a kept copy whose read failed stands kept as it is asked again, rather than drawn unread.
+        if (rows === undefined) lay(key, UNREAD);
+        else lay(key, { rows, kept: true });
       },
       // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
       rows: () => readOf(key)?.rows as AppHostReads[Slice] | undefined,
@@ -795,6 +844,33 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       return keeping.toReversed();
     };
 
+    /** Lays `key`'s kept answer, marked kept, where nothing stands at it and `standing` still holds once the store answers, saying a failure beside it where `afterFailure` asks; nothing where none was kept. */
+    const layKept = (key: Key, standing: () => boolean, afterFailure: boolean) =>
+      Effect.gen(function* () {
+        if (keptAnswers === undefined || readOf(key)?.rows !== undefined) return;
+        const rows = yield* keptAnswers.loaded(key);
+
+        // Note that a key forgotten while its kept copy was read, a delete landing as the store answers, draws nothing of it.
+        if (
+          rows !== undefined &&
+          readOf(key)?.rows === undefined &&
+          !MutableHashMap.has(forgotten, key) &&
+          standing()
+        ) {
+          const failed = readOf(key);
+
+          // Note that a copy laid over a read that already failed says so beside its rows where the read asks it to (`keptFails`), as one whose first read fails does.
+          lay(
+            key,
+            afterFailure && options.keptFails === true && failed?.failed === true
+              ? failed.cause === undefined
+                ? { rows, kept: true, failed: true }
+                : { rows, kept: true, failed: true, cause: failed.cause }
+              : { rows, kept: true },
+          );
+        }
+      });
+
     const reads = yield* heldReads<Key>(
       (key) =>
         Effect.suspend(() => (options.gate() ? options.follow(key, answers(key)) : Effect.void)),
@@ -802,16 +878,38 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         Effect.sync(() => {
           MutableHashMap.remove(sizes, key);
           MutableHashMap.remove(served, key);
+          MutableHashMap.remove(refusedNow, key);
           lay(key, undefined);
         }),
       Effect.sync(() => {
         MutableHashMap.clear(sizes);
         MutableHashMap.clear(served);
+        MutableHashMap.clear(refusedNow);
         held = options.empty;
         options.tell(held);
       }),
       { pause: options.pause === true, kept },
     );
+
+    // Note that a key held as the experiment turns on lays its own kept copy, and that a key let go while its copy was read draws nothing of it.
+    if (keptAnswers?.behindExperiment === true && keptAnswers.turnedOn !== undefined) {
+      const turnedOn = yield* keptAnswers.turnedOn;
+
+      yield* Effect.forkScoped(
+        Stream.runForEach(turnedOn, () =>
+          Effect.forEach(
+            reads.holding(),
+            (key) => {
+              // Note that a copy is laid where no rows stand once the store answers and the service has not refused the read for good, so an answer or a refusal landing meanwhile is never drawn over, while a failure to answer stands beside it (`layKept`).
+              const standing = () => reads.held(key) && !MutableHashMap.has(refusedNow, key);
+
+              return standing() ? layKept(key, standing, true) : Effect.void;
+            },
+            { discard: true },
+          ),
+        ),
+      );
+    }
 
     return {
       // Note that a key held again moves once more, so it is measured anew as it is next let go.
@@ -821,14 +919,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           MutableHashMap.remove(sizes, key);
 
           if (keptAnswers === undefined) return yield* reads.hold(key);
-
-          if (readOf(key)?.rows === undefined) {
-            const rows = yield* keptAnswers.loaded(key);
-
-            if (rows !== undefined && readOf(key)?.rows === undefined)
-              lay(key, { rows, kept: true });
-          }
-
+          yield* layKept(key, () => true, false);
           yield* reads.hold(key);
           // Note that the answer is kept before the hold's own release, which a read that is not paused may close, except to a shared store, which kept each answer as it came.
           yield* Effect.addFinalizer(() =>
@@ -846,6 +937,24 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         MutableHashMap.remove(sizes, key);
         lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
       },
+      // Note that the service's own rows take the page only where they still stand, and are kept as an answer is, at most once a stretch, while a kept copy laid back is never written over.
+      paged: (key, step) => {
+        const rows = step(answers(key).rows());
+
+        if (rows === undefined) return false;
+        const was = Option.getOrUndefined(MutableHashMap.get(served, key));
+        const answered = was === undefined ? undefined : step(was);
+
+        if (answered !== undefined) MutableHashMap.set(served, key, answered);
+        MutableHashMap.remove(sizes, key);
+        lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
+
+        if (keptAnswers !== undefined && answered !== undefined) {
+          Queue.offerUnsafe(keeping, { key, forget: false });
+        }
+
+        return true;
+      },
       // Note that a key forgotten keeps nothing more, its let-go keep and any page still on its way among it, and draws nothing of what it held, so neither a page closing after the delete nor a link opening it again before any answer says it is gone draws or writes back what was deleted.
       forget: (key) =>
         Effect.andThen(
@@ -860,6 +969,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           ),
           reads.drop((other) => Equal.equals(other, key)),
         ),
+      unserve: (key) => void MutableHashMap.remove(served, key),
       open: reads.reopenHeld,
       drop: reads.drop,
       end: reads.end,

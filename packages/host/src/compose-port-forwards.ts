@@ -18,7 +18,7 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
 
-export const PORT_FORWARD = {
+const PORT_FORWARD = {
   LOOK_EVERY: Duration.seconds(3),
   FORWARDER_BYTES: 16,
 } as const;

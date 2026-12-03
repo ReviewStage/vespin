@@ -64,7 +64,7 @@ export const MEMBER_MCP_FUNCTION = {
 } as const;
 
 /** The authorization server a token for the resource names as its issuer, and the metadata names: the auth service, at its base path. */
-export function memberMcpIssuer(baseURL: string): string {
+function memberMcpIssuer(baseURL: string): string {
   return `${baseURL}${AUTH_BASE_PATH}`;
 }
 

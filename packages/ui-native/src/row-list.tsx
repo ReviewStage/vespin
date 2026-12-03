@@ -264,6 +264,8 @@ type RowListProps = {
         readonly narrowing: ListNarrowing;
         /** The rows it draws of those, where folds hide some; every row where none is handed. */
         readonly shown?: readonly string[] | undefined;
+        /** The rows that count as landed once they join these, wherever the order stands them, such as Home's Unread; none where order alone tells. */
+        readonly rising?: readonly string[] | undefined;
       }
     | undefined;
   readonly children: ReactNode;
@@ -418,6 +420,7 @@ export function RowList({
     newAbove?.keys,
     newAbove?.narrowing ?? NO_NARROWING,
     newAbove?.shown,
+    newAbove?.rising,
   );
 
   const holds = holdsRows || newAbove !== undefined;
@@ -654,7 +657,7 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
  * the system shows a row once, and a page of older rows that drew none where
  * the reader stands moves nothing that would show it again.
  */
-function RunEnd({
+export function RunEnd({
   onAtEnd,
   children,
 }: {
@@ -1204,7 +1207,7 @@ export function ListSection({
   const [own, setOwn] = useState(false);
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
-  // Note that in the system's sidebar list every headed section with no footer folds, one holding nothing yet included, as the sidebar's own sections stand their chevron whatever they hold, so its + stands in the column of the +s beside a chevron rather than past it; one with a footer, such as Managers' "No Managers yet.", stands still, since SwiftUI's folding section holds no footer.
+  // Note that in the system's sidebar list every headed section with no footer folds, one holding nothing yet included, as the sidebar's own sections stand their chevron whatever they hold, so its + stands in the column of the +s beside a chevron rather than past it; one with a footer stands still, since SwiftUI's folding section holds no footer.
   const folds = foldable || (sidebar && title !== undefined && footer === undefined);
   // Note that a section folding only because the sidebar stands its chevron keeps its own fold, still told to its caller, since a caller holds none for a section it hands as not foldable (My tasks with nothing under it hands `false`), which left the chevron turning while the section stood open.
   const folded = foldable ? (held ?? own) : own;

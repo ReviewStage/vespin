@@ -7,10 +7,13 @@ import {
 } from "@repo/features/agent-queue-words";
 import {
   messageFailureWords,
+  messageRefusalWords,
+  NOT_HEARD_BACK,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -24,6 +27,7 @@ import {
   type AgentStatus,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
@@ -34,7 +38,7 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { agentStillWriting } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -61,8 +65,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
-import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
-import { usePillField } from "../use-pill-field.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
@@ -136,7 +139,6 @@ export interface AgentComposer {
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
   readonly skills: SkillsOffered | undefined;
-  readonly mentions: MentionsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -254,13 +256,24 @@ export function useAgentComposer(
   );
 
   const [stopping, setStopping] = useState(false);
-  const writing = status !== undefined && agentStillWriting(status);
-  const starter = agent?.startedBy;
+  const writing = status !== undefined && agentAtWork(status);
+  const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
+  const steers = standing !== undefined && turnUnderWay(standing);
 
-  const controlsQueue =
-    agent?.runtime !== undefined && (starter === undefined || starter.userId === readerId);
+  const queuedGoes =
+    status !== undefined &&
+    queuedMayGoNow({
+      status,
+      turnId: agent?.turnId ?? null,
+      boot: transcript?.word?.boot?.phase,
+      read: transcript?.word !== undefined || transcript?.failure !== undefined,
+    });
 
-  const sendQueues = suggested === undefined && writing && enterQueues && controlsQueue;
+  const reachesQueue =
+    agent?.runtime !== undefined &&
+    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
+
+  const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
   const chat =
     suggested === undefined && (thread !== undefined || agent?.kind === AGENT_KIND.MANAGER);
@@ -270,11 +283,12 @@ export function useAgentComposer(
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
   const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
-  const pillField = usePillField(words, setWords, pictures);
 
-  const mentions = useMentionOffer(
+  const pills = useComposerPills(
+    { words, onWords: setWords, pictures },
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
-    pillField.mentions,
+    skills === undefined,
+    thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
   );
 
   const mounted = useRef(true);
@@ -378,7 +392,7 @@ export function useAgentComposer(
 
           return result.failure.text;
         },
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        unanswered: NOT_HEARD_BACK,
       }).then(() => {
         setSuggestionOut(false);
       });
@@ -411,7 +425,7 @@ export function useAgentComposer(
       text,
       clientKey: sent.id,
       ...attachments,
-      steers: writing,
+      steers,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -427,8 +441,9 @@ export function useAgentComposer(
         if (mounted.current) setNote(words);
       },
       done: () => letGo(sentLineId(sent.id)),
-      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
-      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+      refused: (answer) =>
+        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+      unanswered: NOT_HEARD_BACK,
     });
 
     return true;
@@ -452,8 +467,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(sent.id),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -485,8 +500,8 @@ export function useAgentComposer(
           if (mounted.current) setNote(refusal);
         },
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -528,8 +543,8 @@ export function useAgentComposer(
         },
         done: () => letGo(sentLineId(sent.id)),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -569,8 +584,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(clientKey),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -605,7 +620,7 @@ export function useAgentComposer(
           text: line.text,
           clientKey: line.clientKey,
           ...(files.length === 0 ? undefined : { attachments: files }),
-          steers: line.rewinds === undefined && writing,
+          steers: line.rewinds === undefined && steers,
           ...(line.rewinds === undefined
             ? undefined
             : {
@@ -623,8 +638,8 @@ export function useAgentComposer(
         },
         done: () => letGo(lineId),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -686,7 +701,7 @@ export function useAgentComposer(
     write(
       () =>
         acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
-          if (!("failure" in answer) && agentStillWriting(answer.agent.status)) {
+          if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
             setStopping(false);
             setNote(STOP_NOTHING_YET);
           }
@@ -854,14 +869,15 @@ export function useAgentComposer(
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
-    stop: writing && thread === undefined ? stop : undefined,
+    stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
-    steer: controlsQueue
-      ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
-      : undefined,
-    remove: controlsQueue ? setDeleting : undefined,
+    steer:
+      reachesQueue && queuedGoes
+        ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
+        : undefined,
+    remove: reachesQueue ? setDeleting : undefined,
     removing: {
       title: QUEUE_DELETE_QUESTION.TITLE,
       message: QUEUE_DELETE_QUESTION.BODY,
@@ -875,13 +891,13 @@ export function useAgentComposer(
       },
       onDismiss: () => setDeleting(undefined),
     },
-    move: controlsQueue && held.length > 1 ? move : undefined,
+    move: reachesQueue && held.length > 1 ? move : undefined,
     resume:
-      controlsQueue && paused !== undefined
+      reachesQueue && paused !== undefined
         ? () => void change({ change: QUEUE_CHANGE.RESUME })
         : undefined,
-    edit: controlsQueue ? edit : undefined,
-    cancelEdit: controlsQueue
+    edit: reachesQueue ? edit : undefined,
+    cancelEdit: reachesQueue
       ? (id) => {
           if (editing?.id === id) return cancelEditOf(editing);
           void change({ change: QUEUE_CHANGE.HOLD, messageId: id, held: false });
@@ -892,12 +908,11 @@ export function useAgentComposer(
         ? undefined
         : {
             onSave: (typed) => sendEdit(QUEUE_EDIT_SEND.SAVE, typed),
-            onSteer: writing ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
+            onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
     skills,
-    mentions: skills === undefined ? mentions : undefined,
-    pills: pillField.pills,
+    pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),
     sendingEdit: {
@@ -907,7 +922,7 @@ export function useAgentComposer(
       presented: askingEdit && rewriting !== undefined,
       onAct: () => {
         setAskingEdit(false);
-        const field = pillField.pills.field.current;
+        const field = pills.field.current;
 
         if (rewriting === undefined || field === null) return;
         const stash = rewriting;

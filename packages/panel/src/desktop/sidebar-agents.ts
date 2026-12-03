@@ -1,5 +1,9 @@
 import { type ListedAgent, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { type AgentHolds, sidebarAgentGroups } from "@repo/features/sidebar-agents-model";
+import {
+  type AgentHolds,
+  type GroupedTask,
+  sidebarAgentGroups,
+} from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
 import {
@@ -30,17 +34,19 @@ const NONE: readonly ListedAgent[] = [];
 interface TaskLook {
   readonly id: string;
   readonly manager?: TaskManagerRef | undefined;
+  readonly assignee?: TaskSummary["assignee"] | undefined;
   readonly markedUnread?: boolean | undefined;
   readonly changedSinceRead: boolean;
 }
 
-function managersOf(
-  looks: ReadonlyMap<string, TaskLook>,
-): ReadonlyMap<string, Pick<TaskSummary, "manager">> {
+function groupedTasksOf(looks: ReadonlyMap<string, TaskLook>): ReadonlyMap<string, GroupedTask> {
   return new Map(
     [...looks.values()].map((look) => [
       look.id,
-      look.manager === undefined ? {} : { manager: look.manager },
+      {
+        ...(look.manager === undefined ? undefined : { manager: look.manager }),
+        ...(look.assignee === undefined ? undefined : { assignee: look.assignee }),
+      },
     ]),
   );
 }
@@ -70,6 +76,7 @@ function useTaskLooks(workspaceId: string | undefined): ReadonlyMap<string, Task
             return {
               id: task.id,
               manager: task.manager,
+              assignee: task.assignee,
               markedUnread: task.markedUnread,
               changedSinceRead: caseWhen(gt(newest, task.readThrough), true, false),
             };
@@ -113,7 +120,7 @@ export function useSidebarAgents({
   const { inbox } = useListedInbox(tasks);
   const shown = useShownAgent(marking);
   const watched = useSidebarOpen((open) => open.watched);
-  const { taskAgentPins, taskSections } = tasks;
+  const { taskAgentPins, taskSections, me } = tasks;
 
   const byId = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 
@@ -179,11 +186,12 @@ export function useSidebarAgents({
     return sidebarAgentGroups({
       agents,
       managerIds: new Set((managers ?? NONE).map((manager) => manager.id)),
-      taskById: managersOf(looks),
+      taskById: groupedTasksOf(looks),
+      readerId: me,
       holds,
       apart: new Set([...pinned.map(({ agent }) => agent.id), ...sectioned.agentIds]),
     });
-  }, [agents, managers, looks, staged, watched, waits, pullRequests, shown, pinned, sectioned]);
+  }, [agents, managers, looks, me, staged, watched, waits, pullRequests, shown, pinned, sectioned]);
 
   const groups = useMemo(
     (): SidebarAgentGroups => ({

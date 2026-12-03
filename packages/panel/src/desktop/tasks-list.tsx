@@ -35,6 +35,7 @@ import {
   mayHoldSettled,
   settledRowsDrawn,
   TASK_PROPERTY,
+  TASKS_EMPTY_WORDS,
   TASKS_GROUP,
   TASKS_GROUPING,
   type TasksGroup,
@@ -120,6 +121,7 @@ import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useFittedColumns } from "./fitted-columns.js";
 import { groupNewTaskWords, NewTaskInButton, quickAddInto } from "./new-task-button.js";
+import { OlderTasksFailed } from "./older-tasks-failed.js";
 import { useTasksWaiting } from "./places-waiting.js";
 import { QuickAddLines, rowQuickAddLine, useQuickAdd } from "./quick-add.js";
 import { sectionGlyph } from "./section-icon-picker.js";
@@ -211,11 +213,7 @@ const READING_LINE = readingWords(TERM.TASK.many);
 /** What the page says where the tasks could not be read. */
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
-/** What the List says where the filter and the view leave no task standing. */
-const NONE_STANDING = "No tasks match this view";
-
-/** What a group with no task says, and a section with none where rows are dragged into it, as the sidebar's says. */
-const NO_TASKS = "No tasks";
+/** What a section with no task says where rows are dragged into it, as the sidebar's says. */
 const DRAG_HERE = "Drag tasks here";
 
 /** What a group of pinned tasks is called. */
@@ -365,7 +363,9 @@ type ListTasks = TasksControl & Pins;
 function listState(tasks: TasksControl, empty: boolean): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
-  if (!tasks.listRead && !tasks.listFailed) return COLLECTION_STATE.LOADING;
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
 
   return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
@@ -856,7 +856,7 @@ function TasksListGroup({
           tone={TEXT_TONE.MUTED}
           className="tasks-list-group-empty px-row-inset py-tight-gap"
         >
-          {draggable && ordered(group.head) ? DRAG_HERE : NO_TASKS}
+          {draggable && ordered(group.head) ? DRAG_HERE : TASKS_EMPTY_WORDS.NO_TASKS}
         </Text>
       ) : null
     ) : (
@@ -1173,7 +1173,7 @@ export function TasksList({
               tone={TEXT_TONE.MUTED}
               className="tasks-list-none col-span-full"
             >
-              {NONE_STANDING}
+              {TASKS_EMPTY_WORDS.NONE_STANDING}
             </Text>
           ) : null}
           {/* Note that the groups are keyed by the grouping, so changing it swaps every group at once. */}
@@ -1234,6 +1234,9 @@ export function TasksList({
           </Fragment>
         </div>
       </SelectionRegion>
+      {frame.onRetrySettled === undefined ? null : (
+        <OlderTasksFailed onRetry={frame.onRetrySettled} />
+      )}
       {/* Note that the bar floats at the page's foot rather than over the rows, so choosing a row moves none under the pointer. */}
       <div className="tasks-list-selection pointer-events-none sticky bottom-ui-16 z-4 flex justify-center *:pointer-events-auto">
         <SelectionBar

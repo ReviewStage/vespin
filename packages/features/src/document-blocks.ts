@@ -1,6 +1,7 @@
 import type { Nodes, PhrasingContent, RootContent } from "mdast";
 import { keptMarkdownTree } from "./markdown-tree.js";
 import { PILL_RUN, type Pill, pillRuns } from "./pill-words.js";
+import { TASK_ITEM_BOX } from "./task-item-box.js";
 
 export const BLOCK_KIND = {
   PARAGRAPH: "paragraph",
@@ -259,7 +260,7 @@ function locked(source: string, kind: LockedKind): BlockContent {
   };
 }
 
-const EMPTY_TASK = /^\[([ xX])\]$/u;
+const EMPTY_TASK = new RegExp(`^${TASK_ITEM_BOX.source}$`, "u");
 
 function itemChecked(
   markdown: string,
@@ -279,7 +280,7 @@ function itemChecked(
     return undefined;
   const box = EMPTY_TASK.exec(markdown.slice(start, end).trim());
 
-  return box === null ? undefined : box[1] !== " ";
+  return box === null ? undefined : box[1]?.toLowerCase() === "x";
 }
 
 function listLines(
@@ -607,31 +608,38 @@ function printBlock(block: BlockContent): string {
   }
 }
 
+export function writtenPieces(
+  markdown: string,
+  edited: readonly EditedBlock[],
+  files: ReadonlySet<string> = new Set(),
+  read: readonly DocumentBlock[] = documentBlocks(markdown, files),
+): readonly string[] {
+  const ending = markdown.includes(CRLF) ? CRLF : "\n";
+  const close = markdown.slice(markdown.trimEnd().length);
+
+  return edited.map((block, index) => {
+    const original = block.from === undefined ? undefined : read[block.from];
+    const last = index === edited.length - 1;
+
+    if (original !== undefined && contentKey(original) === contentKey(block)) {
+      const ended = block.from === read.length - 1;
+
+      if (ended === last) return original.source;
+
+      return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
+    }
+
+    const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
+
+    return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
+  });
+}
+
 export function writtenDocument(
   markdown: string,
   edited: readonly EditedBlock[],
   files: ReadonlySet<string> = new Set(),
   read: readonly DocumentBlock[] = documentBlocks(markdown, files),
 ): string {
-  const ending = markdown.includes(CRLF) ? CRLF : "\n";
-  const close = markdown.slice(markdown.trimEnd().length);
-
-  return edited
-    .map((block, index) => {
-      const original = block.from === undefined ? undefined : read[block.from];
-      const last = index === edited.length - 1;
-
-      if (original !== undefined && contentKey(original) === contentKey(block)) {
-        const ended = block.from === read.length - 1;
-
-        if (ended === last) return original.source;
-
-        return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
-      }
-
-      const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
-
-      return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
-    })
-    .join("");
+  return writtenPieces(markdown, edited, files, read).join("");
 }

@@ -25,6 +25,7 @@ import {
   mayHoldSettled,
   settledRowsDrawn,
   TASK_PROPERTY,
+  TASKS_EMPTY_WORDS,
   TASKS_GROUP,
   type TaskProperty,
   type TasksGroup,
@@ -142,6 +143,7 @@ import {
   NewTaskInButton,
   quickAddInto,
 } from "./new-task-button.js";
+import { OlderTasksFailed } from "./older-tasks-failed.js";
 import { useTasksWaiting } from "./places-waiting.js";
 import { type QuickAddLine, QuickAddLines, useQuickAdd } from "./quick-add.js";
 import { groupCount } from "./sidebar-fold.js";
@@ -240,17 +242,13 @@ const READING_LINE = readingWords(TERM.TASK.many);
 /** What the page says where the tasks could not be read. */
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
-/** What a column with no task says in its own place. */
-const NO_TASKS = "No tasks";
-
-/** What the Board says where the filter and the view leave no column standing. */
-const NONE_STANDING = "No tasks match this view";
-
 /** What the page stands: its read, or none of the workspace's tasks. */
 function boardState(tasks: TasksControl, empty: boolean): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
-  if (!tasks.listRead && !tasks.listFailed) return COLLECTION_STATE.LOADING;
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
 
   return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
@@ -906,7 +904,7 @@ function TaskBoardColumnView({
             tone={TEXT_TONE.MUTED}
             className="tasks-board-empty px-item-gap pt-ui-2 pb-item-gap"
           >
-            {NO_TASKS}
+            {TASKS_EMPTY_WORDS.NO_TASKS}
           </Text>
         ) : null
       ) : (
@@ -1152,7 +1150,7 @@ export function TasksBoard({
         <div className={BOARD} data-row-drop-scope="" {...crossing}>
           {columns.length === 0 ? (
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {NONE_STANDING}
+              {TASKS_EMPTY_WORDS.NONE_STANDING}
             </Text>
           ) : null}
           {drawnColumns.map((column) => (
@@ -1182,6 +1180,9 @@ export function TasksBoard({
           ))}
         </div>
       </SelectionRegion>
+      {frame.onRetrySettled === undefined ? null : (
+        <OlderTasksFailed onRetry={frame.onRetrySettled} />
+      )}
       {/* Note that the bar floats over the columns' feet, taking no height from them, and stays across the page's width however far the board scrolls sideways. */}
       <div className="tasks-board-selection pointer-events-none sticky bottom-ui-16 left-0 z-4 h-0 w-[100cqw]">
         <div className="absolute inset-x-0 bottom-0 flex justify-center *:pointer-events-auto">

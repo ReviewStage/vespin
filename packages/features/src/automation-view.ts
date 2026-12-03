@@ -85,6 +85,44 @@ const automationRunsViewSchema = answerView(automationsContract.runs, {
 
 export type AutomationRunsView = typeof automationRunsViewSchema.Type;
 
+/** An automation's runs older than its window holds, asked of the host as a reader scrolls past them, in the workspace the automation stands in, whose Instant surfaces gates it. */
+export const automationRunsOlderParamsSchema = EffectSchema.Struct({
+  automationId: wireUuidSchema,
+  workspaceId: EffectSchema.NonEmptyString,
+});
+
+export type AutomationRunsOlderParams = typeof automationRunsOlderParamsSchema.Type;
+
+/** What an older page of runs came to: whether older runs still stand to be read, none once the history's start is held, or why it was not read. */
+export const automationRunsOlderViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({ more: EffectSchema.Boolean }),
+  automationRunsViewSchema.members[1],
+]);
+
+export type AutomationRunsOlderView = typeof automationRunsOlderViewSchema.Type;
+
+const automationWorkspaceRunsViewSchema = answerView(automationsContract.workspaceRuns, {
+  as: AUTOMATION_RENAMES,
+});
+
+export type AutomationWorkspaceRunsView = typeof automationWorkspaceRunsViewSchema.Type;
+
+/** A workspace's runs older than its Runs tab holds, asked of the host as a reader scrolls past them, gated by the workspace's own Instant surfaces. */
+export const automationWorkspaceRunsOlderParamsSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+});
+
+export type AutomationWorkspaceRunsOlderParams =
+  typeof automationWorkspaceRunsOlderParamsSchema.Type;
+
+/** What an older page of a workspace's runs came to, as an automation's does (`automationRunsOlderViewSchema`). */
+export const automationWorkspaceRunsOlderViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({ more: EffectSchema.Boolean }),
+  automationWorkspaceRunsViewSchema.members[1],
+]);
+
+export type AutomationWorkspaceRunsOlderView = typeof automationWorkspaceRunsOlderViewSchema.Type;
+
 export const AUTOMATION_FOLLOW = {
   WORKSPACE: "workspace",
   RUNS: "runs",

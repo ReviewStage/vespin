@@ -109,10 +109,11 @@ export function rereadClaudeUsage(userId: string, ring: KeyRing, row: ProviderKe
       if (Option.isNone(answer)) return;
       const { status, headers } = answer.value;
       const heard = yield* DateTime.nowAsDate;
+      // Note that the reading is dated when it was asked, so one asked before a turn wrote a limit never reads as newer than that limit (`planStanding`).
       yield* Effect.forEach(
         claudeUsageWindows(headers),
         (window) =>
-          setPlanUsage(userId, OWNER_KIND.provider, OWNER_KIND.kind, window, heard, asked, row.id),
+          setPlanUsage(userId, OWNER_KIND.provider, OWNER_KIND.kind, window, asked, asked, row.id),
         { discard: true },
       );
 

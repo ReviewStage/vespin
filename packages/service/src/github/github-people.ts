@@ -35,11 +35,12 @@ import type {
   PullRequestStackEntry,
   ReactionGroup,
 } from "@repo/features/agent-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlSchema } from "effect/sql";
-import { GITHUB_PROVIDER_ID, type GitHubBearer } from "./github-app.js";
+import type { GitHubBearer } from "./github-app.js";
 import type { StackEntry } from "./pull-request-stack.js";
 import {
   type GitHubAccount,
@@ -69,7 +70,7 @@ const findLinkedMembers = SqlSchema.findAll({
         .innerJoin(member, eq(member.userId, account.userId))
         .where(
           and(
-            eq(account.providerId, GITHUB_PROVIDER_ID),
+            eq(account.providerId, SOCIAL_PROVIDER.GITHUB),
             inArray(account.accountId, [...githubIds]),
             eq(member.organizationId, organizationId),
           ),
@@ -371,6 +372,8 @@ export const namedOverviewConversation = /* @__PURE__ */ Effect.fn("web/namedOve
 
     return {
       earlier: read.earlier,
+      ...(read.cursor === undefined ? undefined : { cursor: read.cursor }),
+      ...(read.after === undefined ? undefined : { after: read.after }),
       reviewers: read.reviewers.map(({ account: held, state }) => ({ by: person(held), state })),
       conversation: read.conversation.map(
         ({ account: held, state, threads, reactions, subject, ...entry }) => ({

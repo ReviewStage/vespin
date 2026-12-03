@@ -11,6 +11,7 @@ import { machineName, type ThisMac } from "@repo/features/machine-name";
 import type { MacOffer } from "@repo/features/models-wire";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -40,7 +41,11 @@ import {
 import { useCallback, useState } from "react";
 import { useAccountKey } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import { accountPreferencesQuery, accountPreferencesRetryMutation } from "../live-reads.js";
+import {
+  accountPreferencesQuery,
+  accountPreferencesRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -91,7 +96,7 @@ const CLOUD_ROW = "cloud";
 /** The cloud, as a request names it. */
 const RUNS_ON_CLOUD: TaskRunsOnRequest = { machine: AGENT_MACHINE.VERCEL };
 
-/** A device's glyph by its platform (`devicePlatformOf`): a server's for Linux, a Mac's otherwise. */
+/** A device's glyph by its platform (`devicePlatformOf`): a server's for Linux, a Mac's otherwise, an unknown platform's among them, wherever a device or a host is drawn. */
 export function DeviceGlyph({
   device,
 }: {
@@ -280,8 +285,8 @@ interface LastPick {
  */
 function useLastPick(): LastPick {
   const preferencesRead = accountPreferencesQuery(useAccountKey());
-  const preferences = useQuery(preferencesRead);
-  const account = accountRow(preferences.data?.runsOn);
+  const preferences = useHeld(preferencesRead);
+  const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;
   const { mutate: retry } = useMutation(accountPreferencesRetryMutation());
@@ -296,12 +301,12 @@ function useLastPick(): LastPick {
   );
 
   // Note that a read that failed before it ever answered holds a start as one still out does, since the pick it would have named may be a device.
-  const failed = preferences.data === undefined && preferences.isError;
+  const failed = preferences.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
     row: mine?.over === account ? mine.row : account,
     choose,
-    unread: preferences.isLoading || failed,
+    unread: preferences.standing === HELD_STANDING.NEVER || failed,
     failed,
     retry: () => retry(),
   };

@@ -9,10 +9,10 @@ import {
   TASK_CALL_FAILURE,
   type TasksCommentsFollow,
 } from "@repo/features/tasks-view";
-import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
+import { type EntityPool, ephemeral, fieldKind, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -20,6 +20,7 @@ import {
   type LiveFailure,
   restarting,
   type SealedRead,
+  type SyncStanding,
   type TxWait,
 } from "./live-follow.js";
 
@@ -48,16 +49,95 @@ function drawnThread({ taskId: _taskId, ...thread }: CommentThreadRow): Descript
 
 export interface DescriptionCommentReadsDependencies {
   readonly pool: EntityPool;
+  /** The subject's comments with their rows inline, held past `after`, or, where `sync` is named, read by sync id past it, whole where it is empty. */
   readonly seal: (
     subject: TasksCommentsFollow,
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<SealedRead<"threads" | "entries" | "files"> | LiveFailure>;
+    sync?: string,
+  ) => Effect.Effect<SealedRead<CommentPart> | LiveFailure>;
+  /** Whether a follow of the task's comments started now reads by sync id, each answer past the last only what moved (Instant surfaces in its workspace); read whole each time it moves otherwise. */
+  readonly bySync?: (taskId: string) => boolean;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
   readonly held?: HeldKeptStore | undefined;
+}
+
+/** The comments read's parts. */
+type CommentPart = keyof typeof TASK_COMMENTS_READ.parts;
+
+type CommentLiveRows = typeof TASK_COMMENTS_READ.rows.Type;
+
+/** Each part's rows a follow by sync id holds, by the key its part declares. */
+interface HeldCommentRows {
+  readonly threads: Map<string, CommentLiveRows["threads"][number]>;
+  readonly entries: Map<string, CommentLiveRows["entries"][number]>;
+  readonly files: Map<string, CommentLiveRows["files"][number]>;
+}
+
+function heldCommentRows(rows: CommentLiveRows): HeldCommentRows {
+  return {
+    threads: new Map(rows.threads.map((row) => [row.id, row])),
+    entries: new Map(rows.entries.map((row) => [row.id, row])),
+    files: new Map(rows.files.map((row) => [row.attachmentId, row])),
+  };
+}
+
+/**
+ * The rows held with what moved past them laid over: each part's gone rows
+ * left out, then its rows answered taken over those of their key. Note that
+ * the files of an entry that moved or is gone are left out before the
+ * answer's are taken, since the service answers every file of an entry
+ * that moved and names no file gone.
+ */
+function joinedCommentRows(
+  held: HeldCommentRows,
+  moved: CommentLiveRows,
+  goneOf: (part: CommentPart) => readonly string[],
+): HeldCommentRows {
+  const joined = <Row>(
+    rows: Map<string, Row>,
+    left: (key: string, row: Row) => boolean,
+    answered: [string, Row][],
+  ) => {
+    const next = new Map([...rows].filter(([key, row]) => !left(key, row)));
+
+    for (const [key, row] of answered) next.set(key, row);
+
+    return next;
+  };
+
+  const goneThreads = new Set(goneOf("threads"));
+  const goneEntries = new Set(goneOf("entries"));
+  const movedEntries = new Set([...goneEntries, ...moved.entries.map((row) => row.id)]);
+
+  return {
+    threads: joined(
+      held.threads,
+      (key) => goneThreads.has(key),
+      moved.threads.map((row) => [row.id, row]),
+    ),
+    entries: joined(
+      held.entries,
+      (key) => goneEntries.has(key),
+      moved.entries.map((row) => [row.id, row]),
+    ),
+    files: joined(
+      held.files,
+      (_key, row) => movedEntries.has(row.entryId),
+      moved.files.map((row) => [row.attachmentId, row]),
+    ),
+  };
+}
+
+function rowsOfHeld(held: HeldCommentRows): CommentLiveRows {
+  return {
+    threads: [...held.threads.values()],
+    entries: [...held.entries.values()],
+    files: [...held.files.values()],
+  };
 }
 
 const KEPT_THREADS = { DESCRIPTION: 40, PAGE: 20 } as const;
@@ -110,6 +190,7 @@ function keptThreads(
       return threads === undefined ? Effect.void : kindOf(subject).keep(subject, threads);
     },
     forget: (subject) => kindOf(subject).forget(subject),
+    ...turningOf(description),
   };
 }
 
@@ -132,6 +213,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         );
 
         const threads: HeldRows<CommentThreadRow> = yield* dependencies.pool.stand(COMMENT_THREAD, {
+          kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.sync(() => drawn()),
           confirmation: () => (wait === undefined ? undefined : (txid) => confirmWrite(wait, txid)),
           adopts: (row) => row.taskId === subject.taskId && row.page?.id === subject.pageId,
@@ -145,13 +227,18 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
 
         const userId = dependencies.accountId();
 
-        const seal = (poll: boolean, after?: string) =>
+        const seal = (poll: boolean, after?: string, sync?: string) =>
           dependencies.gate() && userId !== undefined
-            ? dependencies.seal(followOf(subject), userId, poll, after)
+            ? dependencies.seal(followOf(subject), userId, poll, after, sync)
             : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 
         const attempt = Effect.gen(function* () {
-          const first = yield* seal(false);
+          // Note that a follow by sync id starts whole each time, so it keeps no sync id past the rows it holds, and its rows are held only while it stands.
+          const bySync = dependencies.bySync?.(subject.taskId) === true;
+          let held: HeldCommentRows | undefined;
+          /** Whether the last answer stood by sync id; one that did not, as a service from before the read answered by sync id does, is polled past its digest. */
+          let synced = false;
+          const first = yield* seal(false, undefined, bySync ? "" : undefined);
 
           if ("failure" in first) {
             if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
@@ -160,19 +247,41 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
             return first.gone !== true;
           }
 
+          /** The rows an answer leaves standing: those it carries where it is whole, or, past the reader's sync id, those it carries laid over the rows held. */
+          const standingRows = (
+            rows: CommentLiveRows,
+            standing: SyncStanding | undefined,
+            read: SealedRead<CommentPart>,
+          ): CommentLiveRows => {
+            if (!bySync) return rows;
+            const past = standing?.past !== undefined;
+            synced = standing !== undefined;
+            held =
+              past && held !== undefined
+                ? joinedCommentRows(held, rows, (part) => read.queries[part].gone ?? [])
+                : heldCommentRows(rows);
+
+            return rowsOfHeld(held);
+          };
+
           yield* followTakingRows(
             {
-              poll: (after) => seal(true, after),
+              // Note that a poll past an answer that stood by sync id names no digest, since a delta's digests are of what moved alone, and one past any other names it, so a service that answers no sync id holds it as before.
+              poll: (after, _cursor, sync) =>
+                seal(true, synced ? undefined : after, bySync ? sync : undefined),
               onTxWait: (handed) => {
                 wait = handed;
               },
             },
             first,
             TASK_COMMENTS_READ.rows,
-            (rows) =>
+            (rows, standing, read) =>
               Effect.andThen(
                 threads.answer(
-                  threadsOfLiveRows(rows).map((thread) => ({ ...thread, taskId: subject.taskId })),
+                  threadsOfLiveRows(standingRows(rows, standing, read)).map((thread) => ({
+                    ...thread,
+                    taskId: subject.taskId,
+                  })),
                 ),
                 Effect.sync(() => {
                   answered = true;
@@ -199,7 +308,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     tell: dependencies.tell,
     kept:
       dependencies.held === undefined
-        ? undefined
+        ? NOT_STORED
         : keptThreads(dependencies.held, (subject) =>
             Option.getOrUndefined(MutableHashMap.get(confirmed, subject)),
           ),

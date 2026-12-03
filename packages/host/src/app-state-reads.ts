@@ -22,6 +22,7 @@ import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -50,7 +51,9 @@ import {
   type AppHistories,
   type AppHostRead,
   type AppInboxItems,
+  type AppInboxStarts,
   type AppManagerChat,
+  type AppManagerChatThread,
   type AppMemories,
   type AppState,
   type AppStateDelivery,
@@ -58,6 +61,7 @@ import {
   type AppStateSnapshot,
   type AppTranscript,
   memoriesHolder,
+  NO_INBOX_STARTS,
   OWN_TRANSCRIPT,
   sharesUsageData,
   withAppStateDelivery,
@@ -186,6 +190,10 @@ export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
+
+/** The Inbox thread starts still on their way, none before the host told any. */
+export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
+  state.inboxStarts ?? NO_INBOX_STARTS;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 
@@ -862,6 +870,14 @@ export function selectManagerChat(
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
 }
 
+/** One thread of a Manager's chat as a window holds its read apart, kept or answered; none where none holds it. */
+export function selectManagerChatThread(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
+  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
+}
+
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
   const accountId = signedInAccountId(state.account);
 
@@ -903,6 +919,30 @@ export function selectWorkspaceMemories(
   managerId?: string,
 ): (state: AppStateSnapshot) => AppMemories[string][string] | undefined {
   return (state) => state[LIVE_READ.MEMORIES][workspaceId]?.[memoriesHolder(managerId)];
+}
+
+const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
+
+/**
+ * The asks the Manager `managerId`'s chat messages carry, by the message's
+ * id: as the chat's own read carries them beside its messages, so a message
+ * and the ask on it are drawn in one frame; from the account's Inbox items
+ * where the chat's read carries none, as a service before them answers.
+ */
+export function selectManagerChatAsks(
+  managerId: string,
+): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
+  return memoizedSelect(
+    (state: AppStateSnapshot) => [
+      state[LIVE_READ.MANAGER_CHAT][managerId]?.rows?.asks,
+      state[LIVE_READ.INBOX_ITEMS].rows?.agents?.[managerId],
+    ],
+    (carried, fed) => {
+      const items = carried ?? fed;
+
+      return items === undefined ? NO_CHAT_ASKS : chatAsksByMessage(items, managerId);
+    },
+  );
 }
 
 export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) => boolean {

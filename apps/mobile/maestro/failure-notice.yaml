@@ -21,7 +21,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
 # Unpin from the row's long press menu is refused: the row stays pinned and
@@ -111,7 +111,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -177,7 +177,9 @@ env:
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Write the invite reminder email."
-- hideKeyboard
+# Note that Start is pressed with the keyboard up, since it stands in the
+# sheet's bar (#11723) and the sheet's field offers no way to put the
+# keyboard away (run 46871980527, iPhone, both themes).
 - tapOn: "Start"
 - assertNotVisible: "Describe the task"
 - assertVisible: "Try again"

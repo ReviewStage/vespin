@@ -4,7 +4,6 @@ import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-word
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { noneYetWords, TERM } from "@repo/features/words";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { GITHUB_PURPOSE } from "@repo/settings";
 import {
   type ConnectionLine,
   ConnectionRow,
@@ -95,8 +94,7 @@ function GitHubPage({ workspaceId }: { readonly workspaceId: string }) {
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm>
-        {/* Note that a GitHub reaching nothing says what it is for on its row, so the footer would say it twice. */}
-        <ListSection footer={reached ? GITHUB_PURPOSE : undefined}>
+        <ListSection>
           <ConnectionRow
             name={GITHUB_WORDS.NAME}
             mark={GITHUB_MARK}

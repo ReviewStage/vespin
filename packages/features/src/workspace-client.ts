@@ -9,9 +9,20 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type { BillingStatusAnswer } from "./billing-wire.js";
+import type {
+  BillingActivityAnswer,
+  BillingBreakdownAnswer,
+  BillingDailyUsageAnswer,
+  BillingMemberUsageAnswer,
+  BillingMonthRequest,
+  BillingStatusAnswer,
+  BillingTokensAnswer,
+} from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
-import type { WorkspaceTokenRepository } from "./github-repositories-wire.js";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "./github-repositories-wire.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
@@ -66,6 +77,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -527,6 +539,29 @@ export class HostedWorkspaceClient {
     );
   }
 
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace, answering the workspace's repositories as
+   * they then stand; a request the service would refuse by shape never
+   * travels.
+   */
+  setAppRepository(
+    workspaceId: string,
+    repository: string,
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceAppRepositoryRequestSchema)({ workspaceId, repository, checked }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      (answer) => answer,
+    );
+  }
+
   /** The workspace's environment variables, as any member reads them: never a secret's value. */
   environment(
     workspaceId: string,
@@ -641,6 +676,57 @@ export class HostedWorkspaceClient {
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<BillingStatusAnswer>, never, HttpClient.HttpClient> {
     return resultOf(hostedCall(this.#hosted.billing.status, { workspaceId }), (answer) => answer);
+  }
+
+  /** This month's usage by member: every member's to an owner or admin, the reader's own to a member. */
+  billingMembers(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<BillingMemberUsageAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(hostedCall(this.#hosted.billing.members, { workspaceId }), (answer) => answer);
+  }
+
+  /** A UTC month's usage by day and member, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingDaily(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingDailyUsageAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.daily, request), (answer) => answer);
+  }
+
+  /** A UTC month's usage by repository and its most costly agents, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingBreakdown(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingBreakdownAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.breakdown, request), (answer) => answer);
+  }
+
+  /** A UTC month's tokens by member and model, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingTokens(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingTokensAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.tokens, request), (answer) => answer);
+  }
+
+  /** A UTC month's coding agents started and pull requests merged, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingActivity(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
   }
 
   /** The address of Stripe's Checkout page where the workspace's billing is set up. */

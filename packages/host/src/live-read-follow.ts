@@ -1,6 +1,13 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { EntityPool, FieldChange, HeldRows, RowKind } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  type FieldChange,
+  type HeldRows,
+  NOT_KEPT,
+  type RowKind,
+} from "@repo/sync";
 import { Effect, type Schema } from "effect";
 import { drawnAtEdges, type HeldAnswers } from "./live-collection.js";
 import {
@@ -106,6 +113,7 @@ export function followLiveRead<
       });
 
       const held: HeldRows<Row> = yield* read.pool.stand(read.kind, {
+        kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => drawn,
         confirmation: () => {
           const handed = wait;

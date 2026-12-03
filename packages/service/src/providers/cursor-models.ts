@@ -398,7 +398,7 @@ function offeredOf(item: CursorListItem): readonly CursorModel[] {
  * take one id kept. Note that Cursor names two models alike at times (two
  * "Auto"s), so one whose name an earlier model took carries its id beside it.
  */
-export function cursorModelsOf(items: readonly unknown[]): readonly CursorModel[] {
+function cursorModelsOf(items: readonly unknown[]): readonly CursorModel[] {
   const taken = new Set<string>();
   const named = new Set<string>();
 

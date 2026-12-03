@@ -7,7 +7,6 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import {
   ActionRow,
   BAR_TITLE,
-  EmptyState,
   FollowerRow,
   GLYPH,
   glyphSymbol,
@@ -24,11 +23,11 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { type FollowerFace, type TaskFollowing, useTaskFollowing } from "../tasks/use-following.js";
 import { useAddFollowerDoor } from "./follower-screens.js";
+import { TaskMissing } from "./task-missing.js";
 
 const SHEET_WORDS = {
   OPENS: "Opens who follows the task",
   DONE: "Done",
-  NOT_FOUND: "Task not found",
 } as const;
 
 const FOLLOWING_ROUTE = "/task-following";
@@ -137,7 +136,7 @@ export function TaskFollowingScreen({ taskId }: { readonly taskId: string }) {
       <>
         {bar}
         <Screen clear={half}>
-          <EmptyState title={SHEET_WORDS.NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
+          <TaskMissing taskId={taskId} />
         </Screen>
       </>
     );

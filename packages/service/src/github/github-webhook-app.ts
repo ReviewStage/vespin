@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   GITHUB_INSTALLATION_STATUS,
@@ -9,11 +8,14 @@ import {
   type MovedPullRequest,
   noteHeadsMoved,
   notePullRequestsMoved,
+  PULL_REQUEST_MOVE,
+  type PullRequestMove,
 } from "@repo/database/models/github-pull-request-moves";
 import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
 import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
@@ -28,7 +30,6 @@ import {
   Effect,
   Layer,
   Option,
-  Redacted,
   Result,
   Schema,
 } from "effect";
@@ -58,6 +59,7 @@ import {
 } from "../http/http-effect.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { hmacVerifier } from "../triggers/trigger-source.js";
 import { agentWakeOf, checksCompletedWakeOf, wakeAgents } from "./agent-wakes.js";
 import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
@@ -115,7 +117,10 @@ import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./git
  * Pull request tab follows live to read it again, whoever opened it. A
  * commit status names no pull request, so it notes those whose head branch
  * an earlier delivery recorded as one of the branches it names, and so does
- * a fork's check suite, which names none either, by the branch it ran on. Of these
+ * a fork's check suite, which names none either, by the branch it ran on. A
+ * check suite or a status notes its pull requests' checks alone as moved,
+ * every other delivery their overview too, so a tab may ask the checks
+ * again rather than every part. Of these
  * deliveries only the numbers, the branches, and the commits are read for
  * it, and none of them is logged.
  * A check run's delivery notes nothing, as above: the suite covers it.
@@ -167,8 +172,12 @@ const DELIVERY_HEADER = {
   SIGNATURE: "x-hub-signature-256",
 } as const;
 
-/** What the signature header leads with before the HMAC's hex. */
-const SIGNATURE_PREFIX = "sha256=";
+/** GitHub's signature: the HMAC-SHA256 of the body in hex, after `sha256=`. */
+const signatureHolds = hmacVerifier({
+  header: DELIVERY_HEADER.SIGNATURE,
+  encoding: "hex",
+  prefix: "sha256=",
+});
 
 /** The events a delivery is read for; any other is answered and ignored. */
 const WEBHOOK_EVENT = {
@@ -250,8 +259,8 @@ const PULL_REQUEST_ACTIONS: ReadonlySet<string> = new Set([
   "dequeued",
 ]);
 
-/** GitHub caps a delivery at 25 MB; a pull request's is a few kilobytes, so this is generous and still bounded. */
-const MAXIMUM_DELIVERY_BYTES = 5 * 1024 * 1024;
+/** GitHub caps a delivery at 25 MB and the platform refuses a body past its own limit first; a pull request's is a few kilobytes, so the platform's limit is generous and still bounded. */
+const MAXIMUM_DELIVERY_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 /** The most agents one delivery reads again, newest started first, so a delivery answers inside GitHub's ten seconds. */
 const MAXIMUM_AGENTS_PER_DELIVERY = 10;
@@ -372,20 +381,6 @@ interface DeliveryTarget {
   readonly branches: readonly string[];
 }
 
-/** Whether the signature header is the HMAC-SHA256 of the body's own bytes under the secret, compared in constant time. */
-function signatureMatches(
-  body: Uint8Array,
-  header: string | null,
-  secret: Redacted.Redacted,
-): boolean {
-  if (header === null || !header.startsWith(SIGNATURE_PREFIX)) return false;
-  const offered = Buffer.from(header.slice(SIGNATURE_PREFIX.length), "hex");
-  // The secret is revealed here alone, into the HMAC the compare reads.
-  const wanted = createHmac("sha256", Redacted.value(secret)).update(body).digest();
-
-  return offered.length === wanted.length && timingSafeEqual(offered, wanted);
-}
-
 /**
  * Each branch named once, the null a detached head leaves dropped, and the
  * repository's default branch dropped too. Note that the default branch
@@ -457,9 +452,9 @@ function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarg
   }
 }
 
-/** What a delivery says moved of its repository's pull requests: those it names, each with its head where it gives one, or those whose head branches a status names. */
+/** What a delivery says moved of its repository's pull requests: those it names, each with its head where it gives one, and whether their checks alone moved; or those whose head branches a status names, whose checks alone moved. */
 type PullRequestsMoved =
-  | { readonly named: readonly MovedPullRequest[] }
+  | { readonly named: readonly MovedPullRequest[]; readonly move: PullRequestMove }
   | { readonly branches: readonly string[] };
 
 /** The pull requests a delivery says moved, where its event names any; nothing for any other delivery, or one off its shape. */
@@ -473,7 +468,7 @@ function pullRequestsMoved(
     if (Result.isFailure(read)) return undefined;
     const { number, head } = read.success.pull_request;
 
-    return { named: [{ number, head }] };
+    return { named: [{ number, head }], move: PULL_REQUEST_MOVE.OVERVIEW };
   }
 
   switch (event) {
@@ -484,7 +479,7 @@ function pullRequestsMoved(
         return undefined;
       }
 
-      return { named: [{ number: read.success.issue.number }] };
+      return { named: [{ number: read.success.issue.number }], move: PULL_REQUEST_MOVE.OVERVIEW };
     }
 
     case WEBHOOK_EVENT.CHECK_SUITE: {
@@ -498,7 +493,10 @@ function pullRequestsMoved(
         return suite.head_branch === null ? undefined : { branches: [suite.head_branch] };
       }
 
-      return { named: suite.pull_requests.map(({ number, head }) => ({ number, head })) };
+      return {
+        named: suite.pull_requests.map(({ number, head }) => ({ number, head })),
+        move: PULL_REQUEST_MOVE.CHECKS,
+      };
     }
 
     case WEBHOOK_EVENT.STATUS: {
@@ -518,7 +516,7 @@ function pullRequestsMoved(
 function noteMoved(repositoryId: number, moved: PullRequestsMoved, at: Date) {
   return "branches" in moved
     ? noteHeadsMoved(repositoryId, moved.branches, at)
-    : notePullRequestsMoved(repositoryId, moved.named, at);
+    : notePullRequestsMoved(repositoryId, moved.named, at, moved.move);
 }
 
 /** The `owner/name` a repository delivery says the repository had before, where its action is a rename or a transfer. */
@@ -814,9 +812,8 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
     if (githubWebhookSecret === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
-    const signature = request.headers[DELIVERY_HEADER.SIGNATURE] ?? null;
 
-    if (!signatureMatches(body, signature, githubWebhookSecret)) {
+    if (!signatureHolds(request, body, githubWebhookSecret)) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

@@ -1,5 +1,6 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -26,7 +27,6 @@ import {
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { READ_MARK } from "@repo/features/read-mark";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
@@ -232,7 +232,7 @@ function useSubject(signedIn: boolean): Subject {
 
     if (task !== undefined) enabled.push(MENU_COMMAND.NEW_AGENT);
 
-    if (agentStillWriting(agent.status)) enabled.push(MENU_COMMAND.STOP_AGENT);
+    if (offersStop(agent)) enabled.push(MENU_COMMAND.STOP_AGENT);
 
     // Note that Pin acts on the agent in front, not its task, as the agent page's bar pins it.
     enabled.push(MENU_COMMAND.PIN);
@@ -281,8 +281,7 @@ function useWorkingAgents(taskId: string | undefined): number {
   );
 
   // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
-  return onTask.filter((agent) => agent.taskId === taskId && agentStillWriting(agent.status))
-    .length;
+  return onTask.filter((agent) => agent.taskId === taskId && agentAtWork(agent.status)).length;
 }
 
 /** The question a command asks before it acts. */
@@ -330,7 +329,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs);
+  // Note that an iPad's regular window stands the detail beside the list, whose Search result Back never pops to the empty detail under it (`tabStackFloor`).
+  const detailBeside = APP_SIDEBAR && regular;
+  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
   // Note that K and J step from the thread in front through what its screen draws, which stands its own steps (`useStandFrontSteps`), so the menu keeps no list or scope of its own.
   const steps = useFrontSteps();
@@ -453,7 +454,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         const liveRoot: NavigatorState | undefined = navigation.getRootState();
         const live = tabsInFront(liveRoot);
 
-        if (live !== undefined && tabStackBacks(live)) router.back();
+        if (live !== undefined && tabStackBacks(live, detailBeside)) router.back();
 
         return;
       }

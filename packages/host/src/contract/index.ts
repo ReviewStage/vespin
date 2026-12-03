@@ -25,7 +25,11 @@ import { macPhotoActsContract } from "./mac-photos.js";
 import { macResourcesActsContract } from "./mac-resources.js";
 import { macShellActsContract } from "./mac-shells.js";
 import { macTerminalActsContract } from "./mac-terminals.js";
-import { MACHINE_COMMAND_ACTS, machineCommandActsContract } from "./machine-commands.js";
+import {
+  MACHINE_COMMAND_ACTS,
+  MACHINE_COMMAND_FOLLOWS,
+  machineCommandActsContract,
+} from "./machine-commands.js";
 import { PORT_FORWARD_ACTS, portForwardActsContract } from "./port-forwards.js";
 import {
   PULL_REQUEST_ACTS,
@@ -69,8 +73,6 @@ export {
   type ActOutput,
   type AnyHostAct,
   type AnyHostActDeclaration,
-  declaredActs,
-  hostAct,
   panelOnlyOf,
 } from "./declared-act.js";
 
@@ -124,7 +126,12 @@ export {
 
 export type { MacRunActionShell } from "./mac-shells.js";
 
-export { type ComputerUseStatus, MACHINE_COMMAND_ACTS, type MacApp } from "./machine-commands.js";
+export {
+  type ComputerUseStatus,
+  MACHINE_COMMAND_ACTS,
+  MACHINE_COMMAND_FOLLOWS,
+  type MacApp,
+} from "./machine-commands.js";
 
 export { PORT_FORWARD_ACTS } from "./port-forwards.js";
 
@@ -165,6 +172,7 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof INTEGRATION_ACTS &
   typeof INTEGRATION_FOLLOWS &
   typeof MACHINE_COMMAND_ACTS &
+  typeof MACHINE_COMMAND_FOLLOWS &
   typeof PORT_FORWARD_ACTS &
   typeof PULL_REQUEST_ACTS &
   typeof PULL_REQUEST_FOLLOWS &
@@ -191,6 +199,7 @@ export const HOST_ACTS: HostActs = {
   ...INTEGRATION_ACTS,
   ...INTEGRATION_FOLLOWS,
   ...MACHINE_COMMAND_ACTS,
+  ...MACHINE_COMMAND_FOLLOWS,
   ...PORT_FORWARD_ACTS,
   ...PULL_REQUEST_ACTS,
   ...PULL_REQUEST_FOLLOWS,

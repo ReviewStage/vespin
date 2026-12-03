@@ -1,4 +1,5 @@
 import { GITHUB_TOKEN_STATUS, type GitHubTokenStatus } from "@repo/features/github-token-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -26,8 +27,6 @@ import type { TaskStoreEffect } from "./task-store.js";
  */
 
 /** Better Auth's provider id for GitHub on an account row. */
-const GITHUB_PROVIDER_ID = "github";
-
 const StatusSchema = Schema.Literals(Object.values(GITHUB_TOKEN_STATUS));
 
 const RowSchema = Schema.Struct({
@@ -106,7 +105,7 @@ const findLinkedGitHubIds = SqlSchema.findAll({
       db
         .select({ githubUserId: account.accountId })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID)))
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt)),
     ),
 });

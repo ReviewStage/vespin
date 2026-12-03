@@ -52,6 +52,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";
+import { cutText, sameRepository } from "@repo/wire";
 import { type FileUIPart, isFileUIPart, isTextUIPart } from "ai";
 import { Effect, Option, Schema } from "effect";
 import {
@@ -71,7 +72,6 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { cutText } from "../text-cut.js";
 import {
   type FittedSteps,
   fitReplay,
@@ -130,7 +130,7 @@ import { CURSOR_START } from "./transcript.js";
  * new agent to the default branch.
  */
 
-export const REPLAY_BOUNDS = {
+const REPLAY_BOUNDS = {
   /** The most characters of a step's one-line summary drawn from words; the step's words themselves are replayed whole. */
   SUMMARY_CHARS: 160,
   /** The most rows of the source's transcript read, the newest at or before where it is cut, besides its brief, and the most read after a fork's cut for the files it edited. */
@@ -1137,11 +1137,6 @@ const editedAfter = (source: Agent, cutSeq: number) =>
 
     return past.read.ok && past.read.value.length === 0 ? [...files] : undefined;
   });
-
-/** Whether two repositories are one, as GitHub names them whatever their case. */
-function sameRepository(one: string | null, other: string | null): boolean {
-  return one !== null && other !== null && one.toLowerCase() === other.toLowerCase();
-}
 
 /**
  * The agents a source's work came down through, the source first: each

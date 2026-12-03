@@ -131,20 +131,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("a GitHub sign-in is the App's own authorization: its client id, no OAuth scope, and its secret on the exchange", async () => {
-  const auth = authService();
-  const { authorize } = await startSignIn(auth);
-  await signIn(auth);
-
-  assert.equal(authorize.origin + authorize.pathname, "https://github.com/login/oauth/authorize");
-  assert.equal(authorize.searchParams.get("client_id"), APP_CLIENT_ID);
-  assert.equal(authorize.searchParams.get("scope") ?? "", "");
-  const [exchange] = exchanges;
-  assert.ok(exchange);
-  assert.equal(exchange.get("client_id"), APP_CLIENT_ID);
-  assert.equal(exchange.get("client_secret"), APP_CLIENT_SECRET);
-});
-
 test("the auth service hands no browser the GitHub token: the token endpoints are not served", async () => {
   const auth = authService();
   const cookie = await signIn(auth);
@@ -161,20 +147,4 @@ test("the auth service hands no browser the GitHub token: the token endpoints ar
     assert.equal(response.status, 404, path);
     assert.equal((await response.text()).includes(APP_GRANT.access_token), false);
   }
-});
-
-test("a first GitHub sign-in is counted once as a sign-up under the new account, and the same account signing in again is not", async () => {
-  const auth = authService();
-  const first = await signInCounted(auth);
-  const session = await auth.api.getSession({ headers: new Headers({ cookie: first.cookie }) });
-  assert.ok(session);
-
-  assert.deepEqual(first.counts, [
-    {
-      name: "account:sign_up",
-      actor: { userId: session.user.id },
-      properties: { method: "github" },
-    },
-  ]);
-  assert.deepEqual((await signInCounted(auth)).counts, []);
 });

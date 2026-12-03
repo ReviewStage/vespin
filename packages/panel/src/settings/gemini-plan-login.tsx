@@ -7,6 +7,7 @@ import {
   geminiPlanLoginPending,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ANNOUNCE,
@@ -59,7 +60,6 @@ const WORDS = {
   START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
   WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
   CODE_FAILED: "Couldn't hand Gemini the code. Try again.",
-  RETRY: "Retry",
 } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -267,7 +267,7 @@ export function GeminiPlanLogin({
         />
         <Inline>
           <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>
-            {WORDS.RETRY}
+            {VERB.TRY_AGAIN}
           </Button>
         </Inline>
       </Stack>

@@ -56,8 +56,10 @@ import {
   allowedCommandIdSchema,
   allowedCommandsAnswerSchema,
 } from "../allowed-command-wire.js";
+import { FEEDBACK_LIMITS } from "../feedback/submission.js";
 import { agentFeedbackAnswerSchema, agentFeedbackRequestSchema } from "../feedback-wire.js";
 import {
+  MEMORY_BOUNDS,
   MEMORY_QUERY,
   memoriesAnswerSchema,
   memoryIdSchema,
@@ -78,6 +80,7 @@ import {
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartAnswerSchema,
   geminiPlanLoginStartRequestSchema,
+  PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -113,17 +116,17 @@ import {
 } from "../view-choice-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** A key's save is a provider and a key bounded at 512 characters, so a body past this is not one. */
-const PROVIDER_KEY_BODY_BYTES = 2_048;
+/** A key's save is a provider and a key at its bound, at JSON's widest escape, with room for their keys, so a body past this is not one. */
+const PROVIDER_KEY_BODY_BYTES = 6 * PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS + 1_024;
 
 /** An order names at most fifty subscription ids of at most 64 characters each, so a body past this is not one. */
 const SUBSCRIPTION_ORDER_BODY_BYTES = 4_096;
 
-/** A memory's save is a workspace id, a statement of at most 400 characters at JSON's widest escape, and an id, so a body past this is not one. */
-const MEMORY_SAVE_BODY_BYTES = 4_096;
+/** A memory's save is a workspace id, a statement at its bound at JSON's widest escape, and an id, with room for their keys, so a body past this is not one. */
+const MEMORY_SAVE_BODY_BYTES = 6 * MEMORY_BOUNDS.MAX_CHARS + 1_024;
 
-/** An agent's note is at most 8,000 characters at JSON's widest escape, so a body past this is not one. */
-const AGENT_FEEDBACK_BODY_BYTES = 52_224;
+/** An agent's note is its words at their bound at JSON's widest escape, with room for its key, so a body past this is not one. */
+const AGENT_FEEDBACK_BODY_BYTES = 6 * FEEDBACK_LIMITS.MESSAGE_MAX_LENGTH + 1_024;
 
 /** A sound's add is one clip as a `data:` URL at its byte bound, base64 being four characters for every three bytes, with room for its name, its slot, and their keys. */
 const SOUND_BODY_BYTES = Math.ceil(SOUND_CLIP_BOUNDS.MAX_BYTES / 3) * 4 + 1_024;

@@ -10,6 +10,7 @@ import {
   type WorkspaceSlugProblem,
   workspaceMemberSchema,
 } from "@repo/features/workspace-wire";
+import { isGithubHost } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { PORT_ACT_KIND } from "./contract/kinds.js";
 
@@ -81,11 +82,19 @@ export const COLORED_CODE_MAX_CHARS = 20_000;
 
 export const FENCE_LANGUAGE_MAX_CHARS = 32;
 
-const GITHUB_ADDRESS = /^https:\/\/github\.com\//u;
+/** An https address's host, captured up to the slash that opens its path. */
+const HTTPS_HOST = /^https:\/\/([^/?#]+)\//u;
+
+/** Whether an address is a page of GitHub's own site, over https. */
+function onGithub(address: string): boolean {
+  const host = HTTPS_HOST.exec(address)?.[1];
+
+  return host !== undefined && isGithubHost(host);
+}
 
 export const githubAddress = EffectSchema.String.check(
   EffectSchema.isMaxLength(2_048),
-  EffectSchema.isPattern(GITHUB_ADDRESS),
+  EffectSchema.makeFilter(onGithub),
 );
 
 export const isGitHubAddress: (address: string) => boolean = EffectSchema.is(githubAddress);

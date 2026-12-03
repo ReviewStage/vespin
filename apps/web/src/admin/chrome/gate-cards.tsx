@@ -1,10 +1,12 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
 import {
   AuthPage,
   BUTTON_VARIANT,
   Button,
   ProductMark,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
   ViewingAsBanner,
 } from "@repo/ui";
@@ -23,17 +25,17 @@ function AdminMark(): React.JSX.Element {
 }
 
 export function SignInCard(): React.JSX.Element {
-  const { pending, failed, begin } = useSocialSignIn(authClient, {
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
     callbackURL: () => window.location.pathname,
     onStarted: () => SIGN_IN_CHOSEN.write(true),
   });
 
   return (
     <SocialSignInCard
-      mark={<AdminMark />}
       title={`${PRODUCT_NAME} admin`}
+      lastUsed={lastUsed}
       pending={pending}
-      failed={failed ? UNREPORTED.NO_REPORTER : undefined}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}
     />
   );
@@ -81,12 +83,7 @@ export function ForbiddenCard({
   const card = (
     <Centered
       title="Not authorized"
-      description={
-        <>
-          {email ? `${email} does not` : "This account does not"} have the{" "}
-          <code className="font-mono">admin</code> role. It is set in the database.
-        </>
-      }
+      description={ADMIN_GATE_WORDS.forbidden(email)}
       action={{ label: "Sign out", onPress: onSignOut }}
     />
   );

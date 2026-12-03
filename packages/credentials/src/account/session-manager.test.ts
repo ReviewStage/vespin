@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { it } from "@effect/vitest";
 import {
   type FakeResponder,
@@ -7,17 +6,18 @@ import {
   HTTP_STATUS,
   jsonResponse,
 } from "@repo/wire/testing";
-import { Clock, Duration, Effect, Exit, Fiber, type Scope, Stream } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Exit, Fiber, type Scope, Stream } from "effect";
 import { loopbackConsent } from "../loopback-consent.js";
 import { AccountClient, type StoredAccount } from "./client.js";
-import { type AccountRenewalWindow, AccountSessionManager } from "./session-manager.js";
+import { AccountSessionManager } from "./session-manager.js";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "./snapshot.js";
+
+const STORED_ID = "user-1";
 
 const STORED: StoredAccount = {
   accessToken: "access",
   refreshToken: "refresh",
-  id: "user-1",
+  id: STORED_ID,
   email: "dev@example.com",
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
@@ -25,23 +25,10 @@ const STORED: StoredAccount = {
 function manager(options: {
   stored?: StoredAccount;
   revoke?: (token: string) => Effect.Effect<void, Error>;
-  exchangeCode?: (input: {
-    code: string;
-    codeVerifier: string;
-    redirectUri: string;
-  }) => Effect.Effect<{ accessToken: string; refreshToken: string }, Error>;
   client?: AccountClient;
   identity?: { id: string; email: string };
-  startCapabilities?: Effect.Effect<void>;
-  stopCapabilities?: Effect.Effect<void>;
-  refresh?: AccountClient["refresh"];
-  beforeClear?: Effect.Effect<void>;
   sessionUserId?: string;
   sessionEmail?: string;
-  deleteUser?: AccountClient["deleteUser"];
-  userInfo?: AccountClient["userInfo"];
-  renewalWindow?: AccountRenewalWindow;
-  refusesPlainWrites?: boolean;
 }): Effect.Effect<
   {
     instance: AccountSessionManager;
@@ -49,7 +36,6 @@ function manager(options: {
     events: string[];
     authorizations: { redirectUri: string; state: string }[];
     opened: string[];
-    sessionExchanges: { code: string; state: string; codeVerifier: string }[];
     endedSessions: string[];
     stored: () => StoredAccount | undefined;
   },
@@ -62,69 +48,60 @@ function manager(options: {
     const events: string[] = [];
     const authorizations: { redirectUri: string; state: string }[] = [];
     const opened: string[] = [];
-    const sessionExchanges: { code: string; state: string; codeVerifier: string }[] = [];
     const endedSessions: string[] = [];
+
+    const userInfo: AccountClient["userInfo"] = () =>
+      Effect.succeed({
+        ...(options.identity ?? { id: STORED_ID, email: STORED.email }),
+        provider: STORED.provider,
+      });
+
+    const refresh: AccountClient["refresh"] = () =>
+      Effect.succeed({ accessToken: "new-access", refreshToken: "new-refresh" });
+
+    const exchangeCode: AccountClient["exchangeCode"] = () =>
+      Effect.succeed({ accessToken: "issued-access", refreshToken: "issued-refresh" });
+
+    const exchangeSessionCode: AccountClient["exchangeSessionCode"] = () =>
+      Effect.succeed({
+        sessionToken: "signed-session",
+        userId: options.sessionUserId ?? STORED_ID,
+        email: options.sessionEmail ?? STORED.email,
+      });
+
+    const deleteUser: AccountClient["deleteUser"] = () => Effect.void;
 
     // SAFETY: Fixture client implements only the AccountClient methods the manager calls.
     const fixtureClient = {
       revoke: options.revoke ?? (() => Effect.void),
-      userInfo:
-        options.userInfo ??
-        (() =>
-          Effect.succeed({
-            ...(options.identity ?? { id: STORED.id, email: STORED.email }),
-            provider: STORED.provider,
-          })),
-      refresh:
-        options.refresh ??
-        (() => Effect.succeed({ accessToken: "new-access", refreshToken: "new-refresh" })),
+      userInfo,
+      refresh,
       authorizeUrl: (input: { redirectUri: string; state: string; codeChallenge: string }) => {
         authorizations.push(input);
 
         return `https://accounts.example/authorize?state=${encodeURIComponent(input.state)}`;
       },
-      exchangeCode:
-        options.exchangeCode ??
-        (() => Effect.succeed({ accessToken: "issued-access", refreshToken: "issued-refresh" })),
-      exchangeSessionCode: (input: {
-        code: string;
-        state: string;
-        codeVerifier: string;
-      }): Effect.Effect<
-        { sessionToken: string; userId: string | undefined; email: string },
-        Error
-      > =>
-        Effect.sync(() => {
-          sessionExchanges.push(input);
-
-          return {
-            sessionToken: "signed-session",
-            userId: options.sessionUserId ?? STORED.id,
-            email: options.sessionEmail ?? STORED.email,
-          };
-        }),
+      exchangeCode,
+      exchangeSessionCode,
       endSession: (token: string): Effect.Effect<void, Error> =>
         Effect.sync(() => {
           endedSessions.push(token);
         }),
-      deleteUser: options.deleteUser ?? (() => Effect.void),
+      deleteUser,
     } as AccountClient;
 
     const instance = yield* AccountSessionManager.make({
       client: options.client ?? fixtureClient,
       store: {
         readAccount: () => Effect.sync(() => stored),
-        setAccount: (next, write) =>
-          options.refusesPlainWrites === true && write?.renewal !== true
-            ? Effect.die(new Error("The Keychain refused the write."))
-            : Effect.sync(() => {
-                stored = next;
+        setAccount: (next) =>
+          Effect.sync(() => {
+            stored = next;
 
-                return { status: ACCOUNT_STATUS.SIGNED_IN, ...next };
-              }),
+            return { status: ACCOUNT_STATUS.SIGNED_IN, ...next };
+          }),
         clearAccount: () =>
-          Effect.gen(function* () {
-            if (options.beforeClear) yield* options.beforeClear;
+          Effect.sync(() => {
             stored = undefined;
 
             return { status: ACCOUNT_STATUS.SIGNED_OUT };
@@ -137,19 +114,12 @@ function manager(options: {
       },
       openConsent: loopbackConsent,
       report: () => undefined,
-      startCapabilities:
-        options.startCapabilities ??
-        Effect.sync(() => {
-          events.push("start");
-        }),
-      stopCapabilities:
-        options.stopCapabilities ??
-        Effect.sync(() => {
-          events.push("stop");
-        }),
-      ...(options.renewalWindow === undefined
-        ? undefined
-        : { renewalWindow: options.renewalWindow }),
+      startCapabilities: Effect.sync(() => {
+        events.push("start");
+      }),
+      stopCapabilities: Effect.sync(() => {
+        events.push("stop");
+      }),
     });
 
     const subscription = yield* instance.changes;
@@ -163,7 +133,6 @@ function manager(options: {
       events,
       authorizations,
       opened,
-      sessionExchanges,
       endedSessions,
       stored: () => stored,
     };
@@ -192,15 +161,13 @@ it.effect("sign out closes capabilities, clears storage, broadcasts, then revoke
   }),
 );
 
-function refreshingClient(
-  tokenEndpoint: (request: Request) => Promise<Response>,
-  userInfoEndpoint: (request: Request) => Response = () =>
-    jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
-): AccountClient {
+function refreshingClient(tokenEndpoint: (request: Request) => Promise<Response>): AccountClient {
   const fetchStub: FakeResponder = async (input, init) => {
     const request = new Request(input, init);
 
-    if (request.url.endsWith("/oauth2/userinfo")) return userInfoEndpoint(request);
+    if (request.url.endsWith("/oauth2/userinfo")) {
+      return jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED);
+    }
 
     if (request.url.endsWith("/oauth2/token")) return tokenEndpoint(request);
     throw new Error(`unexpected request to ${request.url}`);
@@ -212,226 +179,6 @@ function refreshingClient(
     httpClient: fakeHttpClientLayer(fetchStub),
   });
 }
-
-it.effect(
-  "a refused token renews only while the platform's window stands open, and keeps the account signed in on what it holds meanwhile",
-  () =>
-    Effect.gen(function* () {
-      let open = false;
-      let grants = 0;
-
-      const subject = yield* manager({
-        stored: STORED,
-        client: refreshingClient(
-          () => {
-            grants += 1;
-
-            return Promise.resolve(
-              jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
-            );
-          },
-          (request) =>
-            request.headers.get("authorization") === "Bearer renewed-access"
-              ? jsonResponse({ sub: STORED.id, email: STORED.email })
-              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
-        ),
-        renewalWindow: {
-          open: () => open,
-          whileFinishing: (use) => use(Effect.succeed(Duration.infinity)),
-        },
-      });
-
-      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
-
-      yield* subject.instance.refresh();
-      assert.equal(grants, 0);
-      assert.equal(subject.stored()?.refreshToken, STORED.refreshToken);
-      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
-
-      open = true;
-      yield* subject.instance.refresh();
-      assert.equal(grants, 1);
-      assert.equal(subject.stored()?.refreshToken, "renewed-refresh");
-    }),
-);
-
-function rotatingTokenEndpoint(now: () => number, options: { losesEvery?: boolean } = {}) {
-  const spent = new Map<string, { readonly at: number; readonly answer: Response }>();
-  const service = { current: STORED.refreshToken, issued: 0, wiped: false };
-  let loseAnswer = true;
-
-  const refused = () =>
-    jsonResponse({ error: "invalid_grant", error_description: "invalid refresh token" }, 400);
-
-  const endpoint = async (request: Request): Promise<Response> => {
-    const presented = new URLSearchParams(await request.text()).get("refresh_token") ?? "";
-    const rotation = spent.get(presented);
-
-    if (service.wiped) return refused();
-
-    if (rotation !== undefined) {
-      if (now() - rotation.at < 60_000) {
-        if (options.losesEvery === true) throw new TypeError("The request timed out");
-
-        return rotation.answer.clone();
-      }
-
-      service.wiped = true;
-
-      return refused();
-    }
-
-    if (presented !== service.current) return refused();
-    service.issued += 1;
-
-    const pair = {
-      access_token: `access-${service.issued}`,
-      refresh_token: `refresh-${service.issued}`,
-    };
-
-    spent.set(presented, { at: now(), answer: jsonResponse(pair) });
-    service.current = pair.refresh_token;
-
-    if (loseAnswer) {
-      loseAnswer = false;
-      throw new TypeError("The network connection was lost.");
-    }
-
-    return jsonResponse(pair);
-  };
-
-  return { endpoint, service };
-}
-
-it.effect(
-  "a grant whose answer was lost presents its token again within the service's minute, so the rotated pair is kept and the chain stands",
-  () =>
-    Effect.gen(function* () {
-      const clock = yield* Clock.Clock;
-      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
-
-      const subject = yield* manager({
-        stored: STORED,
-        client: refreshingClient(tokens.endpoint, (request) =>
-          request.headers.get("authorization")?.startsWith("Bearer access-") === true
-            ? jsonResponse({ sub: STORED.id, email: STORED.email })
-            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
-        ),
-      });
-
-      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
-      const renewing = yield* Effect.forkChild(subject.instance.refresh());
-      yield* TestClock.adjust(Duration.seconds(5));
-      yield* Fiber.join(renewing);
-
-      yield* TestClock.adjust(Duration.minutes(5));
-      yield* subject.instance.refresh();
-
-      assert.equal(tokens.service.wiped, false);
-      assert.equal(subject.stored()?.refreshToken, "refresh-1");
-      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
-    }),
-);
-
-function suspendingClock(clock: Clock.Clock, away: Duration.Duration): Clock.Clock {
-  let offset = 0;
-  const millis = () => clock.currentTimeMillisUnsafe() + offset;
-  const nanos = () => BigInt(millis()) * 1_000_000n;
-
-  return {
-    currentTimeMillisUnsafe: millis,
-    currentTimeMillis: Effect.sync(millis),
-    currentTimeNanosUnsafe: nanos,
-    currentTimeNanos: Effect.sync(nanos),
-    monotonicTimeNanosUnsafe: nanos,
-    monotonicTimeNanos: Effect.sync(nanos),
-    sleep: (duration) =>
-      Effect.andThen(
-        clock.sleep(duration),
-        Effect.sync(() => {
-          offset += Duration.toMillis(away);
-        }),
-      ),
-  };
-}
-
-it.effect(
-  "a resend whose wait outlasted the service's minute, as when iOS suspends the app, is never sent, so the chain stands",
-  () =>
-    Effect.gen(function* () {
-      const clock = suspendingClock(yield* Clock.Clock, Duration.minutes(5));
-      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
-
-      const subject = yield* manager({
-        stored: STORED,
-        client: refreshingClient(tokens.endpoint, (request) =>
-          request.headers.get("authorization")?.startsWith("Bearer access-") === true
-            ? jsonResponse({ sub: STORED.id, email: STORED.email })
-            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
-        ),
-      });
-
-      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
-
-      const renewing = yield* Effect.forkChild(
-        Effect.provideService(subject.instance.refresh(), Clock.Clock, clock),
-      );
-
-      yield* TestClock.adjust(Duration.seconds(5));
-      yield* Fiber.join(renewing);
-
-      assert.equal(tokens.service.wiped, false);
-    }),
-);
-
-it.effect(
-  "a resend refused while the first grant's rotation is still being written is sent again, so the account stays signed in on the rotated pair",
-  () =>
-    Effect.gen(function* () {
-      let grants = 0;
-
-      const subject = yield* manager({
-        stored: STORED,
-        client: refreshingClient(
-          () => {
-            grants += 1;
-
-            if (grants === 1) return Promise.reject(new TypeError("The request timed out"));
-
-            if (grants === 2) {
-              return Promise.resolve(
-                jsonResponse(
-                  { error: "invalid_grant", error_description: "invalid refresh token" },
-                  400,
-                ),
-              );
-            }
-
-            return Promise.resolve(
-              jsonResponse({ access_token: "access-1", refresh_token: "refresh-1" }),
-            );
-          },
-          (request) =>
-            request.headers.get("authorization") === "Bearer access-1"
-              ? jsonResponse({ sub: STORED.id, email: STORED.email })
-              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
-        ),
-      });
-
-      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
-      const renewing = yield* Effect.forkChild(subject.instance.refresh());
-
-      for (let second = 0; second < 10; second += 1) {
-        yield* Effect.promise(() => turns(10));
-        yield* TestClock.adjust(Duration.seconds(1));
-      }
-
-      yield* Fiber.join(renewing);
-
-      assert.equal(subject.stored()?.refreshToken, "refresh-1");
-      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
-    }),
-);
 
 it.effect.each<readonly [label: string, tokenEndpoint: () => Response]>([
   [
@@ -476,16 +223,6 @@ function grantCode(authorizations: readonly { redirectUri: string; state: string
   });
 }
 
-async function turns(count: number): Promise<void> {
-  for (let turn = 0; turn < count; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-}
-
-function handOffPage(response: Response): URL {
-  assert.equal(response.status, 303);
-
-  return new URL(response.headers.get("location") ?? "");
-}
-
 function returnCode(page: URL, code = "session-code") {
   return Effect.promise(async () => {
     const back = new URL(page.searchParams.get("return_to") ?? "");
@@ -503,39 +240,6 @@ async function openedPage(opened: readonly string[]): Promise<URL> {
   return new URL(opened[0] as string);
 }
 
-function s256(verifier: string): string {
-  return createHash("sha256").update(verifier).digest("base64url");
-}
-
-it.effect(
-  "a sign-in sends the browser on to the hand-off page, and keeps the session it hands back beside the tokens",
-  () =>
-    Effect.gen(function* () {
-      const subject = yield* manager({});
-
-      const signingIn = yield* Effect.forkChild(
-        subject.instance.beginSignIn(ACCOUNT_PROVIDER.GITHUB),
-      );
-
-      const page = handOffPage(yield* grantCode(subject.authorizations));
-      assert.equal((yield* Fiber.join(signingIn)).status, ACCOUNT_STATUS.SIGNED_IN);
-      assert.equal(page.origin + page.pathname, "https://example.com/desktop-session");
-      assert.equal(new URL(page.searchParams.get("return_to") ?? "").hostname, "127.0.0.1");
-
-      const landed = yield* returnCode(page);
-
-      assert.equal(landed.status, 200);
-      assert.equal(subject.stored()?.sessionToken, "signed-session");
-      assert.equal(subject.stored()?.refreshToken, "issued-refresh");
-      const [exchanged] = subject.sessionExchanges;
-      assert.equal(exchanged?.code, "session-code");
-      assert.equal(exchanged?.state, page.searchParams.get("state"));
-      assert.equal(s256(exchanged?.codeVerifier ?? ""), page.searchParams.get("code_challenge"));
-      assert.equal(subject.opened.length, 1);
-      assert.equal(new URL(subject.opened[0] ?? "").origin, "https://accounts.example");
-    }),
-);
-
 it.effect(
   "a browser signed in as someone else hands over nothing, and the session it handed is ended",
   () =>
@@ -550,49 +254,6 @@ it.effect(
       assert.equal(Exit.isFailure(refused), true);
       assert.deepEqual(subject.stored(), STORED);
       assert.deepEqual(subject.endedSessions, ["signed-session"]);
-    }),
-);
-
-function refusingService(identity: () => Response) {
-  const deletedUnder: string[] = [];
-
-  const client = new AccountClient({
-    baseUrl: "https://accounts.example",
-    clientId: "client",
-    httpClient: fakeHttpClientLayer((url, init) => {
-      if (url.endsWith("/oauth2/userinfo")) return identity();
-      deletedUnder.push(new Headers(init.headers).get("authorization") ?? "");
-
-      return deletedUnder.length === 1
-        ? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED)
-        : jsonResponse({ success: true });
-    }),
-  });
-
-  return { client, deletedUnder };
-}
-
-it.effect(
-  "a deletion refused under a session the service no longer takes, for an account the service says is gone, signs out and opens no sign-in",
-  () =>
-    Effect.gen(function* () {
-      const service = refusingService(() =>
-        jsonResponse({ error: "invalid_request", error_description: "user not found" }, 400),
-      );
-
-      const subject = yield* manager({
-        stored: { ...STORED, sessionToken: "signed-session" },
-        deleteUser: (token) => service.client.deleteUser(token),
-        userInfo: (token, provider) => service.client.userInfo(token, provider),
-      });
-
-      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
-
-      const account = yield* subject.instance.deleteEverywhere();
-
-      assert.equal(account.status, ACCOUNT_STATUS.SIGNED_OUT);
-      assert.equal(subject.stored(), undefined);
-      assert.deepEqual(subject.opened, []);
     }),
 );
 

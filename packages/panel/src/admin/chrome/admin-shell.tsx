@@ -19,7 +19,7 @@ import { VERB } from "@repo/features/words";
 import "../../styles/shell.css";
 import {
   AVATAR_SIZE,
-  FailureNote,
+  ErrorState,
   IconButton,
   Menu,
   NAV_CURRENT,
@@ -167,7 +167,7 @@ function AdminSidebar({
       <div className="min-h-0 flex-1" />
       <SidebarFoot>
         {refused ? (
-          <FailureNote failure={UNREPORTED.NO_REPORTER}>{SIGN_OUT_REFUSED}</FailureNote>
+          <ErrorState failure={UNREPORTED.NO_REPORTER}>{SIGN_OUT_REFUSED}</ErrorState>
         ) : null}
         <SidebarAccountRow>
           {account === undefined ? null : (

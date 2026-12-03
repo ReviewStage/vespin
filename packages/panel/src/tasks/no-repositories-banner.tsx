@@ -4,17 +4,13 @@ import { orListParts } from "@repo/features/words";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
-  BANNER_LOOK,
-  Banner,
   BUTTON_VARIANT,
   Button,
   INLINE_REF_FIT,
   InlineRefFitScope,
   MARK_PROVIDER,
+  NoticeCard,
   ProviderMark,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
 } from "@repo/ui";
 import { memberActor } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -185,8 +181,7 @@ export function NoRepositoriesBanner({
   const { state, open } = mend;
 
   return (
-    <Banner
-      look={BANNER_LOOK.CARD}
+    <NoticeCard
       glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
       actions={
         <Button
@@ -197,11 +192,8 @@ export function NoRepositoriesBanner({
           {mend.label}
         </Button>
       }
-    >
-      <Text variant={TEXT_VARIANT.SECTION}>{NO_REPOSITORIES_COPY.TITLE}</Text>
-      <Text tone={TEXT_TONE.MUTED}>
-        {chooser.manages ? state.detail : <MemberDetail workspaceId={scope} ask={state.ask} />}
-      </Text>
-    </Banner>
+      title={NO_REPOSITORIES_COPY.TITLE}
+      line={chooser.manages ? state.detail : <MemberDetail workspaceId={scope} ask={state.ask} />}
+    />
   );
 }
