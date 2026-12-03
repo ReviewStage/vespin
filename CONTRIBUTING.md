@@ -21,7 +21,7 @@ product decision, so open an issue first rather than a pull request.
 To run the app, you need an Apple silicon Mac on macOS 14 or newer and the
 Xcode Command Line Tools.
 
-To run the checks, you need Linux or macOS, Node.js 24 or newer, and the pnpm
+To run the checks, you need Linux or macOS, Node.js 26 or newer, and the pnpm
 version that `packageManager` in the root `package.json` pins. `corepack enable`
 installs that pnpm.
 

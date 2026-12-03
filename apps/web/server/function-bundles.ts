@@ -11,7 +11,7 @@ import {
   webFunctions,
 } from "./function-layout.js";
 
-const FUNCTION_BUNDLE_TARGET = "node24";
+const FUNCTION_BUNDLE_TARGET = "node26";
 
 const REQUIRE_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
