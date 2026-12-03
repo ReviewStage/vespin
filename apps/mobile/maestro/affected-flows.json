@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-"],
+        "flows": ["duo-", "tasks-search-open", "sender"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-ports.yaml",
@@ -138,7 +138,7 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification", "tasks-search-open", "sender"]
     },
     {
       "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
