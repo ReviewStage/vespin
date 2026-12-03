@@ -681,7 +681,7 @@ export function useHeld<Read extends LiveReadName>(
   return useMemo(() => heldRead(data), [data]);
 }
 
-/** The rows the host answered `read` at `ids`, past any copy kept from an earlier launch: at once where it holds them, else on the first write of the document that lays them; the kept copy where the host's ask failed, and failing where it failed with nothing to show. */
+/** The rows the host answered `read` at `ids`, as though no copy kept from an earlier launch stood: at once where it holds them, else on the first write of the document that lays them, and failing where its read stands failed, a kept copy or none, as a read with nothing kept fails. */
 function servedAnswer<Read extends LiveReadName>(
   client: QueryClient,
   read: Read,
@@ -697,12 +697,14 @@ function servedAnswer<Read extends LiveReadName>(
 
       if (answered || held === undefined) return;
 
-      if (held.rows === undefined ? !failed : held.kept === true && !failed) return;
+      const served = held.kept === true ? undefined : held.rows;
+
+      if (served === undefined && !failed) return;
       answered = true;
       stop?.();
 
-      if (held.rows === undefined) reject(new LiveReadFailed(read, held.cause));
-      else resolve(held.rows);
+      if (served === undefined) reject(new LiveReadFailed(read, held.cause));
+      else resolve(served);
     };
 
     settle();
@@ -714,8 +716,9 @@ function servedAnswer<Read extends LiveReadName>(
 /**
  * What a callback reads of a live read, as a file tree lists a folder the
  * moment it opens: the rows the document holds, at once where it holds
- * them, else once the host answers, and never a copy kept from an earlier
- * launch alone, which it waits past for the host's answer. The read is held while it is read, by
+ * them, else once the host answers, a copy kept from an earlier launch
+ * read as though it were not there, so only a surface holding the read
+ * (`useHeld`) draws it. The read is held while it is read, by
  * an observer of its query as `useHeld` holds one, so its follow opens, and
  * let go once it answers, the host keeping it among those let go lately,
  * so the next read of it answers at once while the host asks it again.
@@ -740,7 +743,7 @@ export async function readHeld<Read extends LiveReadName>(
 
     const retry = live === undefined ? undefined : LIVE_RETRIES[live.read];
 
-    // Note that a kept copy whose read failed is asked again too, since that failure may be a launch's old, and the callback reads once.
+    // Note that a kept copy is read as though it were not there, so a read standing failed beside one is asked again as a failed read with nothing to show is.
     if (
       live !== undefined &&
       held?.failed === true &&
@@ -753,7 +756,7 @@ export async function readHeld<Read extends LiveReadName>(
 
     if (live === undefined) return answer;
 
-    // Note that a copy kept from an earlier launch is drawn but never answered here, since a callback reads once and keeps what it read, as a tree's search indexes every path, so it waits for the host's own answer.
+    // Note that a copy kept from an earlier launch is drawn by the surfaces that hold the read (`useHeld`) but never answered here, since a callback reads once and keeps what it read, as a tree's search indexes every path, so it reads the host as though nothing were kept.
     return heldAt(client.getQueryData(appStateQuery.queryKey), live.read, live.ids)?.kept === true
       ? await servedAnswer(client, live.read, live.ids)
       : answer;

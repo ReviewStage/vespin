@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * live-reads.test.ts -- what a callback reads of a live read (`readHeld`): never a copy kept from an earlier launch alone, since a callback reads once and keeps it, as a file tree's search indexes every path.
+ * live-reads.test.ts -- what a callback reads of a live read (`readHeld`): the host's answer, a copy kept from an earlier launch read as though it were not there, since a callback reads once and keeps it, as a file tree's search indexes every path.
  */
 
 import assert from "node:assert/strict";
