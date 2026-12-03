@@ -1898,6 +1898,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .ui-resize-edge {
+  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
 }
 
