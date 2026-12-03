@@ -1,3 +1,4 @@
+import { isLowercaseUuid } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { isUtcDayKey } from "./admin-wire.js";
 import { HOST_WIRE, hostConnectPath, hostUserCodeOf } from "./host-wire.js";
@@ -106,8 +107,6 @@ const WORKSPACE_PLACES: ReadonlySet<string> = new Set([
 ]);
 
 const SETTINGS_PAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
-
-const PICTURE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -386,7 +385,7 @@ function boundedStep(step: string): string | undefined {
 function namesItemPicture(more: readonly string[]): boolean {
   const [step, id, ...after] = more;
 
-  return step === STEP.FILES && id !== undefined && PICTURE_ID.test(id) && after.length === 0;
+  return step === STEP.FILES && id !== undefined && isLowercaseUuid(id) && after.length === 0;
 }
 
 function taskStepOf(step: string): string {
@@ -418,7 +417,7 @@ function taskFields(taskId: string, rest: readonly string[]) {
     case STEP.INBOX:
       return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
     case STEP.FILES:
-      return PICTURE_ID.test(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
+      return isLowercaseUuid(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     default:
       return undefined;
   }

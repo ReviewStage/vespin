@@ -19,7 +19,12 @@ import { githubRepositoryFullNameSchema } from "@repo/features/github-repositori
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { GitHubFailure } from "@repo/github";
-import { ACTION_RESULT_STATUS, EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  EXCESS_KEYS,
+  LOWERCASE_UUID_PATTERN,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
@@ -100,9 +105,7 @@ const SECTION_MARK = {
 const SECTION_HEADING = "### How I checked this";
 
 /** An id as the service mints one: a UUID in lower case. */
-const PICTURE_ID = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u),
-);
+const PICTURE_ID = Schema.String.check(Schema.isPattern(LOWERCASE_UUID_PATTERN));
 
 const evidenceInputSchema = Schema.Struct({
   repository: describeWire(

@@ -1,3 +1,4 @@
+import { isUuid } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { agentStartRequestFields, hasWordsOrFiles } from "./agent-wire.js";
 import { decodedStep, encodedStep } from "./link-grammar.js";
@@ -58,9 +59,6 @@ export type ReplyButtonAction = typeof replyButtonActionSchema.Type;
 /** The steps a button's link spells after its workspace's. */
 const BUTTON_STEP = { AGENT: "agent", BUTTON: "button" } as const;
 
-/** An id a button's link names: a uuid's spelling, as the store keeps both. */
-const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
 /** A button's link read: the workspace it was written under, the agent whose reply holds it, and the button. */
 export interface ReplyButtonLink {
   readonly workspace: string;
@@ -93,9 +91,9 @@ export function readReplyButtonLink(target: string): ReplyButtonLink | undefined
 
   if (agentStep !== BUTTON_STEP.AGENT || buttonStep !== BUTTON_STEP.BUTTON) return undefined;
 
-  if (agentId === undefined || !LINK_ID.test(agentId)) return undefined;
+  if (agentId === undefined || !isUuid(agentId)) return undefined;
 
-  if (buttonId === undefined || !LINK_ID.test(buttonId)) return undefined;
+  if (buttonId === undefined || !isUuid(buttonId)) return undefined;
 
   return { workspace, agentId, buttonId };
 }

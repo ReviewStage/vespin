@@ -120,4 +120,12 @@ export {
   type UserMessageMetadata,
 } from "./ui-message-metadata.js";
 
+export {
+  isLowercaseUuid,
+  isUuid,
+  LOWERCASE_UUID_PATTERN,
+  UUID_HEX_SOURCE,
+  UUID_PATTERN,
+} from "./uuid.js";
+
 export { valueKind } from "./value-kind.js";
