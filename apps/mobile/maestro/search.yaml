@@ -5,6 +5,10 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 # Launched on the host's Inbox fixture, as `tasks.yaml` is, so the search
 # finds the fixture's tasks, the Inbox's threads, and the agents on the
@@ -119,21 +123,45 @@ env:
     id: "task-row"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
-# On an iPad the results stand beside the task, so an agent and a person
+# On a wide iPad the results stand beside the task, so an agent and a person
 # found open in the same detail column in its place, the row picked standing
 # selected; a person's row ends in no chevron, since nothing is pushed over
 # the list. Each result picked stands as the detail's root, as Mail's
 # message does, with no Back to the empty detail it replaced. The scopes, a
 # row of chips that fades at the column's edge, narrow the results beside
-# what is open.
+# what is open. Note that the window is turned wide once the result opened
+# upright is found with no Back, because an upright one stands the page
+# alone once a result opens, its list stepping aside as Mail's does
+# (`portrait-detail.yaml`), and the flow goes on wide to its end.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertNotVisible:
           id: "BackButton"
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      # Note that wide, the results stand the agent's row below the list's
+      # fold, while the task's page beside them stands its own row for the
+      # agent, which pushes the agent with a Back, and comes first in the
+      # tree (runs 47040950521 and 47068860147); so the list's row is found
+      # left of the task page's "Created by" line, swiped into view first.
       - assertVisible: "Fix ledger rounding"
-      - tapOn: "Fix ledger rounding"
+      - repeat:
+          times: 8
+          while:
+            notVisible:
+              text: "Fix ledger rounding"
+              leftOf: "Created by .*"
+          commands:
+            - swipe:
+                start: "41%, 75%"
+                end: "41%, 45%"
+                duration: 1200
+            - waitForAnimationToEnd
+      - tapOn:
+          text: "Fix ledger rounding"
+          leftOf: "Created by .*"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:
