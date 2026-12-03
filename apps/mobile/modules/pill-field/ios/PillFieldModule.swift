@@ -967,6 +967,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
     if offerBare != nil { offerList.hide() }
+    // Note that an `@` typed before its first tree landed is let go with the keyboard, so time spent away from the field never counts as its open.
+    offerList.cancelOpening()
   }
 
   // MARK: Words
