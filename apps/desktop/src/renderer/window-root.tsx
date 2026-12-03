@@ -3,7 +3,7 @@ import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
-import { LiveReadSubscription } from "@repo/panel/live-reads";
+import { PanelRoot } from "@repo/panel/panel-root";
 import {
   endWindowSpanOnFirstDraw,
   installPanelSpanRecorder,
@@ -11,9 +11,8 @@ import {
   markWindowStart,
   PANEL_SPAN,
 } from "@repo/panel/panel-spans";
-import { QueryProvider, queryClient } from "@repo/panel/query-client";
+import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
-import { TaskListCollectionsProvider } from "@repo/panel/task-list-collections";
 import { followAppState } from "@repo/panel/use-app-state";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
@@ -84,12 +83,9 @@ export function mountWindow(
 
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     draw(
-      <QueryProvider>
-        <TaskListCollectionsProvider collections={taskList}>
-          <LiveReadSubscription />
-          {surface}
-        </TaskListCollectionsProvider>
-      </QueryProvider>,
+      <PanelRoot failure={WINDOW_FAILED} onReload={reloadWindow} taskList={taskList}>
+        {surface}
+      </PanelRoot>,
     );
   })();
 }

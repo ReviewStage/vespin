@@ -91,7 +91,6 @@ import {
   SkeletonRegion,
   Stack,
   selectionMenu,
-  TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
   TOOLBAR_INSET,
@@ -782,15 +781,8 @@ function ListHead({
         <PhoneHead
           place="inbox"
           start={head.phone.start}
-          title={
-            <Text
-              as={TEXT_ELEMENT.H1}
-              variant={TEXT_VARIANT.TOOLBAR_TITLE}
-              className="ui-toolbar-title"
-            >
-              <ReplayUnmask>{title}</ReplayUnmask>
-            </Text>
-          }
+          title={title}
+          titleReplayUnmasked
           end={
             <PlaceMore
               thing="Inbox"
