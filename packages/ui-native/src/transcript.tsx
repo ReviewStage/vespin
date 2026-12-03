@@ -3504,8 +3504,9 @@ export function AgentTranscript({
       top >= scrolledTo.current &&
       top + height <= scrolledTo.current + viewHeight.current - footNow.current;
 
-    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with.
-    if (!wholeAtEnd && index < newest) setFollowsEnd(false);
+    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end, as a scroll settling there would.
+    if (wholeAtEnd) anchored.current = true;
+    else if (index < newest) setFollowsEnd(false);
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;

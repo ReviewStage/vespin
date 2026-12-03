@@ -57,7 +57,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
@@ -203,24 +203,24 @@ export function useAgentComposer(
   const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
   const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
   const [draftFor, setDraftFor] = useState(thread);
+  const [takenFor, setTakenFor] = useState<string | undefined>(undefined);
   const keptFor = useRef(thread);
 
   if (draftFor !== thread) {
     setDraftFor(thread);
     const kept = keptDraft(agentId, thread);
 
-    if (kept !== undefined && words === "") {
+    const emptyBox =
+      words === "" &&
+      (draftFor === undefined || keptThreadPictures(agentId, draftFor).length === 0);
+
+    setTakenFor(emptyBox ? thread : undefined);
+
+    if (kept !== undefined && emptyBox) {
       setWords(kept.words);
       setLaidFor(kept.laidFor);
     }
   }
-
-  useEffect(() => {
-    const was = keptFor.current;
-    keptFor.current = thread;
-
-    if (was !== undefined && was !== thread) keepDraft(agentId, was, undefined);
-  }, [agentId, thread]);
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);
@@ -269,6 +269,24 @@ export function useAgentComposer(
           keep: (held) => keepThreadPictures(agentId, thread, held),
         },
   );
+
+  const moveDraft = useEffectEvent((was: string, now: string | undefined) => {
+    const carried = keptThreadPictures(agentId, was);
+    keepDraft(agentId, was, undefined);
+    keepThreadPictures(agentId, was, []);
+
+    if (now === undefined) return;
+
+    if (takenFor === now) pictures.putBack(keptThreadPictures(agentId, now));
+    else keepThreadPictures(agentId, now, carried);
+  });
+
+  useEffect(() => {
+    const was = keptFor.current;
+    keptFor.current = thread;
+
+    if (was !== undefined && was !== thread) moveDraft(was, thread);
+  }, [thread]);
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentStillWriting(status);
