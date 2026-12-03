@@ -184,7 +184,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, with no introduction where a first message opens its turn, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -243,29 +243,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ],
         );
 
-        const opening = yield* startManager(
-          agentSessions,
-          owner,
-          { ...request, idempotencyKey: randomUUID() },
-          { opening: true },
-        ).pipe(Effect.provide(services));
-
-        const withMessage = Option.getOrThrow(yield* readAgent(owner, opening.agent.id));
-
         const db = yield* Database;
 
-        const linesOf = (conversationId: string) =>
-          db
-            .select({ metadata: messages.metadata })
-            .from(messages)
-            .where(eq(messages.conversationId, conversationId));
-
-        assert.deepEqual(
-          yield* linesOf(withMessage.conversationId),
-          [],
-          "a Manager whose first message opens its turn is sent no introduction",
-        );
-        const lines = yield* linesOf(agent.conversationId);
+        const lines = yield* db
+          .select({ metadata: messages.metadata })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
 
         const chat = yield* db
           .select({ id: managerChatMessage.id })
@@ -289,7 +272,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
             "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Each line above is its own message: call `chat_send` once per line, in this order, and do nothing else this turn.",
+            "Each line above is its own message: call `chat_send` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.",
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
         );
