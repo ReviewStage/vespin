@@ -16,7 +16,9 @@
  * service refuses it, may close its question as it is pressed (`atOnce`):
  * the send goes on apart from the question, which stands busy on none, and
  * a refusal, the row already back, is said where `atOnce` says it, a toast,
- * since the question that asked has gone.
+ * since the question that asked has gone. Until that send settles, the
+ * question reads it as gone even where what said so has gone with the
+ * write, a row and the workspace read off it.
  */
 
 import type { ConfirmAct } from "@repo/ui/confirm-state";
@@ -76,6 +78,8 @@ export function useConfirmAct<Answer, Sent>(
   atOnce?: ConfirmAtOnce<Sent>,
 ): ConfirmAct {
   const [first, setFirst] = useState<ActionResult | undefined>(undefined);
+  // The sends gone at once still out. Note that while one is, the question reads none of the mutation's state, because the write drawn may take with it what said it goes at once (its row, and the workspace read off it).
+  const [outAtOnce, setOutAtOnce] = useState(0);
   const { isPending, data, error, reset } = mutation;
 
   const answer =
@@ -91,11 +95,14 @@ export function useConfirmAct<Answer, Sent>(
 
         // Note that the send is heard apart from the question, which has gone by the time it answers.
         const sent = async (): Promise<Sent | undefined> => (await act.send()) ?? undefined;
+        setOutAtOnce((out) => out + 1);
 
-        void sent().then(
-          (heard) => atOnce.said(atOnce.answered(heard)),
-          (thrown: Error) => atOnce.said(act.failed?.(thrown) ?? refusedWith(thrown)),
-        );
+        void sent()
+          .then(
+            (heard) => atOnce.said(atOnce.answered(heard)),
+            (thrown: Error) => atOnce.said(act.failed?.(thrown) ?? refusedWith(thrown)),
+          )
+          .finally(() => setOutAtOnce((out) => out - 1));
 
         return Promise.resolve();
       },
@@ -105,6 +112,8 @@ export function useConfirmAct<Answer, Sent>(
     };
   }
 
+  const settledAtOnce = outAtOnce === 0;
+
   return {
     run: () => {
       const refusal = act.refusedFirst?.();
@@ -112,8 +121,8 @@ export function useConfirmAct<Answer, Sent>(
 
       return refusal === undefined ? act.send().then(() => undefined) : Promise.resolve();
     },
-    busy: isPending,
-    refused: isPending ? undefined : (first ?? answer),
+    busy: settledAtOnce && isPending,
+    refused: !settledAtOnce ? first : isPending ? undefined : (first ?? answer),
     reset: () => {
       setFirst(undefined);
       reset();

@@ -91,12 +91,13 @@ import {
   type PanelCommand,
 } from "../command-items.js";
 import { useDescriptionDrafted } from "../composer-drafts.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { leftMark } from "../draft-mark.js";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
 import {
   placedSubject,
   SHORTCUT_PLACE,
@@ -990,11 +991,18 @@ export function useTaskMenuItems(
   });
 
   const deleting = useMutation(useTaskDelete());
+  // Note that under Instant surfaces the question goes as Delete is pressed, the task already drawn gone, and a refusal, the task back, is said in a toast.
+  const deleteAtOnce = useInstantWorkspaceWrites(task?.workspaceId);
+  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_DELETE, { taskId });
 
-  const deletionAct = useConfirmAct(deleting, {
-    send: () => deleting.mutateAsync(taskId).then(heard),
-    answered: sameAnswer,
-  });
+  const deletionAct = useConfirmAct(
+    deleting,
+    {
+      send: () => deleting.mutateAsync(taskId).then(deleteAtOnce ? sameAnswer : heard),
+      answered: sameAnswer,
+    },
+    { on: deleteAtOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
+  );
 
   const deletion = useConfirmDialog(
     { subject: task !== undefined, surfaceOpen: tasks.shown },

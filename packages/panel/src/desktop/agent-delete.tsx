@@ -11,8 +11,9 @@ import {
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
+import { useInstantAgentWrites, useRefusalToast } from "../settings/instant-writes.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import { agentName } from "../tasks/agent-model.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -35,7 +36,7 @@ export interface AgentDelete {
 }
 
 export function useAgentDelete(
-  agent: Pick<AgentSummary, "id" | "title" | "automationName" | "model" | "archivedAt">,
+  agent: Pick<AgentSummary, "id" | "taskId" | "title" | "automationName" | "model" | "archivedAt">,
   agents: Pick<AgentsControl, "deleteAgent" | "models">,
   input: { readonly shown: boolean; readonly onDeleted?: (() => void) | undefined },
 ): AgentDelete {
@@ -47,16 +48,28 @@ export function useAgentDelete(
   });
 
   const deleting = useMutation(agents.deleteAgent);
+  // Note that under Instant surfaces the question goes as Delete is pressed, the agent already drawn gone, and a refusal, the agent back, is said in a toast.
+  const atOnce = useInstantAgentWrites([agent]);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_DELETE, { agentId: agent.id });
 
-  const confirmAct = useConfirmAct(deleting, {
-    send: () =>
-      deleting.mutateAsync(agent.id).then((result) => {
-        if (result.status === ACTION_RESULT_STATUS.ACCEPTED) onDeleted?.();
+  const confirmAct = useConfirmAct(
+    deleting,
+    {
+      send: () => {
+        if (atOnce) onDeleted?.();
 
-        return heard(result);
-      }),
-    answered: sameAnswer,
-  });
+        return deleting.mutateAsync(agent.id).then((result) => {
+          if (atOnce) return result;
+
+          if (result.status === ACTION_RESULT_STATUS.ACCEPTED) onDeleted?.();
+
+          return heard(result);
+        });
+      },
+      answered: sameAnswer,
+    },
+    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
+  );
 
   const confirm = useConfirmDialog(
     { subject: true, surfaceOpen: shown },
