@@ -14,7 +14,7 @@ import { MANAGER_WORDS } from "@repo/features/task-standing-words";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { GroupedManager } from "@repo/features/tasks-page-model";
 import { useMemo } from "react";
-import { useManagerChoices } from "../tasks/task-standing.js";
+import { useManagerChoices } from "../tasks/workspace-managers.js";
 
 /** A Manager as its group's head draws it: its name, and its face where one is known. */
 export interface NamedManager {
