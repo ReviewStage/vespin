@@ -16,6 +16,7 @@ import {
   ComputerAppsProvider,
 } from "./agent-pictures.js";
 import type { TranscriptCards } from "./agent-tab.js";
+import { ARCHIVED_DOCK_WORDS, ARCHIVED_LOOK, ArchivedDock, archivedLook } from "./archived-dock.js";
 import { ArchivedComposerNote } from "./archived-note.js";
 import { SuggestionChip } from "./fork-action.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -94,7 +95,20 @@ function DrawnComposerDock({
   const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
   const queueEditing = queue?.editing;
 
-  if (onUnarchive !== undefined && !archivedField) {
+  const look = archivedLook();
+  const docked = onUnarchive !== undefined && !archivedField && look !== ARCHIVED_LOOK.NOW;
+
+  if (docked && look === ARCHIVED_LOOK.REPLACES) {
+    return (
+      <ArchivedDock
+        look={look}
+        onUnarchive={onUnarchive}
+        stop={offersStop(agent) ? onStop : undefined}
+      />
+    );
+  }
+
+  if (onUnarchive !== undefined && !archivedField && !docked) {
     return (
       <ArchivedComposerNote
         onUnarchive={onUnarchive}
@@ -105,8 +119,36 @@ function DrawnComposerDock({
 
   if (continuedNote !== undefined) return continuedNote;
 
+  const dockedComposer =
+    docked && look === ARCHIVED_LOOK.SEND_UNARCHIVES
+      ? {
+          ...composer,
+          send: () => void Promise.resolve(onUnarchive()).then(() => composer.send()),
+        }
+      : composer;
+
+  const dockedWording = !docked
+    ? wording
+    : look === ARCHIVED_LOOK.HELD
+      ? {
+          send: ARCHIVED_DOCK_WORDS.UNARCHIVE,
+          ...wording,
+          placeholder: ARCHIVED_DOCK_WORDS.HELD_PLACEHOLDER,
+          label: ARCHIVED_DOCK_WORDS.HELD_PLACEHOLDER,
+        }
+      : wording === undefined
+        ? undefined
+        : { ...wording, send: ARCHIVED_DOCK_WORDS.SEND };
+
   return (
     <>
+      {docked ? (
+        <ArchivedDock
+          look={look}
+          onUnarchive={onUnarchive}
+          stop={offersStop(agent) ? onStop : undefined}
+        />
+      ) : null}
       {composer.suggestion === undefined ? null : (
         <SuggestionChip
           suggestion={composer.suggestion}
@@ -120,11 +162,11 @@ function DrawnComposerDock({
           <ComputerAppsProvider value={place.computerApps}>
             <AgentComposer
               {...box}
-              talksIn={talks ? agent.taskId : undefined}
+              talksIn={talks && !(docked && look === ARCHIVED_LOOK.HELD) ? agent.taskId : undefined}
               takesFocus={takesFocus}
-              sendable={sendable}
+              sendable={sendable && !(docked && look === ARCHIVED_LOOK.HELD)}
               onUnarchive={archivedField ? onUnarchive : undefined}
-              composer={composer}
+              composer={dockedComposer}
               usage={transcript.usage}
               payer={transcript.payer}
               payerSubscriptionId={transcript.payerSubscriptionId}
@@ -137,7 +179,7 @@ function DrawnComposerDock({
               skills={skills}
               replyDoor={replyDoor}
               closedRemedy={closedRemedy}
-              wording={wording}
+              wording={dockedWording}
               queueing={
                 queue === undefined ||
                 queueEditing === undefined ||

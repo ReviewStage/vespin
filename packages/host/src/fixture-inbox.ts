@@ -1344,6 +1344,14 @@ const TODOS_AGENT = fixtureTodosAgent(
 
 const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
 
+// PROTOTYPE: the archived dock's look, kept past the app's first rewrite of the address.
+const ARCHIVED_LOOK_ASKED = new URLSearchParams(globalThis.location?.search ?? "").get(
+  "archivedLook",
+);
+
+if (ARCHIVED_LOOK_ASKED !== null)
+  globalThis.sessionStorage?.setItem("archivedLook", ARCHIVED_LOOK_ASKED);
+
 const MANAGER: AgentSummary = {
   ...agentOn(AGENT.MANAGER, "", "Release manager", AGENT_STATUS.COMPLETED, 2 * HOUR),
   taskId: null,
@@ -1351,6 +1359,8 @@ const MANAGER: AgentSummary = {
   face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
   readThrough: MANAGER_STARTED,
   saidAt: MANAGER_STARTED + 4 * MINUTE,
+  // PROTOTYPE: the archived dock's screenshots archive the Release manager.
+  ...(ARCHIVED_LOOK_ASKED !== null ? { archivedAt: LANDED } : undefined),
 };
 
 const PLACED_MANAGERS: readonly AgentSummary[] = [

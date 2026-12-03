@@ -22,6 +22,7 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
+import { ARCHIVED_DOCK_WORDS, ARCHIVED_LOOK, ArchivedDock, archivedLook } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
@@ -177,11 +178,17 @@ function AnswerCard({
     focusMissing(box.current, lacks);
   };
 
-  const placeholder = starts
-    ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
-    : asks
-      ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
-      : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
+  const look = archivedLook();
+  const docked = agent?.archivedAt !== undefined && look !== ARCHIVED_LOOK.NOW;
+  const held = docked && look === ARCHIVED_LOOK.HELD;
+
+  const placeholder = held
+    ? ARCHIVED_DOCK_WORDS.HELD_PLACEHOLDER
+    : starts
+      ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
+      : asks
+        ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
+        : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
   const kept = control.notes.get(item.id);
   const noted = kept === undefined ? undefined : inboxNoteReading(kept, agent, connected);
@@ -202,7 +209,7 @@ function AnswerCard({
       } else if (kept !== undefined) control.onDropNote(item.id, kept);
     });
 
-  const words = noted?.words ?? refusal;
+  const words = (docked ? undefined : noted?.words) ?? refusal;
 
   const note: ComposerNote | undefined =
     words === undefined
@@ -257,6 +264,13 @@ function AnswerCard({
     note: undefined,
     closed: undefined,
     send: () => {
+      if (docked && look === ARCHIVED_LOOK.SEND_UNARCHIVES) {
+        void onUnarchiveAgent().then((result) => {
+          if (result.status === ACTION_RESULT_STATUS.ACCEPTED) message();
+        });
+        return;
+      }
+
       if (starts) start(newThread);
       else if (nod) acknowledge();
       else if (missing !== undefined) refuse(missing);
@@ -283,8 +297,15 @@ function AnswerCard({
     return () => onQuoteDoor(undefined);
   }, [onQuoteDoor, quotes, layQuote]);
 
+  const dock = docked ? (
+    <ArchivedDock flush look={look} onUnarchive={() => onUnarchiveAgent().then(() => undefined)} />
+  ) : null;
+
+  if (docked && look === ARCHIVED_LOOK.REPLACES) return <div ref={box}>{dock}</div>;
+
   return (
     <div ref={box}>
+      {dock}
       <AgentComposer
         {...agentBox}
         stoppable={false}
@@ -299,16 +320,23 @@ function AnswerCard({
         wording={{
           placeholder,
           label: placeholder,
-          send: nod
-            ? INBOX_BOX_WORDS.GOT_IT
-            : starts
-              ? INBOX_BOX_WORDS.START_THREAD
-              : INBOX_BOX_WORDS.SEND,
+          send: docked
+            ? look === ARCHIVED_LOOK.SEND_UNARCHIVES
+              ? ARCHIVED_DOCK_WORDS.SEND
+              : ARCHIVED_DOCK_WORDS.UNARCHIVE
+            : nod
+              ? INBOX_BOX_WORDS.GOT_IT
+              : starts
+                ? INBOX_BOX_WORDS.START_THREAD
+                : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
         onUnarchive={
-          threadReply === true && agent?.archivedAt !== undefined && noted?.unarchive !== true
+          !docked &&
+          threadReply === true &&
+          agent?.archivedAt !== undefined &&
+          noted?.unarchive !== true
             ? unarchive
             : undefined
         }
@@ -323,7 +351,7 @@ function AnswerCard({
                 onChange={setAsNew}
               />
             ),
-          sendable,
+          sendable: sendable && !held,
           inWords: nod || starts,
           refuses:
             missing === undefined
