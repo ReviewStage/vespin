@@ -35,8 +35,11 @@
  *   not hold, one OpenAI signed out, one the deployment cannot open, or
  *   OpenAI not answering fails the call with that refusal.
  * - A local agent runs on its machine's own Codex login
- *   (`AGENT_PAYER.MAC_SIGN_IN`): its launch declares no credential and asks
- *   no plan, and the token route refuses its runner.
+ *   (`AGENT_PAYER.MAC_SIGN_IN`) first: its launch declares no credential and
+ *   asks no plan, and the token route refuses its runner. Once that login is
+ *   at its limit, it goes on on the account's OpenAI API key, handed to its
+ *   runner for the launch, and never on a ChatGPT plan, whose token only our
+ *   route hands out (`launchPayerOf`).
  * - A turn its starter's OpenAI API key pays for is launched with
  *   `OPENAI_API_KEY`, which the runner names as app-server's provider
  *   `env_key` in place of the token command, declared as a fixed credential:
@@ -62,12 +65,12 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { ownApiKeyOf } from "../../accounts/own-api-key.js";
+import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -213,9 +216,13 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
    * plan's token command; a Preview's stand-in where the key is gone or
    * unreadable (`accounts/own-api-key.ts`); refused where neither is.
    */
-  const apiKeyEnv = (keyId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
+  const apiKeyEnv = (
+    keyId: string | undefined,
+    layout: Pick<MachineLayout, "codexHome">,
+    machine: AgentMachineKind | undefined,
+  ) =>
     Effect.gen(function* () {
-      const environment = yield* HostedEnvironment;
+      const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
       const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
 
       if (key === undefined) {
@@ -244,9 +251,9 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /**
    * The credential a launch starts with, chosen here alone (`launchPayerOf`):
-   * none on a device, whose Codex runs on the machine's own login; else the
-   * account's key, which the agent's machine hands over as it decides, or
-   * the chosen subscription's token, asked of our route over HTTPS.
+   * none on a device's own login; else the account's key, which the agent's
+   * machine hands over as it decides, or the chosen subscription's token,
+   * asked of our route over HTTPS.
    */
   const launch = (agent: Agent, layout: MachineLayout) =>
     Effect.gen(function* () {
@@ -259,7 +266,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       return yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout)
+        ? apiKeyEnv(turn.subscriptionId, layout, agent.machine)
         : planEnv(turn.subscriptionId, layout);
     });
 

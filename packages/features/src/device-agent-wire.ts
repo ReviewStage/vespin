@@ -58,6 +58,8 @@ export const DEVICE_CAPABILITY = {
   PERMISSION_MODES: "permission-modes",
   RESTORE_CHECKOUT: "restore-checkout",
   DIFF_CHECKOUT: "diff-checkout",
+  /** Its runner runs a launch on a credential of the account's the service hands it for that launch, a Settings subscription or API key, rather than on the machine's own login alone. */
+  ACCOUNT_CREDENTIALS: "account-credentials",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];

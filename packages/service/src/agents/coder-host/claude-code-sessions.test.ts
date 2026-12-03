@@ -22,6 +22,7 @@ import {
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
+import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
@@ -36,6 +37,7 @@ import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
+  type DeviceCapability,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -695,6 +697,87 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           .map((line: string): ClaudeCodeConfig => JSON.parse(line));
 
         assert.equal(config?.permissionMode, PERMISSION_MODE.ASK);
+      }),
+  );
+
+  it.effect(
+    "a local agent goes on on the account's Claude plan once its machine's own login is at its limit, handed the plan's token for that launch where its machine takes it",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const { userId } = yield* openAgent;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const onMac = runnerSandboxApi();
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(onMac.layer));
+
+        // Each machine's login is at its limit for an hour; only a host that says its runner takes a credential handed is handed one.
+        const launchedOn = (capabilities: readonly DeviceCapability[]) =>
+          Effect.gen(function* () {
+            const deviceId = randomUUID();
+            const layout = { ...DEVICE_LAYOUT, capabilities: [...capabilities] };
+            yield* registerDevice(userId, { id: deviceId, name: "Studio", ...layout });
+            yield* recordDeviceLoginLimit(
+              userId,
+              deviceId,
+              CONVERSATION_RUNTIME.CLAUDE_CODE,
+              new Date(Duration.toMillis(Duration.hours(1))),
+            );
+
+            const started = yield* createAgent(userId, {
+              taskId: task.id,
+              idempotencyKey: `start-${deviceId}`,
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.MAC_SIGN_IN,
+              machine: AGENT_MACHINE.DEVICE,
+              deviceId,
+            });
+
+            assert.ok(Option.isSome(started));
+            const { agent } = started.value;
+
+            const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+              Effect.provide(machines),
+              Effect.provide(services(onMac)),
+            );
+
+            const sent = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."));
+            assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
+
+            const claimed = Option.getOrThrow(
+              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+                Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+              ),
+            );
+
+            assert.ok("secrets" in claimed);
+            const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+            const secrets = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(
+              claimed.secrets,
+            );
+
+            return { payer: routing.payer, token: secrets.env[RUNNER_ENV.CLAUDE_TOKEN] };
+          });
+
+        assert.deepEqual(yield* launchedOn([DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS]), {
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          token: PLAN_TOKEN,
+        });
+        assert.deepEqual(yield* launchedOn([]), {
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          token: undefined,
+        });
+        assert.deepEqual(onMac.policies, []);
       }),
   );
 

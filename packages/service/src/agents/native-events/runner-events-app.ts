@@ -37,7 +37,12 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentMachineKind,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -48,7 +53,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_IDLE, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
-import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -91,7 +95,12 @@ import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
-import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
+import {
+  type AfterLimit,
+  machineRoomAfterLimit,
+  roomAfterLimit,
+  soonestResetBeside,
+} from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
 import { isEndedWell, managerTurnEnd } from "../coder-host/manager-turn-end.js";
@@ -104,6 +113,7 @@ import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
+  limitResetAt,
   NATIVE_MOMENT,
   type NativeHeld,
   type NativeMoment,
@@ -173,6 +183,8 @@ interface Applying {
   readonly payer: AgentPayer | undefined;
   readonly subscriptionId: string | undefined;
   readonly brief: string;
+  readonly machine: AgentMachineKind | undefined;
+  readonly deviceId: string | null | undefined;
 }
 
 const PLAN_ROW: Partial<
@@ -630,16 +642,49 @@ function endsOnLimit(state: NativeProjection, moments: readonly NativeMoment[]):
   );
 }
 
-interface AfterLimit {
-  readonly moved?: UsageLimitMove | undefined;
-  readonly resetsBeside?: number | undefined;
+/**
+ * When the limit a turn ends on resets, as the projection reads it: the
+ * reset its rate limit named, in these moments or held from before, else the
+ * one its provider documents where the harness named none.
+ */
+function limitResetOf(
+  state: NativeProjection,
+  moments: readonly NativeMoment[],
+  now: number,
+): number | undefined {
+  let named = state.rateLimitResetsAt;
+  let documented: number | undefined;
+
+  for (const moment of moments) {
+    if (moment.kind === NATIVE_MOMENT.RATE_LIMIT && moment.refused) {
+      named = moment.resetsAt ?? named;
+    } else if (moment.kind === NATIVE_MOMENT.PLAN && moment.keyResets !== undefined) {
+      documented = limitResetAt(moment.keyResets, now);
+    }
+  }
+
+  return named ?? documented;
 }
 
-function roomAfterLimitOf(applying: Applying) {
+function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {
   return Effect.gen(function* () {
     const provider = providerModelOf(applying.model)?.provider;
 
     if (provider === undefined || applying.payer === undefined) return {};
+
+    // Note that a local agent goes on in its own order on its machine, its machine's own login heading it.
+    if (applying.machine === AGENT_MACHINE.DEVICE) {
+      const { payer, subscriptionId } = applying;
+      const cutShort = { payer, subscriptionId };
+
+      return yield* machineRoomAfterLimit(
+        applying.target.userId,
+        applying.deviceId,
+        provider,
+        cutShort,
+        loginResetsAt,
+      );
+    }
 
     if (applying.payer !== AGENT_PAYER.API_KEY && PLAN_ROW[applying.payer] === undefined) {
       return {};
@@ -712,7 +757,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       const moments = withCallAccounts(state, applying.read(message, held), accounts);
 
       if (afterLimit === undefined && endsOnLimit(state, moments)) {
-        afterLimit = yield* roomAfterLimitOf(applying);
+        afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
       }
 
       const projected = projectMoments(state, moments, {
@@ -1087,6 +1132,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     payer: Option.getOrUndefined(routing)?.payer ?? undefined,
     subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    machine: agent.value.machine,
+    deviceId: agent.value.deviceId,
   };
 
   const landed = yield* hostedStoreOrUnavailable(
