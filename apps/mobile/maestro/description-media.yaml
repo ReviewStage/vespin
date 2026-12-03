@@ -268,7 +268,10 @@ env:
 # count of comments, in sight above the caret's line.
 # Note that Context's field comes last, since once its typed lines were
 # saved the page stood at the description's end (run 46991503940), and
-# every press before it walks the page down from its top.
+# every press before it walks the page down from its top. Note too that an
+# iPad's scroll up stops as the paragraph's top edge comes in under the bar,
+# so one more swipe draws it down clear of the bar, as description-comment's
+# block step does; the press otherwise landed on the bar (run 47022992242).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -287,6 +290,10 @@ env:
             ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
 - waitForAnimationToEnd
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
