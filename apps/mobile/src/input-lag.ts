@@ -7,6 +7,7 @@ import {
   productLagMilliseconds,
   productLoadCount,
 } from "@repo/features/analytics";
+import type { KeyField } from "@repo/ui-native";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
@@ -89,15 +90,15 @@ let hostCount: HostCount | undefined;
 /** Whether a hand-over to the host is set to run. */
 let handing = false;
 
-/** The keys of a stretch under way: each one's lag, in milliseconds, when the last was heard, on the performance clock, and the composer they were typed in. */
+/** The keys of a stretch under way: each one's lag, in milliseconds, when the last was heard, on the performance clock, and the field they were typed in. */
 interface KeyStretch {
   readonly lags: number[];
   lastAt: number;
-  surface: ProductKeySurface | undefined;
+  field: KeyField | undefined;
 }
 
 /** The stretch of keys under way. */
-const stretch: KeyStretch = { lags: [], lastAt: 0, surface: undefined };
+const stretch: KeyStretch = { lags: [], lastAt: 0, field: undefined };
 
 /** When the screens mounted, on the performance clock, after which the rig's heartbeat keeps its longest hold; none before. */
 let screensMountedAt: number | undefined;
@@ -180,7 +181,7 @@ function endStretch(): void {
     keys: lags.length,
     p95: percentile95(lags),
     longest: Math.max(...lags),
-    surface: stretch.surface,
+    surface: stretch.field?.surface,
   });
 }
 
@@ -219,20 +220,19 @@ function menuShown(ms: number): void {
 }
 
 /**
- * Notes a key typed in the composer `surface` at `typedAt`, on the
- * performance clock, as `KeyHeardContext` is told of it: its lag joins the
- * stretch under way, which is counted once the keys stop for a gap, or once
- * a key lands in another composer, so each stretch names the one it was
- * typed in. Note that recording is a subtraction and a push, so a key held
+ * Notes a key typed in `field` at `typedAt`, on the performance clock, as
+ * `KeyHeardContext` is told of it: its lag joins the stretch under way,
+ * which is counted once the keys stop for a gap, or once a key lands in
+ * another field, so each stretch is one field's and names its composer. Note that recording is a subtraction and a push, so a key held
  * behind a busy thread pays nothing more for being counted.
  */
-export function noteKey(typedAt: number, surface: ProductKeySurface | undefined): void {
+export function noteKey(typedAt: number, field: KeyField): void {
   const heardAt = performance.now();
   const lag = heardAt - typedAt;
 
-  if (surface !== stretch.surface) {
+  if (field !== stretch.field) {
     endStretch();
-    stretch.surface = surface;
+    stretch.field = field;
   }
 
   stretch.lags.push(lag);
