@@ -19,6 +19,7 @@ import {
   disabled,
   foregroundStyle,
   frame,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -51,7 +52,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
 import { font } from "./font.js";
@@ -59,6 +60,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
+import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -81,6 +83,7 @@ import {
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
+import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
@@ -329,6 +332,9 @@ type AgentRowProps = {
         readonly state: PullRequestState;
         /** Whether GitHub's merge queue holds it, which its glyph says as the panel's does. */
         readonly queued?: true | undefined;
+        /** The lines it adds and removes, as GitHub last answered the service, which its mark ends with in the complete green and danger's red, as the desktop's task card ends its line. */
+        readonly additions: number;
+        readonly deletions: number;
         readonly onPress: () => void;
       }
     | undefined;
@@ -379,14 +385,14 @@ function agentHeard(props: AgentRowProps) {
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}`,
+        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
       waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
 }
 
-/** An agent's pull request in its line: its state's glyph and its number, which the row's long-press menu opens. */
+/** An agent's pull request in its line: its state's glyph, its number, and the lines it adds and removes, which the row's long-press menu opens. */
 function PullRequestMark({
   pullRequest,
 }: {
@@ -395,8 +401,9 @@ function PullRequestMark({
   const colors = useColors();
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
+  // Note that the mark keeps its whole width ahead of the state's words, so a narrow line, such as the folded Duo's, cuts "Working" beside its mark rather than a count of lines.
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[layoutPriority(1)]}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       <Text
         modifiers={[
@@ -408,6 +415,11 @@ function PullRequestMark({
       >
         {`#${pullRequest.number}`}
       </Text>
+      <LineCounts
+        additions={pullRequest.additions}
+        deletions={pullRequest.deletions}
+        textStyle={TYPE_ROLE.ROW_LINE}
+      />
     </HStack>
   );
 }
@@ -436,6 +448,7 @@ function AgentStateWords({
   readonly words: string;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -445,6 +458,8 @@ function AgentStateWords({
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
           // Note that Failed stands muted beside the failed mark, which already carries the red, as the panel marks a failed agent by its glyph alone.
           foregroundStyle(colors.TEXT_MUTED),
+          // Note that the words keep to one line, so where a narrow line, such as the folded Duo's, gives a pull request's mark the room first, they are cut ("Work…") rather than wrapped; at the accessibility sizes each fact stands on a line of its own (`RowLine`), where they wrap rather than cut.
+          ...(stacked ? [] : [lineLimit(1)]),
         ]}
       >
         {words}
@@ -562,6 +577,7 @@ export function AgentRow(props: AgentRowProps) {
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
                 foregroundStyle(colors.ACCENT_TEXT),
+                layoutPriority(1),
               ]}
             >
               {`${told && !stacked ? LINE_PART : ""}${needsYouWords(waiting)}`}
@@ -836,7 +852,6 @@ type VersionRowProps = {
   readonly summary: string;
   /** When it was last saved. */
   readonly at: number;
-  readonly now: number;
   /** Whether it is the description as it stands, which its line says first. */
   readonly current: boolean;
   /** Whether it heads its list, which then draws no hairline over it, as a plain list in Mail or Files begins. */
@@ -858,7 +873,6 @@ export function VersionRow({
   name,
   summary,
   at,
-  now,
   current,
   first,
   onPress,
@@ -867,6 +881,8 @@ export function VersionRow({
   const colors = useColors();
   const inset = useRowInset();
   const said = current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns.
+  const now = useAgeWhile(at, useVoiceOver());
 
   const placed = [
     ...rowPlacement(colors, inset),
@@ -892,7 +908,7 @@ export function VersionRow({
           lead={<VersionMark writer={writer} />}
           title={name}
           ink={colors.TEXT}
-          end={<RowTime at={at} now={now} />}
+          end={<RowTime at={at} />}
         />
         <RowLine>
           <Text

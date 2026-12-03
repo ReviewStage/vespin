@@ -315,7 +315,8 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 305,
-    visible: accountDrawn,
+    // Note that no client reads it since New task left; the field stays stored for older builds, but its row is drawn nowhere.
+    visible: () => false,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   usageData: buildToggleSetting({

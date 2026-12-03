@@ -219,10 +219,11 @@ export function keyRemovalWords(provider: CredentialProvider): CredentialRemoval
   };
 }
 
-export function plansOf(
-  answer: ProviderKeysAnswer,
+/** The provider's plans in their order, each the row the answer holds, a mark a client laid on it kept. */
+export function plansOf<Plan extends SubscriptionKeySummary>(
+  answer: { readonly subscriptions?: readonly Plan[] | undefined },
   provider: CredentialProvider,
-): readonly SubscriptionKeySummary[] {
+): readonly Plan[] {
   if (!keepsPlan(provider)) return [];
   const { plan } = HARNESS_PLAN[provider];
 
@@ -231,10 +232,11 @@ export function plansOf(
     .toSorted((a, b) => a.position - b.position);
 }
 
-export function keysOf(
-  answer: ProviderKeysAnswer,
+/** The provider's API keys, each the row the answer holds, a mark a client laid on it kept. */
+export function keysOf<Key extends ProviderKeySummary>(
+  answer: { readonly keys: readonly Key[] },
   provider: CredentialProvider,
-): readonly ProviderKeySummary[] {
+): readonly Key[] {
   return answer.keys.filter((one) => one.provider === provider);
 }
 

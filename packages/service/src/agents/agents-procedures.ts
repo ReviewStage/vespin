@@ -73,7 +73,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
-import { archivedAgent, changedAgent } from "./agent-change.js";
+import { archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,
@@ -111,12 +111,7 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
-import {
-  harnessOfModel,
-  harnessSwitchOn,
-  pendingSwitchLetGo,
-  switchedAgent,
-} from "./coder-host/switch.js";
+import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -531,7 +526,7 @@ export function agentsProcedures(
       if ("title" in body) {
         return yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { title: body.title })),
+          yield* hostedChange(changedAgent(userId, agent, { title: body.title })),
         );
       }
 
@@ -553,7 +548,7 @@ export function agentsProcedures(
 
         return yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { pinned, position })),
+          yield* hostedChange(changedAgent(userId, agent, { pinned, position })),
         );
       }
 
@@ -575,7 +570,7 @@ export function agentsProcedures(
 
         return yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { disabledServers })),
+          yield* hostedChange(changedAgent(userId, agent, { disabledServers })),
         );
       }
 
@@ -588,7 +583,7 @@ export function agentsProcedures(
 
         return yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { face })),
+          yield* hostedChange(changedAgent(userId, agent, { face })),
         );
       }
 
@@ -603,7 +598,7 @@ export function agentsProcedures(
 
         return yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { instructions })),
+          yield* hostedChange(changedAgent(userId, agent, { instructions })),
         );
       }
 
@@ -622,7 +617,7 @@ export function agentsProcedures(
 
         const changed = yield* committedAgent(
           userId,
-          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { permissionMode })),
+          yield* hostedChange(changedAgent(userId, agent, { permissionMode })),
         );
 
         return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
@@ -644,15 +639,13 @@ export function agentsProcedures(
 
         if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-        const switched = yield* switchedAgent(userId, agent, choice, yield* summaryModelOf);
+        const switched = yield* switchedAgent(userId, agent, choice);
 
         return { agent: yield* summaryOf(userId, switched) };
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-      const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
-
-      if (route?.switchPending === true) yield* hostedStoreOrUnavailable(pendingSwitchLetGo(agent));
+      const changed = yield* hostedChange(changedAgent(userId, agent, { choice }));
 
       return yield* committedAgent(userId, changed);
     }),

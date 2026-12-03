@@ -106,7 +106,7 @@ export function fakeAppBridgeCalls(): Partial<AppBridge> {
   return answering;
 }
 
-/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, and a task's description. */
+/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, a task's description, and a repository's files, folders, and paths. */
 type HoldKind =
   | typeof AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_TRANSCRIPT
@@ -128,6 +128,9 @@ type HoldKind =
   | typeof INTEGRATION_ACT_KIND.MCP_CLIENTS_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_FILE_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_FOLDER_FOLLOW
+  | typeof TASKS_ACT_KIND.TASKS_PATHS_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_LINK_STANDING_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW
   | typeof ACCOUNT_ASK_ACT_KIND.ALLOWED_COMMANDS_FOLLOW
@@ -166,6 +169,9 @@ const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   INTEGRATION_ACT_KIND.MCP_CLIENTS_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOLLOW,
   TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
+  TASKS_ACT_KIND.TASKS_FILE_FOLLOW,
+  TASKS_ACT_KIND.TASKS_FOLDER_FOLLOW,
+  TASKS_ACT_KIND.TASKS_PATHS_FOLLOW,
   TASKS_ACT_KIND.TASKS_LINK_STANDING_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.ALLOWED_COMMANDS_FOLLOW,

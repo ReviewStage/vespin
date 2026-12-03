@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { BarAction, BarItem, BarItems, MENU_KEEPS_CLEAR, PlusIcon, SearchIcon } from "@repo/ui";
+import { BarItem, BarItems, MENU_KEEPS_CLEAR, SearchIcon } from "@repo/ui";
 import { raiseKeyboard } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -160,12 +160,6 @@ export function MobileBar({
             Search
           </BarItem>
         </BarItems>
-        <BarAction
-          icon={<PlusIcon />}
-          label="New task"
-          disabled={!tasks.signedIn}
-          onPress={go(tasks.newTask.onOpen)}
-        />
       </ReplayUnmask>
     </nav>
   );

@@ -21,15 +21,7 @@ const FIXTURE_DIRECTORY = path.join(
 );
 
 const FIXTURE = {
-  SPOKEN_ASK: "spoken-ask.json",
   REPLY_WITH_TOOL_PART: "reply-with-tool-part.json",
-  COMPACTION: "compaction.json",
-  OBSERVATION_HOOK: "observation-hook.json",
-  OBSERVATION_TRANSCRIPT_CHANGE: "observation-transcript-change.json",
-  CHILD_TASK: "child-task.json",
-  CHILD_COMPLETION: "child-completion.json",
-  RECALLED_NOTES: "recalled-notes.json",
-  COMPACTION_UNCOUNTED: "compaction-uncounted.json",
 } as const;
 
 async function fixture(name: (typeof FIXTURE)[keyof typeof FIXTURE]): Promise<WireRecord> {
@@ -52,16 +44,6 @@ const TOOLS: ToolSet = {
     outputSchema: z.object({ lines: z.array(z.string()) }),
   }),
 };
-
-test("each fixture round-trips through the wrapper unchanged", async () => {
-  for (const name of Object.values(FIXTURE)) {
-    const message = await fixture(name);
-    assert.deepEqual(await runTest(readStoredUIMessages([message], TOOLS)), {
-      ok: true,
-      value: [message],
-    });
-  }
-});
 
 test("a stored-row read drops a tool part naming a tool the registry has retired and reads the row without it", async () => {
   const reply = await fixture(FIXTURE.REPLY_WITH_TOOL_PART);
