@@ -1478,6 +1478,11 @@ export const nextPoll = Effect.andThen(
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
+/** The reads a pull request's parts are told under, which a test reads back as the windows hold them. */
+type PullRequestPartRead =
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED;
+
 export function subject(
   options: {
     signedIn?: boolean;
@@ -1720,11 +1725,9 @@ export function subject(
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
-      pullRequestConversations: () =>
-        // SAFETY: the held conversations are the host's own, told as built.
-        toldLive(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).map(
-          (held) => held as AppState[typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
-        ),
+      pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
+        // SAFETY: the held parts are the host's own, told as built.
+        toldLive(read).map((held) => held as AppState[Read]),
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),

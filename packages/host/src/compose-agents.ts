@@ -261,6 +261,7 @@ import {
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
+  keptAgentPublished,
   type PullRequestListing,
   type PullRequestParts,
   pullRequestRefusals,
@@ -910,6 +911,13 @@ export function composeAgents(
       ask: (agentId) => asked(client.pullRequest(agentId)),
       listings: dependencies.pullRequestListings ?? Effect.succeed(Stream.empty),
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_PULL_REQUEST_FOLLOW),
+      // Note that an agent's published line is kept by the workspace of its task, as its transcript is, so an agent the list holds not keeps as before.
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(keptAgentPublished(dependencies.held), (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
     });
 
     const { pullRequests } = dependencies;

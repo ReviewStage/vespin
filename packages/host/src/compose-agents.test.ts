@@ -24,6 +24,7 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   LIVE_POLL_URL,
+  LIVE_READ,
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
@@ -33,6 +34,10 @@ import type {
   RepositoryPullRequestParams,
 } from "@repo/features/pull-request-view";
 import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
+import {
+  FILE_VIEWED_STATE,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -1276,9 +1281,9 @@ it.effect(
           const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
           const heldNow = () => {
-            const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.[
-              "acme/relay"
-            ]?.["42"]?.rows;
+            const held = harness
+              .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+              .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
             return held === undefined || "failure" in held ? undefined : held.pullRequest;
           };
@@ -1375,9 +1380,9 @@ it.effect(
       const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
       const heldNow = () => {
-        const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-          "42"
-        ]?.rows;
+        const held = harness
+          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
         return held === undefined || "failure" in held ? undefined : held.pullRequest;
       };
@@ -1416,9 +1421,9 @@ const NEWEST_PAGE = {
 
 /** The conversation `harness` holds of the relay pull request, where it answered. */
 function relayConversation(harness: Effect.Success<ReturnType<typeof subject>>) {
-  const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-    "42"
-  ]?.rows;
+  const held = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).at(-1)?.[
+    WORKSPACE_ID
+  ]?.["acme/relay"]?.["42"]?.rows;
 
   return held === undefined || "failure" in held ? undefined : held.pullRequest;
 }
@@ -1586,6 +1591,57 @@ it.effect(
       }));
 
       assert.equal(asked[0], undefined);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a pull request's viewed marks kept on one launch draw on the next before the service answers; with it off, none are kept",
+  () =>
+    Effect.gen(function* () {
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
+
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
+
+      // One launch holds the marks and lets them go; the next holds them while the service never answers, and reads what is drawn.
+      const relaunched = (instant: boolean) =>
+        Effect.gen(function* () {
+          const store = memoryKept();
+          const instantIn = (workspaceId: string) => instant && workspaceId === WORKSPACE_ID;
+
+          const first = yield* subject({
+            instantIn,
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.succeed(marks) },
+          });
+
+          yield* Effect.scoped(
+            Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
+          );
+          yield* settled;
+
+          const next = yield* subject({
+            instantIn,
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.never },
+          });
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+              yield* settled;
+
+              const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
+
+              return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+            }),
+          );
+        });
+
+      assert.deepEqual(yield* relaunched(true), marks);
+      assert.equal(yield* relaunched(false), undefined);
     }),
 );
 
