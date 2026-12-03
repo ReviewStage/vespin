@@ -85,7 +85,7 @@ export function viewChoiceOf<Key extends ViewChoiceKey>(
  * stands, the id the device mints for the row it draws before the service
  * answers.
  */
-export function viewChoiceWrite<Key extends ViewChoiceKey>(
+function viewChoiceWrite<Key extends ViewChoiceKey>(
   rows: readonly ViewChoiceLiveRow[],
   key: Key,
   workspaceId: string | null,
@@ -113,13 +113,13 @@ export type PendingViewChoices = ReadonlyMap<
 >;
 
 /** The choices waiting once one more is sent, and the one sent. */
-export interface ViewChoiceSent {
+interface ViewChoiceSent {
   readonly pending: PendingViewChoices;
   readonly sent: PendingViewChoice;
 }
 
 /** No choice waiting on the service. */
-export const NO_PENDING_VIEW_CHOICES: PendingViewChoices = new Map();
+const NO_PENDING_VIEW_CHOICES: PendingViewChoices = new Map();
 
 /** The choice of `key` in `workspaceId` this device made and the service has not answered; none where none waits. */
 export function pendingViewChoice(
@@ -137,7 +137,7 @@ export function pendingViewChoice(
  * choice minted, while that one still waits, so two quick choices write one
  * row rather than two.
  */
-export function viewChoiceSent<Key extends ViewChoiceKey>(
+function viewChoiceSent<Key extends ViewChoiceKey>(
   pending: PendingViewChoices,
   rows: readonly ViewChoiceLiveRow[],
   key: Key,
@@ -190,7 +190,7 @@ function readOver(
 }
 
 /** `pending` once the service refused `settled`, or it never reached the service: let go where it is still its place's newest, and as it was where a newer choice was made since. */
-export function viewChoiceSettled(
+function viewChoiceSettled(
   pending: PendingViewChoices,
   settled: PendingViewChoice,
 ): PendingViewChoices {
@@ -219,7 +219,7 @@ export function viewChoiceSettled(
  * back, Dec 1, 2026); and that its place moved elsewhere lets it go too,
  * since a choice made on another device since then is the account's now.
  */
-export function viewChoicesRead(
+function viewChoicesRead(
   pending: PendingViewChoices,
   rows: readonly ViewChoiceLiveRow[] | undefined,
 ): PendingViewChoices {
@@ -246,7 +246,7 @@ export function viewChoicesRead(
 }
 
 /** `pending` once the service kept `settled`, over the account's read `rows`, none while unread: standing until its place in the read carries it or moves (`viewChoicesRead`) where it is still its place's newest, and as it was where a newer choice was made since. */
-export function viewChoiceKept(
+function viewChoiceKept(
   pending: PendingViewChoices,
   settled: PendingViewChoice,
   rows: readonly ViewChoiceLiveRow[] | undefined,
@@ -278,4 +278,149 @@ export function viewChoiceDrawn<Key extends ViewChoiceKey>(
   const schema: Schema.Codec<ViewChoiceValue<Key>, unknown> = VIEW_CHOICE[key].schema;
 
   return Schema.decodeUnknownOption(schema)(pending.write.value);
+}
+
+/** The choices made on this device and not yet carried by the account's read, under the account that made them. */
+export interface ViewChoiceBook {
+  readonly accountId: string | undefined;
+  readonly pending: PendingViewChoices;
+}
+
+/** A book holding no choice, for no account. */
+export const NO_VIEW_CHOICE_BOOK: ViewChoiceBook = {
+  accountId: undefined,
+  pending: NO_PENDING_VIEW_CHOICES,
+};
+
+/**
+ * The choices `accountId` made that its read does not carry yet; none for
+ * any other account. Note that the book is the account's that made them, so
+ * the next account signed in while one is still out never reads it.
+ */
+export function viewChoiceBookOf(
+  book: ViewChoiceBook,
+  accountId: string | undefined,
+): PendingViewChoices {
+  return accountId !== undefined && book.accountId === accountId
+    ? book.pending
+    : NO_PENDING_VIEW_CHOICES;
+}
+
+/** The book once a choice is chosen, and the choice sent. */
+export interface ViewChoiceChosen {
+  readonly book: ViewChoiceBook;
+  readonly sent: PendingViewChoice;
+}
+
+/**
+ * Whether choosing `chosen` (null forgets the choice) for `key` in
+ * `workspaceId` writes, and what it writes: none where it equals the choice
+ * drawn, the one `book` holds over `rows`. Note that a choice the same as
+ * the one drawn changes nothing and is never written, since one drawn from
+ * what the device kept, or a teammate's row offered only because it stands
+ * chosen, would write back what another device has since changed; and that
+ * the choice drawn is read from `book` as the press lands, so a second press
+ * before the next draw is weighed against the first.
+ */
+export function viewChoiceChosen<Key extends ViewChoiceKey>(
+  book: ViewChoiceBook,
+  accountId: string,
+  rows: readonly ViewChoiceLiveRow[],
+  key: Key,
+  workspaceId: string | null,
+  chosen: ViewChoiceValue<Key> | null,
+  made: string,
+): ViewChoiceChosen | undefined {
+  const standing = viewChoiceBookOf(book, accountId);
+
+  const drawn = viewChoiceDrawn(
+    viewChoiceOf(rows, key, workspaceId),
+    pendingViewChoice(standing, key, workspaceId),
+    key,
+  );
+
+  if (Equal.equals(chosen, Option.getOrNull(drawn))) return undefined;
+  const { pending, sent } = viewChoiceSent(standing, rows, key, workspaceId, chosen, made);
+
+  return { book: { accountId, pending }, sent };
+}
+
+/**
+ * `book` once the service answered `sent`: kept where it `went`, over the
+ * account's read as the client holds it (`answered`, none where only what
+ * the device kept is held), and let go where it did not. Note that a choice
+ * answered once another account is signed in leaves that account's book as
+ * it stands, and that only the service's answer is read as carrying the
+ * choice, never what the device kept.
+ */
+export function viewChoiceAnswered(
+  book: ViewChoiceBook,
+  accountId: string,
+  sent: PendingViewChoice,
+  went: boolean,
+  answered: readonly ViewChoiceLiveRow[] | undefined,
+): ViewChoiceBook {
+  if (book.accountId !== accountId) return book;
+
+  return {
+    accountId,
+    pending: went
+      ? viewChoiceKept(book.pending, sent, answered)
+      : viewChoiceSettled(book.pending, sent),
+  };
+}
+
+/** `book` once every delivery of the account's read `live` (none while unread) lets go the choices whose place it carries or moved. */
+export function viewChoiceBookRead(
+  book: ViewChoiceBook,
+  accountId: string | undefined,
+  live: readonly ViewChoiceLiveRow[] | undefined,
+): ViewChoiceBook {
+  if (accountId === undefined || book.accountId !== accountId) return book;
+  const pending = viewChoicesRead(book.pending, live);
+
+  return pending === book.pending ? book : { accountId, pending };
+}
+
+/** The places a choice an earlier build kept has been tried to move up to the account this launch, by account, then key, then workspace (null for the account's own). */
+const MOVE_UP_TRIED = new Map<string, Map<ViewChoiceKey, Set<string | null>>>();
+
+/** What a choice an earlier build kept does next: wait, be let go, or be sent up to the account. */
+export const VIEW_CHOICE_MOVE_UP = { WAIT: "wait", FORGET: "forget", SEND: "send" } as const;
+
+export type ViewChoiceMoveUp = (typeof VIEW_CHOICE_MOVE_UP)[keyof typeof VIEW_CHOICE_MOVE_UP];
+
+/**
+ * What a choice an earlier build kept on this device does next, `kept`
+ * where one is left, once the account's read has `answered`: where the
+ * account keeps none in its place (`unkept`), it is sent up, and let go only
+ * once the account kept it, so a write that did not go is tried again next
+ * launch rather than lost; where the account keeps one, the device's is let
+ * go at once, since another device made it since. Note that a place is sent
+ * once a launch, however many surfaces mount or remount, so a write refused
+ * again and again never asks again while the app runs, and that sending
+ * claims the place, so ask only to act on the answer.
+ */
+export function viewChoiceMoveUp(
+  accountId: string | undefined,
+  key: ViewChoiceKey,
+  workspaceId: string | null | undefined,
+  state: { readonly answered: boolean; readonly kept: boolean; readonly unkept: boolean },
+): ViewChoiceMoveUp {
+  if (!state.answered || !state.kept) return VIEW_CHOICE_MOVE_UP.WAIT;
+
+  if (accountId === undefined || workspaceId === undefined) return VIEW_CHOICE_MOVE_UP.WAIT;
+
+  if (MOVE_UP_TRIED.get(accountId)?.get(key)?.has(workspaceId) === true) {
+    return VIEW_CHOICE_MOVE_UP.WAIT;
+  }
+
+  if (!state.unkept) return VIEW_CHOICE_MOVE_UP.FORGET;
+
+  const inAccount = MOVE_UP_TRIED.get(accountId) ?? new Map<ViewChoiceKey, Set<string | null>>();
+  const places = inAccount.get(key) ?? new Set<string | null>();
+
+  MOVE_UP_TRIED.set(accountId, inAccount.set(key, places.add(workspaceId)));
+
+  return VIEW_CHOICE_MOVE_UP.SEND;
 }
