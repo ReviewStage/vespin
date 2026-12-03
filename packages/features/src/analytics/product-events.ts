@@ -346,6 +346,7 @@ export const PRODUCT_EXPERIMENT = {
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
   MANAGERS: "managers",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",

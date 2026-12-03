@@ -40,7 +40,6 @@ import {
   heldValue,
   taskListStanding,
 } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -114,7 +113,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -873,8 +872,6 @@ export function useTasksTab(input: {
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
   useHeldTerminalTabs(stagedPanel?.terminals);
 
-  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
-
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
@@ -888,7 +885,7 @@ export function useTasksTab(input: {
             pages: panelPages,
             stop: inboxChosen?.itemId,
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: inboxFeed ? true : undefined,
+            threads: true,
           }
         : {
             id: viewed.activeTaskId,

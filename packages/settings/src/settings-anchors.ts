@@ -59,7 +59,6 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
-  [EXPERIMENT.INBOX_FEED]: "experiment-inbox-feed",
   [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
   [EXPERIMENT.GEMINI]: "experiment-gemini",
   [EXPERIMENT.CUSTOM_MCP_SERVERS]: "experiment-custom-mcp-servers",

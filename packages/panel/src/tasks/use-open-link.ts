@@ -196,7 +196,7 @@ export function openPullRequestsHere(
   };
 }
 
-export function placeOfMention(mention: DescriptionMention): LinkDestination {
+function placeOfMention(mention: DescriptionMention): LinkDestination {
   return mention.kind === MENTION_KIND.TASK
     ? { kind: LINK_DESTINATION.TASK, taskId: mention.taskId }
     : { kind: LINK_DESTINATION.SECTION, taskId: mention.taskId, anchor: mention.anchor };
@@ -279,7 +279,7 @@ function openAddress(
   }
 }
 
-export function useLinkRouter(): LinkRouter | undefined {
+function useLinkRouter(): LinkRouter | undefined {
   const router: LinkRouter | undefined = useRouter({ warn: false });
 
   return router ?? undefined;

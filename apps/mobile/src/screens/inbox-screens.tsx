@@ -114,7 +114,6 @@ import {
   glyphSymbol,
   isBarMenu,
   LIST_LOOK,
-  ListColumn,
   type ListLook,
   type ListScopes,
   ListSection,
@@ -197,7 +196,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { useInboxFeed } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
@@ -218,15 +217,8 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
-import {
-  SPLIT_TAB,
-  STAYS_PAGE,
-  useHandToSplit,
-  usePickInPlace,
-  useSplitPicked,
-  useSplitSelection,
-} from "../split-route.js";
+import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -1735,7 +1727,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   );
 }
 
-function inboxListColumn(
+function _inboxListColumn(
   screen: ReturnType<typeof useInboxScreen>,
   selected: string | undefined,
   select: (id: string) => void,
@@ -1805,54 +1797,6 @@ function inboxListColumn(
             foot: choosing.acts,
           },
   };
-}
-
-function InboxSplitScreen({
-  selected,
-  select,
-  held,
-}: {
-  readonly selected: string | undefined;
-  readonly select: (id: string) => void;
-  readonly held: InboxHeld;
-}) {
-  const screen = useInboxScreen(held, SCOPE_LOOK.MENU, selected);
-  const { listing, remind } = screen;
-
-  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
-
-  const focused = useIsFocused();
-  const shownIds = listing.shown.map(({ item }) => item.id);
-  const at = selected === undefined ? -1 : shownIds.indexOf(selected);
-  useStandFrontSteps(
-    at < 0 ? {} : { previous: shownIds[at - 1], next: shownIds[at + 1] },
-    select,
-    focused && at >= 0,
-  );
-
-  const list = inboxListColumn(screen, selected, select);
-
-  const detail =
-    selected === undefined ? (
-      <NoSelection title={noSelectionWords(TERM.INBOX_ITEM)} />
-    ) : (
-      <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
-    );
-
-  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
-
-  const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
-
-  const first = useListColumn(list);
-  const firstDetailBar = useDetailColumnBar(detailBar);
-  const build = useSplitBuild();
-
-  return (
-    <>
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />}
-      <TabColumns build={build} {...first} detail={detail} detailBar={firstDetailBar} />
-    </>
-  );
 }
 
 const FEED_LIST_WORDS = {
@@ -2183,21 +2127,16 @@ function InboxOwnRoot() {
 
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
-  const feedOn = useInboxFeedOn();
-  const feedAlone = feedOn && APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
+  const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
 
   if (feedAlone) return <InboxFeedPage held={held} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    return feedOn ? (
-      <InboxFeedSplitScreen selected={selected} select={select} held={held} />
-    ) : (
-      <InboxSplitScreen selected={selected} select={select} held={held} />
-    );
+    return <InboxFeedSplitScreen selected={selected} select={select} held={held} />;
   }
 
-  return feedOn ? <InboxFeedStack held={held} /> : <InboxStackList {...held} />;
+  return <InboxFeedStack held={held} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
@@ -2235,31 +2174,6 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
   );
 }
 
-export function InboxListColumn() {
-  const held = useContext(InboxHeldContext);
-  const selected = useSplitPicked(SPLIT_TAB.INBOX);
-  const pick = usePickInPlace(SPLIT_TAB.INBOX);
-  const feedOn = useInboxFeedOn();
-
-  if (held === undefined) throw new Error("An iPad's Inbox list stands under InboxHeldProvider.");
-
-  return feedOn ? null : <InboxRowsColumn held={held} selected={selected} pick={pick} />;
-}
-
-function InboxRowsColumn({
-  held,
-  selected,
-  pick,
-}: {
-  readonly held: InboxHeld;
-  readonly selected: string | undefined;
-  readonly pick: (id: string) => void;
-}) {
-  const list = inboxListColumn(useInboxScreen(held, SCOPE_LOOK.MENU, selected), selected, pick);
-
-  return <ListColumn view={list.view} bar={list.bar} />;
-}
-
 type ChatAskPlace = {
   readonly agentId: string;
   readonly message: string;
@@ -2284,7 +2198,7 @@ export function InboxThreadScreen() {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chat = useChatAskPlace(listed?.item);
-  const feedAlone = useInboxFeedOn() && APP_SIDEBAR;
+  const feedAlone = APP_SIDEBAR;
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;

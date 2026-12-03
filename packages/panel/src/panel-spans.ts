@@ -299,21 +299,6 @@ export function beginPanelSpan(name: PressSpanName): void {
   begun.set(name, Date.now());
 }
 
-export function endPanelSpan(
-  name: PressSpanName,
-  attributes: PanelSpan["attributes"] = () => ({}),
-): void {
-  const startedAt = begun.get(name);
-
-  if (startedAt === undefined) return;
-  begun.delete(name);
-  recordPanelSpan({ name, startedAt, endedAt: Date.now(), attributes });
-}
-
-export function leavePanelSpan(name: PressSpanName): void {
-  begun.delete(name);
-}
-
 export function markWindowStart(at: number = Date.now()): void {
   windowStart = { at, ended: new Set() };
 }
