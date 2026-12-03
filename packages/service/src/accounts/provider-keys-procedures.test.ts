@@ -34,6 +34,7 @@ import { eq } from "drizzle-orm";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -54,8 +55,6 @@ const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "crsr_test-key-0000000000000000000000000mnop",
-  GOOGLE: `${"AIza"}${"0".repeat(31)}qrst`,
-  GOOGLE_UNKNOWN: `${"AIza"}${"0".repeat(31)}uvwx`,
 } as const;
 
 const PROVIDER_URL = {
@@ -134,8 +133,6 @@ const ACCEPTING: ProviderAnswers = new Map([
   [KEY.ANTHROPIC, HTTP_STATUS.OK],
   [KEY.OPENAI, HTTP_STATUS.OK],
   [KEY.CURSOR, HTTP_STATUS.OK],
-  [KEY.GOOGLE, HTTP_STATUS.OK],
-  [KEY.GOOGLE_UNKNOWN, HTTP_STATUS.BAD_REQUEST],
 ]);
 
 function keyOf(headers: Headers): string {
@@ -154,7 +151,6 @@ const openAccounts = (
     ring?: string;
     provider?: ProviderAnswers;
     fast?: FastAnswers;
-    gemini?: FastAnswers;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
   } = {},
@@ -181,9 +177,7 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === FAST_CHECK_URL
             ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : request.url === GEMINI_MODEL_CHECK_URL
-              ? (options.gemini?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -431,6 +425,24 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 const ANALYTICS = recordingProductAnalytics();
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Answers the Gemini SDK's requests, at the fetch it calls through, by the key each carries; every other request goes through. */
+function answerGemini(answers: ReadonlyMap<string, Response>) {
+  const through = globalThis.fetch.bind(globalThis);
+
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (!url.startsWith(GEMINI_MODEL_CHECK_URL)) return through(input, init);
+    const answer = answers.get(new Headers(init?.headers).get("x-goog-api-key") ?? "");
+
+    return Promise.resolve(answer?.clone() ?? jsonResponse({}));
+  });
+}
+
 const countedProviders = (userId: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_CREATE)
@@ -604,6 +616,16 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
             PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
           ],
+          // A key Google does not know: the 400 the old models.list check read as invalid.
+          [
+            documented(
+              "unkn",
+              400,
+              "invalid_argument",
+              "API key not valid. Please pass a valid API key. (API_KEY_INVALID)",
+            ),
+            PROVIDER_KEY_REJECTION.INVALID,
+          ],
           // https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
           [
             documented(
@@ -625,11 +647,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ],
         ] as const;
 
-        const { owner, ask, logged } = yield* openAccounts({
-          ring: KEK.ONE,
-          provider: new Map(refusals.map(([{ key }]) => [key, HTTP_STATUS.OK])),
-          gemini: new Map(refusals.map(([{ key, answer }]) => [key, answer])),
-        });
+        answerGemini(new Map(refusals.map(([{ key, answer }]) => [key, answer])));
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
 
         yield* experimentInTestWorkspace(owner, EXPERIMENT.GEMINI);
 

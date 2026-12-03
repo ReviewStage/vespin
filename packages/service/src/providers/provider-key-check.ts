@@ -1,3 +1,4 @@
+import { ApiError, GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { AGENT_FALLBACK_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
@@ -7,7 +8,7 @@ import {
   type ProviderKeyProvider,
   pastedKeyHint,
 } from "@repo/features/provider-key-wire";
-import { Duration, Effect, Option, Redacted } from "effect";
+import { Duration, Effect, Option, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { providerModelOf } from "./model-catalog.js";
@@ -16,12 +17,10 @@ import { providerModelOf } from "./model-catalog.js";
  * provider-key-check.ts -- whether a provider accepts a key, asked before an account's own key is kept.
  *
  * One authenticated read that bills nothing: Anthropic's and OpenAI's list
- * of models, Cursor's read of the key's own owner, and Google's list of
- * Gemini's models. A 200 is a key the provider accepts; a 401 or a 403 is one it
- * refuses, as is Google's 400, which is how its API answers a key it does
- * not know; anything else, a failure to connect, or no answer inside the
- * deadline is a provider that could not be asked, which keeps nothing and
- * may be tried again. The provider's body is never read and nothing of the
+ * of models, and Cursor's read of the key's own owner. A 200 is a key the
+ * provider accepts; a 401 or a 403 is one it refuses; anything else, a
+ * failure to connect, or no answer inside the deadline is a provider that
+ * could not be asked, which keeps nothing and may be tried again. The provider's body is never read and nothing of the
  * exchange is logged, since a provider's refusal can echo part of the key.
  *
  * A key spelled as another provider's is refused before it is sent
@@ -37,26 +36,31 @@ import { providerModelOf } from "./model-catalog.js";
  * granted it; anything else says neither, and the key is kept without an
  * answer. That 429's body is read for its words and for nothing else.
  *
- * A Gemini key is also asked whether it may run the model a Google key
- * starts agents on (`AGENT_FALLBACK_CHOICE`, Gemini 4 Neon), because Google
- * answers its list of models for any key it knows, and "A `200 OK` response
- * from `models.list` doesn't guarantee that inference calls … are enabled
- * for your project" (https://aistudio.google.com/docs/troubleshooting.md),
- * while "Gemini 4 Neon is not available on the Free tier"
+ * A Gemini key is asked instead whether it may run the model a Google key
+ * starts agents on (`AGENT_FALLBACK_CHOICE`, Gemini 4 Neon), through
+ * Google's own SDK, because Google answers its list of models for any key
+ * it knows: "A `200 OK` response from `models.list` doesn't guarantee that
+ * inference calls … are enabled for your project"
+ * (https://aistudio.google.com/docs/troubleshooting.md), while "Gemini 4
+ * Neon is not available on the Free tier"
  * (https://aistudio.google.com/docs/models/gemini-4-neon.md). Google's docs
  * name no free call that checks this (`countTokens` only "Runs a model's
  * tokenizer"), so it is one `generateContent` for one output token at the
  * least thinking Gemini 4 takes, a fraction of a cent on a billed key and
- * nothing on a key Google refuses, sent once per save beside the check
- * above. Only a refusal's status and Google's documented words for it are
- * read (`MODEL_REFUSALS`): a free tier or billing to set up, Prepay credit
- * run out, a key Google
- * refuses unrestricted, one blocked as leaked, and a project needing
- * verification or payment. A 200, any other answer, a failure to connect,
- * or no answer in time leaves the check above's answer standing.
+ * nothing on a key Google refuses, sent once per save. A refusal is read
+ * from the SDK's `ApiError`, its status and Google's documented words alone
+ * (`MODEL_REFUSALS`): a free tier or billing to set up, Prepay credit run
+ * out, a key Google refuses unrestricted, one blocked as leaked, and a
+ * project needing verification or payment. Any other rate limit is a key
+ * that runs the model, only not now; any other error, a failure to connect,
+ * or no answer in time is Google not asked.
  */
 
-const GEMINI_ORIGIN = "https://generativelanguage.googleapis.com";
+/** Where the SDK sends a Gemini key, set rather than read from the environment, so no variable can send a member's key elsewhere. */
+const GEMINI_API = {
+  BASE_URL: "https://generativelanguage.googleapis.com",
+  VERSION: "v1beta",
+} as const;
 
 const PROVIDER_CHECK = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
@@ -68,9 +72,6 @@ const PROVIDER_CHECK = {
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     URL: "https://api.cursor.com/v1/me",
-  },
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    URL: `${GEMINI_ORIGIN}/v1beta/models?pageSize=1`,
   },
 } as const;
 
@@ -87,17 +88,9 @@ const FAST_CHECK = {
   },
 } as const;
 
-/** The one Gemini request a model check sends: the model a Google key starts agents on, at its least thinking, for one token. */
-const MODEL_CHECK = {
-  MODEL: providerModelOf(AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.GOOGLE].model)?.modelId,
-  BODY: {
-    contents: [{ role: "user", parts: [{ text: "Hi" }] }],
-    generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingLevel: "LOW" } },
-  },
-} as const;
-
-/** How long a model check is given: less than the check's own, as the fast check is. */
-const MODEL_CHECK_TIMEOUT = Duration.seconds(8);
+/** The model a Gemini key is asked to run: the one a Google key starts agents on. */
+const GEMINI_CHECK_MODEL =
+  providerModelOf(AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.GOOGLE].model)?.modelId ?? "";
 
 /** Anthropic's words, in a 429's body, for an organization fast mode was never enabled for: a fast limit of 0. */
 const FAST_LIMIT_ZERO = /rate limit of 0 fast mode/iu;
@@ -159,7 +152,8 @@ type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
  * model is refused with a 429 against a limit of 0. The words are matched
  * whatever shape Google wraps them in, and a 400 none of these words name
  * is no answer, since it may be our request Google refused rather than the
- * key. Note that "blocked" alone is not read as leaked, because Google also
+ * key. Note that a 400 naming the key as invalid is the one Google answers
+ * a key it does not know with, and that "blocked" alone is not read as leaked, because Google also
  * blocks a key its own restrictions keep from the caller.
  */
 const MODEL_REFUSALS: ReadonlyArray<{
@@ -198,6 +192,11 @@ const MODEL_REFUSALS: ReadonlyArray<{
     refusal: PROVIDER_KEY_CHECK.NEEDS_BILLING,
   },
   {
+    statuses: [HTTP_STATUS.BAD_REQUEST],
+    words: /API_KEY_INVALID|API key not valid/iu,
+    refusal: PROVIDER_KEY_CHECK.INVALID,
+  },
+  {
     statuses: [HTTP_STATUS.UNAUTHORIZED, HTTP_STATUS.FORBIDDEN],
     refusal: PROVIDER_KEY_CHECK.INVALID,
   },
@@ -229,7 +228,7 @@ function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
 }
 
 function checkRequest(
-  provider: ProviderKeyProvider,
+  provider: Exclude<ProviderKeyProvider, typeof PROVIDER_KEY_PROVIDER.GOOGLE>,
   key: Redacted.Redacted<string>,
 ): HttpClientRequest.HttpClientRequest {
   switch (provider) {
@@ -254,12 +253,6 @@ function checkRequest(
       return HttpClientRequest.get(PROVIDER_CHECK[PROVIDER_KEY_PROVIDER.CURSOR].URL).pipe(
         HttpClientRequest.bearerToken(Redacted.value(key)),
       );
-
-    // The key goes in Google's own header, never the query, so no address that may be logged carries it.
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return HttpClientRequest.get(PROVIDER_CHECK[PROVIDER_KEY_PROVIDER.GOOGLE].URL).pipe(
-        HttpClientRequest.setHeaders({ "x-goog-api-key": Redacted.value(key) }),
-      );
   }
 }
 
@@ -269,36 +262,50 @@ export function providerKeyHint(key: Redacted.Redacted<string>): string {
 }
 
 /**
- * Asks Gemini to run the model a Google key starts agents on, for one
- * token: the refusal its answer names, or nothing where it ran, named none,
- * or never answered. The key is revealed here alone, into Google's own header.
+ * Asks Gemini, through its SDK, to run the model a Google key starts agents
+ * on for one token. The key is revealed here alone, into the client, which
+ * sends it in Google's own header; neither the answer nor the error is logged,
+ * since a refusal can echo part of the key.
  */
-const checkGeminiModel = /* @__PURE__ */ Effect.fnUntraced(function* (
-  client: HttpClient.HttpClient,
+const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
-): Effect.fn.Return<ModelRefusal | undefined> {
-  if (MODEL_CHECK.MODEL === undefined) return undefined;
+): Effect.fn.Return<ProviderKeyCheck> {
+  const ai = new GoogleGenAI({
+    apiKey: Redacted.value(key),
+    vertexai: false,
+    httpOptions: {
+      baseUrl: GEMINI_API.BASE_URL,
+      apiVersion: GEMINI_API.VERSION,
+      timeout: Duration.toMillis(CHECK_TIMEOUT),
+    },
+  });
 
-  const request = HttpClientRequest.post(
-    `${GEMINI_ORIGIN}/v1beta/models/${MODEL_CHECK.MODEL}:generateContent`,
-  ).pipe(
-    HttpClientRequest.setHeaders({ "x-goog-api-key": Redacted.value(key) }),
-    HttpClientRequest.bodyJsonUnsafe(MODEL_CHECK.BODY),
-  );
+  const answered = yield* Effect.tryPromise({
+    try: (signal) =>
+      ai.models.generateContent({
+        model: GEMINI_CHECK_MODEL,
+        contents: "Hi",
+        config: {
+          maxOutputTokens: 1,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          abortSignal: signal,
+        },
+      }),
+    catch: (error) => error,
+  }).pipe(Effect.timeout(CHECK_TIMEOUT), Effect.result);
 
-  // Note that a 200's body is never read, and a refusal's only for its words, because a refusal can echo part of the key.
-  const answered = yield* client.execute(request).pipe(
-    Effect.flatMap((response) =>
-      response.status === HTTP_STATUS.OK
-        ? Effect.succeed(undefined)
-        : Effect.map(response.text, (text) => modelRefusalOf(response.status, text)),
-    ),
-    Effect.scoped,
-    Effect.timeout(MODEL_CHECK_TIMEOUT),
-    Effect.option,
-  );
+  if (Result.isSuccess(answered)) return PROVIDER_KEY_CHECK.ACCEPTED;
+  const error = answered.failure;
 
-  return Option.getOrUndefined(answered);
+  // Note that only the SDK's ApiError is Google's answer; any other failure is Google not asked.
+  if (!(error instanceof ApiError)) return PROVIDER_KEY_CHECK.UNREACHABLE;
+  const refused = modelRefusalOf(error.status, error.message);
+
+  if (refused !== undefined) return refused;
+
+  return error.status === HTTP_STATUS.TOO_MANY_REQUESTS
+    ? PROVIDER_KEY_CHECK.ACCEPTED
+    : PROVIDER_KEY_CHECK.UNREACHABLE;
 });
 
 /** Asks the provider whether it accepts the key, over the ambient client; never fails, since every outcome is an answer. */
@@ -308,36 +315,23 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ProviderKeyCheck, never, HttpClient.HttpClient> {
   if (spelledForOther(provider, Redacted.value(key))) return PROVIDER_KEY_CHECK.WRONG_PROVIDER;
 
+  if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return yield* checkGeminiKey(key);
+
   const client = yield* HttpClient.HttpClient;
 
   // A request that failed or timed out is no answer, and its cause is dropped unread.
-  const [answered, modelRefused] = yield* Effect.all(
-    [
-      client.execute(checkRequest(provider, key)).pipe(
-        Effect.map((response) => response.status),
-        Effect.scoped,
-        Effect.timeout(CHECK_TIMEOUT),
-        Effect.option,
-        Effect.map(Option.getOrUndefined),
-      ),
-      provider === PROVIDER_KEY_PROVIDER.GOOGLE
-        ? checkGeminiModel(client, key)
-        : Effect.succeed(undefined),
-    ],
-    { concurrency: "unbounded" },
+  const answered = Option.getOrUndefined(
+    yield* client.execute(checkRequest(provider, key)).pipe(
+      Effect.map((response) => response.status),
+      Effect.scoped,
+      Effect.timeout(CHECK_TIMEOUT),
+      Effect.option,
+    ),
   );
-
-  // Note that Gemini's refusal to run the model wins, since it says more of the key than its list of models can.
-  if (modelRefused !== undefined) return modelRefused;
 
   if (answered === HTTP_STATUS.OK) return PROVIDER_KEY_CHECK.ACCEPTED;
 
   if (answered === HTTP_STATUS.UNAUTHORIZED || answered === HTTP_STATUS.FORBIDDEN) {
-    return PROVIDER_KEY_CHECK.INVALID;
-  }
-
-  // Note that Google answers a key it does not know with a 400, which no other provider's check is answered for a key.
-  if (answered === HTTP_STATUS.BAD_REQUEST && provider === PROVIDER_KEY_PROVIDER.GOOGLE) {
     return PROVIDER_KEY_CHECK.INVALID;
   }
 
