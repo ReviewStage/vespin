@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   fakeWorkspaceSeams,
@@ -822,6 +823,41 @@ it.layer(getTestDB())("the plan routes", (it) => {
           status: HOSTED_HTTP_STATUS.OK,
           body: { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG },
         });
+      }),
+  );
+
+  it.effect(
+    "a repository the workspace's installation reaches that a member unchecked is refused as unchecked, and a check lets the task start on it again",
+    () =>
+      Effect.gen(function* () {
+        const relay = relayInstallation(7021);
+        const { owner, ask } = yield* openAccounts(githubReaching([relay]));
+        const workspaceId = yield* openConnectedWorkspace(owner, relay);
+
+        const start = () =>
+          ask(
+            request(TASKS, owner, {
+              method: "POST",
+              body: { ...RELAY, workspaceId, repository: "acme/relay" },
+            }),
+          );
+
+        yield* setWorkspaceAppRepositoryChecked(
+          owner,
+          workspaceId,
+          "Acme/Relay",
+          false,
+          new Date(),
+        );
+        const unchecked = yield* start();
+        yield* setWorkspaceAppRepositoryChecked(owner, workspaceId, "Acme/Relay", true, new Date());
+        const checked = yield* start();
+
+        assert.deepEqual(
+          unchecked,
+          unreachable({ reason: REPOSITORY_UNREACHED.UNCHECKED, repository: "acme/relay" }),
+        );
+        assert.equal(checked.status, HOSTED_HTTP_STATUS.CREATED);
       }),
   );
 

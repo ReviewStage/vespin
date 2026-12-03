@@ -819,3 +819,52 @@ it.layer(getTestDB())("the token repositories route", (it) => {
       }),
   );
 });
+
+/** The App repositories route asked as the account given: a check or an uncheck. */
+const askAppRepository = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+  change: { readonly repository: string; readonly checked: boolean },
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES, ORIGIN), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId, ...change }),
+    }),
+  );
+
+it.layer(getTestDB())("the App repositories route", (it) => {
+  it.effect(
+    "a workspace's owner unchecks one of the App's repositories, which the listing still names unchecked, a plain member may not, and a check marks it checked again",
+    () =>
+      Effect.gen(function* () {
+        const github = tokenGitHub(7331);
+        const { bearers, owner, member, workspace } = yield* openTokenWorkspace(github, 7331);
+
+        const ask = (userId: string, checked: boolean) =>
+          askAppRepository(bearers, github, userId, workspace, {
+            repository: "ACME/relay",
+            checked,
+          });
+
+        const marked = (answered: Answer) =>
+          listed(answered).repositories.map((one) => [one.fullName, one.access, one.checked]);
+
+        const unchecked = marked(yield* ask(owner, false));
+        const byMember = yield* ask(member, true);
+        const checked = marked(yield* ask(owner, true));
+
+        assert.deepEqual(unchecked, [["acme/relay", GITHUB_ACCESS.APP, false]]);
+        assert.deepEqual(
+          byMember,
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(checked, [["acme/relay", GITHUB_ACCESS.APP, true]]);
+      }),
+  );
+});
