@@ -30,6 +30,9 @@ private let appearanceTraitsKey = "traitCollection"
 /// The name the extension's JavaScript registers its page under (`share.ts`).
 private let pageModuleName = "ShareExtension"
 
+/// React Native's notice that its JavaScript bundle has run (`RCTInstance.mm`), which the gate logs a phase at.
+private let bundleLoadedNotice = Notification.Name("RCTInstanceDidLoadBundle")
+
 /// React Native's delegate for the extension: its bundle is always the one built into the extension (`share.jsbundle`, named apart from the app's), since a share sheet has no Metro to reach.
 final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   override func sourceURL(for bridge: RCTBridge) -> URL? {
@@ -48,10 +51,12 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   private var items: Task<[String: Any], Never>?
   private var page: UIViewController?
   private var ended = false
+  private var bundleLoaded: NSObjectProtocol?
 
   override func viewDidLoad() {
     super.viewDidLoad()
     gate.start()
+    gate.phase(.controller)
     // Note that an iPhone's share sheet stands at the system's own height, while an iPad's form sheet takes the height its controller asks for.
     if traitCollection.userInterfaceIdiom == .pad {
       preferredContentSize = CGSize(width: preferredContentSize.width, height: padSheetHeight)
@@ -82,9 +87,17 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     let factory = ExpoReactNativeFactory(delegate: delegate)
     factoryDelegate = delegate
     self.factory = factory
+    gate.phase(.factory)
+    // Note that React Native tells the bundle has run on its JavaScript thread, so the gate is told on the main one.
+    bundleLoaded = NotificationCenter.default.addObserver(
+      forName: bundleLoadedNotice, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.gate.phase(.bundle) }
+    }
 
     let page = UIViewController()
     page.view = factory.rootViewFactory.view(withModuleName: pageModuleName, initialProperties: [:])
+    gate.phase(.rootView)
     page.view.backgroundColor = .systemBackground
 
     let search = UISearchController(searchResultsController: nil)
@@ -192,6 +205,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   /// Logs the sheet's measurements, and lets React Native and what was shared go.
   private func tearDown() {
     gate.end()
+    if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
     items?.cancel()
     SharedItems.removePictures()
     page?.view = UIView()
