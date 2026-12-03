@@ -15,7 +15,7 @@ import { useHostCount } from "./host/host-provider.js";
 /** The build number this build was released as (`CFBundleVersion`), which a picture's wait is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
 
-/** What else is known of one picture in hand: its size in bytes, when its source was in hand by `performance.now()`, where the loader read it from the source's address, and when the loader read it, where it is counted as it stood on screen. */
+/** What else is known of one picture in hand: its size in bytes, when its source was in hand by `performance.now()`, where the loader read it from the source's address, and when the loader read it, where it is counted as drawn into its view. */
 interface PictureShownMore {
   readonly bytes?: number | undefined;
   readonly sourcedAt?: number | undefined;
@@ -37,8 +37,8 @@ export type PictureShown = (
  * picture, page, or agent, and never a time itself. Where the source landed
  * apart from the picture, the part of the wait that went to it travels on its
  * own rung (`source_ms`), so the wait splits into the source and the draw;
- * and where it is counted as it stood on screen, its wait runs to the
- * loader's read (`read_ms`) and on to the screen (`display_ms`).
+ * and where it is counted as drawn into its view, its wait runs to the
+ * loader's read (`read_ms`) and on to its view (`display_ms`).
  * Note that the wait holds
  * the time a picture stood behind the others asked with it, since they share
  * the JS thread, which is the wait a reader sits through; and that one that

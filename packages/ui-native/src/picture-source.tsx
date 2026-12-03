@@ -34,7 +34,7 @@ export type PictureCache = (typeof PICTURE_CACHE)[keyof typeof PICTURE_CACHE];
 export interface PictureEvents {
   /**
    * A picture drew, from where its bytes came: as the loader read it, or,
-   * where `loadedAt` is given, as it stood on screen, the loader having read
+   * where `loadedAt` is given, as it was drawn into its view, the loader having read
    * it at that `performance.now()`.
    */
   readonly shown: (uri: string, cache: PictureCache, loadedAt?: number) => void;
@@ -100,9 +100,11 @@ const styles = StyleSheet.create({
  * must never be written to disk; and it decodes it at the size it stands at; it tells the page's ears
  * (`usePictureEvents`) as it draws, from where its bytes came, and where it
  * could not be read, and hands its own size in pixels to `onSize`. Note
- * that it tells them once the picture stands on screen (`onDisplay`), with
+ * that it tells them once the picture is drawn into its view (`onDisplay`), with
  * when the loader read it (`onLoad`), since expo-image fits the picture to
- * its box on the main thread between the two.
+ * its box on the main thread between the two; and that a picture drawn in
+ * a row a list holds just past the window counts as drawn too, as it counted
+ * as read before, since the view is drawn whether or not it is scrolled to.
  */
 export function LoaderImage({
   source,
