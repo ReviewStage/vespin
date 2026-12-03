@@ -123,6 +123,25 @@ export function billingTokensQuery(
   });
 }
 
+/** A UTC month of the workspace's coding agents started and pull requests merged, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingActivityQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** A workspace's billing as a place reads it under Instant surfaces: whether the host holds it there, and what it holds. */
 interface HeldBilling {
   readonly instant: boolean;

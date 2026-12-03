@@ -43,6 +43,7 @@ import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-re
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageActivitySections } from "./usage-activity.js";
 import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
 import { UsageTokensSections } from "./usage-tokens.js";
@@ -334,6 +335,12 @@ function UsageMonthSections({
         starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
       />
       <UsageTokensSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageActivitySections
         workspaceId={workspace.id}
         month={answer.month}
         manages={manages}

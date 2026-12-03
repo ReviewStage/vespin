@@ -589,6 +589,8 @@ export const HOSTED_SERVICE_PATH = {
   BILLING_BREAKDOWN: "/api/workspaces/billing/breakdown",
   /** A UTC month's tokens by member and model with their list-price estimate, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
   BILLING_TOKENS: "/api/workspaces/billing/tokens",
+  /** A UTC month's coding agents started and pull requests merged, by member and repository, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_ACTIVITY: "/api/workspaces/billing/activity",
   /** Where an owner or admin sets a workspace's billing up (POST): a Stripe Checkout page in setup mode. */
   BILLING_SETUP: "/api/workspaces/billing/setup",
   /** Where an owner or admin manages a workspace's billing, its card and invoices (POST): a Stripe Customer Portal page. */
