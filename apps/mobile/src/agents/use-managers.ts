@@ -36,7 +36,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { useAgentWindow, useAgentWindowRead } from "../tasks/task-windows.js";
+import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
@@ -82,25 +82,39 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
 
+/** The reader's Chief of Staff as the Managers window holds it. */
+export interface ChiefOfStaffRead {
+  /** The Manager that serves the reader; none while the window reads, or where none serves them. */
+  readonly agent: ListedAgent | undefined;
+  /** Whether the window has read, so a Chief of Staff it holds none of is not there rather than unread. */
+  readonly read: boolean;
+}
+
 /**
  * The reader's own Chief of Staff in `workspaceId`, as the desktop finds the
  * one ⌘N opens (`chiefOfStaffOf`): the Managers window carries it beside
- * the Managers the workspace shares. None while that window reads, where
- * none serves the reader, or while `workspaceId` is none, which reads nothing.
+ * the Managers the workspace shares. Note that a window still reading reads
+ * as unread, never as none, as the desktop's `useChiefOfStaff` keeps it;
+ * `workspaceId` none reads nothing.
  */
-export function useChiefOfStaff(workspaceId: string | undefined): ListedAgent | undefined {
-  const held = useAgentWindow(
+export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
+  const window = useAgentWindowRead(
     workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
+  const held = windowRows(window);
+  const read = window.status !== WINDOW_READ.READING;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   return useMemo(
-    () =>
-      workspaceId === undefined || readerId === undefined
-        ? undefined
-        : chiefOfStaffOf(held, workspaceId, readerId),
-    [held, workspaceId, readerId],
+    () => ({
+      agent:
+        workspaceId === undefined || readerId === undefined
+          ? undefined
+          : chiefOfStaffOf(held, workspaceId, readerId),
+      read,
+    }),
+    [held, read, workspaceId, readerId],
   );
 }
 

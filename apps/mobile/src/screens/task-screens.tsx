@@ -1542,7 +1542,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
-  const chief = useChiefStartsWork();
+  const starts = useChiefStartsWork();
 
   const open = (id: string) => {
     if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
@@ -1592,9 +1592,9 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const none = treeEmpty(tree) && read === TASKS_READ.READY;
 
-  // Note that where work starts through the Chief of Staff, an empty list says so as the desktop's Tasks page does, and stands its foot's bare words otherwise.
+  // Note that where work starts through the Chief of Staff, an empty list says so as the desktop's Tasks page does, says nothing while its Chief of Staff reads, and stands its foot's bare words otherwise.
   const noneYet =
-    none && chief !== undefined ? (
+    none && starts.chief !== undefined ? (
       <EmptyState
         title={noneYetWords(TERM.TASK)}
         symbol={GLYPH.TASK}
@@ -1621,9 +1621,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           )}
         </PartedSections>
       )}
-      {none && noneYet === undefined ? (
-        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
-      ) : null}
+      {none && !starts.on ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }

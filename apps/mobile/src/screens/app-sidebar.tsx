@@ -198,13 +198,23 @@ export function AppSidebarPane() {
   );
 }
 
+/** Whether work starts through the reader's Chief of Staff, and which it is once read. */
+export interface ChiefStartsWork {
+  /** Whether it does: under Unified surfaces, while the Managers window reads or once it holds the reader's Chief of Staff. */
+  readonly on: boolean;
+  /** The Chief of Staff it starts through; none while the window reads, or while work starts with New task. */
+  readonly chief: ListedAgent | undefined;
+}
+
 /**
- * The reader's Chief of Staff where work starts through it, as it does on
- * the desktop: in the chosen workspace under Unified surfaces
- * (`EXPERIMENT.UNIFIED_SURFACES`), and only where one serves the reader;
- * none otherwise, where New task still starts work.
+ * Where work starts, as it does on the desktop: through the reader's Chief
+ * of Staff in the chosen workspace under Unified surfaces
+ * (`EXPERIMENT.UNIFIED_SURFACES`), and with New task where the experiment
+ * is off or the read found none serving the reader. Note that while the
+ * Managers window reads it stands on, its Chief of Staff unread, so nothing
+ * shows New task for a moment and then takes it back.
  */
-export function useChiefStartsWork(): ListedAgent | undefined {
+export function useChiefStartsWork(): ChiefStartsWork {
   const workspaceId = useTasksWorkspace()?.id;
 
   const unifiedSelect = useMemo(
@@ -214,17 +224,25 @@ export function useChiefStartsWork(): ListedAgent | undefined {
 
   const { data: unified = false } = useQuery({ ...appStateQuery, select: unifiedSelect });
 
-  return useChiefOfStaff(unified ? workspaceId : undefined);
+  const { agent, read } = useChiefOfStaff(unified ? workspaceId : undefined);
+
+  return { on: unified && (agent !== undefined || !read), chief: agent };
 }
 
-/** A bar's compose: Message Chief of Staff, opening its chat as the desktop's ⌘N does, where work starts through it (`useChiefStartsWork`), and New task otherwise. */
+/** A bar's compose: Message Chief of Staff, opening its chat as the desktop's ⌘N does, where work starts through it (`useChiefStartsWork`), dimmed while its Chief of Staff reads, and New task otherwise. */
 export function useComposeAction(): BarAction {
   const router = useRouter();
   const onTab = useOnTab();
-  const chief = useChiefStartsWork();
+  const { on, chief } = useChiefStartsWork();
 
-  if (chief !== undefined)
-    return { ...MESSAGE_CHIEF, onPress: () => router.push(onTab(iosAgentRoute(chief.id))) };
+  if (on)
+    return {
+      ...MESSAGE_CHIEF,
+      disabled: chief === undefined,
+      onPress: () => {
+        if (chief !== undefined) router.push(onTab(iosAgentRoute(chief.id)));
+      },
+    };
 
   return { ...NEW_TASK, onPress: () => router.push("/start-task") };
 }
