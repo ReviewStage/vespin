@@ -2005,70 +2005,154 @@ function threadsLaunch(stateRoot: string) {
   });
 }
 
+/** The roots of the threads from `from` down to `to`, newest first. */
+function threadRoots(from: number, to: number): readonly string[] {
+  return threadsDown(from, to).map(([root]) => `root-${root}`);
+}
+
+/**
+ * A launch that reads two pages of Manager threads and quits, then a
+ * relaunch whose newest page more than a page of other threads moved past
+ * since, so it meets none of those kept: the relaunch, and the threads it
+ * drew kept and then joined.
+ */
+function relaunchedPastKept() {
+  return Effect.gen(function* () {
+    const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
+    const before = yield* threadsLaunch(stateRoot);
+    before.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+    before.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+        yield* settled;
+        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      }),
+    );
+
+    yield* before.quit;
+    const after = yield* threadsLaunch(stateRoot);
+    after.live.managerThreads.set(threadsRows(threadsDown(260, 210)));
+    yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+    yield* settled;
+    const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
+
+    return {
+      after,
+      keptRoots: kept?.["user-dana"]?.rows?.threads.map((thread) => thread.rootId),
+      joined: toldThreads(after),
+    };
+  });
+}
+
+/** The threads read's parts for the gap under the newest page of 260 down to 211: the threads from 210 down to 200, then those kept from 151 down to 110, each as `edit` leaves it, none where it answers none. */
+function gapRows(
+  edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
+) {
+  const rows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 110)]);
+  const threads = rows.threads.flatMap((thread) => edit(thread) ?? []);
+  const roots = new Set(threads.map((thread) => thread.rootId));
+
+  return { threads, messages: rows.messages.filter((message) => roots.has(message.id)) };
+}
+
+/** The account's held thread rooted at `root`, as last told. */
+function toldThread(
+  harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
+  root: string,
+) {
+  return harness
+    .managerThreads()
+    .at(-1)
+    ?.["user-dana"]?.rows?.threads.find((thread) => thread.rootId === root);
+}
+
 it.effect(
   "with Instant surfaces on, Manager threads read past the newest page before a relaunch draw at once, and a newest page that moved past them all keeps each one drawn, reading the threads between before those under them",
   () =>
     Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
-      const before = yield* threadsLaunch(stateRoot);
-      before.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
-      before.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+      const { after, keptRoots, joined } = yield* relaunchedPastKept();
 
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-          yield* settled;
-          yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      // Note that since the launch before, the thread rooted at 140 was read on another device, the one rooted at 120 was deleted, and the one rooted at 130 took a reply as the gap was read, so the gap's page reads the first anew and carries neither of the others.
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => {
+          if (thread.rootId === "root-120" || thread.rootId === "root-130") return undefined;
+
+          return thread.rootId === "root-140" ? { ...thread, unread: false } : thread;
         }),
       );
 
-      yield* before.quit;
-
-      // More than a page of other threads took a message since, so the newest page meets none of those kept.
-      const after = yield* threadsLaunch(stateRoot);
-      after.live.managerThreads.set(threadsRows(threadsDown(260, 210)));
-      yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
-      const keptRoots = kept?.["user-dana"]?.rows?.threads.map((thread) => thread.rootId);
-      const joined = toldThreads(after);
-
-      // Note that since the relaunch before, the thread rooted at 140 was read on another device and the one rooted at 120 was deleted, so the gap's page reads the first anew and skips the second.
-      const gapRows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 111)]);
-
-      after.live.managerThreadsOlder.set({
-        threads: gapRows.threads
-          .filter((thread) => thread.rootId !== "root-120")
-          .map((thread) => (thread.rootId === "root-140" ? { ...thread, unread: false } : thread)),
-        messages: gapRows.messages.filter((message) => message.id !== "root-120"),
-      });
-
       const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      const filled = toldThreads(after);
 
-      const roots = (from: number, to: number) =>
-        threadsDown(from, to).map(([root]) => `root-${root}`);
-
-      const filled = after.managerThreads().at(-1)?.["user-dana"]?.rows?.threads;
+      // The newest page carries the thread that took a reply, at the top.
+      after.live.managerThreads.set(threadsRows([[130, 270], ...threadsDown(261, 212)]));
+      yield* nextPoll;
 
       assert.deepEqual(
         {
           keptRoots,
           joined,
           gap,
-          filled: toldThreads(after),
-          unread: filled?.find((thread) => thread.rootId === "root-140")?.unread,
+          filled,
+          read: toldThread(after, "root-140")?.unread,
+          settled: toldThreads(after),
         },
         {
-          keptRoots: roots(151, 52),
-          joined: { roots: [...roots(260, 211), ...roots(151, 52)], before: 211 },
+          keptRoots: threadRoots(151, 52),
+          joined: { roots: [...threadRoots(260, 211), ...threadRoots(151, 52)], before: 211 },
           gap: { landed: true },
-          filled: {
-            roots: [...roots(260, 200), ...roots(151, 52).filter((root) => root !== "root-120")],
+          filled: { roots: [...threadRoots(260, 200), ...threadRoots(151, 52)], before: 52 },
+          read: false,
+          settled: {
+            roots: [
+              "root-130",
+              ...threadRoots(261, 200),
+              ...threadRoots(151, 52).filter((root) => root !== "root-120" && root !== "root-130"),
+            ],
             before: 52,
           },
-          unread: false,
         },
       );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces on, a kept thread the account marks read while the gap over it is read stays read once the gap's page lands",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(gapRows((thread) => thread));
+      const opened = yield* Deferred.make<void>();
+      const liveRead = after.client.liveRead;
+
+      // The gap's page is read before the mark, and answers after it.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.andThen(Deferred.await(opened), liveRead(read, params, poll)),
+      );
+
+      const reading = yield* Effect.forkChild(
+        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 }),
+      );
+
+      yield* settled;
+
+      yield* after.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-140",
+      });
+
+      yield* Deferred.succeed(opened, undefined);
+      yield* Fiber.join(reading);
+      // A newest page that carries none of the kept threads lets the mark's own draw go.
+      after.live.managerThreads.set(threadsRows(threadsDown(261, 211)));
+      yield* nextPoll;
+
+      assert.equal(toldThread(after, "root-140")?.unread, false);
     }).pipe(Effect.provide(localPlatform)),
 );
 

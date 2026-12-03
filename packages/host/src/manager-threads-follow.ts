@@ -383,26 +383,29 @@ function threadsJoined(
  * page reached through after them. Note that a thread held as a launch
  * before kept it, under a gap, is the page's word where the page carries it:
  * one that moved into the gap since is laid where the page places it, its
- * old copy let go, as the service moved it; one last active as held takes
- * the page's copy in its place, as a mark written elsewhere changes it; and
- * one the page reaches past without carrying is let go, since the page holds
- * every thread last active from its oldest up to `before`, so it was deleted
- * since. One held more lately than the page holds it stands as it is.
+ * old copy let go, as the service moved it; and one last active as held
+ * takes the page's copy in its place, as a mark written elsewhere changes
+ * it, but only where it stands as it did when the page was `asked`, so a
+ * mark the account wrote while the page was read is never undone. One held
+ * more lately than the page holds it stands as it is, and so does one the
+ * page reaches past without carrying, which may have moved above `before`
+ * as the page was read (`readPast`).
  */
 function olderThreadsLaid(
   held: AppManagerThreadsPage | undefined,
   before: number,
   page: ManagerThreadsPageView,
+  asked: AppManagerThreadsPage | undefined,
 ): AppManagerThreadsPage | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const was = threadsByRoot(held);
+  const stood = threadsByRoot(asked ?? { threads: [] });
   const carried = threadsByRoot(page);
-  const floor = page.before;
 
   const fresh = page.threads.filter((thread) => {
-    const stood = was.get(thread.agentId)?.get(thread.rootId);
+    const kept = was.get(thread.agentId)?.get(thread.rootId);
 
-    return stood === undefined || stood.latestSeq < thread.latestSeq;
+    return kept === undefined || kept.latestSeq < thread.latestSeq;
   });
 
   const moved = threadsByRoot({ threads: fresh });
@@ -411,22 +414,41 @@ function olderThreadsLaid(
     if (moved.get(thread.agentId)?.get(thread.rootId) !== undefined) return [];
     const answered = carried.get(thread.agentId)?.get(thread.rootId);
 
-    if (answered !== undefined) {
-      const changed =
-        answered.latestSeq === thread.latestSeq &&
-        JSON.stringify(answered) !== JSON.stringify(thread);
+    const refreshed =
+      answered !== undefined &&
+      answered.latestSeq === thread.latestSeq &&
+      stood.get(thread.agentId)?.get(thread.rootId) === thread &&
+      JSON.stringify(answered) !== JSON.stringify(thread);
 
-      return [changed ? answered : thread];
-    }
-
-    const covered = thread.latestSeq < before && (floor === undefined || thread.latestSeq >= floor);
-
-    return covered ? [] : [thread];
+    return [refreshed ? answered : thread];
   });
 
-  const reached = reachedTo(held, floor);
+  const reached = reachedTo(held, page.before);
 
   return heldOf(mergedByActivity(standing, fresh), reached.before, reached.gaps);
+}
+
+/**
+ * The threads of `held` the page read below `before` reached past without
+ * carrying: last active, as held, from the page's oldest up to `before`,
+ * where the page holds every thread. Each was deleted since, or moved above
+ * `before` as the page was read, which the next newest page tells apart by
+ * carrying it (`settledGone`).
+ */
+function readPast(
+  held: AppManagerThreadsPage | undefined,
+  before: number,
+  page: ManagerThreadsPageView,
+): readonly ThreadView[] {
+  const carried = threadsByRoot(page);
+  const floor = page.before;
+
+  return (held?.threads ?? []).filter(
+    (thread) =>
+      thread.latestSeq < before &&
+      (floor === undefined || thread.latestSeq >= floor) &&
+      carried.get(thread.agentId)?.get(thread.rootId) === undefined,
+  );
 }
 
 /** The page an older page's answer stands for, its rows inline; none where it carries none, or a row does not decode. */
@@ -447,6 +469,7 @@ function followThreads(
   userId: string,
   answers: HeldAnswers<AppManagerThreadsPage>,
   answered: () => void,
+  settled: (page: ManagerThreadsPageView, joined: AppManagerThreadsPage) => AppManagerThreadsPage,
 ): Effect.Effect<void> {
   /** Whether the account the threads are read for still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
@@ -465,7 +488,7 @@ function followThreads(
         // Note that a page kept from a launch before is joined as one read this session is, a gap standing where the page does not meet it (`threadsJoined`), so no thread it drew goes.
         const joins = dependencies.instant?.() === true;
 
-        answers.answered(joins ? threadsJoined(answers.rows(), page) : page);
+        answers.answered(joins ? settled(page, threadsJoined(answers.rows(), page)) : page);
         answered();
       }),
   });
@@ -553,11 +576,51 @@ export function heldManagerThreads(
       answered = Deferred.makeUnsafe<void>();
     };
 
+    /** The threads an older page reached past without carrying, by the account, then their Manager and root: gone unless the next newest page carries them (`readPast`). */
+    const suspected = new Map<string, Map<string, Set<string>>>();
+
+    const suspect = (userId: string, threads: readonly ThreadView[]) => {
+      const byManager = suspected.get(userId) ?? new Map<string, Set<string>>();
+
+      for (const thread of threads) {
+        byManager.set(
+          thread.agentId,
+          (byManager.get(thread.agentId) ?? new Set()).add(thread.rootId),
+        );
+      }
+
+      if (byManager.size > 0) suspected.set(userId, byManager);
+    };
+
+    /** `joined`, a newest page joined on, with each thread suspected gone that the page does not carry let go, since it would carry one that moved above where the older page was read; every suspicion settled. */
+    const settledGone = (
+      userId: string,
+      page: ManagerThreadsPageView,
+      joined: AppManagerThreadsPage,
+    ): AppManagerThreadsPage => {
+      const roots = suspected.get(userId);
+
+      if (roots === undefined) return joined;
+      suspected.delete(userId);
+      const carried = threadsByRoot(page);
+
+      const threads = joined.threads.filter(
+        (thread) =>
+          roots.get(thread.agentId)?.has(thread.rootId) !== true ||
+          carried.get(thread.agentId)?.get(thread.rootId) !== undefined,
+      );
+
+      return threads.length === joined.threads.length ? joined : { ...joined, threads };
+    };
+
     const slice = yield* heldSlice<typeof LIVE_READ.MANAGER_THREADS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate: dependencies.gate,
-      follow: (userId, answers) => followThreads(dependencies, userId, answers, answeredNow),
+      follow: (userId, answers) =>
+        followThreads(dependencies, userId, answers, answeredNow, (page, joined) =>
+          settledGone(userId, page, joined),
+        ),
       tell: dependencies.tell,
       kept:
         dependencies.held === undefined
@@ -595,6 +658,7 @@ export function heldManagerThreads(
           return { failure: AGENT_CALL_FAILURE.UNANSWERED };
         }
 
+        const asked = slice.rowsOf(userId);
         const sealed = yield* dependencies.seal(userId, true, undefined, before);
 
         if ("failure" in sealed) {
@@ -610,11 +674,16 @@ export function heldManagerThreads(
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
-        return {
-          landed:
-            dependencies.accountId() === userId &&
-            slice.paged(userId, (held) => olderThreadsLaid(held, before, page.value)),
-        };
+        if (dependencies.accountId() !== userId) return { landed: false };
+        const past = readPast(slice.rowsOf(userId), before, page.value);
+
+        const landed = slice.paged(userId, (held) =>
+          olderThreadsLaid(held, before, page.value, asked),
+        );
+
+        if (landed) suspect(userId, past);
+
+        return { landed };
       });
 
     const carried = Effect.asVoid(
