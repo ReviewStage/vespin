@@ -1,4 +1,5 @@
 import { teammateRef } from "@repo/features/agent-starter";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_SOURCE,
@@ -9,7 +10,7 @@ import {
 import { agentStateWords } from "@repo/features/glyph-state";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { agentMovedAt, agentStillWriting } from "@repo/features/task-agents-model";
+import { agentMovedAt } from "@repo/features/task-agents-model";
 import { agentTranscript } from "@repo/features/transcript-copy";
 import {
   HoverCard,
@@ -60,7 +61,7 @@ export function agentCardReading(
 ): () => CardReading {
   return () => {
     const { archivedAt } = agent;
-    const writing = archivedAt === undefined && agentStillWriting(agent.status);
+    const writing = archivedAt === undefined && agentAtWork(agent.status);
     const now = { writing, runStartedAt: agent.runStartedAt };
     const messages = heldLatest(held.agents.get(agent.id), now, chosen);
     const movedAt = archivedAt ?? lastFinished(messages) ?? agent.runStartedAt ?? agent.createdAt;
@@ -101,7 +102,7 @@ export function lineSubject(
   models: readonly CatalogModel[] | undefined,
   readerId: string | undefined,
 ): AgentSubject {
-  const writing = agentStillWriting(line.status);
+  const writing = agentAtWork(line.status);
   const name = agentName(line, models);
   const at = agentMovedAt(line);
 
@@ -132,7 +133,7 @@ export function listedRowSubject(
 ): AgentSubject {
   const name = agentName(agent, agents.models);
   const base = agentCardReading(agent, name, NOTHING_HELD, false, agents);
-  const writing = agentStillWriting(agent.status);
+  const writing = agentAtWork(agent.status);
 
   const read = (): CardReading => ({
     ...base(),
