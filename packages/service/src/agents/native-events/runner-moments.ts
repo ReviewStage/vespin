@@ -39,14 +39,30 @@ const END_DETAIL_CHARS = 1000;
  * OpenAI's code for a refusal of a ChatGPT plan, such as
  * `subscription_sharing_user_not_eligible`, whole, with its reason after
  * the prefix as its one group: what a failed Codex turn reads its plan's
- * status from (`codex-moments.ts`) and what a launch's words keep word for
- * word (`redactKeepingPlanCodes`). Note that a code stands alone only
- * between whitespace or quotes, or a `,` or `;` after it, as a JSON error
- * and a turn's failure words set it, since any other character beside it
- * could be part of a credential's value.
+ * status from (`codex-moments.ts`), wherever it stands in OpenAI's words,
+ * and what a launch's words keep word for word where it stands alone
+ * (`redactKeepingPlanCodes`).
  */
-export const PLAN_REFUSAL_CODE =
-  /(?<![^\s"'])(?:subscription_sharing|chatpass_v2)_([a-z_]+)(?![^\s"',;])/g;
+export const PLAN_REFUSAL_CODE = /\b(?:subscription_sharing|chatpass_v2)_([a-z_]+)\b/g;
+
+/**
+ * Whether a plan code found at `index` stands alone, so its words may be
+ * kept beside redacted text: only between whitespace or quotes, or with a
+ * `,` or `;` after it, as a JSON error and a turn's failure words set it.
+ * Note that a code touching any other character, a `.` or a `)` among them,
+ * is redacted with what it touches (#6988), since that character could join
+ * it to a credential's value, whose rest would then be too short to read as
+ * one.
+ */
+function standsAlone(text: string, index: number, length: number): boolean {
+  const before = text[index - 1];
+  const after = text[index + length];
+
+  return (
+    (before === undefined || /[\s"']/.test(before)) &&
+    (after === undefined || /[\s"',;]/.test(after))
+  );
+}
 
 const NUL_KEPT_AS = "\uFFFD";
 
@@ -204,6 +220,7 @@ export function redactKeepingPlanCodes(text: string): string {
   let from = 0;
 
   for (const code of text.matchAll(PLAN_REFUSAL_CODE)) {
+    if (!standsAlone(text, code.index, code[0].length)) continue;
     kept += redactCredentials(text.slice(from, code.index)) + code[0];
     from = code.index + code[0].length;
   }
