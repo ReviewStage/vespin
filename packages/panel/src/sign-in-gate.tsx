@@ -1,17 +1,9 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
+import { ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SIGN_IN_FAILURE, SIGN_IN_FAILURE_WORDS, type SignInFailure } from "@repo/features/words";
-import {
-  ANNOUNCE,
-  AuthPage,
-  PROVIDER_BUTTON_SIZE,
-  ProductMark,
-  ProviderButton,
-  TEXT_LINK_LOOK,
-  TextLink,
-} from "@repo/ui";
+import { ANNOUNCE, SocialSignInCard } from "@repo/ui";
 import { failureShown } from "./failure-report.js";
 import { useAnnounceShown } from "./use-announce-shown.js";
 
@@ -26,17 +18,15 @@ const SIGN_IN_FAILURE_ANSWERS = Object.fromEntries(
   Object.values(SIGN_IN_FAILURE).map((failure) => [failure, { failure }]),
 ) as Record<SignInFailure, { readonly failure: SignInFailure }>;
 
+/** What the waited button says. */
+const WAITING_FOR_BROWSER = () => "Waiting for browser";
+
 /** What the gate says while it waits on the browser. */
 const FINISH_IN_BROWSER = "Finish in your browser.";
 
-/** Each way in, in the order the gate stands them, with the name it says. */
-const WAYS_IN = [
-  { provider: ACCOUNT_PROVIDER.GOOGLE, name: "Google" },
-  { provider: ACCOUNT_PROVIDER.GITHUB, name: "GitHub" },
-] as const;
-
 /**
- * The sign-in, alone in the window on an AuthPage card: the product's mark over the two ways in.
+ * The sign-in, alone in the window on `@repo/ui`'s one sign-in card, the
+ * same card the site's `/sign-in` draws: the product's mark over the two ways in.
  * A press sends the browser to the provider and the gate waits in place —
  * the pressed button says so, the other stands disabled, and Cancel at the
  * waited button's trailing edge takes the wait back — because the browser
@@ -70,13 +60,11 @@ export function SignInGate({
   onCancel: () => void;
 }): React.JSX.Element {
   // A sign-in begun from no press of this gate still holds both buttons.
-  const busy = waiting !== undefined || account.status === ACCOUNT_STATUS.SIGNING_IN;
-  const primary = lastUsed ?? ACCOUNT_PROVIDER.GOOGLE;
+  const held = account.status === ACCOUNT_STATUS.SIGNING_IN;
   useAnnounceShown(ANNOUNCE.POLITE, waiting ? FINISH_IN_BROWSER : "");
 
   return (
-    <AuthPage
-      mark={<ProductMark />}
+    <SocialSignInCard
       title={`Sign in to ${PRODUCT_NAME}`}
       error={
         failure === undefined
@@ -90,29 +78,13 @@ export function SignInGate({
               }),
             }
       }
-      footnote={
-        macAppLink === undefined ? undefined : (
-          <TextLink href={macAppLink} look={TEXT_LINK_LOOK.UNDERLINED}>
-            Open in the Mac app
-          </TextLink>
-        )
-      }
-    >
-      {WAYS_IN.map(({ provider, name }) => (
-        <ProviderButton
-          key={provider}
-          provider={provider}
-          name={name}
-          size={PROVIDER_BUTTON_SIZE.GATE}
-          primary={primary === provider}
-          lastUsed={lastUsed === provider}
-          busy={waiting === provider}
-          busyLabel="Waiting for browser"
-          cancel={waiting === provider ? { label: "Cancel", onPress: onCancel } : undefined}
-          disabled={busy}
-          onPress={() => onBegin(provider)}
-        />
-      ))}
-    </AuthPage>
+      macAppLink={macAppLink}
+      pending={waiting}
+      busyLabel={WAITING_FOR_BROWSER}
+      held={held}
+      lastUsed={lastUsed}
+      cancel={{ label: "Cancel", onPress: onCancel }}
+      onPress={onBegin}
+    />
   );
 }
