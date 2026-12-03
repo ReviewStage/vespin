@@ -979,6 +979,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
     if offerBare != nil { offerList.hide() }
+    // Note that an `@` typed before its first tree landed is let go with the keyboard, so time spent away from the field never counts as its open.
+    offerList.cancelOpening()
   }
 
   // MARK: Words
@@ -1127,7 +1129,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     ]
     if let typedAt { words["typedAt"] = typedAt * 1000 }
     onWords(words)
-    followOffer(before: line.before, selected: selected.length > 0)
+    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
   }
 
   /// The caret's line, its words before the caret and after the selection, each pill the object character.
@@ -1164,10 +1166,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
   }
 
-  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands.
-  private func followOffer(before: String, selected: Bool) {
-    guard offerBare != nil else { return }
+  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands; `typed` where a key typed the change.
+  private func followOffer(before: String, selected: Bool, typed: Bool = false) {
     let word = selected ? nil : atWordQuery(before)
+    // Note that a bare `@` a key just typed is timed from this keystroke whatever tree is held yet, so a cold open waiting on its first tree counts that wait, and an `@` taken away before any list stood ends its interval (`offerSignposter`).
+    if typed, word == "" { offerList.beginOpening() } else if word == nil { offerList.cancelOpening() }
+    guard offerBare != nil else { return }
     offerWord = word
     // Note that a press held under other words is let go, so it never lands on a row the words have moved past.
     if let held = offerHeld, held.word != word { offerHeld = nil }

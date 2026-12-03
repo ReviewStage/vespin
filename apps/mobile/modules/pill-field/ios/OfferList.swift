@@ -9,6 +9,10 @@
 import Combine
 import SwiftUI
 import UIKit
+import os
+
+/// The list's timing for Instruments' os_signpost: subsystem `dev.vespin.ios`, category `MentionList`, interval `AtToList`, from the keystroke that types an `@` to the first frame the list stands in, marked `cold` for a field's first list and `warm` after.
+let offerSignposter = OSSignposter(subsystem: "dev.vespin.ios", category: "MentionList")
 
 // MARK: - The tree
 
@@ -380,6 +384,18 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   /// Whether a dismissal is still animating, during which the popover cannot be presented again.
   private var closing = false
 
+  /// The `AtToList` interval under way, from the keystroke to the list's first frame; none while none is timed.
+  private var opening: OSSignpostIntervalState?
+
+  /// What watches for the list's first frame once it is presented.
+  private var frameWatch: CADisplayLink?
+
+  /// Whether a refresh has seen the presented list in the window with its rows laid out, so the next refresh ends the interval.
+  private var rowsLaid = false
+
+  /// Whether the list was presented once over this field, so a later open is timed as warm.
+  private var stoodOnce = false
+
   /// Whether the list stands, or is on its way to standing, as the field asked last.
   var shown: Bool { wanted }
 
@@ -396,6 +412,21 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     _ = host.view
   }
 
+  /// Starts timing the list from the keystroke that types a bare `@`, whether or not a tree is held yet, to its first frame with its rows on screen; an interval a list that never stood left open is ended first.
+  func beginOpening() {
+    // Note that a list already standing, as a Backspace back to a bare `@` leaves it, opens nothing to time.
+    guard !wanted else { return }
+    if opening != nil { endOpening(drawn: false) }
+    let warmth = stoodOnce ? "warm" : "cold"
+    opening = offerSignposter.beginInterval("AtToList", id: offerSignposter.makeSignpostID(), "\(warmth, privacy: .public)")
+  }
+
+  /// Ends an interval whose `@` went before any list stood for it, as a Backspace takes it.
+  func cancelOpening() {
+    guard opening != nil, !wanted else { return }
+    endOpening(drawn: false)
+  }
+
   /// Stands the list over `field`, from the view controller holding it.
   func show(over field: UIView) {
     guard !wanted else { return }
@@ -410,11 +441,13 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   private func present() {
     guard let field = anchor, let presenter = viewController(holding: field), presenter.presentedViewController == nil else {
       wanted = false
+      if opening != nil { endOpening(drawn: false) }
       return
     }
     host.modalPresentationStyle = .popover
     guard let popover = host.popoverPresentationController else {
       wanted = false
+      if opening != nil { endOpening(drawn: false) }
       return
     }
     popover.sourceView = field
@@ -425,11 +458,46 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     popover.passthroughViews = [presenter.view]
     fit()
     presenter.present(host, animated: true)
+    // Note that any list presented makes the next one warm, a narrowed list's included, whether or not its own open was timed.
+    stoodOnce = true
+    watchFirstFrame()
+  }
+
+  /// Ends the `AtToList` interval on the display refresh after the first frame that holds the list's rows: the list joined the window and its rows were laid out, as their measured height says, by one refresh, and the next refresh is when that frame stands on the screen.
+  /// Note that it never ends as UIKit merely attaches the popover, before any frame with rows is drawn, so a slow first layout counts against the list.
+  private func watchFirstFrame() {
+    guard opening != nil, frameWatch == nil else { return }
+    rowsLaid = false
+    let link = CADisplayLink(target: self, selector: #selector(frameTicked))
+    link.add(to: .main, forMode: .common)
+    frameWatch = link
+  }
+
+  @objc private func frameTicked() {
+    guard rowsLaid else {
+      rowsLaid = host.view.window != nil && host.view.bounds.height > 0 && model.contentHeight > 0
+      return
+    }
+    endOpening(drawn: true)
+  }
+
+  /// Ends the interval under way, saying whether the list was drawn or let go first.
+  private func endOpening(drawn: Bool) {
+    frameWatch?.invalidate()
+    frameWatch = nil
+    guard let opening else { return }
+    if drawn {
+      offerSignposter.endInterval("AtToList", opening, "drawn")
+    } else {
+      offerSignposter.endInterval("AtToList", opening, "let go")
+    }
+    self.opening = nil
   }
 
   func hide() {
     guard wanted else { return }
     wanted = false
+    if opening != nil { endOpening(drawn: false) }
     guard !closing, host.presentingViewController != nil else { return }
     closing = true
     host.dismiss(animated: true) { [weak self] in
