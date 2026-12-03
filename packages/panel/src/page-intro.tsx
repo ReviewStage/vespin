@@ -3,9 +3,8 @@
  *
  * Automations, the Inbox, a task's Overview, and an agent's Browser tab each
  * open with an intro (`@repo/ui`'s `IntroCard`): what the page is for in
- * one sentence, Learn more, which opens its docs page in the browser, and
- * Got it. Each one's glyph, words, and docs address are written once, here
- * (`INTRO_PAGE`), so a renamed docs page is one line. The glyph is the one
+ * one sentence, and Got it. Each one's glyph and words are written once,
+ * here (`INTRO_PAGE`). The glyph is the one
  * the page already wears where it is named: the sidebar's row for
  * Automations and the Inbox, and the tab's own (`tabLook`) for the Overview
  * and the Browser.
@@ -21,7 +20,6 @@
  */
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { LINK_PAGE } from "@repo/features/link-home";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -37,37 +35,31 @@ import { type ReactNode, useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
 import { TAB_KIND, tabLook } from "./tasks/tab-look.js";
-import { useOpenLink } from "./tasks/use-open-link.js";
 import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
 
 /**
- * What each page's intro draws: its glyph, its one sentence, and the docs
- * page Learn more opens. Note that each glyph is drawn as the card draws,
+ * What each page's intro draws: its glyph and its one sentence. Note that each glyph is drawn as the card draws,
  * because the tab looks import the pages that mount these cards.
  */
-const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string; learnMore: string }> = {
+const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string }> = {
   [INTRO.AUTOMATIONS]: {
     glyph: () => <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
     words:
       "Automations start agents on a schedule, or when GitHub, Sentry, or a webhook says something happened.",
-    learnMore: `${LINK_PAGE.DOCS}/automations`,
   },
   [INTRO.INBOX]: {
     glyph: () => <EntityGlyph kind={ENTITY_KIND.INBOX} />,
     words:
       "Agents post here when they need your decision, a to-do done, or your review, and your answer goes straight back to them.",
-    learnMore: `${LINK_PAGE.DOCS}/inbox`,
   },
   [INTRO.TASK_OVERVIEW]: {
     glyph: () => tabLook({ kind: TAB_KIND.OVERVIEW }).icon,
     words:
       "You and the task's agents keep this description current: edit it, or comment and mention an agent to steer them.",
-    learnMore: `${LINK_PAGE.DOCS}/tasks#description`,
   },
   [INTRO.BROWSER]: {
     glyph: () => tabLook({ kind: TAB_KIND.BROWSER, title: undefined }).icon,
     words: "This is the agent's own browser: watch it work, or take over to sign in for it.",
-    learnMore: `${LINK_PAGE.DOCS}/tasks#the-agents-browser`,
   },
 };
 
@@ -99,17 +91,10 @@ function useIntro(intro: Intro) {
 /** `intro`'s card while the account has not seen it, at the head of its page. */
 export function PageIntro({ intro }: { intro: Intro }): React.JSX.Element {
   const { shown, dismiss } = useIntro(intro);
-  const open = useOpenLink();
   const page = INTRO_PAGE[intro];
 
   return (
-    <IntroCard
-      shown={shown}
-      glyph={page.glyph()}
-      learnMore={page.learnMore}
-      open={open}
-      onDismiss={dismiss}
-    >
+    <IntroCard shown={shown} glyph={page.glyph()} onDismiss={dismiss}>
       {page.words}
     </IntroCard>
   );
