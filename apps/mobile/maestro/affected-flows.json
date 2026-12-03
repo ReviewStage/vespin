@@ -475,7 +475,8 @@
         "agent-description",
         "transcript-open",
         "transcript-switch",
-        "manager-chat-gap"
+        "manager-chat-gap",
+        "link-same-route"
       ]
     },
     {

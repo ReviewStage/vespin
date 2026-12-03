@@ -3088,7 +3088,7 @@ function useRowDrawing(
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 
-/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it. */
+/** A row the reader opened or closed, or a reveal brought into view, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it, or as the reveal lands it. */
 interface OpenedRow {
   readonly key: string;
   readonly at: number;
@@ -3240,7 +3240,7 @@ export function AgentTranscript({
   useEffect(() => {
     itemsNow.current = items;
   }, [items]);
-  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
+  // The row the reader last opened or closed, or a reveal last brought into view, held where they pressed it or the reveal lands it until they move the list themselves or it is moved for them (a send, Jump to latest, another reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
@@ -3477,8 +3477,13 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
-    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
-    opened.current = undefined;
+    // Note that the reveal takes the list over from a row the reader opened before, and holds the row it brings into view where its scroll lands it, as a row the reader opens is held (`holdOpened`): the rows over it not yet measured stand at FlashList's estimate as the scroll is aimed, and one far taller than that, as a long brief just above a link's message, grew as it was drawn and pushed the row out of the tree below it.
+    const windowHeight = list.current?.getWindowSize().height;
+    const rowHeight = list.current?.getLayout(index)?.height;
+    opened.current =
+      windowHeight === undefined || rowHeight === undefined
+        ? undefined
+        : { key: itemKey(row), at: (windowHeight - rowHeight) * REVEAL_POSITION };
     anchored.current = false;
 
     if ("callId" in reveal) {
