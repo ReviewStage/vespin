@@ -69,20 +69,24 @@ export function acknowledgedNow(
 }
 
 /**
- * The notice `item` as a member's reply sent at `revision` leaves it, as the
- * service's write does: acknowledged where it still stands at that revision,
- * holds no ask open, and may move to answered; as it was otherwise.
+ * The item as a member's plain reply sent at `at` leaves it, as the
+ * service's write does, its thread aside: moved to `at`, read, and, where it
+ * is a notice standing at the reply's `revision` with no ask open that may
+ * move to answered, acknowledged; a notice changed since stays as it was.
  */
-function noticeRepliedTo(
+export function repliedNow(
   item: InboxItem,
   revision: number | undefined,
   reader: InboxReader | undefined,
-  now: number,
+  at: number,
 ): InboxItem {
+  const { markedUnread: _marked, ...rest } = item;
+  const replied = { ...rest, updatedAt: Math.max(item.updatedAt, at), unread: false };
+
   const nods =
     revision === item.revision && openAskId(item) === undefined && ANSWERABLE.includes(item.status);
 
-  return nods ? acknowledgedNow(item, reader, now) : item;
+  return nods ? acknowledgedNow(replied, reader, at) : replied;
 }
 
 function filesNamed(files: readonly InboxSendingFile[] | undefined) {
@@ -254,14 +258,7 @@ function sendingDrawn(
     createdAt: at,
   };
 
-  const replied = {
-    ...item,
-    thread: [...thread, reply],
-    updatedAt: Math.max(item.updatedAt, at),
-    unread: false,
-  };
-
-  return noticeRepliedTo(replied, revision, reader, at);
+  return repliedNow({ ...item, thread: [...thread, reply] }, revision, reader, at);
 }
 
 export function inboxSendingFiles(

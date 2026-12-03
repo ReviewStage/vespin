@@ -23,7 +23,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   FILL_ELEMENT,
   Fill,
   LIST_ROW_ACTIONS,
@@ -411,12 +410,12 @@ function EarlierRow({
       className="version-earlier mx-0 mt-control-gap mb-0 px-row-inset py-row-inset text-caption text-muted-foreground"
     >
       {failed ? (
-        <FailureNote
+        <ErrorState
           failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ)}
           onRetry={read}
         >
           {VERSION_HISTORY_WORDS.OLDER_UNREAD}
-        </FailureNote>
+        </ErrorState>
       ) : (
         <ShowMoreRow
           more={before - 1}

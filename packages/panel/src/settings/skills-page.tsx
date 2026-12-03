@@ -23,7 +23,7 @@ import {
   skillActions,
   skillGroups,
 } from "@repo/features/skills-settings-words";
-import { readingWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -576,7 +576,7 @@ export function SkillsPage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line="Your workspaces could not be read."
+          line={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

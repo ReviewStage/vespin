@@ -196,8 +196,8 @@ function followersIn(told: WireValue | undefined): AppAgentFollowers[string][str
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
 
-/** The ids of the thread the account's items last told of the held item, in the order told. */
-function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+/** The held item as the account's items last told it. */
+function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undefined {
   // SAFETY: the account's items are told as wire values.
   const account = accountItems().at(-1) as WireValue | undefined;
 
@@ -205,10 +205,14 @@ function heldThreadTold(accountItems: () => readonly unknown[]): readonly string
     isRecord(account) && isRecord(account.rows) ? account.rows[INBOX_SCOPE_KIND.TASK] : undefined;
 
   const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
-  // SAFETY: a telling's items are inbox items, as the window is told them.
-  const item = Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
 
-  return item?.thread?.map((message) => message.id);
+  // SAFETY: a telling's items are inbox items, as the window is told them.
+  return Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+}
+
+/** The ids of the thread the account's items last told of the held item, in the order told. */
+function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+  return heldItemTold(accountItems)?.thread?.map((message) => message.id);
 }
 
 it.effect(
@@ -243,6 +247,39 @@ it.effect(
 
       assert.ok(harness.itemsPaged.at(-1), "the reply was asked with its threads paged");
       assert.deepEqual(heldThreadTold(harness.accountItems), ids);
+    }),
+);
+
+it.effect(
+  "a plain reply to a notice draws it acknowledged, read, and moved while the service has not answered, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const notice: InboxItem = { ...ITEM, needsReply: false, unread: true };
+      deliverItems(harness.live, [stampOf(notice, TASK_ID)], [notice]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      const answered = yield* Deferred.make<void>();
+      harness.holdMessages(Deferred.await(answered));
+
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: notice.id,
+          text: "Thanks.",
+          revision: notice.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const told = heldItemTold(harness.accountItems);
+      assert.deepEqual(
+        { status: told?.status, unread: told?.unread, updatedAt: told?.updatedAt },
+        { status: INBOX_STATUS.ANSWERED, unread: false, updatedAt: NOW },
+      );
     }),
 );
 

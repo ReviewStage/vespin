@@ -8,6 +8,7 @@
 
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_THREAD_READ } from "@repo/features/inbox-live";
+import { isUuid } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
@@ -20,8 +21,6 @@ import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 /** The served param saying older messages stand below the page: set where they do; empty otherwise. */
 const OLDER = "1";
-
-const isUuid = Schema.is(Schema.String.check(Schema.isUUID()));
 
 /** The page's messages' ids as the service binds them, JSON text (`pageKeys`). */
 const PageKeys = Schema.fromJsonString(Schema.Array(Schema.String));

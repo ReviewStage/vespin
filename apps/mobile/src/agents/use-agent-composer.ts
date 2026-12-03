@@ -7,6 +7,8 @@ import {
 } from "@repo/features/agent-queue-words";
 import {
   messageFailureWords,
+  messageRefusalWords,
+  NOT_HEARD_BACK,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
@@ -390,7 +392,7 @@ export function useAgentComposer(
 
           return result.failure.text;
         },
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        unanswered: NOT_HEARD_BACK,
       }).then(() => {
         setSuggestionOut(false);
       });
@@ -439,8 +441,9 @@ export function useAgentComposer(
         if (mounted.current) setNote(words);
       },
       done: () => letGo(sentLineId(sent.id)),
-      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
-      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+      refused: (answer) =>
+        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+      unanswered: NOT_HEARD_BACK,
     });
 
     return true;
@@ -464,8 +467,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(sent.id),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -497,8 +500,8 @@ export function useAgentComposer(
           if (mounted.current) setNote(refusal);
         },
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -540,8 +543,8 @@ export function useAgentComposer(
         },
         done: () => letGo(sentLineId(sent.id)),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -581,8 +584,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(clientKey),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -635,8 +638,8 @@ export function useAgentComposer(
         },
         done: () => letGo(lineId),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };

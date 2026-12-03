@@ -6,7 +6,7 @@ import {
   type PortAct,
   type PortRow,
 } from "@repo/features/agent-ports-model";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -62,7 +62,6 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
   ArchivedBar,
-  AskNote,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -75,8 +74,8 @@ import {
   type ComposerDictation,
   type ComposerMenu,
   ConfirmAsk,
+  composerHead,
   drawnCallIds,
-  EditingLine,
   FORM_SPACING,
   footerToneOf,
   GLYPH,
@@ -97,7 +96,6 @@ import {
   rowsNear,
   Screen,
   SettingsForm,
-  SkillSuggestions,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -482,32 +480,23 @@ function AgentComposerBar({
 
   const deniesLine = denies && !picking;
 
-  const head =
-    composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
-    otherCall === undefined &&
-    dock.held === undefined &&
-    !deniesLine &&
-    note === undefined ? undefined : (
+  const lead =
+    otherCall === undefined && dock.held === undefined && !deniesLine ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
         {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
-        {composer.cancelMessageEdit === undefined ? null : (
-          <EditingLine onCancel={composer.cancelMessageEdit} />
-        )}
-        {note === undefined ? null : <AskNote words={note} />}
       </>
     );
+
+  const head = composerHead({
+    lead,
+    skills: composer.skills,
+    onCancelEdit: composer.cancelMessageEdit,
+    note,
+  });
 
   const props = {
     placeholder: composer.placeholder,
@@ -1070,7 +1059,7 @@ const AgentConversation = memo(function AgentConversation({
         return sent?.refused === undefined
           ? undefined
           : {
-              why: messageFailureWords(sent.refused.failure),
+              why: messageRefusalWords(sent.refused, agent, readerId),
               newThread: false,
               onRetry: () => undeliveredActs.current?.retry(lineId),
               onEdit: () => undeliveredActs.current?.edit(lineId),
@@ -1084,14 +1073,14 @@ const AgentConversation = memo(function AgentConversation({
       const whole = undeliveredWhole(line);
 
       return {
-        why: whole ? messageFailureWords(line.refused.failure) : UNDELIVERED_FILES_LOST,
+        why: whole ? messageRefusalWords(line.refused, agent, readerId) : UNDELIVERED_FILES_LOST,
         newThread: false,
         onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
         onEdit: () => undeliveredActs.current?.edit(lineId),
         onDelete: () => undeliveredActs.current?.drop(lineId),
       };
     },
-    [chat, chatSending, sending],
+    [chat, chatSending, sending, agent, readerId],
   );
 
   const composer = useMemo(

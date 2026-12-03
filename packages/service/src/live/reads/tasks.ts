@@ -1,7 +1,10 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
-import { PULL_REQUEST_OF_AGENT_BRANCH } from "@repo/database/models/agent-store";
+import {
+  AGENT_RUN_AUTOMATION,
+  PULL_REQUEST_OF_AGENT_BRANCH,
+} from "@repo/database/models/agent-store";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
@@ -78,6 +81,7 @@ import {
   TASK_SEARCH_READ,
 } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED, TASK_STATUS } from "@repo/features/task-wire";
+import { typedTaskKeyOf } from "@repo/features/workspace-key";
 import { SANDBOX_IDLE } from "@repo/sandbox";
 import {
   and,
@@ -411,7 +415,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         automationId: agentTable.automationId,
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
         runId: agentTable.automationRunId,
-        runAutomationId: outerJoined(automationRun.automationId),
+        runAutomationId: AGENT_RUN_AUTOMATION,
         archivedBy: agentTable.archivedBy,
         archiverName: outerJoined(archiver.name),
         disabledServers: agentTable.disabledServers,
@@ -475,7 +479,6 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
           and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
         )
         .leftJoin(starter, eq(starter.id, agentTable.userId))
-        .leftJoin(automationRun, eq(automationRun.id, agentTable.automationRunId))
         .leftJoin(archiver, eq(archiver.id, sql`${agentTable.archivedBy} ->> 'userId'`))
         .leftJoin(conversations, eq(conversations.id, agentTable.conversationId))
         .leftJoin(
@@ -946,12 +949,6 @@ export const taskRelationsRead = bindLiveRead(TASK_RELATIONS_READ, {
   },
 });
 
-/** A query that is a task's key (`ACME-42`), its number taken; the prefix is read off the workspace's name, so the number alone is matched and the key's prefix ranked by the window. */
-const KEY_QUERY = /^[\p{L}\p{N}]{1,4}-(\d+)$/u;
-
-/** The largest number a task's key may name, Postgres's `integer`. */
-const MAX_TASK_NUMBER = 2_147_483_647;
-
 /** An `ILIKE` pattern holding `word` anywhere, its own `%`, `_`, and `\` taken as themselves. */
 function containing(word: string): string {
   return `%${word.replace(/[\\%_]/gu, (special) => `\\${special}`)}%`;
@@ -976,10 +973,13 @@ function taskNamedWith(query: string): SQL {
  */
 function taskNumberedBy(query: string): SQL {
   const words = wordsOf(query);
-  const keyed = words.length === 1 ? (KEY_QUERY.exec(words[0] ?? "")?.[1] ?? words[0]) : undefined;
-  const number = keyed !== undefined && /^\d+$/u.test(keyed) ? Number(keyed) : undefined;
+  const [only] = words;
 
-  return number === undefined || number > MAX_TASK_NUMBER ? sql`false` : eq(task.number, number);
+  // Note that the prefix is read off the workspace's name, so the number alone is matched and the key's prefix ranked by the window.
+  const number =
+    words.length === 1 && only !== undefined ? typedTaskKeyOf(only)?.number : undefined;
+
+  return number === undefined ? sql`false` : eq(task.number, number);
 }
 
 /**

@@ -79,6 +79,7 @@ import {
   InputLineSchema,
   PERMISSION_MODE,
   type PermissionMode,
+  PROVIDER_CREDENTIALS,
   RUNNER_CONFIG,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -1045,13 +1046,7 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, [
-    RUNNER_ENV.CLAUDE_TOKEN,
-    RUNNER_ENV.API_KEY,
-    RUNNER_ENV.OPENAI_API_KEY,
-    RUNNER_ENV.CURSOR_API_KEY,
-    RUNNER_ENV.GEMINI_API_KEY,
-  ]);
+  const tokens = valuesOf(input.env, PROVIDER_CREDENTIALS);
 
   const secrets = [bearer, ...tokens];
 

@@ -1,3 +1,4 @@
+import { startRefusalNote } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type ReplyButtonPressParams } from "@repo/features/agent-view";
 import {
   MESSAGE_SUGGESTION_REFUSAL,
@@ -9,7 +10,6 @@ import { ACT_KIND } from "@repo/host/acts";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { askAct, unreachedAs } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { startFailureNote } from "./agent-model.js";
 
 /**
  * suggestion-send.ts -- a suggestion in another agent's reply sent from the draft it filled in, through the panel's act port, its refusals in the panel's words.
@@ -27,7 +27,7 @@ import { startFailureNote } from "./agent-model.js";
  * a message's where it sends to one running.
  */
 function refusalOf(starts: boolean, taskId: string | null): SuggestionRefusal {
-  return starts ? (refused) => startFailureNote(refused, taskId) : MESSAGE_SUGGESTION_REFUSAL;
+  return starts ? (refused) => startRefusalNote(refused, taskId) : MESSAGE_SUGGESTION_REFUSAL;
 }
 
 /** A suggestion's button as the service answers it, by the agent whose reply holds it and its id, which the reply draws it from. */

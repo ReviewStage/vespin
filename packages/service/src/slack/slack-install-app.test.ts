@@ -26,6 +26,7 @@ import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer, signedInHeaders } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
@@ -165,7 +166,9 @@ const standing = (settings: SlackAppSettings | undefined) =>
     );
 
     const app = HttpRouter.toWebHandler(
-      slackInstallApp().pipe(HttpRouter.provideRequest(services)),
+      slackInstallApp({ resolveSessionUserId: sessionOfBearer }).pipe(
+        HttpRouter.provideRequest(services),
+      ),
       {
         disableLogger: true,
       },
@@ -211,10 +214,14 @@ const standing = (settings: SlackAppSettings | undefined) =>
       });
 
     /** Slack returning the browser with this query; where it was sent on. */
-    const returned = (query: Record<string, string>) =>
+    const returned = (query: Record<string, string>, signedIn?: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
-          app.handler(new Request(`${CALLBACK}?${new URLSearchParams(query)}`)),
+          app.handler(
+            new Request(`${CALLBACK}?${new URLSearchParams(query)}`, {
+              headers: signedInHeaders(signedIn),
+            }),
+          ),
         );
 
         return response.headers.get("location");
@@ -280,7 +287,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       yield* leaveWorkspace(workspaceId, admin);
       yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.MEMBER);
-      const landing = yield* group.returned({ code: CODE, state });
+      const landing = yield* group.returned({ code: CODE, state }, admin);
 
       assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(group.slack.heard, []);

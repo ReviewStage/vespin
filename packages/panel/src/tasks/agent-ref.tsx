@@ -1,3 +1,4 @@
+import { teammateRef } from "@repo/features/agent-starter";
 import {
   AGENT_KIND,
   AGENT_SOURCE,
@@ -23,13 +24,7 @@ import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import type { HeldTranscripts } from "../desktop/strip-tabs.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import {
-  agentActor,
-  agentActorState,
-  agentName,
-  archivedByReading,
-  teammateRef,
-} from "./agent-model.js";
+import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
 import {
   AgentTabCard,
   type CardFoot,

@@ -1,5 +1,4 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -18,7 +17,6 @@ import {
 import {
   ActionRow,
   EmptyState,
-  FOOTER_TONE,
   GLYPH,
   glyphSymbol,
   ListSection,
@@ -26,7 +24,6 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
-  useAsyncAction,
   useColors,
   ValueRow,
   WORDS_LOOK,
@@ -35,7 +32,7 @@ import {
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffectEvent, useState } from "react";
+import { type ReactNode, useCallback, useEffectEvent } from "react";
 import {
   AgentKeySections,
   agentConnected,
@@ -58,6 +55,11 @@ import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import {
+  NEW_WORKSPACE_WORDS,
+  NewWorkspaceSection,
+  useNewWorkspaceForm,
+} from "./workspace-screens.js";
 
 const WORDS = {
   READING: "Reading your account",
@@ -65,12 +67,9 @@ const WORDS = {
   AUDIENCE: "Who you'll use it with",
   SURVEY: "Tell us about yourself",
   OTHER: "Tell us more",
-  TEAM_NEW: "Create a team workspace",
   TEAM_MADE: "Your team workspace",
-  TEAM_NAME: "Team name",
-  WORKSPACE: "Workspace",
   AGENT: "Connect an agent",
-  AGENT_PURPOSE: "Set up a plan or an API key.",
+  AGENT_PURPOSE: "Connect your Claude or Codex plan, or an API key.",
   GITHUB: "Connect GitHub",
   TOOLS: "Connect your tools",
   TOOLS_PURPOSE:
@@ -78,8 +77,6 @@ const WORDS = {
   CONTINUE: "Continue",
   SKIP: "Skip",
   FINISH: "Finish",
-  CREATE: "Create",
-  CREATING: "Creating",
   BACK: "Back",
   SIGN_OUT: "Sign out",
 } as const;
@@ -88,10 +85,6 @@ const AUDIENCES = [
   { id: SETUP_AUDIENCE.ME, label: "Just me" },
   { id: SETUP_AUDIENCE.TEAM, label: "With my team" },
 ] as const satisfies readonly { id: SetupAudience; label: string }[];
-
-const TEAM_NAME_FIELD_ID = "setup-team-name";
-
-type Said = { words?: string };
 
 interface StepPress {
   readonly label: string;
@@ -305,36 +298,18 @@ function SurveyStep({ read, at, forward }: StepProps) {
 }
 
 function TeamStep({ read, at, forward }: StepProps) {
-  const acts = useHostActs();
-  const write = useWrite();
   const { workspaces, choose } = useSetupWorkspace(read);
-  const [name, setName] = useState("");
-  const create = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const { team } = read.place;
   const placeRead = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.accountRead;
 
-  const make = () => {
-    void create.run(() => {
-      const said: Said = {};
-
-      return write(
-        () =>
-          acts[ACT_KIND.WORKSPACE_CREATE]({ name: name.trim() }).then((workspace) => {
-            read.move({ team: workspace.id });
-            choose(workspace.id);
-            forward();
-          }),
-        {
-          inPlace: (words) => {
-            said.words = words;
-          },
-        },
-      ).then(() => said.words);
-    });
-  };
+  const form = useNewWorkspaceForm((workspaceId) => {
+    read.move({ team: workspaceId });
+    choose(workspaceId);
+    forward();
+  });
 
   if (team !== undefined) {
-    const made = workspaces.find((workspace) => workspace.id === team)?.name ?? name.trim();
+    const made = workspaces.find((workspace) => workspace.id === team)?.name ?? form.name;
 
     return (
       <StepFrame
@@ -344,7 +319,7 @@ function TeamStep({ read, at, forward }: StepProps) {
         press={{ label: WORDS.CONTINUE, onPress: forward }}
       >
         <ListSection>
-          <ValueRow label={WORDS.WORKSPACE} value={made} />
+          <ValueRow label={NEW_WORKSPACE_WORDS.WORKSPACE} value={made} />
         </ListSection>
       </StepFrame>
     );
@@ -354,24 +329,14 @@ function TeamStep({ read, at, forward }: StepProps) {
     <StepFrame
       read={read}
       at={at}
-      title={WORDS.TEAM_NEW}
+      title={NEW_WORKSPACE_WORDS.TITLE}
       press={{
-        label: create.running ? WORDS.CREATING : WORDS.CREATE,
-        onPress: make,
-        disabled: name.trim() === "" || create.running || placeRead !== true,
+        label: form.createLabel,
+        onPress: form.create,
+        disabled: !form.creatable || placeRead !== true,
       }}
     >
-      <ListSection title={WORDS.WORKSPACE} footer={create.refusal} footerTone={FOOTER_TONE.FAILURE}>
-        <WordsField
-          look={WORDS_LOOK.LINE}
-          placeholder={WORDS.TEAM_NAME}
-          onWords={(words) => {
-            setName(words);
-            create.clear();
-          }}
-          testId={TEAM_NAME_FIELD_ID}
-        />
-      </ListSection>
+      <NewWorkspaceSection form={form} />
     </StepFrame>
   );
 }

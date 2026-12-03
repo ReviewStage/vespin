@@ -1,5 +1,6 @@
 import { addedText, fenceRows, suggests } from "@repo/features/code-fence";
 import { draftKindOf } from "@repo/features/draft-text";
+import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import type { CodeLines } from "@repo/features/tasks-view";
 import { CodeCard, DraftCard } from "@repo/ui";
@@ -40,9 +41,6 @@ import { useOpenLink } from "./use-open-link.js";
 /** The language a fenced block's class names, as Streamdown hands it on. */
 const LANGUAGE_CLASS = /(?:^|\s)language-(\S+)/u;
 
-/** A fence's opening: up to three spaces, then three or more backticks or tildes. */
-const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})/u;
-
 /** The quote marks a line inside a quote opens on. */
 const QUOTE_MARKS = /^[\s>]*/u;
 
@@ -56,13 +54,6 @@ const QUOTE_MARKS = /^[\s>]*/u;
  */
 const OpenFenceTail = createContext<string | undefined>(undefined);
 
-/** Whether `line` closes a fence opened with `marker`: the opening's character at least as long, alone but for the quote marks of a block inside a quote. */
-function closesFence(line: string, marker: string): boolean {
-  const bare = line.replace(QUOTE_MARKS, "").trim();
-
-  return bare.length >= marker.length && [...bare].every((character) => character === marker[0]);
-}
-
 /**
  * The last line written inside a fenced block that still waits for its
  * closing fence at the end of `markdown`, empty for one with no line yet, or
@@ -74,10 +65,13 @@ function openFenceTail(markdown: string): string | undefined {
   let last: string | undefined;
 
   for (const line of markdown.trimEnd().split("\n")) {
+    // Note that a line is read past the quote marks it opens on, so a block inside a quote opens and closes as one outside it.
+    const bare = line.replace(QUOTE_MARKS, "");
+
     if (marker === undefined) {
-      marker = FENCE_OPENING.exec(line.replace(QUOTE_MARKS, ""))?.[1];
+      marker = fenceOpened(bare);
       last = "";
-    } else if (closesFence(line, marker)) {
+    } else if (fenceCloses(bare, marker)) {
       marker = undefined;
     } else {
       last = line;

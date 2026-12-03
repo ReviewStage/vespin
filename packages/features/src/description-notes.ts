@@ -2,42 +2,16 @@ import { EXCESS_KEYS, isRecord, type UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Schema as EffectSchema, Result } from "effect";
 import { taskPicturesIn } from "./description-attachment-link.js";
-import { descriptionSections, openFenceAt } from "./description-sections.js";
+import { descriptionSections } from "./description-sections.js";
+import { fenceCloses, fenceOpened, openFenceAt } from "./markdown-fence.js";
 import { mentionLinksIn } from "./mention-link.js";
 import { DESCRIPTION_SECTION_BOUNDS, TASK_BOUNDS } from "./task-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
 
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
-
 const SETEXT_LINE = /^( {0,3}(?:>[ \t]*)*)(?=(?:=+|-+)[ \t]*$)/u;
 
 const HTML_LINE = /^( {0,3})(?=<)/u;
-
-interface OpenFence {
-  readonly marker: string;
-}
-
-function fenceOpened(line: string): OpenFence | undefined {
-  const match = FENCE_LINE.exec(line);
-  const marker = match?.[1];
-
-  if (marker === undefined) return undefined;
-
-  if (marker.startsWith("`") && (match?.[2] ?? "").includes("`")) return undefined;
-
-  return { marker };
-}
-
-function fenceCloses(line: string, fence: OpenFence): boolean {
-  const match = FENCE_LINE.exec(line);
-  const marker = match?.[1];
-
-  if (marker === undefined) return false;
-  const sameCharacter = marker[0] === fence.marker[0];
-
-  return sameCharacter && marker.length >= fence.marker.length && (match?.[2] ?? "").trim() === "";
-}
 
 function escapedLine(line: string, afterText: boolean): string {
   const opener = (afterText ? SETEXT_LINE.exec(line) : null) ?? HTML_LINE.exec(line);
@@ -50,7 +24,7 @@ function escapedLine(line: string, afterText: boolean): string {
 
 function contained(text: string): string {
   const lines: string[] = [];
-  let fence: OpenFence | undefined;
+  let fence: string | undefined;
   let afterText = false;
 
   for (const line of text.replace(/\r\n?/gu, "\n").split("\n")) {
@@ -66,7 +40,7 @@ function contained(text: string): string {
     afterText = fence === undefined && line.trim().length > 0;
   }
 
-  if (fence !== undefined) lines.push(fence.marker);
+  if (fence !== undefined) lines.push(fence);
 
   return lines.join("\n");
 }

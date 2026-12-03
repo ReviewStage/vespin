@@ -12,6 +12,9 @@ const NAME = "luke-native-fixture";
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
 
+/** The longest drive name Vercel's API takes, as its OpenAPI states it. */
+const DRIVE_NAME_MOST = 64;
+
 const RUNNING_SANDBOX = {
   name: NAME,
   status: "running",
@@ -90,4 +93,23 @@ it.effect(
 
       assert.equal((yield* minted.openInteractive(NAME)).url, "wss://sbx-fixture.vercel.run/ws");
     }),
+);
+
+it.effect("a deployment's prefix never pushes a drive name past Vercel's limit", () =>
+  Effect.gen(function* () {
+    const prefixed = `pv52c6a7-agent-workspace-drive-${"0".repeat(32)}`;
+    const asked: string[] = [];
+
+    const api = yield* apiOver((url) => {
+      const drive = new URL(url).pathname.split("/drives/")[1] ?? "";
+      asked.push(drive);
+
+      return drive.length > DRIVE_NAME_MOST
+        ? Response.json({ error: { code: "bad_request", message: "name" } }, { status: 400 })
+        : Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
+    });
+
+    yield* api.delete(prefixed);
+    assert.ok(asked.some((drive) => drive.length > 0));
+  }),
 );

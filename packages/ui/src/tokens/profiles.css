@@ -293,9 +293,10 @@
   --ui-tooltip-card-width: 280px;
 
   /* A hover card's name is a label and the line under it a caption; what it
-     keeps off the type scale is the code in its note, its own glyph, and the
-     most a list under a rule stands before it scrolls within the card (some
-     seven rows, less in a short window). */
+     keeps off the type scale is the code in its note, the glyph a detail
+     row's picture and a card's marks stand at (its head's stands at the
+     control's), and the most a list under a rule stands before it scrolls
+     within the card (some seven rows, less in a short window). */
   --ui-hover-card-code-size: 11px;
   --ui-hover-card-glyph: 14px;
   --ui-hover-card-list-height: min(
@@ -618,9 +619,10 @@
   --ui-tooltip-card-width: 280px;
 
   /* A hover card's name is a label and the line under it a caption; what it
-     keeps off the type scale is the code in its note, its own glyph, and the
-     most a list under a rule stands before it scrolls within the card (some
-     seven rows, less in a short window). */
+     keeps off the type scale is the code in its note, the glyph a detail
+     row's picture and a card's marks stand at (its head's stands at the
+     control's), and the most a list under a rule stands before it scrolls
+     within the card (some seven rows, less in a short window). */
   --ui-hover-card-code-size: 11px;
   --ui-hover-card-glyph: 14px;
   --ui-hover-card-list-height: min(

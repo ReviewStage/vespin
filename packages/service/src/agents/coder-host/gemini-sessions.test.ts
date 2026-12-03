@@ -8,6 +8,7 @@ import {
   createAgent,
   readAgentRouting,
   recordAgentNativeSession,
+  runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import {
@@ -319,6 +320,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 11,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(services(api)));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);
@@ -334,6 +336,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 21,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(services(api)));
         api.failCreate.remaining = 1;
         yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "And the emails."));

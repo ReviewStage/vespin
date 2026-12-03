@@ -1,3 +1,4 @@
+import { teammateStarter } from "@repo/features/agent-starter";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentStillWriting } from "@repo/features/task-agents-model";
@@ -17,7 +18,6 @@ import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
-import { teammateStarter } from "../tasks/agent-model.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
 import type { MenuAction } from "./action-menu.js";

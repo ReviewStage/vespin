@@ -23,7 +23,7 @@
  * more.
  */
 
-import { TURN_OPEN, type WireValue, WireValueSchema } from "@repo/wire";
+import { isUuid, TURN_OPEN, type WireValue, WireValueSchema } from "@repo/wire";
 import {
   and,
   asc,
@@ -63,9 +63,6 @@ const RUNNER_LINE_EXPIRY = Duration.days(1);
  * launch took it, and takes it over as it queues it again (`queueRunnerLine`).
  */
 export const ANY_LAUNCH = 0;
-
-/** A message line's id as the column holds it: a UUID. */
-const LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One line as a runner reads it: its place in the order, and the line itself. */
 const RunnerLineSchema = Schema.Struct({ seq: Schema.Number, text: Schema.String });
@@ -505,7 +502,7 @@ export function acceptRunnerLine(
   agentId: string,
   lineId: string,
 ): RunnerLineEffect<Option.Option<WireValue>> {
-  if (!LINE_ID.test(lineId)) return Effect.succeed(Option.none());
+  if (!isUuid(lineId)) return Effect.succeed(Option.none());
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(writeAccepted({ userId, agentId, lineId, now }), (rows) =>
@@ -528,7 +525,7 @@ export function requeueRunnerLine(
   agentId: string,
   lineId: string,
 ): RunnerLineEffect<void> {
-  if (!LINE_ID.test(lineId)) return Effect.void;
+  if (!isUuid(lineId)) return Effect.void;
 
   return writeRequeued({ userId, agentId, lineId });
 }
