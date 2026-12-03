@@ -36,8 +36,6 @@
   --opacity-disabled: var(--ui-disabled-opacity);
   /* How far a message that did not go fades (`opacity-unsent`). */
   --opacity-unsent: var(--ui-unsent-opacity);
-  /* How far a card read since its list was laid fades (`opacity-read`). */
-  --opacity-read: var(--ui-read-opacity);
 
   /* The controls' own roles (`profiles.css`), which a button, a toggle, and
      a tab are drawn at in every profile; and a button's look, which its

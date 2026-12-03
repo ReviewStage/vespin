@@ -47,9 +47,6 @@
   /* How far a message that did not go fades, its words still read beside
      the line that says so (`ChannelMessage`'s `faded`). */
   --ui-unsent-opacity: 0.6;
-  /* How far an Inbox card read since its list was laid fades, kept in its
-     place until the list is brought up to date (`FeedCard`'s `faded`). */
-  --ui-read-opacity: 0.6;
   /* The one cursor rule (docs/DESIGN.md): a control gives the Mac's arrow,
      as Finder, Mail and Notes do, and only a real link the pointing hand.
      A control reads `--ui-cursor-press` (`cursor-press`), a link
@@ -387,9 +384,6 @@
   /* How far a message that did not go fades, its words still read beside
      the line that says so (`ChannelMessage`'s `faded`). */
   --ui-unsent-opacity: 0.6;
-  /* How far an Inbox card read since its list was laid fades, kept in its
-     place until the list is brought up to date (`FeedCard`'s `faded`). */
-  --ui-read-opacity: 0.6;
   /* The one cursor rule: on the web every control gives the pointing hand,
      as a link does. */
   --ui-cursor-press: pointer;

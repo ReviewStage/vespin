@@ -145,29 +145,8 @@ function FeedCards(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
-        id="feed-card-faded"
-        title="A card read since its list was laid: faded and kept in its place until the list is brought up to date, whole again under the pointer or focus"
-      >
-        <div className="catalog-frame">
-          <FeedCard
-            place="Move billing to the 1st"
-            onOpenPlace={() => {}}
-            faded
-            actions={<Actions unread={false} />}
-          >
-            <ChannelMessage
-              avatar={MANAGER_AVATAR}
-              name="Release manager"
-              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            >
-              <Text>Billing moved to the 1st. The first invoices go out next month.</Text>
-            </ChannelMessage>
-          </FeedCard>
-        </div>
-      </CatalogSection>
-      <CatalogSection
         id="feed-card-fresh"
-        title="A card two replies landed on since its list was laid: their count after why it needs the reader, and the New line over the first of them"
+        title="A card two replies landed on since its list was laid: the New line over the first of them"
       >
         <div className="catalog-frame">
           <FeedCard
@@ -175,7 +154,6 @@ function FeedCards(): React.JSX.Element {
             onOpenPlace={() => {}}
             unread
             need="Asked you"
-            fresh={2}
             actions={<Actions unread />}
           >
             <ChannelMessage
