@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   GITHUB_INSTALLATION_STATUS,
@@ -30,7 +29,6 @@ import {
   Effect,
   Layer,
   Option,
-  Redacted,
   Result,
   Schema,
 } from "effect";
@@ -60,6 +58,7 @@ import {
 } from "../http/http-effect.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { hmacVerifier } from "../triggers/trigger-source.js";
 import { agentWakeOf, checksCompletedWakeOf, wakeAgents } from "./agent-wakes.js";
 import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
@@ -172,8 +171,12 @@ const DELIVERY_HEADER = {
   SIGNATURE: "x-hub-signature-256",
 } as const;
 
-/** What the signature header leads with before the HMAC's hex. */
-const SIGNATURE_PREFIX = "sha256=";
+/** GitHub's signature: the HMAC-SHA256 of the body in hex, after `sha256=`. */
+const signatureHolds = hmacVerifier({
+  header: DELIVERY_HEADER.SIGNATURE,
+  encoding: "hex",
+  prefix: "sha256=",
+});
 
 /** The events a delivery is read for; any other is answered and ignored. */
 const WEBHOOK_EVENT = {
@@ -375,20 +378,6 @@ function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
 interface DeliveryTarget {
   readonly repository: string;
   readonly branches: readonly string[];
-}
-
-/** Whether the signature header is the HMAC-SHA256 of the body's own bytes under the secret, compared in constant time. */
-function signatureMatches(
-  body: Uint8Array,
-  header: string | null,
-  secret: Redacted.Redacted,
-): boolean {
-  if (header === null || !header.startsWith(SIGNATURE_PREFIX)) return false;
-  const offered = Buffer.from(header.slice(SIGNATURE_PREFIX.length), "hex");
-  // The secret is revealed here alone, into the HMAC the compare reads.
-  const wanted = createHmac("sha256", Redacted.value(secret)).update(body).digest();
-
-  return offered.length === wanted.length && timingSafeEqual(offered, wanted);
 }
 
 /**
@@ -822,9 +811,8 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
     if (githubWebhookSecret === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
-    const signature = request.headers[DELIVERY_HEADER.SIGNATURE] ?? null;
 
-    if (!signatureMatches(body, signature, githubWebhookSecret)) {
+    if (!signatureHolds(request, body, githubWebhookSecret)) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

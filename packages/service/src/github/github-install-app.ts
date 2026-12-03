@@ -107,11 +107,11 @@ const SETUP_ACTION = {
   REQUEST: "request",
 } as const;
 
-/** The status each link outcome lands on: a role lost while GitHub authorized lands as the spent intent it is. */
+/** The status each link outcome lands on. */
 const LANDED_ON_LINK = {
   [LINK_OUTCOME.LINKED]: GITHUB_INSTALL_STATUS.CONNECTED,
   [LINK_OUTCOME.ALREADY_CONNECTED]: GITHUB_INSTALL_STATUS.ALREADY_CONNECTED,
-  [LINK_OUTCOME.NOT_PERMITTED]: GITHUB_INSTALL_STATUS.EXPIRED,
+  [LINK_OUTCOME.NOT_PERMITTED]: GITHUB_INSTALL_STATUS.NOT_PERMITTED,
 } as const satisfies Readonly<Record<LinkOutcome, GitHubInstallStatus>>;
 
 /** The session read the callback asks whose browser GitHub returned. */
@@ -272,7 +272,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
   const workspace = yield* workspaceOf(userId, organizationId);
 
   if (Option.isNone(workspace) || !GITHUB_CONNECT_ROLES.has(workspace.value.role)) {
-    return GITHUB_INSTALL_STATUS.EXPIRED;
+    return GITHUB_INSTALL_STATUS.NOT_PERMITTED;
   }
 
   const installer = yield* signedInAs(seams, request, userId);

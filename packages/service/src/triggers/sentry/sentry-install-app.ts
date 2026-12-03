@@ -188,7 +188,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return INTEGRATION_LANDING_STATUS.EXPIRED;
+    return INTEGRATION_LANDING_STATUS.NOT_PERMITTED;
   }
 
   const code = query.get(INSTALLED_QUERY.CODE);

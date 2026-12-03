@@ -304,7 +304,7 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
       const landing = yield* group.returned(begun.state ?? assert.fail("no state"), installationId);
       const read = yield* group.read(owner, workspaceId);
 
-      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(read.body, { configured: true, installations: [] });
       assert.deepEqual(group.sentry.heard, []);
     }),
