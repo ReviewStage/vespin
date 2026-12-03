@@ -1,0 +1,56 @@
+# instant-settings.yaml -- Settings with Instant surfaces on in the fixture's workspace: Cloud environment's size, variables, and scripts drawn from the host's held reads, and a Claude token's paste sheet closing the moment Save is pressed.
+#
+# Launched on the host's Inbox fixture with `-instantSurfaces true`
+# (`fixture-host.ts`'s `withInstantSurfaces`), which turns the experiment on
+# in the fixture's workspaces and stands the cloud environment as the held
+# reads the page follows under it (`@repo/host/fixture-inbox`'s
+# `inboxInstantAppState`); `settings-cloud-environment.yaml` and
+# `settings-agent-keys.yaml` walk the same pages with it off.
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      instantSurfaces: true
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-cloud-environment"
+- waitForAnimationToEnd
+- assertVisible: "Sandbox"
+- assertVisible: "Variables"
+- assertVisible: "DATABASE_URL"
+- assertVisible: "STRIPE_SECRET_KEY"
+- takeScreenshot: instant-cloud-environment
+- scrollUntilVisible:
+    element: "Setup scripts"
+- assertVisible: "Install software"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+# A key is the account's own, so the sheet closes at once wherever the
+# experiment is on in any workspace; the fixture answers no save, so its
+# refusal comes after as the failure notice, never in the sheet.
+- scrollUntilVisible:
+    element: "Agents"
+- tapOn: "Agents"
+- waitForAnimationToEnd
+- tapOn: "Paste a Claude token"
+- waitForAnimationToEnd
+- assertVisible: "Run this in a terminal"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-claude-token-for-a-flow"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Run this in a terminal"
+    timeout: 3000
+- assertVisible: "Paste a Claude token"
+- takeScreenshot: instant-agent-key-closed

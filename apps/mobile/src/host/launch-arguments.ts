@@ -21,6 +21,7 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
+  INSTANT_SURFACES: "instantSurfaces",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -112,6 +113,11 @@ export function launchInboxOff(): boolean {
 
 export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
+}
+
+/** Whether the launch turns Instant surfaces on in the fixture's workspaces, which only a fixture's launch, a test run's, may. */
+export function launchInstantSurfaces(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.INSTANT_SURFACES);
 }
 
 export function launchInboxFeed(): boolean {

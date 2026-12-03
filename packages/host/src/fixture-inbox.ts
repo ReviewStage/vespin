@@ -4098,6 +4098,63 @@ export function inboxAutomationsAppState(
   };
 }
 
+/** The workspace's runs older than the newest page the Runs tab holds, which the fixture lays under it as a reader scrolls to its end (Instant surfaces). */
+const OLDER_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS][string] = {
+  rows: [
+    ...(HELD_WORKSPACE_RUNS[FIXTURE_IDS.WORKSPACE]?.rows ?? []),
+    ...[1, 2, 3].map((week) => ({
+      ...automationRun(
+        20 + week,
+        LANDED - DIGEST_DUE.BEFORE + week * 7 * DAY,
+        { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: DIGEST_DUE.BEFORE - week * 7 * DAY },
+        {
+          id: AGENT.DIGEST,
+          title: `Send an earlier digest, week ${week}`,
+          status: AGENT_STATUS.COMPLETED,
+        },
+      ),
+      automation: { id: AUTOMATION.DIGEST, name: "Weekly digest" },
+    })),
+  ],
+};
+
+/**
+ * The reads Instant surfaces draws from the host rather than asking the
+ * service, as the fixture stands them where a flow launches with the
+ * experiment on: the workspace's cloud environment as held reads, and, once
+ * `olderRunsRead`, the Runs tab's older page laid under its newest.
+ */
+export function inboxInstantAppState(
+  state: AppStateSnapshot,
+  olderRunsRead: boolean,
+): AppStateSnapshot {
+  if (!STAGED_PROFILES.has(state.run.profile)) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
+      ...state[LIVE_READ.WORKSPACE_SANDBOX_SIZE],
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
+    },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: {
+      ...state[LIVE_READ.WORKSPACE_SANDBOX_SETUP],
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SETUP },
+    },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
+      ...state[LIVE_READ.WORKSPACE_ENVIRONMENT],
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
+    ...(olderRunsRead
+      ? {
+          [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {
+            ...state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS],
+            [FIXTURE_IDS.WORKSPACE]: OLDER_WORKSPACE_RUNS,
+          },
+        }
+      : undefined),
+  };
+}
+
 export function automationSwitchOf(
   act: PortActCall,
 ): { readonly automationId: string; readonly enabled: boolean } | undefined {

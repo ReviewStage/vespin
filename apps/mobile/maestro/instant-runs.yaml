@@ -1,0 +1,32 @@
+# instant-runs.yaml -- the workspace's Runs tab with Instant surfaces on in the fixture's workspace: its runs older than the newest page read as its end comes on screen and laid under the rows drawn.
+#
+# Launched on the host's Inbox fixture with `-instantSurfaces true`
+# (`fixture-host.ts`'s `withInstantSurfaces`), whose fixture answers the
+# older page with three earlier digests and nothing past them; with it off,
+# as `automations.yaml` runs, the tab draws its newest page alone.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      instantSurfaces: true
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- extendedWaitUntil:
+    visible: "Weekly digest"
+    timeout: 30000
+- tapOn: "Runs.*"
+- waitForAnimationToEnd
+- assertVisible: "Check each deploy"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: ".*earlier digest, week 3.*"
+- assertVisible: ".*earlier digest, week 3.*"
+- waitForAnimationToEnd
+- takeScreenshot: instant-runs-older

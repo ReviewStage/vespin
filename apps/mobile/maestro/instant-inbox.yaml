@@ -1,0 +1,53 @@
+# instant-inbox.yaml -- the Inbox's All with Instant surfaces on in the fixture's workspace: the settled threads older than its feed paged in at its end, then, All chosen again, the older rows kept drawn at once with no "Reading older items…" row under them.
+#
+# Launched on the host's Inbox fixture with `-instantSurfaces true`
+# (`fixture-host.ts`'s `withInstantSurfaces`), which turns the experiment on
+# in the fixture's workspaces; `inbox.yaml` walks the same All with it off,
+# as every other workspace runs. The staged account holds two pages past the
+# feed, the last ending on Older thread 9 (`@repo/host/fixture-inbox`).
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      instantSurfaces: true
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "Open"
+      SCOPE: "All"
+# All reads the older pages as its end comes on screen, a page at a time.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Older thread 9.*"
+- waitForAnimationToEnd
+- takeScreenshot: instant-inbox-all-older
+# Back to Open and to All again: the older rows the host holds join the
+# list as it is drawn, so its newest page read again never stands a
+# "Reading older items…" row under them, and the end is reached with no
+# page asked.
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "All"
+      SCOPE: "Open"
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "Open"
+      SCOPE: "All"
+- assertNotVisible: "Reading older items…"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Older thread 9.*"
+- assertNotVisible: "Reading older items…"
+- waitForAnimationToEnd
+- takeScreenshot: instant-inbox-all-kept

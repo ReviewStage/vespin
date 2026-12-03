@@ -142,9 +142,10 @@
   },
   "areas": [
     {
-      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment"]
+      "paths": ["apps/mobile/src/screens/page-screens.tsx"],
+      "flows": ["agent", "page-comment", "instant-page"]
     },
+    { "paths": ["packages/host/src/fixture-stage.ts"], "flows": ["agent", "page-comment"] },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
@@ -221,7 +222,7 @@
         "apps/mobile/src/app/(app)/agent-key/",
         "apps/mobile/src/app/(app)/chatgpt-sign-in/"
       ],
-      "flows": ["settings-agent-keys"]
+      "flows": ["settings-agent-keys", "instant-settings"]
     },
     {
       "paths": [
@@ -229,7 +230,7 @@
         "apps/mobile/src/app/(app)/variable-value/",
         "apps/mobile/src/cloud-environment-query.ts"
       ],
-      "flows": ["settings-cloud-environment"]
+      "flows": ["settings-cloud-environment", "instant-settings"]
     },
     { "paths": ["apps/mobile/src/app/(app)/settings/feedback"], "flows": ["feedback"] },
     {
@@ -324,6 +325,13 @@
         "packages/features/src/inbox-list-model.ts"
       ],
       "flows": ["activity", "inbox", "thread-latest", "select"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/inbox/use-inbox.ts",
+        "apps/mobile/src/inbox/use-inbox-older-pages.ts"
+      ],
+      "flows": ["inbox", "thread-latest", "select", "instant-inbox"]
     },
     {
       "paths": [
@@ -637,6 +645,13 @@
         "packages/ui-native/src/firing-look.ts"
       ],
       "flows": ["automations", "automation-editor"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/automations/use-automations.ts",
+        "apps/mobile/src/screens/automation-page-screens.tsx"
+      ],
+      "flows": ["automations", "automation-editor", "instant-runs"]
     },
     {
       "paths": [

@@ -59,6 +59,7 @@ import {
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
+  inboxInstantAppState,
   inboxReadMarksAppState,
   inboxRemindersAppState,
   inboxSentFile,
@@ -460,6 +461,38 @@ function suggestionSent(
   return suggestionView(sentAt);
 }
 
+const INSTANT_ON = new WeakSet<object>();
+
+const OLDER_RUNS_READ = new WeakSet<object>();
+
+/** `held` with Instant surfaces on in every workspace the fixture lists, and the reads it draws from the host staged, as a flow's `-instantSurfaces` launch asks; the workspaces stand with it off otherwise, as every workspace but those trying it does. */
+function withInstantSurfaces(held: AppStateSnapshot, olderRunsRead: boolean): AppStateSnapshot {
+  const workspaces = held.tasks.workspaces.map((workspace) => ({
+    ...workspace,
+    experiments: [
+      ...(workspace.experiments ?? []).filter(
+        (each) => each.experiment !== EXPERIMENT.INSTANT_SURFACES,
+      ),
+      { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedBy: null, changedAt: 0 },
+    ],
+  }));
+
+  return inboxInstantAppState({ ...held, tasks: { ...held.tasks, workspaces } }, olderRunsRead);
+}
+
+/** The workspace's older runs read, laid under the Runs tab's newest page with nothing older past them, where the launch turned Instant surfaces on. */
+function olderRunsRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER> | undefined {
+  if (!INSTANT_ON.has(state) || act.kind !== ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER)
+    return undefined;
+  OLDER_RUNS_READ.add(state);
+  stageFixture(state);
+
+  return { more: false };
+}
+
 function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -746,8 +779,11 @@ export function stageFixture(
   longLists = false,
   descriptionDiagram = false,
   suggestion = false,
+  instantSurfaces = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
+
+  if (instantSurfaces) INSTANT_ON.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -849,7 +885,13 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
+
+  const staged = INSTANT_ON.has(state)
+    ? withInstantSurfaces(suggested, OLDER_RUNS_READ.has(state))
+    : suggested;
 
   const lists = landedTasksList(listed.lists, landedRows);
   stagedLists.add(lists);
@@ -1344,6 +1386,9 @@ export function fixtureActs(
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
 
+        const runs = olderRunsRead(state, act);
+
+        if (runs !== undefined) return Promise.resolve(runs);
         const suggested = suggestionSent(state, act);
 
         if (suggested !== undefined) return Promise.resolve(suggested);

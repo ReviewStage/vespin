@@ -1,0 +1,48 @@
+# instant-page.yaml -- a page an agent showed, opened from its card with Instant surfaces on in its task's workspace: the version the host keeps asked beside the newest, and the page drawn whole.
+#
+# Launched on the host's Inbox fixture with `-instantSurfaces true`
+# (`fixture-host.ts`'s `withInstantSurfaces`), opened on the invitations
+# agent's page by `-agent <id>` as `page-comment.yaml` is, whose second turn
+# shows the funnel page as a card; with it off, `agent.yaml` opens the same
+# page.
+appId: dev.vespin.ios
+# Note that an iPad stands in landscape, where the agent's page stands in the
+# detail column beside the list, and that the window is turned back upright
+# however the flow ends, because a run left in landscape fails every flow
+# after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      instantSurfaces: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Build teammate invitations"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Invite funnel, Page"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
+- tapOn: "Invite funnel, Page"
+# Note that the wait is long, because the first web view a freshly booted
+# simulator opens launches WebKit's processes (`agent.yaml`).
+- extendedWaitUntil:
+    visible: "Invites sent in the staging workspace.*"
+    timeout: 90000
+- extendedWaitUntil:
+    notVisible: "Loading"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: instant-page

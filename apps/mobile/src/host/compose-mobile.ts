@@ -146,6 +146,7 @@ export interface MobileHostOptions {
   readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureInboxFeed?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
+  readonly fixtureInstantSurfaces?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
   readonly fixtureLandManagerChat?: boolean | undefined;
@@ -332,6 +333,7 @@ const stagedFixture = (
   landRows: boolean,
   descriptionDiagram: boolean,
   suggestion: boolean,
+  instantSurfaces: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -349,6 +351,7 @@ const stagedFixture = (
         longLists,
         descriptionDiagram,
         suggestion,
+        instantSurfaces,
       );
       yield* publishAppStateChanges(
         state,
@@ -552,6 +555,7 @@ export function composeMobile(
               options.fixtureLandRows === true,
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
+              options.fixtureInstantSurfaces === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
