@@ -511,6 +511,21 @@ function isKeptImage(src: string): boolean {
   return image?.source === GITHUB_IMAGE_SOURCE.FILE && isCommitSha(image.ref);
 }
 
+/**
+ * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
+ * task list holds it, which its transcript keeps more across a launch behind
+ * (`keptTranscripts`); off where the list holds neither the agent nor its
+ * task, as for an agent opened from outside it, which keeps as it did before.
+ */
+function transcriptInstant(dependencies: AgentsDependencies, agentId: string): boolean {
+  const taskId = dependencies.agentListed?.(agentId)?.taskId;
+
+  if (taskId === null || taskId === undefined) return false;
+  const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
 export function composeAgents(
   dependencies: AgentsDependencies,
 ): Effect.Effect<AgentsComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -585,7 +600,9 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, () => dependencies.instantSurfaces?.() === true),
+          : keptTranscripts(dependencies.held, (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       denied: transcriptDenied,
     });
 
@@ -1717,7 +1734,7 @@ function composed(
         const laid = (held: AppTranscript | undefined) => olderPageLaid(held, before, answer);
 
         // Note that behind Instant surfaces the page is laid as the service's word, so what the transcript keeps across a launch keeps the pages a reader scrolled to (`keptTranscripts`).
-        if (dependencies.instantSurfaces?.() === true) {
+        if (transcriptInstant(dependencies, agentId)) {
           return { landed: transcriptSlice.paged(key, laid) };
         }
 

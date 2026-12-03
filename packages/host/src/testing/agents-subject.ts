@@ -1420,8 +1420,10 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether Instant surfaces is on: the account's Settings writes drawn at once, its Settings reads kept, and a transcript kept with its cursor, word, workers, and older pages; none waits on the service and keeps as before it. */
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
     instant?: boolean;
+    /** Whether Instant surfaces is on in the workspace named, which an agent's transcript keeps more behind; none reads `instant`. */
+    instantIn?: (workspaceId: string) => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1476,7 +1478,7 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      instantSurfaces: () => options.instant === true,
+      instantIn: options.instantIn ?? (() => options.instant === true),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>

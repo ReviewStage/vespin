@@ -2215,18 +2215,21 @@ function useArrivals(
 function useReplySaid({
   messages,
   status,
+  statusKept,
   name,
   tab,
 }: {
   messages: readonly AgentTranscriptMessage[];
   status: AgentStatus | undefined;
+  statusKept: boolean;
   name: string;
   tab: RefObject<HTMLElement | null>;
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (status === undefined) return;
+    // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
+    if (status === undefined || statusKept) return;
     const was = writing.current;
     writing.current = agentStillWriting(status);
 
@@ -2238,7 +2241,7 @@ function useReplySaid({
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
     announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, name, tab]);
+  }, [messages, status, statusKept, name, tab]);
 }
 
 function transcriptPlacing(
@@ -3036,6 +3039,7 @@ function AgentTabView({
   useReplySaid({
     messages: transcript.messages,
     status: transcript.pageStatus,
+    statusKept: transcript.statusKept,
     name,
     tab,
   });
@@ -3598,7 +3602,7 @@ export function AgentSubagentTab({
   }, [onHeld, callId, messages, pageStatus, runStartedAt, pageTitle]);
   const name = cardTitle(task, usePlainLinkNames());
   const tab = useRef<HTMLElement>(null);
-  useReplySaid({ messages, status: pageStatus, name, tab });
+  useReplySaid({ messages, status: pageStatus, statusKept: transcript.statusKept, name, tab });
 
   return (
     <AgentTabFrame ref={tab} label={name}>
