@@ -1,7 +1,11 @@
 import { type ReactNode, type Ref, useState } from "react";
 import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
-import { SecretField } from "../secret-field/secret-field.js";
+import {
+  SECRET_FIELD_STATUS,
+  SecretField,
+  type SecretFieldStatus,
+} from "../secret-field/secret-field.js";
 import { TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { WaitingLine } from "../waiting-line/waiting-line.js";
@@ -28,6 +32,10 @@ import { WaitingLine } from "../waiting-line/waiting-line.js";
  * an API key's or a token's: getting it, which checks off once its command
  * is copied or its page opened, then the field (`SecretField`), which a paste
  * saves as it lands and Enter, the steps being a form, saves as typed.
+ * While the save is out the field says so inside itself, the wait's small
+ * ring where its press stood, and once the secret is accepted the check
+ * stands there and the field's step checks off; neither is written beside
+ * it, so the steps stay as quiet as the field.
  */
 
 /** Where a step stands: still to come, the one to do now, or done. */
@@ -141,6 +149,8 @@ export function PasteSteps({
   saved = false,
   busy = false,
   busyWords,
+  accepted = false,
+  acceptedWords,
   error,
   value,
   onChange,
@@ -155,10 +165,14 @@ export function PasteSteps({
   placeholder: string;
   /** Whether a secret is already held, which the empty field says in its place. */
   saved?: boolean | undefined;
-  /** Whether a save is out, which stills the field. */
+  /** Whether a save is out, which holds the field and turns the wait's ring inside it. */
   busy?: boolean | undefined;
-  /** What the field says while a save is out: "Checking the key". */
+  /** What a reader hears while a save is out: "Checking". */
   busyWords?: string | undefined;
+  /** Whether the secret was accepted, which draws the check inside the field and checks its step off. */
+  accepted?: boolean | undefined;
+  /** What a reader hears once it is accepted: "Connected". */
+  acceptedWords?: string | undefined;
   /** Why the last save kept nothing, and the failure beneath. */
   error?: ShownError | undefined;
   value: string;
@@ -169,12 +183,23 @@ export function PasteSteps({
 }): React.JSX.Element {
   const [firstDone, setFirstDone] = useState(false);
 
+  const status: SecretFieldStatus | undefined = accepted
+    ? SECRET_FIELD_STATUS.ACCEPTED
+    : busy
+      ? SECRET_FIELD_STATUS.CHECKING
+      : undefined;
+
+  const fieldStep = accepted ? STEP_STATE.DONE : firstDone ? STEP_STATE.CURRENT : STEP_STATE.TO_DO;
+
   return (
     <form
       className="m-0 flex min-w-0 flex-col"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+
+        // Note that a field held while its save is out still submits on Enter, so the form refuses a second save itself.
+        if (busy || accepted) return;
         onSave(value);
       }}
     >
@@ -186,15 +211,15 @@ export function PasteSteps({
         >
           {first.body(() => setFirstDone(true))}
         </Step>
-        <Step number={2} state={firstDone ? STEP_STATE.CURRENT : STEP_STATE.TO_DO}>
+        <Step number={2} state={fieldStep}>
           <SecretField
             ref={fieldRef}
             label={label}
-            description={busy ? busyWords : undefined}
+            status={status}
+            statusLabel={accepted ? acceptedWords : busyWords}
             error={error}
             saved={saved}
             placeholder={placeholder}
-            disabled={busy}
             value={value}
             onChange={onChange}
             onPasted={onSave}
