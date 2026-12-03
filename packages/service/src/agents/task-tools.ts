@@ -5,7 +5,6 @@ import {
   type TaskIdTaken,
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -40,6 +39,7 @@ import {
   type AgentToolServices,
   agentToolRejected,
   answerableManagersOf,
+  askingMember,
   callerAgent,
   callerTask,
   callerUserId,
@@ -438,14 +438,10 @@ function startedFor(
 > {
   const agent = callerAgent(call.caller);
 
-  if (agent?.kind !== AGENT_KIND.MANAGER) {
-    return Effect.succeed({ starter: callerUserId(call.caller), assignee: undefined });
-  }
-
-  return Effect.map(
-    turnAsker({ userId: agent.userId, conversationId: agent.conversationId }),
-    (asker) => ({ starter: asker, assignee: asker }),
-  );
+  return Effect.map(askingMember(call.caller), (asker) => ({
+    starter: asker,
+    assignee: agent?.kind === AGENT_KIND.MANAGER ? asker : undefined,
+  }));
 }
 
 const madeRefusal =

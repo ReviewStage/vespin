@@ -27,9 +27,9 @@ import {
   type AgentCall,
   type AgentToolServices,
   agentToolRejected,
+  askingMember,
   callerAgent,
   callerTask,
-  callerUserId,
   callerWorkspace,
   orStoreRefusal,
 } from "../agent-tools.js";
@@ -195,13 +195,13 @@ function messageLine(sender: Agent, senderMention: string, text: string): string
 
 const steerAgentMessage = (
   call: AgentCall,
+  userId: string,
   sender: Agent,
   target: Agent,
   workspaceId: string,
   text: string,
 ) =>
   Effect.gen(function* () {
-    const userId = callerUserId(call.caller);
     const step = yield* workspaceStepOf(userId, workspaceId);
 
     const mention = writtenMention(
@@ -298,7 +298,7 @@ export function runMessageAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(caller);
+      const userId = yield* askingMember(caller);
       const workspace = yield* callerWorkspace(caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(MESSAGE_AGENT_REFUSAL.NO_AGENT);
@@ -323,7 +323,7 @@ export function runMessageAgent(
         return agentToolRejected(MESSAGE_AGENT_REFUSAL.NOT_PERMITTED);
       }
 
-      const sent = yield* steerAgentMessage(call, sender, target, workspace.value, text);
+      const sent = yield* steerAgentMessage(call, userId, sender, target, workspace.value, text);
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
 

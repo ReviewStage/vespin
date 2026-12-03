@@ -502,12 +502,17 @@ export function runAgentListMemories(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return agentMemory(call, (memory) => runListMemoriesSince(memory, input), unguarded);
+  return agentMemory(
+    call,
+    (memory) => runListMemoriesSince(memory, input),
+    unguarded,
+    askingMember,
+  );
 }
 
 export function runAgentForget(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return agentMemory(call, (memory) => runForget(memory, input), forgetProvenance);
+  return agentMemory(call, (memory) => runForget(memory, input), forgetProvenance, askingMember);
 }

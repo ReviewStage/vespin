@@ -2074,6 +2074,7 @@ const startedThrough = (userId: string, agentId: string, ancestorId: string) =>
 
 const sourceLanding = (
   caller: AgentCaller,
+  account: string,
   from: AgentStartFrom,
   named: string,
 ): Effect.Effect<Result.Result<SourceLanding, string>, StoreFailure, DatabaseServices> =>
@@ -2083,7 +2084,7 @@ const sourceLanding = (
     if (Option.isNone(found)) return Result.fail(START_AGENT_REFUSAL.NO_SOURCE);
     const { agent: source, workspaceId } = found.value;
 
-    if (!startsFromAgent(callerUserId(caller), source)) {
+    if (!startsFromAgent(account, source)) {
       return Result.fail(`Not started: only ${yield* agentStarterName(source)} can do this.`);
     }
 
@@ -2289,12 +2290,11 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   return Result.succeed(runsOn);
 });
 
-const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =>
+const startAccountOf = (caller: AgentCaller) =>
   Effect.gen(function* () {
     const calling = callerAgent(caller);
-    const owner = callerUserId(caller);
 
-    if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
+    if (calling?.kind !== AGENT_KIND.MANAGER) return callerUserId(caller);
 
     return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
   });
@@ -2366,7 +2366,7 @@ export function runStartAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const account = yield* startAccountOf(caller, from);
+      const account = yield* startAccountOf(caller);
       const elsewhere = from !== undefined || taskRef !== ownTask;
 
       if (elsewhere || asked.success.images !== undefined) {
@@ -2397,7 +2397,8 @@ export function runStartAgent(
         return Option.isSome(before) ? before.value : agentToolRejected(branchless);
       }
 
-      const landing = from === undefined ? undefined : yield* sourceLanding(caller, from, taskId);
+      const landing =
+        from === undefined ? undefined : yield* sourceLanding(caller, account, from, taskId);
 
       if (landing !== undefined && Result.isFailure(landing)) {
         return agentToolRejected(landing.failure);
@@ -2742,7 +2743,7 @@ export function runUpdateTask(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(caller);
+      const userId = yield* askingMember(caller);
       const workspace = yield* callerWorkspace(caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
@@ -2916,10 +2917,11 @@ const stopOf = (call: AgentCall, agent: Agent) =>
 
     const before = (yield* turnStandingsOf([agent.conversationId]))(agent.conversationId);
     const by = callerAgent(caller)?.id;
+    const asker = yield* hostedStoreOrUnavailable(askingMember(caller));
 
     const canceled = earlier
       ? false
-      : yield* stoppedAgent(call.writer, callerUserId(caller), agent, {
+      : yield* stoppedAgent(call.writer, asker, agent, {
           key,
           ...(by === undefined ? undefined : { by }),
         });
@@ -3033,7 +3035,7 @@ const archiveOrBringBack = (
         archivedAgent(
           deploymentSandboxDeletes,
           call.writer,
-          callerUserId(caller),
+          yield* askingMember(caller),
           agent,
           archived,
           archiverOf(caller, reason),
@@ -3258,7 +3260,7 @@ export function runListTasks(
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
 
-      const kept = yield* listTaskSections(userId);
+      const kept = yield* listTaskSections(yield* askingMember(caller));
       const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
       const shelved = new Set(sections.map((section) => section.id));
 

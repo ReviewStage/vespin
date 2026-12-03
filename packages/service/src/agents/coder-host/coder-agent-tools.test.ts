@@ -624,7 +624,7 @@ function sentWords(body: string | undefined): string {
  */
 async function directMessage(
   host: AgentDoorSeams,
-  from: StartedAgent,
+  from: CallingAgent,
   to: { readonly id: string },
   services: Awaited<ReturnType<typeof fakeCoderSessions>>["services"] | Layer.Layer<never>,
   callId = "call-1",
@@ -2076,7 +2076,7 @@ test("update_task puts a task under a parent and takes it out with null, answeri
   assert.equal(await parentOf(tasks.billing), null);
 });
 
-test("message_agent hands another agent of the workspace the words under the sender's mention link, closing on how to answer it by its id, and refuses the sender's own id and another workspace's agent", async () => {
+test("message_agent hands another agent of the workspace the words under the sender's mention link, closing on how to answer it by its id, as the member whose line opened the sender's turn, and refuses the sender's own id and another workspace's agent", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -2132,6 +2132,17 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+
+  // An agent on its starter's own GitHub token takes a Manager's words only on a turn that starter opened.
+  const bob = agents.teammates.userId;
+  const bobs = await openTokenTask(bob, workspaceId, "acme/private");
+  const manager = await managerOn(agents.caller.userId, workspaceId);
+  await database.run(openRunningTurn(manager, [{ member: agents.caller.userId }]));
+  const refused = await directMessage(host, manager, bobs.agent, agentSessions.services, "owner");
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+  await database.run(openRunningTurn(manager, [{ member: bob }]));
+  const asked = await directMessage(host, manager, bobs.agent, agentSessions.services, "bobs");
+  assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
 });
 
 test("an agent whose starter has left the workspace archives no agent of it", async () => {
@@ -2265,7 +2276,7 @@ test("read_page reads a page a teammate showed on another task of the caller's w
   assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id }), unreadable);
 });
 
-test("create_section, update_task's sectionId, and delete_section keep the caller's starter's own sidebar sections of its workspace, as list_tasks then names them and the Mac reads them, once under the call's key, and reach no section or task of another workspace", async () => {
+test("create_section, update_task's sectionId, and delete_section keep the own sidebar sections of the member the caller acts for, its starter or a teammate who opened its turn, as list_tasks then names them and the Mac reads them, once under the call's key, and reach no section or task of another workspace", async () => {
   const { workspaceId, elsewhere, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -2372,6 +2383,20 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   assert.deepEqual(await call(AGENT_TOOL.DELETE_SECTION, { sectionId: growth }), {
     ...NO_SECTION_DELETED,
   });
+
+  // On a turn a teammate opened, the section is made in the teammate's sidebar, which list_tasks then names.
+  await database.run(openRunningTurn(caller, [{ member: teammates.userId }]));
+  const asked = await call(AGENT_TOOL.CREATE_SECTION, { title: "Payments" }, "call-teammates");
+  assert.ok(isRecord(asked.section), JSON.stringify(asked));
+  const payments = asked.section.id;
+  assert.deepEqual(
+    (await sectionsOf(teammates.userId, workspaceId)).sections.map((section) => section.id),
+    [payments],
+  );
+  assert.deepEqual((await sectionsOf(caller.userId, workspaceId)).sections, []);
+  assert.deepEqual((await call(AGENT_TOOL.LIST_TASKS, {})).sections, [
+    { id: payments, title: "Payments" },
+  ]);
 });
 
 test("update_agent renames a teammate's agent on the retired runtime, moves it to a model the catalog offers as the catalog reads the choice, and switches its servers, pins an agent on a task, refuses a model the catalog refuses with nothing written, changes no agent of another workspace, and changes a Manager's face but refuses a coder one", async () => {
@@ -3415,7 +3440,7 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   assert.equal(listed.total, 1);
 });
 
-test("forget_memory is refused for a memory in another member's words where the agent's starter does not manage the workspace, and the memory stands", async () => {
+test("forget_memory is refused for a memory in another member's words where the member it acts for does not manage the workspace, and the memory stands, but forgets it on a turn its own keeper opened", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -3431,6 +3456,12 @@ test("forget_memory is refused for a memory in another member's words where the 
     (await database.run(listMemories(workspaceId))).map((each) => each.text),
     ["Deploys go out from main."],
   );
+
+  await database.run(openRunningTurn(agents.teammates, [{ member: agents.caller.userId }]));
+  const forgotten = await asTeammate(AGENT_TOOL.FORGET_MEMORY, { memoryId: kept.memory.id });
+
+  assert.equal(forgotten.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(forgotten));
+  assert.deepEqual(await database.run(listMemories(workspaceId)), []);
 });
 
 /**

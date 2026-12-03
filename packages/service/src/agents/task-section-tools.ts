@@ -21,7 +21,7 @@ import {
   AGENT_TOOL_REFUSAL,
   type AgentCall,
   agentToolRejected,
-  callerUserId,
+  askingMember,
   callerWorkspace,
   orStoreRefusal,
 } from "./agent-tools.js";
@@ -107,7 +107,7 @@ export function runCreateSection(
         return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       }
 
-      const userId = callerUserId(call.caller);
+      const userId = yield* askingMember(call.caller);
       const id = calledId(userId, call.clientKey);
 
       const written = yield* writeTaskSections(userId, {
@@ -156,7 +156,7 @@ export function runDeleteSection(
         return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       }
 
-      const userId = callerUserId(call.caller);
+      const userId = yield* askingMember(call.caller);
       const deleted = yield* deleteTaskSectionIn(userId, workspace.value, sectionId);
 
       if (Option.isNone(deleted)) return { ...NO_SECTION_DELETED };
