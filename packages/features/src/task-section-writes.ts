@@ -1,11 +1,3 @@
-/**
- * task-section-writes.ts -- what a change to the sidebar's sections leaves them as, so the host draws a write before the service answers it and a window works out an Undo from it.
- *
- * Every function is pure over the account's sections as the service last
- * answered them (`task-section-wire.ts`), and answers them as the service
- * will keep them once it has taken the write.
- */
-
 import {
   type AgentSectionEntry,
   sectionsAtCap,
@@ -16,7 +8,6 @@ import {
   type TaskSectionWrite,
 } from "./task-section-wire.js";
 
-/** An entry for the task, in the section, put there at `addedAt`. */
 export function entryFor(
   taskId: string,
   sectionId: string,
@@ -28,7 +19,6 @@ export function entryFor(
   return { taskId, sectionId, addedAt, ...where };
 }
 
-/** A task put in a section, or moved within it, as the service would keep it. */
 function placed(
   state: TaskSections,
   taskId: string,
@@ -51,7 +41,6 @@ function placed(
   };
 }
 
-/** An agent put in a section, or moved within it, as the service would keep it. */
 function placedAgent(
   state: TaskSections,
   agentId: string,
@@ -78,13 +67,6 @@ function placedAgent(
   return { ...state, agentEntries: [...others, entry] };
 }
 
-/**
- * The sections as the service will answer them once it has taken `write`,
- * made at `now`: a section made, edited, moved, or deleted with its
- * entries, or a task or an agent put in a section or in none. A write
- * naming a section the state does not hold, or a create past the bound on
- * sections, changes nothing, as the service refuses it.
- */
 export function applySectionWrite(
   state: TaskSections,
   write: TaskSectionWrite,

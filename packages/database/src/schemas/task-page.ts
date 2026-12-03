@@ -5,16 +5,6 @@ import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
 import { task } from "./task.js";
 
-/**
- * task-page.ts -- the pages agents and the brain showed, one row per version of a page, each in its workspace.
- *
- * A page stands in its workspace (`workspace_id`), which every read gates
- * on. `task_id` and `agent_id` are its origin, where it was shown: a task's
- * pages are listed by it and deleted with it, a page shown on no task lasts
- * until its workspace goes, and an agent's deletion only clears its name.
- * `workspace_id` is nullable until every service writing it has deployed; a
- * later migration makes it NOT NULL.
- */
 export const taskPageVersion = pgTable(
   "task_page_version",
   {

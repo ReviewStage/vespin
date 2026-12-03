@@ -1,19 +1,3 @@
-/**
- * live-activities-procedures.ts -- the tokens of the Live Activity a phone shows for its member's running agents, registered under the signed-in account, and the activity said ended on the phone.
- *
- * Every procedure resolves the caller (`accountMiddleware`, on the resource
- * so it runs before an input is read) and acts on that account's phones
- * alone (`@repo/database/models/live-activity-store`). A register names the
- * phone by its device token and gateway, and one the account does not hold
- * is answered not found, exactly as one no account holds, so no account
- * registers a token for another's phone; the app registers the phone itself
- * first (`push-devices-procedures.ts`) and tries again. An end of a phone
- * the account does not hold is done all the same, and one that names the
- * activity that ended leaves a newer activity's token standing. Every token is kept in
- * lower case, however the app spelled its hex. Nothing of a token is logged
- * or answered.
- */
-
 import {
   endLiveActivityOnPhone,
   LIVE_ACTIVITY_TOKEN,
@@ -36,7 +20,6 @@ export interface LiveActivitiesProcedureSeams {
 
 const DONE: PushDeviceDoneAnswer = { done: true };
 
-/** A token registered for the caller's phone, refused as not found where the caller holds no such phone. */
 const registered = Effect.fnUntraced(function* (
   userId: string,
   input: LiveActivityTokenRequest,
@@ -56,7 +39,6 @@ const registered = Effect.fnUntraced(function* (
   return DONE;
 });
 
-/** The live activities resource: every procedure to a signed-in caller. */
 export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
   const signedIn = hosted.liveActivities.use(accountMiddleware(seams.resolveUserId));
 
