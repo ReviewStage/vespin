@@ -14,23 +14,11 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * manager-face-picker.tsx -- a Manager's face picked in the app's icon
- * picker (`IconPicker`), as a section's icon is: Recent and the characters,
- * every Lucide glyph, every emoji, a search over all three, and a face's
- * colors popped up from the
- * face pressed; the well a Manager's card hangs it from, wearing the face
- * or, with none picked, the add-icon glyph, compact in an editor; and the
- * well held while its form saves. The emoji load on a Query client of the
- * example's own, as a window's root provides one.
- */
-
 const START: ManagerFace = {
   character: MANAGER_FACE_CHARACTER.CAT,
   color: MANAGER_FACE_COLOR.BLUE,
 };
 
-/** The faces picked last, kept for the page's life, as the window keeps them in its storage. */
 function pageRecent(): ManagerFaceRecent {
   let faces: readonly ManagerFace[] = [
     { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
