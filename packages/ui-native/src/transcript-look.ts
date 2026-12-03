@@ -1,9 +1,6 @@
-// transcript-look.ts -- the glyph each kind of call leads its line with: the panel's own Lucide glyph for the same kind (`transcript-blocks.tsx`'s `CALL_ICON`), an act's from `CALL_GLYPH` rather than a menu's, or SF Symbols' nearest to the panel's own MCP mark.
-
 import { CALL_KIND, type CallKind } from "@repo/features/turn-rows";
 import { CALL_GLYPH, GLYPH, type Glyph } from "./glyph.js";
 
-/** The glyph each kind of call leads its line with. */
 export const CALL_SYMBOL = {
   [CALL_KIND.COMMAND]: GLYPH.TERMINAL,
   [CALL_KIND.MACHINE_COMMAND]: GLYPH.MAC,
