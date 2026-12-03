@@ -1,4 +1,3 @@
-# VespinSelectableWords.podspec -- the app's selected words module (`SelectableWordsModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinSelectableWords'
   s.version        = '0.1.0'
