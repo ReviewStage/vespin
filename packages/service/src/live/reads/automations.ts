@@ -61,8 +61,9 @@ import {
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { and, desc, eq, inArray, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { failureWordOf, latestTurnOf, sessionEndedOf } from "../agent-standing.js";
+import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
 /** The most runs an automation's live history holds, as its held read answers them. */
