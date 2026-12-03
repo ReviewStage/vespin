@@ -26,6 +26,9 @@ env:
       ELEMENT: "Write the description"
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
+# The blank description's prompt stands at rest before anything is typed.
+- assertVisible: "Write the description"
+- assertNotVisible: "Bold"
 - takeScreenshot: description-blank
 - tapOn: "Write the description"
 - extendedWaitUntil:
