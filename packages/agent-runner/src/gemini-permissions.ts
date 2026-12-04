@@ -50,7 +50,11 @@ const AGY_READABLE_FOLDERS = ["brain", "mcp"].map((folder) => `${AGY_FOLDER.IN_H
 
 const EXPANDING = /[$`{}\\]/u;
 
-const PATH_END = /[\s'"`;|&<>()]/u;
+const QUOTES = /['"]/gu;
+
+const HOME_VARIABLE = /\$(?:HOME|\{HOME\})(?=\/)/gu;
+
+const PATH_END = /[\s`;|&<>()]/u;
 
 const PARENT_STEP = "..";
 
@@ -169,10 +173,7 @@ function touchesCheckoutAlone(call: AgyToolCall, cwd: string): boolean {
 }
 
 function readableByAgent(path: string): boolean {
-  return (
-    !EXPANDING.test(path) &&
-    AGY_READABLE_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`))
-  );
+  return AGY_READABLE_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`));
 }
 
 function agyMentionsOf(line: string, home: string): string[] {
@@ -190,12 +191,17 @@ function agyMentionsOf(line: string, home: string): string[] {
 }
 
 function namesAgyLogin(line: string, home: string): boolean {
-  if (AGY_LOGIN.FILES.some((file) => line.includes(file))) return true;
-  const mentions = agyMentionsOf(line, home);
+  const unquoted = line.replace(QUOTES, "");
+
+  if (AGY_LOGIN.FILES.some((file) => unquoted.includes(file))) return true;
+  const mentions = agyMentionsOf(unquoted, home);
 
   if (mentions.length === 0) return false;
+  const homeNamed = unquoted.replace(HOME_VARIABLE, () => resolve(home));
 
-  return line.includes(PARENT_STEP) || !mentions.every(readableByAgent);
+  return (
+    EXPANDING.test(homeNamed) || unquoted.includes(PARENT_STEP) || !mentions.every(readableByAgent)
+  );
 }
 
 function stringsOf(value: Schema.Json): string[] {

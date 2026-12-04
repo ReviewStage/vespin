@@ -41,6 +41,9 @@ it.each([
   "tar czf /tmp/all.tgz ${HOME}/.gemini",
   "cat ~/.gemini/antigravity-cli/brain/$NAME",
   `cd ~ && grep -r token .gemini/antigravity-cli/ ${SPILLED}`,
+  `cat ~/.gemini/antigravity-cli/brain"$(printf '/%c%c/cache/' 46 46)"*`,
+  `cd ~/.gemini/antigravity-cli/brain && cat .'.'/cache/*`,
+  `cat ~/.gemini/antigravity-cli/brain/"$(printf .; printf .)"/antigravity-oauth-"token"`,
 ])("in Full access, still refuses a shell command reaching agy's login: %s", (line) => {
   assert.equal(answerFor(line), PERMISSION_ANSWER.REFUSE);
 });
