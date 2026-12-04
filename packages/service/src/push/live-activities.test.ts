@@ -14,7 +14,9 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -148,7 +150,14 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         [APNS_LIVE_ACTIVITY_EVENT.START, 1],
         [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
       ]);
-    }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, sender.layer)));
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          dueCheckListener,
+          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+        ),
+      ),
+    );
   });
 
   it.effect("while Apple keeps failing, a member's retries do not pile up", () => {
@@ -173,7 +182,14 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       const lastMinute = sender.sent.length;
       yield* TestClock.adjust(Duration.minutes(1));
       assert.equal(sender.sent.length - lastMinute, 1);
-    }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, sender.layer)));
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          dueCheckListener,
+          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+        ),
+      ),
+    );
   });
 
   it.effect(
@@ -199,7 +215,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         assert.deepEqual(yield* overdueOwned(owner, rotation + grace), [
           { id: owner, dueAt: rotation },
         ]);
-      }).pipe(Effect.provide(sender.layer));
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
     },
   );
 });

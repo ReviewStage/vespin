@@ -111,7 +111,15 @@ export const webServices = Layer.mergeAll(
   agentWakeupsFromEnvironment,
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, apnsSender, blobStoreFromEnvironment)),
+    Layer.provide(
+      Layer.mergeAll(
+        webSqlClient,
+        FetchHttpClient.layer,
+        Layer.effect(Sandbox, Effect.service(Sandbox)),
+        apnsSender,
+        blobStoreFromEnvironment,
+      ),
+    ),
   ),
   workspaceDriveBuildsFromEnvironment,
   managerDriveFillLayer,

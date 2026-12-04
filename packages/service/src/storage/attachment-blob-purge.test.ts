@@ -16,6 +16,8 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
@@ -26,7 +28,10 @@ import { BlobStore } from "./blob-store.js";
 
 const blobs = memoryBlobStore();
 
-const services = Layer.provideMerge(dueCheckListener, Layer.merge(getTestDB(), blobs.layer));
+const services = Layer.provideMerge(
+  dueCheckListener,
+  Layer.mergeAll(getTestDB(), blobs.layer, noNetwork, memorySandbox().layer),
+);
 
 it.layer(services)("a deleted attachment's stored object", (it) => {
   it.effect("is purged once its conversation is deleted, with no sweep", () =>

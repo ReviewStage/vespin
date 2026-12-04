@@ -10,8 +10,10 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
-import { DateTime, Duration, Effect, Option } from "effect";
+import { noNetwork } from "@repo/wire/testing";
+import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
@@ -103,6 +105,9 @@ it.layer(getTestDB())("a held phone alert", (it) => {
 
       yield* TestClock.adjust(Duration.minutes(1));
       assert.equal(sender.sent.length, 1);
-    }).pipe(Effect.provide(dueCheckListener), Effect.provide(sender.layer));
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
   });
 });

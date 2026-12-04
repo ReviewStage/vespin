@@ -7,7 +7,14 @@ import {
   settleLapsedTurns,
   settleRunnerLostTurns,
 } from "@repo/database/models/abandoned-turns";
-import { failAgentBoot, lapsedAgentBoots } from "@repo/database/models/agent-boot-store";
+import {
+  type AgentBootRow,
+  agentBootOf,
+  agentBootSettled,
+  failLapsedAgentBoot,
+  lapsedAgentBoot,
+  lapsedAgentBoots,
+} from "@repo/database/models/agent-boot-store";
 import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
 import {
   type Agent,
@@ -27,17 +34,25 @@ import {
   lapsedAgents,
   lapsedSince,
   lapsedTurnsOf,
+  openTurnDeadline,
+  overdueTurnDeadlines,
   pastCap,
   runningTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckAnswer,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
 import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
@@ -66,6 +81,10 @@ const KEEP_UP_SWEEP = {
 
 const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
 
+// Note that a lapsed first launch handing off a line its member is still editing is held, as the
+// sweep holds it, and looked at again a minute on, the sweep's own cadence.
+const HELD_BOOT_RECHECK = Duration.minutes(1);
+
 const LINE_UNTAKEN_DETAIL = "no runner took the turn's line before its pickup deadline";
 
 const NO_PROGRESS_DETAIL = "the agent's runner made no progress on its turn before its deadline";
@@ -76,6 +95,14 @@ const PLAN_LIMIT_DETAIL =
   "the plan's usage limit cut the turn short, and no launch on the next payer took it up before its deadline";
 
 const REPLACED_DETAIL = "a newer launch replaced the runner the turn ran on";
+
+class TurnDeadlineUnreaped extends Data.TaggedError("TurnDeadlineUnreaped")<{
+  readonly turnId: string;
+}> {}
+
+class BootDeadlineUnfailed extends Data.TaggedError("BootDeadlineUnfailed")<{
+  readonly agentId: string;
+}> {}
 
 class RunnerLost extends Data.TaggedError("RunnerLost")<{
   readonly agentId: string;
@@ -455,18 +482,28 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
     ),
   );
 
+const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
+  Effect.gen(function* () {
+    if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
+      return false;
+    }
+
+    yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
+      Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
+    );
+
+    return true;
+  });
+
 const reapLapsedBoots = (now: Date, late?: LateCatches) =>
   Effect.gen(function* () {
     const boots = yield* lapsedAgentBoots(now, RECONCILE_SWEEP.AGENTS);
     let failed = 0;
 
     for (const boot of boots) {
-      if (yield* failAgentBoot(boot.agentId, BOOT_FAILURE.NO_RESPONSE, now, boot.attempt)) {
+      if (yield* failedLapsedBoot(boot, now)) {
         failed += 1;
         late?.add(lateAmong([boot.deadlineAt.getTime()], yield* Clock.currentTimeMillis));
-        yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
-          Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
-        );
       }
     }
 
@@ -509,6 +546,96 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
 
   return settled + boots;
 });
+
+type DueStanding<Lapsed> =
+  | { readonly answer: DueCheckAnswer }
+  | { readonly lapsed: Lapsed; readonly now: number };
+
+const turnStanding = (turnId: string) =>
+  Effect.gen(function* () {
+    const open = yield* openTurnDeadline(turnId);
+    const now = yield* Clock.currentTimeMillis;
+
+    if (Option.isNone(open)) return { answer: DUE_CHECK_SETTLED } satisfies DueStanding<never>;
+
+    if (open.value.dueAt > now) {
+      return { answer: dueCheckMoved(open.value.dueAt) } satisfies DueStanding<never>;
+    }
+
+    return { lapsed: open.value.agent, now } satisfies DueStanding<ReconciledAgent>;
+  });
+
+const bootStanding = (agentId: string) =>
+  Effect.gen(function* () {
+    const boot = yield* agentBootOf(agentId);
+    const now = yield* Clock.currentTimeMillis;
+
+    if (Option.isNone(boot) || agentBootSettled(boot.value)) {
+      return { answer: DUE_CHECK_SETTLED } satisfies DueStanding<never>;
+    }
+
+    if (boot.value.deadlineAt.getTime() > now) {
+      return {
+        answer: dueCheckMoved(boot.value.deadlineAt.getTime()),
+      } satisfies DueStanding<never>;
+    }
+
+    const lapsed = yield* lapsedAgentBoot(agentId, new Date(now));
+
+    if (Option.isNone(lapsed)) {
+      return {
+        answer: dueCheckMoved(now + Duration.toMillis(HELD_BOOT_RECHECK)),
+      } satisfies DueStanding<never>;
+    }
+
+    return { lapsed: lapsed.value, now } satisfies DueStanding<AgentBootRow>;
+  });
+
+/**
+ * A turn's deadline timer: a turn still open past its deadline is reaped as
+ * the sweep reaps it, through the same compare-and-set, and one whose
+ * deadline moved later (a progress renew, a hold) is armed again for it. A
+ * reap that settled nothing is read again, since a renew or an end may have
+ * raced it, and fails, for the queue to deliver it again, only while the
+ * turn still stands lapsed, as under a runner lease another holds.
+ */
+export const turnDeadlineChecks: DueCheckHandler = {
+  handle: (turnId) =>
+    Effect.gen(function* () {
+      const before = yield* turnStanding(turnId);
+
+      if ("answer" in before) return before.answer;
+
+      if ((yield* reconcileAgent(before.lapsed)).includes(turnId)) return DUE_CHECK_ACTED;
+      const after = yield* turnStanding(turnId);
+
+      if ("answer" in after) return after.answer;
+
+      return yield* new TurnDeadlineUnreaped({ turnId });
+    }).pipe(Effect.annotateLogs({ turnId })),
+  overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
+};
+
+/** A first launch's deadline timer, failing it as the sweep does once it lapses, and read again as the turn's is where that failed nothing. */
+export const agentBootChecks: DueCheckHandler = {
+  handle: (agentId) =>
+    Effect.gen(function* () {
+      const before = yield* bootStanding(agentId);
+
+      if ("answer" in before) return before.answer;
+
+      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now))) return DUE_CHECK_ACTED;
+      const after = yield* bootStanding(agentId);
+
+      if ("answer" in after) return after.answer;
+
+      return yield* new BootDeadlineUnfailed({ agentId });
+    }).pipe(Effect.annotateLogs({ agentId })),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(lapsedAgentBoots(new Date(now - graceMs), limit), (boots) =>
+      boots.map((boot) => ({ id: boot.agentId, dueAt: boot.deadlineAt.getTime() })),
+    ),
+};
 
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
   function* (now: number, late?: LateCatches) {
