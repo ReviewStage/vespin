@@ -8,7 +8,6 @@ export const EXPERIMENT = {
   CURSOR: "cursor",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -54,15 +53,6 @@ export interface ExperimentEntry {
 }
 
 export const EXPERIMENTS = [
-  {
-    key: EXPERIMENT.CUSTOM_MCP_SERVERS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Custom MCP servers",
-    detail: "Add any remote MCP server as your own integration, for your agents to use.",
-    owner: "Charles",
-    since: "2026-12-03",
-  },
   {
     key: EXPERIMENT.GEMINI,
     scope: EXPERIMENT_SCOPE.WORKSPACE,

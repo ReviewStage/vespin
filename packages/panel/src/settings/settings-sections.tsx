@@ -354,7 +354,7 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.INTEGRATIONS,
     head: CUSTOM_MCP_WORDS.SECTION,
     words: "custom mcp server servers remote url add header api key authorization tools own",
-    drawn: (input) => input.accountDrawn && input.customMcpServers === true,
+    drawn: (input) => input.accountDrawn,
   },
   [SECTION.INTEGRATION_ACCOUNTS]: {
     found: SECTION_FOUND.ROWS,

@@ -16,7 +16,6 @@ const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].flatMap((replyButton
   [false, true].map((inboxOn) => ({
     replyButtonsOn,
     inboxOn,
-    customMcpServersOn: inboxOn,
   })),
 );
 
