@@ -109,7 +109,7 @@ function loginScript(): string {
 function codeHandedScript(staged: string): string {
   return [
     `trap "rm -f ${quoted(staged)}" EXIT`,
-    `timeout ${CODE_HANDED_SECONDS} sh -c 'cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
+    `timeout ${CODE_HANDED_SECONDS} sh -c 'until [ -p "$2" ]; do sleep 0.2; done; cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
   ].join("\n");
 }
 
