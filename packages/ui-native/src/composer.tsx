@@ -46,7 +46,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
-import { type ComposerSend, pressSend } from "./composer-press.js";
+import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
@@ -79,7 +79,7 @@ import {
   ROW_INSET,
   SPACE,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = 32;
@@ -173,6 +173,12 @@ const FIELD_TRAILING = SPACE.TIGHT;
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
+const WRAPPED_LINES = 1.5;
+
+function wrapsPast(height: number, textScale: number): boolean {
+  return height > PROSE_SIZE * LINE_HEIGHT_SCALE * textScale * WRAPPED_LINES;
+}
+
 const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
 
 function pageFieldLines(large: boolean, short: boolean): number {
@@ -226,9 +232,10 @@ type ComposerProps = {
   readonly words?: string | undefined;
   readonly onWords?: ((words: string) => void) | undefined;
   readonly sendable?: boolean | undefined;
-  readonly onSend?: ComposerSend | undefined;
+  readonly onSend?: ComposerSendLater | undefined;
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
+  readonly sendLabel?: string | undefined;
   readonly onAdd?: (() => void) | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly call?: ComposerCall | undefined;
@@ -508,6 +515,7 @@ function SendButton({
   held,
   onSend,
   sendAs,
+  sendLabel,
   onStop,
   stopping,
   onTalk,
@@ -517,6 +525,7 @@ function SendButton({
   readonly held: boolean;
   readonly onSend: (() => void) | undefined;
   readonly sendAs: ComposerSendAs | undefined;
+  readonly sendLabel: string | undefined;
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
@@ -560,7 +569,10 @@ function SendButton({
   return (
     <Button
       onPress={onSend}
-      modifiers={[...roundModifiers(colors, round), accessibilityLabel(act?.label ?? "Send")]}
+      modifiers={[
+        ...roundModifiers(colors, round),
+        accessibilityLabel(act?.label ?? sendLabel ?? "Send"),
+      ]}
     >
       <Image
         {...glyphImage(act?.symbol ?? GLYPH.SEND)}
@@ -661,6 +673,7 @@ export function AddPress({
 }
 
 interface ComposerParts {
+  readonly apart: boolean;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
@@ -706,6 +719,11 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 
   const empty = words.trim() === "" && !sendable;
+  const [wrapped, setWrapped] = useState(false);
+  useEffect(() => {
+    if (words === "") setWrapped(false);
+  }, [words]);
+  const textScale = useTextScale();
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
@@ -718,7 +736,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         ? FIELD_LINES.LARGE
         : FIELD_LINES.REGULAR;
 
-  const takeFor = (act: ComposerSend) => {
+  const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
 
     if (field === null) return;
@@ -743,8 +761,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     onSend === undefined
       ? undefined
       : () =>
-          takeFor((words) => {
-            const went = onSend(words);
+          takeFor(async (words) => {
+            const went = await onSend(words);
 
             if (went) saySent?.();
 
@@ -765,13 +783,19 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const leads = pill && (props.addMenu !== undefined || props.onAdd !== undefined);
+  const wraps = pill && !oneLine;
+  const apart = wraps && wrapped && words !== "";
+  const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
+
+  const heardHeight = (height: number) => {
+    if (wrapsPast(height, textScale)) setWrapped(true);
+  };
 
   const room = page
     ? padding({ all: 0 })
     : padding({
         top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: pill ? PILL_FIELD_INSET : 0,
+        bottom: pill && !apart ? PILL_FIELD_INSET : 0,
         trailing: FIELD_TRAILING,
         leading: leads ? 0 : FIELD_LEADING,
       });
@@ -797,6 +821,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           maxLines={lines}
           onAtWord={pills?.onAtWord}
           onFocusChange={pills?.onFocusChange}
+          onHeight={wraps ? heardHeight : undefined}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
@@ -807,6 +832,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   );
 
   return {
+    apart,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -818,6 +844,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           held={props.sendHeld === true}
           onSend={send}
           sendAs={sendAs}
+          sendLabel={props.sendLabel}
           onStop={onStop}
           stopping={stopping}
           onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
@@ -1063,15 +1090,26 @@ function FieldLine({
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
+  const add = pill ? (
+    <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+  ) : null;
+
+  const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
+
   return (
     <VStack alignment="trailing" spacing={TOOL_SPACING}>
       <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-        {pill ? (
-          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
-        ) : null}
+        {parts.apart ? null : add}
         {parts.field}
-        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+        {parts.apart ? null : end}
       </HStack>
+      {parts.apart ? (
+        <HStack spacing={BAR_ROW_SPACING}>
+          {add}
+          <Spacer />
+          {end}
+        </HStack>
+      ) : null}
       {pickedApart ? (
         <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
           {props.trailing}

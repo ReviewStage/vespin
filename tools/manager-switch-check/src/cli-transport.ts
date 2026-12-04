@@ -1,16 +1,3 @@
-/**
- * cli-transport.ts -- the hosted API reached through the vespin CLI's own sign-in, each request one `vespin api` run.
- *
- * Where the check holds no token, it asks every procedure as
- * `vespin --json --url <Preview> api <METHOD> <path> -F -` (`apps/cli/src/commands/api.ts`):
- * the body on stdin, the answer's JSON on stdout. The CLI owns its stored
- * sign-in and renews it itself, since a second refresher would leave the
- * CLI's rotated refresh token stale. A run that exits non-zero names the
- * status it was answered with on stderr (`answered <status>.`), which the
- * response carries; one not signed in is a 401; any other failed run has its
- * stderr printed and stands as unanswered.
- */
-
 import { spawn } from "node:child_process";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { Console, Effect, Layer, Option, Schema } from "effect";
@@ -49,7 +36,6 @@ function ran(
   signal: AbortSignal,
 ): Promise<CliRun> {
   return new Promise((resolve, reject) => {
-    // Note that the run is killed where its request is given up on, so a change the check counted unanswered never lands after it.
     const child = spawn(binary, args, { stdio: ["pipe", "pipe", "pipe"], signal });
     let stdout = "";
     let stderr = "";
@@ -75,7 +61,6 @@ function runCli(binary: string, args: readonly string[], input = "") {
   );
 }
 
-/** The JSON text a request carries, as the hosted link builds it (`HttpBody.raw` of its text); none for a read. */
 function bodyText(request: HttpClientRequest.HttpClientRequest): string | undefined {
   const { body } = request;
 
@@ -86,7 +71,6 @@ function bodyText(request: HttpClientRequest.HttpClientRequest): string | undefi
   return undefined;
 }
 
-/** The status a run was answered with: its own where the CLI names it, a 401 where it is not signed in. */
 function statusOf(run: CliRun): number | undefined {
   if (run.exit === CLI_EXIT.OK) return STATUS.OK;
   const named = ANSWERED_STATUS.exec(run.stderr)?.[1];
@@ -96,7 +80,6 @@ function statusOf(run: CliRun): number | undefined {
   return run.exit === CLI_EXIT.AUTH ? STATUS.UNAUTHORIZED : undefined;
 }
 
-/** An HttpClient whose every request to `origin` is one `vespin api` run of `binary`. */
 export function cliHttp(binary: string, origin: string): Layer.Layer<HttpClient.HttpClient> {
   return Layer.succeed(
     HttpClient.HttpClient,
@@ -126,13 +109,6 @@ export function cliHttp(binary: string, origin: string): Layer.Layer<HttpClient.
   );
 }
 
-/**
- * The account the CLI is signed in to on `origin`, as `vespin whoami` reads
- * it: its user id, whether the CLI said it is not signed in, or the CLI's own
- * words for any other failure. Note that it renews a sign-in near its end, so
- * two runs begun together after it hold one fresh token rather than each
- * rotating the stored one.
- */
 export const cliSignIn = Effect.fnUntraced(function* (binary: string, origin: string) {
   const run = yield* runCli(binary, ["--json", "--url", origin, "whoami"]);
 

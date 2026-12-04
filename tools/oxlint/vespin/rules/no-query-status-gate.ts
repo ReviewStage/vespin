@@ -67,7 +67,6 @@ export const noQueryStatusGateRule = defineRule({
       QUERY_HOOKS.has(node.callee.name) &&
       isLiveArgument(node.arguments[0]);
 
-    // Note that a query's result read again by name is still that live query's result.
     const isLiveResult = (node: ESTree.Node | null | undefined): boolean =>
       isLiveQuery(node) || (node?.type === "Identifier" && results.has(node.name));
 

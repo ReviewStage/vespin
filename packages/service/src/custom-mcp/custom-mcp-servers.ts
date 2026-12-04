@@ -12,7 +12,6 @@ import {
   removeCustomMcpServer,
 } from "@repo/database/models/custom-mcp-server-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
-import { experimentOnInAnyWorkspaceOf } from "@repo/database/models/workspace-experiment-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   CUSTOM_MCP_ADD_FAILURE,
@@ -30,7 +29,6 @@ import {
   INTEGRATION_LANDING_STATUS,
   type IntegrationLandingStatus,
 } from "@repo/features/integration-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
@@ -150,11 +148,6 @@ const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(func
   userId: string,
   request: CustomMcpAddRequest,
 ): Effect.fn.Return<CustomMcpAddFailure | undefined, HostedRefusal, DatabaseServices> {
-  const on = yield* hostedStoreOrUnavailable(
-    experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.CUSTOM_MCP_SERVERS),
-  );
-
-  if (!on) return CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF;
   const standing = yield* hostedStoreOrUnavailable(listCustomMcpServers(userId));
 
   const named = standing.find((each) => each.name === request.name);

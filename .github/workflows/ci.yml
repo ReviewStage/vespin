@@ -42,7 +42,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # Note that each package's `tu-select-js vitest` proves which repository asks Turnstile Select with this token.
       id-token: write
     env:
       TURNSTILE_SELECT_URL: https://select.withturnstile.com
@@ -156,14 +155,6 @@ jobs:
         env:
           IMAGE: ${{ steps.stage.outputs.image }}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      # Queue entries with the same context build the same content tag at once, and a tag
-      # another entry pushes again changes under whoever waits on it. So each run pushes a
-      # tag of its own that no other run writes, waits on that, and only then promotes the
-      # exact digest it checked to the content tag, as vercel/vcr-action's README sets out.
-      # Note that a content tag found already is one a run promoted after its wait, so it
-      # is ready, and that VCR's optimized digest is an index, which no wait can read again.
-      # The login's VCR token lasts about ten minutes, and a cold build can take longer,
-      # so build first, then log in again and push with a fresh token.
       - name: Build
         if: steps.pushed.outputs.found != 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -194,7 +185,6 @@ jobs:
         with:
           image: ${{ steps.stage.outputs.run-image }}
           timeout-seconds: 1800
-      # Note that the wait can outlast the login's token, so log in once more to promote.
       - name: Log in to VCR to promote
         if: steps.pushed.outputs.found != 'true'
         uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
@@ -209,10 +199,6 @@ jobs:
           DIGEST: ${{ steps.optimized.outputs.digest }}
 
   merge-group-head:
-    # A commit pushed seconds before a PR is queued can be left out of its merge group,
-    # which GitHub then merges anyway (#12361, #12438). The queue squashes, so a group's
-    # tree is its base merged with the PR's head: fail a group whose tree is not that for
-    # the head the PR has now, so the queue drops it and the PR is queued again.
     name: Merge group holds the PR's head
     if: ${{ github.event_name == 'merge_group' }}
     runs-on: ubuntu-24.04

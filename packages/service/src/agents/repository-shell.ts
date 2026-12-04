@@ -31,7 +31,6 @@ export const REPOSITORY_REFUSAL = {
 
 const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  BATCH_PARALLEL: 8,
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
 
@@ -72,46 +71,6 @@ const CHECKOUT_SCRIPT = [
   'if [ -d repository ]; then rm -rf "$partial"; else mv "$partial" repository; fi',
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
-].join("\n");
-
-const FOLDER_CLONED = [
-  'partial="$folder.$$"',
-  'rm -rf "$partial"',
-  ...CLONED_AT_BRANCH,
-  'rm -rf "$folder"',
-  'mv "$partial" "$folder"',
-];
-
-const WORKSPACE_SYNC_SCRIPT = [
-  "set -e",
-  GROUP_WRITES,
-  CHECKOUT_BRANCH_FUNCTIONS,
-  `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
-  'if [ -d "$folder/.git" ]; then',
-  '  cd "$folder"',
-  `  on_branch "$${SANDBOX_VARIABLE.BRANCH}"`,
-  "  exit 0",
-  "fi",
-  'mkdir -p "$(dirname "$folder")"',
-  ...FOLDER_CLONED,
-].join("\n");
-
-export interface WorkspaceSync {
-  readonly fullName: string;
-  readonly branch: string;
-  readonly folder: string;
-  readonly token: Redacted.Redacted;
-  readonly access: GitHubTokenAccess;
-}
-
-const WORKSPACE_PRUNE_SCRIPT = [
-  "set -e",
-  `keep="$${SANDBOX_VARIABLE.KEEP}"`,
-  "for git in */*/.git */.[!.]*/.git; do",
-  '  [ -d "$git" ] || continue',
-  '  folder="$(dirname "$git")"',
-  '  if ! printf "%s\\n" "$keep" | grep -qxF "$folder"; then rm -rf "$folder"; fi',
-  "done",
 ].join("\n");
 
 const NOT_HELD_EXIT = 3;
@@ -267,80 +226,6 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
 
   yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
-
-export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
-  "web/syncWorkspaceRepositories",
-)(function* (
-  sandbox: RepositorySandbox,
-  batch: readonly WorkspaceSync[],
-  synced: (folder: string) => Effect.Effect<void>,
-): Effect.fn.Return<readonly string[], RepositoryRefusal> {
-  const firewall = sandbox.firewall;
-
-  if (firewall === undefined) {
-    return yield* new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.NO_FIREWALL });
-  }
-
-  const refused = () => new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED });
-  const withdrawn = firewall.write({}).pipe(Effect.mapError(refused));
-
-  const syncedOne = (each: WorkspaceSync) =>
-    runInSandbox(
-      sandbox,
-      {
-        command: WORKSPACE_SYNC_SCRIPT,
-        workingDirectory: SANDBOX_PATH.WORKSPACE,
-        env: {
-          ...COMMAND_ENVIRONMENT,
-          [SANDBOX_VARIABLE.FOLDER]: each.folder,
-          [SANDBOX_VARIABLE.BRANCH]: each.branch,
-          [SANDBOX_VARIABLE.URL]: cloneUrl(each.fullName),
-        },
-      },
-      REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-    ).pipe(
-      Effect.flatMap((ran) =>
-        ran.exitCode === 0 ? Effect.as(synced(each.folder), []) : Effect.succeed([each.folder]),
-      ),
-      Effect.catchTag("RepositoryRefusal", () => Effect.succeed([each.folder])),
-    );
-
-  const run = Effect.forEach(batch, syncedOne, {
-    concurrency: REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL,
-  }).pipe(Effect.map((failed) => failed.flat()));
-
-  const clones = batch.map(({ fullName, token, access }) => ({ fullName, token, access }));
-
-  const ended = yield* firewall.write({ clones }).pipe(
-    Effect.mapError(refused),
-    Effect.andThen(run),
-    Effect.onInterrupt(() => Effect.ignore(withdrawn)),
-    Effect.exit,
-  );
-
-  yield* withdrawn;
-
-  return yield* ended;
-});
-
-export const prunedWorkspaceFolders = /* @__PURE__ */ Effect.fn("web/pruneWorkspaceFolders")(
-  function* (
-    sandbox: RepositorySandbox,
-    keep: readonly string[],
-  ): Effect.fn.Return<void, RepositoryRefusal> {
-    const pruned = yield* runInSandbox(
-      sandbox,
-      {
-        command: WORKSPACE_PRUNE_SCRIPT,
-        workingDirectory: SANDBOX_PATH.WORKSPACE,
-        env: { ...COMMAND_ENVIRONMENT, [SANDBOX_VARIABLE.KEEP]: keep.join("\n") },
-      },
-      REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-    );
-
-    if (pruned.exitCode !== 0) return yield* gitRefusal(pruned);
-  },
-);
 
 export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorkspaceCheckout")(
   function* (

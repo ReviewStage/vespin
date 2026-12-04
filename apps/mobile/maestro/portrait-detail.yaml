@@ -10,7 +10,7 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -19,26 +19,20 @@ onFlowComplete:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertVisible: "Release manager"
+      - assertVisible: "Needs you.*"
       - assertVisible: "Show Sidebar"
-      - assertNotVisible: "Mark as unread"
-      - takeScreenshot: portrait-inbox-list
-      - tapOn:
-          point: "85%, 50%"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - assertNotVisible: "Release manager"
-      - assertVisible: "No item selected"
-      - assertVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox
       - tapOn: "Show Sidebar"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Release manager"
-      - assertNotVisible: "Mark as unread"
+      - assertVisible: "Hide Sidebar"
+      - takeScreenshot: portrait-inbox-sidebar
       - tapOn:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
+      - assertNotVisible: "Hide Sidebar"
+      - assertVisible: "Needs you.*"
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -131,11 +125,11 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: DMs
+            TAB: Agents
       - extendedWaitUntil:
           visible: "Release manager"
           timeout: 30000
-      - assertNotVisible: "No conversation selected"
+      - assertNotVisible: "No agent selected"
       - takeScreenshot: portrait-dms
       - tapOn: "Release manager"
       - extendedWaitUntil:
@@ -149,7 +143,7 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Release manager"
-      - assertNotVisible: "No conversation selected"
+      - assertNotVisible: "No agent selected"
       - takeScreenshot: portrait-dms-back
       - runFlow:
           file: subflows/show-sidebar.yaml

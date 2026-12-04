@@ -278,7 +278,6 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     macs: undefined,
     teammateMacs: undefined,
     readModels: ignore,
-    onUnarchive: undefined,
     continueAgent: undefined,
     start: {
       available: false,

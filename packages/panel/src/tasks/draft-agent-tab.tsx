@@ -18,7 +18,6 @@ import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { agentName, modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { ArchivedComposerNote } from "./archived-note.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip, SuggestionChip } from "./fork-action.js";
@@ -213,16 +212,6 @@ export function DraftAgentTab({
     retry: send,
     sent: [],
   };
-
-  if (control.onUnarchive !== undefined) {
-    return (
-      <AgentTabFrame label={TAB_WORDS.NEW_AGENT}>
-        <AgentTabFoot>
-          <ArchivedComposerNote onUnarchive={control.onUnarchive} />
-        </AgentTabFoot>
-      </AgentTabFrame>
-    );
-  }
 
   return (
     <AgentTabFrame label={TAB_WORDS.NEW_AGENT}>

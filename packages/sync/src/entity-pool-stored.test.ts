@@ -1,4 +1,3 @@
-// entity-pool-stored.test.ts -- a kind kept on disk whole: its rows and a kept read's cursor outlast the pool, only the read that answers every row removes one, and one account's database never shows another's rows. Kept apart from `entity-pool.test.ts` because each case opens TanStack DB's own persistence over a SQLite file.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,16 +25,13 @@ interface Row {
   readonly name: string;
 }
 
-/** A kind kept on disk whole where an account's database is open. */
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
   stored: { name: "row", version: 1 },
 };
 
-/** The kept read every case stands, whose cursor rides beside its rows. */
 const KEPT = { name: "rows", kind: "row" } as const;
 
-/** An account's database at `file`, opened as a store opens it for a sign-in, for as long as the scope it hands back stands. */
 function opened(file: string) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -51,7 +47,6 @@ function opened(file: string) {
   });
 }
 
-/** A pool for as long as the caller's scope, keeping stored kinds in whichever database `open` names now. */
 function poolOver(open: () => CollectionsStore | undefined) {
   return entityPool({
     mintKey: () => "key",
@@ -60,7 +55,6 @@ function poolOver(open: () => CollectionsStore | undefined) {
   });
 }
 
-/** A read of the stored kind in a scope of its own, which the test closes to let it go. */
 function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>>> = {}) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -78,7 +72,6 @@ function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>
   });
 }
 
-/** The ids of every row the database open now keeps of the stored kind, as a live query loads them from it. */
 function keptIds(pool: EntityPool) {
   return Effect.flatMap(pool.collection(STORED), (collection) =>
     Effect.promise(async () => {
@@ -97,18 +90,15 @@ function keptIds(pool: EntityPool) {
   );
 }
 
-/** A fresh folder for a case's databases, removed as its scope closes. */
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "stored-kind-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
 );
 
-/** `step` run over a pool on the database at `file`, opened for it and closed after, as one launch of the app. */
 function launch<A>(file: string, step: (pool: EntityPool) => Effect.Effect<A>) {
   return Effect.gen(function* () {
     const database = yield* opened(file);
 
-    // Note that the database closes after the pool's scope however the step ends, so a failing case leaves no file open.
     return yield* Effect.scoped(
       Effect.flatMap(
         poolOver(() => database.collections),
@@ -223,7 +213,6 @@ it.effect(
     }),
 );
 
-/** Every row the database open now keeps of the stored kind, as a live query loads it, by id and name. */
 function keptRows(pool: EntityPool) {
   return Effect.flatMap(pool.collection(STORED), (collection) =>
     Effect.promise(async () => {
@@ -242,7 +231,6 @@ function keptRows(pool: EntityPool) {
   );
 }
 
-/** A write of `change` over the row it names, carried by a service that answers the transaction `txid` names, or none. */
 function writing(
   change: FieldChange<Row>,
   txid: string | undefined,
@@ -281,7 +269,6 @@ it.effect(
             confirmation: () => () => Deferred.await(confirmed),
           });
 
-          // Note that the row is loaded from disk by a live query alone, as a screen loads it; no answer of this launch carries it.
           yield* keptRows(pool);
           yield* pool.write(writing(RENAMED, "tx-1"), "a");
           yield* Effect.repeat(Effect.yieldNow, { times: 20 });
@@ -330,7 +317,6 @@ it.effect(
           const owner = yield* standing(pool, { owns: true, kept: KEPT });
           const plan = yield* standing(pool);
           yield* plan.rows.answer([BO]);
-          // Note that the answer carries only the row that moved, and holds the other as the read had it, which this launch never took or loaded.
           yield* owner.rows.answer([{ id: "b", name: "Bo updated" }], { held: ["a", "b"] });
 
           return {

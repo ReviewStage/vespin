@@ -77,6 +77,7 @@ interface PillFieldProps {
   readonly autoFocus?: boolean | undefined;
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  readonly onHeight?: ((height: number) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
   readonly keySurface?: ProductKeySurface | undefined;
   readonly testID?: string | undefined;
@@ -96,6 +97,7 @@ export function PillField({
   autoFocus,
   onAtWord,
   onFocusChange,
+  onHeight,
   offer,
   keySurface,
   testID,
@@ -223,7 +225,9 @@ export function PillField({
       editable={editable}
       testID={testID}
       onWords={onWords}
-      onHeight={() => {
+      onHeight={({ nativeEvent }) => {
+        onHeight?.(nativeEvent.height);
+
         if (autoFocus !== true || focusedFirst.current) return;
 
         focusedFirst.current = true;

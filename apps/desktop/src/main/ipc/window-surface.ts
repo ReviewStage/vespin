@@ -127,6 +127,13 @@ export function windowSurfaceProcedures(
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
       ),
     ),
+    [WINDOW_SURFACE_ACT_KIND.FULL_DISK_ACCESS_OPEN_SETTINGS]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.FULL_DISK_ACCESS_OPEN_SETTINGS
+    ].handler(() =>
+      dependencies.openExternal(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+      ),
+    ),
     [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS
     ].handler(() => dependencies.openLoginItems()),

@@ -6,7 +6,6 @@ import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
 import { AGENT_WAKEUP } from "@repo/service/agents/coder-host/agent-wakeup-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
-import { WORKSPACE_DRIVE_BUILD } from "@repo/service/agents/workspace-drive-build-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "@repo/service/billing/usage-queue-bounds";
@@ -155,13 +154,6 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(SLACK_INBOUND.PATH)],
     dispatches: false,
     queueTopic: SLACK_INBOUND.TOPIC,
-  },
-  {
-    file: routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH),
-    maxDuration: WORKSPACE_DRIVE_BUILD.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH)],
-    dispatches: false,
-    queueTopic: WORKSPACE_DRIVE_BUILD.TOPIC,
   },
   {
     file: routeKeyOf(VOICE_CALL_LEASE.PATH),

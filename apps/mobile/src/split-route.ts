@@ -8,6 +8,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { lowerKeyboard } from "./native-interactions-module.js";
 import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
@@ -57,6 +58,8 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   return useCallback(
     (id) => {
       const pick = rootPicks.get(tab);
+
+      lowerKeyboard();
 
       if (pick !== undefined) return pick(id);
 
@@ -119,18 +122,20 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     if (navigation.isFocused()) {
       pick(id);
       router.setParams({ selected: id });
-    } else {
-      const stop = navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing) return;
-        stop();
-        pick(id);
-        navigation.setParams({ selected: id });
-      });
+      showPickedPage();
 
-      router.dismissTo({ pathname: tab });
+      return;
     }
 
-    showPickedPage();
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (event.data.closing) return;
+      stop();
+      pick(id);
+      navigation.setParams({ selected: id });
+      showPickedPage();
+    });
+
+    router.dismissTo({ pathname: tab });
   };
 
   useEffect(() => {
@@ -152,8 +157,10 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
 
   useFocusEffect(
     useCallback(() => {
-      if (handing && id !== undefined)
-        router.dismissTo({ pathname: tab, params: { selected: id } });
+      if (!handing || id === undefined) return;
+
+      router.dismissTo({ pathname: tab, params: { selected: id } });
+      showPickedPage();
     }, [handing, router, tab, id]),
   );
 

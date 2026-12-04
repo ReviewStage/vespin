@@ -37,7 +37,6 @@ export interface AgentEndLine {
   readonly onPress: (press: EndPress) => void;
 }
 
-/** The presses that open a continue of the agent: its own model's, and another's where the model refused. */
 const CONTINUES: ReadonlySet<EndLinePress> = new Set([
   END_LINE_PRESS.CONTINUE,
   END_LINE_PRESS.OTHER_MODEL,
@@ -71,7 +70,6 @@ function endLineOf(input: {
       ? undefined
       : startedBy.name;
 
-  // Note that the screen lists no other agent and holds no closed box, so the agent's own record names its continuations and the box stands open.
   const continued = continuedByIds(agent, undefined, undefined).length > 0;
 
   const picked = input.offersPress
@@ -84,7 +82,6 @@ function endLineOf(input: {
       })
     : undefined;
 
-  // A continue, on this model or another, starts on the task, so the line offers none off one.
   const press =
     picked !== undefined && CONTINUES.has(picked) && !input.offersContinue ? undefined : picked;
 

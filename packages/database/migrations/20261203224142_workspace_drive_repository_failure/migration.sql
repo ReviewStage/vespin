@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_drive_repository" ADD COLUMN "failure" text;

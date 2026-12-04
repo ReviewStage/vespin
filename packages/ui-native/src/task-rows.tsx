@@ -136,7 +136,7 @@ export const LINK_ROW_LOOK = {
   HOME: "home",
 } as const;
 
-type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
+export type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
 
 const LINK_HEAD_LOOK = {
   [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,

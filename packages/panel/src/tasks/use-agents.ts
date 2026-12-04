@@ -649,7 +649,6 @@ export interface AgentsControl {
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
   ) => Promise<StartFailure | undefined>;
-  onUnarchive: (() => void | Promise<void>) | undefined;
   continueAgent: AgentContinuer | undefined;
   start: {
     available: boolean;
@@ -1996,7 +1995,6 @@ export function useAgents(input: {
     macs: offered.data === undefined ? undefined : (offered.data.macs ?? []),
     teammateMacs: offered.data?.teammateMacs,
     readModels,
-    onUnarchive: undefined,
     continueAgent: taskId === undefined ? undefined : steadyContinueAgent,
     start: {
       available: taskId !== undefined,

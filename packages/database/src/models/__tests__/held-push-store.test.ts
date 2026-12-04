@@ -1,7 +1,3 @@
-/**
- * held-push-store.test.ts -- absent members' holds are taken with their own member's last activity, per member for its timer, and found overdue for the reconcile.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

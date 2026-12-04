@@ -239,6 +239,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     picturesUrl: PICTURES_URL,
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([LINEAR_SERVER]),
+    agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(INSTRUCTIONS),
     nextSequence: () => Effect.sync(() => sequence.next),
   };
@@ -709,6 +710,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           token: PLAN_TOKEN,
         });
         assert.deepEqual(yield* launchedOn([]), {
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          token: undefined,
+        });
+        assert.deepEqual(yield* launchedOn([DEVICE_CAPABILITY.SCRUBBED_ACCOUNT_CREDENTIALS]), {
           payer: AGENT_PAYER.MAC_SIGN_IN,
           token: undefined,
         });

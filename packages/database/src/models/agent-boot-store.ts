@@ -12,7 +12,6 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
@@ -25,6 +24,7 @@ import {
   resumeInLock,
   underAgentQueueLock,
 } from "./agent-queue-store.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type AgentBootEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -73,8 +73,15 @@ function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
   };
 }
 
-const deadlineFrom = (at: Date, bound: number = BOOT_BOUNDS.DEADLINE_MS) =>
-  new Date(at.getTime() + bound);
+const deadlineFrom = (at: Date) => new Date(at.getTime() + BOOT_BOUNDS.DEADLINE_MS);
+
+const armedBootDeadline = (agentId: string, deadlineAt: Date) =>
+  armDueCheck({ kind: DUE_CHECK_KIND.AGENT_BOOT, id: agentId, dueAt: deadlineAt.getTime() });
+
+const armedIfMoved = (moved: Option.Option<AgentBootRow>) =>
+  Option.isSome(moved)
+    ? armedBootDeadline(moved.value.agentId, moved.value.deadlineAt)
+    : Effect.void;
 
 const movedSince = (now: Date) => new Date(now.getTime() - BOOT_BOUNDS.DEADLINE_MS);
 
@@ -113,17 +120,16 @@ const updatePhase = SqlSchema.findAll({
     failure: Schema.NullOr(Schema.Literals(FAILURES)),
     nextAttempt: Schema.Boolean,
     keepsPhaseAt: Schema.Boolean,
-    deadlineMs: Schema.Number,
   }),
   Result: BootRowSchema,
-  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt, deadlineMs }) =>
+  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt }) =>
     Database.use((db) =>
       db
         .update(agentBootTable)
         .set({
           phase: to,
           ...(keepsPhaseAt ? undefined : { phaseAt: at }),
-          deadlineAt: deadlineFrom(at, deadlineMs),
+          deadlineAt: deadlineFrom(at),
           ...(failure === null ? undefined : { failure }),
           ...(nextAttempt
             ? { attempt: sql`${agentBootTable.attempt} + 1`, failure: null }
@@ -152,6 +158,14 @@ const deleteReady = SqlSchema.void({
     ),
 });
 
+function lapsedAt(now: Date) {
+  return and(
+    inArray(agentBootTable.phase, UNSETTLED_PHASES),
+    lte(agentBootTable.deadlineAt, now),
+    sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
+  );
+}
+
 const findLapsed = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, limit: Schema.Number }),
   Result: BootRowSchema,
@@ -160,53 +174,21 @@ const findLapsed = SqlSchema.findAll({
       db
         .select(BOOT_COLUMNS)
         .from(agentBootTable)
-        .where(
-          and(
-            inArray(agentBootTable.phase, UNSETTLED_PHASES),
-            lte(agentBootTable.deadlineAt, now),
-            sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
-          ),
-        )
+        .where(lapsedAt(now))
         .orderBy(asc(agentBootTable.deadlineAt))
         .limit(limit),
     ),
 });
 
-export interface BuildingAgentBoot {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly attempt: number;
-  readonly repository: string | null;
-}
-
-const BuildingBootSchema = Schema.Struct({
-  agentId: Schema.String,
-  userId: Schema.String,
-  attempt: Schema.Number,
-  repository: Schema.NullOr(Schema.String),
-});
-
-const findBuilding = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: BuildingBootSchema,
-  execute: (organizationId) =>
+const findLapsedOf = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
+  Result: BootRowSchema,
+  execute: ({ agentId, now }) =>
     Database.use((db) =>
       db
-        .select({
-          agentId: agentBootTable.agentId,
-          userId: agentTable.userId,
-          attempt: agentBootTable.attempt,
-          repository: agentTable.repository,
-        })
+        .select(BOOT_COLUMNS)
         .from(agentBootTable)
-        .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentBootTable.phase, BOOT_PHASE.BUILDING),
-          ),
-        )
-        .orderBy(asc(agentBootTable.phaseAt)),
+        .where(and(eq(agentBootTable.agentId, agentId), lapsedAt(now))),
     ),
 });
 
@@ -220,7 +202,6 @@ function moved(
     readonly failure?: BootFailure | undefined;
     readonly nextAttempt?: boolean | undefined;
     readonly keepsPhaseAt?: boolean | undefined;
-    readonly deadlineMs?: number | undefined;
   },
 ): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(
@@ -233,7 +214,6 @@ function moved(
       failure: move.failure ?? null,
       nextAttempt: move.nextAttempt === true,
       keepsPhaseAt: move.keepsPhaseAt === true,
-      deadlineMs: move.deadlineMs ?? BOOT_BOUNDS.DEADLINE_MS,
     }),
     ([row]) => Option.map(Option.fromNullishOr(row), bootOf),
   );
@@ -270,7 +250,7 @@ export function beginAgentBoot(
 ): AgentBootEffect<void> {
   let inserted = false;
 
-  return Effect.asVoid(
+  return Effect.andThen(
     underAgentQueueLock(
       agentId,
       Effect.gen(function* () {
@@ -282,6 +262,7 @@ export function beginAgentBoot(
       }),
       () => inserted,
     ),
+    armedBootDeadline(agentId, deadlineFrom(at)),
   );
 }
 
@@ -305,49 +286,6 @@ export function agentBootRunnerUp(
     }),
     () => false,
   );
-}
-
-export function agentBootBuilding(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.STARTING],
-      to: BOOT_PHASE.BUILDING,
-      at,
-      keepsPhaseAt: true,
-      deadlineMs: BOOT_BOUNDS.BUILDING_DEADLINE_MS,
-    }),
-    () => false,
-  );
-}
-
-export function agentBootBuilt(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.BUILDING],
-      to: BOOT_PHASE.STARTING,
-      at,
-      keepsPhaseAt: true,
-    }),
-    () => false,
-  );
-}
-
-export function buildingAgentBootsOf(
-  organizationId: string,
-): AgentBootEffect<readonly BuildingAgentBoot[]> {
-  return findBuilding(organizationId);
 }
 
 export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<void> {
@@ -382,31 +320,63 @@ export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<vo
   );
 }
 
+function failedInLock(
+  agentId: string,
+  failure: BootFailure,
+  at: Date,
+  attempt: number | undefined,
+): AgentBootEffect<{ readonly failed: boolean; readonly paused: boolean }> {
+  return Effect.gen(function* () {
+    const failed = yield* moved(agentId, {
+      attempt,
+      from: UNSETTLED_PHASES,
+      to: BOOT_PHASE.FAILED,
+      at,
+      failure,
+    });
+
+    if (Option.isNone(failed)) return { failed: false, paused: false };
+
+    return { failed: true, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
+  });
+}
+
 export function failAgentBoot(
   agentId: string,
   failure: BootFailure,
   at: Date,
   attempt?: number,
 ): AgentBootEffect<boolean> {
-  let paused = false;
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      failedInLock(agentId, failure, at, attempt),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
+  );
+}
 
-  return underAgentQueueLock(
-    agentId,
-    Effect.gen(function* () {
-      const failed = yield* moved(agentId, {
-        attempt,
-        from: UNSETTLED_PHASES,
-        to: BOOT_PHASE.FAILED,
-        at,
-        failure,
-      });
+export function failLapsedAgentBoot(
+  agentId: string,
+  at: Date,
+  attempt: number,
+): AgentBootEffect<boolean> {
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      Effect.gen(function* () {
+        const lapsed = yield* findLapsedOf({ agentId, now: at });
 
-      if (Option.isNone(failed)) return false;
-      paused = yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED);
+        if (Option.isNone(lapsed) || lapsed.value.attempt !== attempt) {
+          return { failed: false, paused: false };
+        }
 
-      return true;
-    }),
-    () => paused,
+        return yield* failedInLock(agentId, BOOT_FAILURE.NO_RESPONSE, at, attempt);
+      }),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
   );
 }
 
@@ -431,7 +401,7 @@ export function rebootAgent(
       return boot;
     }),
     () => resumed,
-  );
+  ).pipe(Effect.tap(armedIfMoved));
 }
 
 export function lapsedAgentBoots(
@@ -439,6 +409,17 @@ export function lapsedAgentBoots(
   limit: number,
 ): AgentBootEffect<readonly AgentBootRow[]> {
   return Effect.map(findLapsed({ now, limit }), (rows) => rows.map(bootOf));
+}
+
+export function lapsedAgentBoot(
+  agentId: string,
+  now: Date,
+): AgentBootEffect<Option.Option<AgentBootRow>> {
+  return Effect.map(findLapsedOf({ agentId, now }), Option.map(bootOf));
+}
+
+export function agentBootSettled(boot: Pick<AgentBootRow, "phase">): boolean {
+  return !UNSETTLED_PHASES.includes(boot.phase);
 }
 
 export function endAgentBoot(agentId: string): AgentBootEffect<void> {

@@ -1585,7 +1585,6 @@ function onApiKey(context: LaunchContext<CodexConfig>): boolean {
   return key !== undefined && key !== "";
 }
 
-// Note that an API key a host's launch was handed pays ahead of the machine's own login, which stood aside for it at its limit.
 const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
   context: LaunchContext<CodexConfig>,
 ) {

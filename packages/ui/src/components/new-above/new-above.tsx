@@ -31,6 +31,13 @@ const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 const SEEK_MS = 1000;
 
+export const SCROLL_ANCHOR = {
+  BROWSER: "browser",
+  HELD: "held",
+} as const;
+
+export type ScrollAnchor = (typeof SCROLL_ANCHOR)[keyof typeof SCROLL_ANCHOR];
+
 function newWords(count: number, more = false): string {
   return more ? `${count}+ new` : `${count} new`;
 }
@@ -133,12 +140,14 @@ export function useNewAbove({
   narrowing,
   holding,
   keeping,
+  anchor = SCROLL_ANCHOR.HELD,
 }: {
   scroller: RefObject<HTMLElement | null>;
   keys: readonly string[];
   narrowing: unknown;
   holding?: RefObject<boolean> | undefined;
   keeping?: PlaceKeeping | undefined;
+  anchor?: ScrollAnchor | undefined;
 }): NewAbove {
   const held = useRef<Held | undefined>(undefined);
   const heard = useRef<ResizeObserver | undefined>(undefined);
@@ -179,6 +188,12 @@ export function useNewAbove({
     if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
   }, [scroller, holding]);
 
+  const holds = anchor === SCROLL_ANCHOR.HELD;
+
+  const followSizes = useCallback(() => {
+    if (holds || seeking.current) keepPlace();
+  }, [holds, keepPlace]);
+
   const keeps = keeping !== undefined;
 
   const seek = useCallback((on: boolean) => {
@@ -204,7 +219,7 @@ export function useNewAbove({
 
     if (box === null || box === undefined) return undefined;
 
-    box.style.overflowAnchor = "none";
+    if (holds) box.style.overflowAnchor = "none";
 
     const read = () => {
       if (seeking.current) {
@@ -236,7 +251,7 @@ export function useNewAbove({
       document.addEventListener(kind, letGo, { capture: true, passive: true });
     }
 
-    const sizes = new ResizeObserver(keepPlace);
+    const sizes = new ResizeObserver(followSizes);
     heard.current = sizes;
     sizes.observe(box, { box: "border-box" });
 
@@ -251,7 +266,7 @@ export function useNewAbove({
 
       for (const kind of READER_MOVES) document.removeEventListener(kind, letGo, { capture: true });
     };
-  }, [scroller, keepPlace]);
+  }, [scroller, keepPlace, followSizes, holds]);
 
   useLayoutEffect(() => {
     const was = before.current;
@@ -278,13 +293,13 @@ export function useNewAbove({
       });
     }
 
-    keepPlace();
+    followSizes();
 
     const box = scroller.current;
 
     if (box !== null)
       for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
-  }, [keys, narrowing, keepPlace, scroller]);
+  }, [keys, narrowing, followSizes, scroller]);
 
   useLayoutEffect(() => {
     const box = scroller.current;

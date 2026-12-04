@@ -18,6 +18,7 @@ import {
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
@@ -443,7 +444,7 @@ export const ManagerFace = memo(function ManagerFace({
           <Text
             modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
           >
-            {face.emoji}
+            {emojiPresentation(face.emoji)}
           </Text>
         </ZStack>
       )}

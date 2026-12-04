@@ -1,6 +1,8 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 - launchApp:
     clearState: true
@@ -9,8 +11,14 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
-- tapOn: "Release manager"
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
@@ -23,6 +31,13 @@ env:
     commands:
       - evalScript: ${output.sent = output.sent + 1}
       - inputText: "Chat line ${output.sent} keeps the chat running well past the foot of the screen."
+      - runFlow:
+          when:
+            true: ${output.sent == 1}
+          commands:
+            - waitForAnimationToEnd:
+                timeout: 5000
+            - takeScreenshot: manager-chat-wrapped
       - tapOn: "Send"
       - extendedWaitUntil:
           visible: "Chat line ${output.sent} keeps.*"
@@ -31,10 +46,10 @@ env:
 
 - runFlow:
     file: subflows/back.yaml
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
-- tapOn: "Release manager"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Chat line 6 keeps.*"
     timeout: 15000
@@ -54,6 +69,20 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-chat-thread
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: manager-chat-thread-landscape
+      - assertVisible: "Thread"
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - runFlow:
+          file: subflows/thread-stands.yaml
 - tapOn:
     id: "thread-composer-field"
 - assertVisible: "space"
@@ -77,3 +106,17 @@ env:
     text: "Chat line 6 keeps.*"
     above:
       id: "composer-field"
+
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - longPressOn: "Chat line 6 keeps.*"
+      - tapOn: "Reply in thread"
+      - runFlow:
+          file: subflows/thread-stands.yaml
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: manager-chat-thread-landscape
+      - assertVisible: "Thread"

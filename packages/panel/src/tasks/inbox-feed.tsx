@@ -26,6 +26,7 @@ import {
   feedOrder,
   feedReminderMark,
   feedUnreadCount,
+  INBOX_FEED_WORDS,
   inboxFeedEntries,
   itemMessageReminder,
   type MessageReminder,
@@ -64,7 +65,6 @@ import {
   chatAsksByMessage,
   chatThreadAsk,
   chatThreadLines,
-  managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -108,6 +108,7 @@ import {
   NewItemsPill,
   NewMessagesRule,
   QuietWords,
+  SCROLL_ANCHOR,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -238,12 +239,7 @@ import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
 export const FEED_WORDS = {
-  LIST: "Show",
-  NEEDS_YOU: "Needs you",
-  NEW: "New",
-  INBOX: "Inbox",
-  ALL: "All",
-  AGENT_FAILED: "Agent failed",
+  ...INBOX_FEED_WORDS,
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
@@ -1128,7 +1124,6 @@ function TaskThreadBody({
             agent={agentRow}
             keywords={answerKeywords(holder, item)}
             replyScope={scope}
-            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
           />
         ),
         keys,
@@ -1357,7 +1352,15 @@ function ThreadMessageLine({
       under={
         <>
           <ChatMessageAsk messageId={message.id} />
-          <ChatReactions message={message} react={react} />
+          <ChatReactions
+            message={message}
+            react={react}
+            agent={{
+              agentId: thread.agentId,
+              face: thread.managerFace ?? undefined,
+              onOpen: onOpenManager,
+            }}
+          />
         </>
       }
     />
@@ -2664,6 +2667,7 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing: list,
     holding: centering,
+    anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
       from,
       onKeep: (place) => {
