@@ -42,6 +42,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
+import { TURN_ORIGIN } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
@@ -86,7 +87,7 @@ import {
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
-import { stoppedTurn } from "./stop.js";
+import { stoppedAgent } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 type Answers = {
@@ -407,7 +408,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(heard(claudeCode), ["send"]);
           assert.deepEqual(actingFor, [owner]);
           // And a teammate's Stop is admitted: the agent runs no turn, so it stops nothing.
-          yield* stoppedTurn(writer, teammate, onClaudeCode).pipe(Effect.provide(native));
+          yield* stoppedAgent(writer, teammate, onClaudeCode).pipe(Effect.provide(native));
 
           assert.equal(
             yield* steerAgent(sessions, writer, owner, onClaudeCode, {
@@ -445,6 +446,32 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             kept?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
             ["Also the emails."],
           );
+        }),
+    );
+
+    it.effect(
+      "a teammate's Stop of a turn reaches the harness acting for the agent's starter",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, actingFor, native } = runtimes();
+          const target = { userId: owner, conversationId: onClaudeCode.conversationId };
+          yield* claimRuntimeSession(
+            target,
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+          const writer = storeWriter({ tools: CODER_TOOL_SET });
+          yield* (yield* writer).enqueueTurn(target, {
+            origin: TURN_ORIGIN.TYPED,
+            runtimeTurnId: "turn_0",
+          });
+
+          yield* stoppedAgent(writer, teammate, onClaudeCode).pipe(Effect.provide(native));
+
+          assert.deepEqual(heard(claudeCode), ["cancel"]);
+          assert.deepEqual(actingFor, [owner]);
         }),
     );
 

@@ -12,7 +12,11 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import {
+  type FollowedAgent,
+  selectInboxReader,
+  selectWorkspaceExperiment,
+} from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -76,6 +80,7 @@ export function useAgentModelPick(
   const listed = read?.models ?? NO_MODELS;
   const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const runtime = agent?.runtime;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const experimentSelect = useMemo(
     () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
@@ -95,7 +100,11 @@ export function useAgentModelPick(
     [transcriptRead, messages, older, runtime],
   );
 
-  const switches = switchOn && goalRunning === false;
+  const switches =
+    switchOn &&
+    readerId !== undefined &&
+    agent?.startedBy?.userId === readerId &&
+    goalRunning === false;
 
   const permissionMode = agent?.permissionMode;
   const onMac = agent?.mac !== undefined;
