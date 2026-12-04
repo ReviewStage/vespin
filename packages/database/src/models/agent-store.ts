@@ -97,8 +97,10 @@ import {
   messageSenderSchema,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import {
   HANDED_SWITCH_KEY,
   keptSwitchKeys,
@@ -2333,17 +2335,15 @@ export function createAgent(
 }
 
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const [deleted] = yield* deleteAgentRow({ userId, agentId });
 
-        if (deleted === undefined) return false;
-        yield* deleteConversationRow(deleted.conversationId);
+      if (deleted === undefined) return false;
+      yield* deleteConversationRow(deleted.conversationId);
 
-        return true;
-      }),
-    ),
+      return true;
+    }),
   );
 }
 
@@ -2363,32 +2363,30 @@ export function deleteAgent<R = never>(
   StoreFailure | TaskAgentUnstopped,
   DatabaseServices | R
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const found = yield* findAgent({ userId, agentId });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const found = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(found)) return Option.none();
+      if (Option.isNone(found)) return Option.none();
 
-        const locked = yield* lockAgentConversation({
-          conversationId: found.value.conversationId,
-        });
+      const locked = yield* lockAgentConversation({
+        conversationId: found.value.conversationId,
+      });
 
-        if (Option.isNone(locked)) return Option.none();
-        const agent = yield* findAgent({ userId, agentId });
+      if (Option.isNone(locked)) return Option.none();
+      const agent = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(agent)) return Option.none();
+      if (Option.isNone(agent)) return Option.none();
 
-        if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
-        yield* guard.beforeDelete([agent.value.conversationId]);
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
+      yield* guard.beforeDelete([agent.value.conversationId]);
+      const [deleted] = yield* deletingAttachments(deleteAgentRow({ userId, agentId }));
 
-        if (deleted === undefined) return Option.none();
-        yield* deleteConversations([deleted.conversationId]);
+      if (deleted === undefined) return Option.none();
+      yield* deleteConversations([deleted.conversationId]);
 
-        return Option.some({ txid: deleted.txid });
-      }),
-    ),
+      return Option.some({ txid: deleted.txid });
+    }),
   );
 }
 
