@@ -3,7 +3,9 @@ import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 import type { DatabaseServices } from "../core/query.js";
 
-const DUE_CHECK_KIND = {} as const;
+export const DUE_CHECK_KIND = {
+  LIVE_ACTIVITY: "live-activity",
+} as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];
 

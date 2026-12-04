@@ -16,14 +16,21 @@ import { getTestDB, startTask } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
+import { APNS_LIVE_ACTIVITY_EVENT } from "./apns.js";
+import {
+  LIVE_ACTIVITY_CAUSE,
+  liveActivityDueCheck,
+  refreshLiveActivity,
+} from "./live-activities.js";
 
 /**
  * A member's Live Activity, over a real store and the recording APNs sender:
  * one member's refresh never pushes another's phone. Synthetic accounts,
- * agents, and tokens throughout; the test clock starts at the epoch.
+ * agents, and tokens throughout; the test clock is shared by the file's cases.
  */
 
 const BUNDLE_ID = "dev.vespin.ios";
@@ -120,4 +127,64 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       assert.deepEqual(sender.sent, []);
     }).pipe(Effect.provide(sender.layer));
   });
+
+  it.effect("an update the throttle held back goes out at the throttle's end", () => {
+    const sender = recordingApnsSender();
+
+    const events = () =>
+      sender.sent.map((notification) => {
+        const { aps } = notification.payload;
+
+        return [aps.event, aps["content-state"]?.running];
+      });
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      yield* runningAgent(owner, "First agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* runningAgent(owner, "Second agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
+
+      yield* TestClock.adjust(Duration.seconds(19));
+      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      assert.deepEqual(events(), [
+        [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+        [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
+      ]);
+    }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, sender.layer)));
+  });
+
+  it.effect(
+    "the reconcile finds a member whose activity was due for rotation past the grace",
+    () => {
+      const sender = recordingApnsSender();
+      const rotatesAfter = Duration.toMillis(Duration.minutes(7 * 60 + 45));
+      const grace = Duration.toMillis(Duration.minutes(2));
+
+      const overdueOwned = (owner: string, now: number) =>
+        Effect.map(liveActivityDueCheck.overdue(now, grace, 1_000), (items) =>
+          items.filter((item) => item.id === owner),
+        );
+
+      return Effect.gen(function* () {
+        const rotation = (yield* Clock.currentTimeMillis) + rotatesAfter;
+        const owner = yield* openUser;
+        yield* phoneOf(owner);
+        yield* runningAgent(owner, "Long agent");
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+
+        assert.deepEqual(yield* overdueOwned(owner, rotation + grace - 1), []);
+        assert.deepEqual(yield* overdueOwned(owner, rotation + grace), [
+          { id: owner, dueAt: rotation },
+        ]);
+      }).pipe(Effect.provide(sender.layer));
+    },
+  );
 });

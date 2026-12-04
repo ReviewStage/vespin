@@ -107,6 +107,7 @@ import {
   readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
+  recordLiveActivityRefreshDue,
   registerLiveActivityToken,
   releaseLiveActivityStart,
 } from "../live-activity-store.js";
@@ -1173,6 +1174,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           before.activityToken,
         );
         yield* endLiveActivityOnPhone(other, phone);
+        yield* recordLiveActivityRefreshDue(other, before.pushDeviceId, new Date(1_000));
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
       }),
