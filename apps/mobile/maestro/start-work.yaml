@@ -29,6 +29,8 @@ env:
 - assertVisible: "Fix the flaky sign-in test"
 - waitForAnimationToEnd:
     timeout: 5000
+- inputText: " today"
+- assertVisible: "Fix the flaky sign-in test today"
 - takeScreenshot: start-work-chief-link
 - launchApp:
     clearState: true
