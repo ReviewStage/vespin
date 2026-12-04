@@ -31,7 +31,9 @@ appId: dev.vespin.ios
 - assertNotVisible: "The Inbox count lags.*"
 - takeScreenshot: feedback-prompt
 - tapOn: "Feedback"
-- tapOn: "Send"
+- tapOn:
+    text: "Send"
+    above: "Feedback"
 - waitForAnimationToEnd
 - assertVisible: "Feedback sent. Thank you."
 - takeScreenshot: feedback-sent
