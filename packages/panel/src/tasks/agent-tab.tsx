@@ -2268,16 +2268,17 @@ interface TurnAskers {
   readonly newest: RunAsker | undefined;
 }
 
-/** Who asked for each turn, by every message of it, from the line that opened it; a turn whose opener names no sender has none. */
+/** Who asked for each turn, by every message of it, from the line that opened it. A line still waiting to reach the agent opens nothing yet, so the running turn keeps its own asker; a turn whose opener is on a page not read yet has none. */
 function turnAskersOf(
   placed: readonly { readonly message: AgentTranscriptMessage }[],
-  askerOf: (message: AgentTranscriptMessage) => RunAsker | undefined,
+  waiting: (id: string) => boolean,
+  askerOf: (message: AgentTranscriptMessage) => RunAsker,
 ): TurnAskers {
   const byMessage = new Map<string, RunAsker>();
   let current: RunAsker | undefined;
 
   for (const { message } of placed) {
-    if (opensTurn(message)) current = askerOf(message);
+    if (opensTurn(message) && !waiting(message.id)) current = askerOf(message);
 
     if (current !== undefined) byMessage.set(message.id, current);
   }
@@ -2516,14 +2517,16 @@ function AgentTranscriptView({
 
   const askers = useMemo(
     () =>
-      turnAskersOf(placing.placed, (message) =>
-        message.sentBy === undefined
-          ? message === placing.first
-            ? { actor: briefSender }
-            : undefined
-          : { actor: messageSender(message, readerId, members, former) },
+      turnAskersOf(
+        placing.placed,
+        (id) => undelivered.has(id) || unsent.has(id),
+        // Note that a line naming no sender is the reader's own, as a line not yet sent is, but for the brief, which its sender wrote.
+        (message) =>
+          message.sentBy === undefined
+            ? { actor: message === placing.first ? briefSender : undefined }
+            : { actor: messageSender(message, readerId, members, former) },
       ),
-    [placing, briefSender, readerId, members, former],
+    [placing, undelivered, unsent, briefSender, readerId, members, former],
   );
 
   const rowKeys = useKept(

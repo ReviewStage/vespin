@@ -1147,7 +1147,11 @@ export function OnMachine({ machine }: { machine: Pick<CallMachine, "id" | "name
 }
 
 /** Who asked for a command on a Mac, from the turn it ran in, and whose Mac it ran on. */
-function MachineCallFacts({ machine }: { machine: CallMachine | undefined }): ReactNode {
+function MachineCallFacts({
+  machine,
+}: {
+  machine: (Pick<CallMachine, "id" | "name"> & Partial<Pick<CallMachine, "owner">>) | undefined;
+}): ReactNode {
   const asker = useTurnAsker();
   const { members, readerId, former } = useMemberDirectory();
 
@@ -1157,7 +1161,10 @@ function MachineCallFacts({ machine }: { machine: CallMachine | undefined }): Re
       : {
           id: machine.id,
           name: machine.name,
-          owner: personActor(machine.owner, members, readerId, former),
+          owner:
+            machine.owner === undefined
+              ? undefined
+              : personActor(machine.owner, members, readerId, former),
         },
   );
 
@@ -1392,7 +1399,7 @@ export function TranscriptTool({
         refused={refused}
       />
       <ToolContent bare>
-        {machineCall ? <MachineCallFacts machine={machine} /> : null}
+        {machineCall ? <MachineCallFacts machine={onMachine} /> : null}
         {held?.about === undefined ? null : (
           <NoteLine look={NOTE_LINE_LOOK.INSET}>{held.about}</NoteLine>
         )}
