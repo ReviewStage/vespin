@@ -4,6 +4,7 @@ import { IOS_CHIEF_ASK } from "@repo/features/ios-chief-ask-link";
 import type { Action } from "expo-quick-actions";
 import { useIsFocused, usePathname, useRouter } from "expo-router";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -117,6 +118,7 @@ export function useChiefAsks(): void {
     tell();
 
     if (iosRouteAgent(pathname) !== chiefId) router.push(onTab(iosAgentRoute(chiefId)));
+    showPickedPage();
   });
 
   const goHome = useEffectEvent(() => router.navigate(SPLIT_TAB.TASKS));
