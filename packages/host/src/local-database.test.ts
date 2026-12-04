@@ -6,6 +6,7 @@ import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import { openLocalDatabase } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -68,9 +69,11 @@ it.effect("opens a database the user alone may read, holding every table", () =>
 it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined };
+    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
+    const pins = { read, kind, workspace: undefined };
     const pin = { repository: "acme/widgets", pinnedAt: 1 };
     const held = { read: "memories", version: 1, key: "workspace-1" };
+    const answer = '"older \u{1F642}"';
 
     yield* filled(root, ACCOUNT);
     yield* Effect.scoped(
@@ -90,7 +93,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
         `);
         database
           .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
-          .run(held.read, held.key, held.version, 1, '"older"');
+          .run(held.read, held.key, held.version, 1, answer);
         database
           .prepare("INSERT INTO row VALUES (?, ?, ?)")
           .run(pins.kind, pin.repository, JSON.stringify(pin));
@@ -104,14 +107,19 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
       }),
     );
 
-    const [loaded, kept] = yield* Effect.scoped(
+    const [loaded, kept, size] = yield* Effect.scoped(
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
-        Effect.all([localRows(database).loaded(pins), localHeldKept(database).loaded(held)]),
+        Effect.all([
+          localRows(database).loaded(pins),
+          localHeldKept(database).loaded(held),
+          Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
+        ]),
       ),
     );
 
     assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
-    assert.equal(kept, '"older"');
+    assert.equal(kept, answer);
+    assert.equal(size, answer.length);
     assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

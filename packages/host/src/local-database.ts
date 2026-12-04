@@ -107,8 +107,9 @@ CREATE TABLE held_read_sized (
   json TEXT NOT NULL,
   PRIMARY KEY (read, key)
 ) WITHOUT ROWID;
-INSERT INTO held_read_sized (read, key, version, at, size, json)
-  SELECT read, key, version, at, length(json), json FROM held_read;
+`;
+
+const HELD_READ_SIZED_IN_PLACE = `
 DROP TABLE held_read;
 ALTER TABLE held_read_sized RENAME TO held_read;
 `;
@@ -153,6 +154,16 @@ const storedRowSchema = Schema.Struct({
   key: Schema.String,
   row: Schema.String,
 });
+
+const unsizedHeldReadSchema = Schema.Struct({
+  read: Schema.String,
+  key: Schema.String,
+  version: Schema.Number,
+  at: Schema.Number,
+  json: Schema.String,
+});
+
+const decodeUnsizedHeldReads = Schema.decodeUnknownSync(Schema.Array(unsizedHeldReadSchema));
 
 const decodeStoredRows = Schema.decodeUnknownSync(Schema.Array(storedRowSchema));
 
@@ -268,8 +279,20 @@ function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
 function unsizedHeldReadSized(connection: LocalDatabaseConnection): void {
   const columns = connection.prepare("PRAGMA table_info(held_read)").all();
 
-  if (columns.length > 0 && !columns.some((column) => column.name === "size"))
-    connection.exec(HELD_READ_SIZED);
+  if (columns.length === 0 || columns.some((column) => column.name === "size")) return;
+  connection.exec(HELD_READ_SIZED);
+
+  const sized = connection.prepare(
+    "INSERT INTO held_read_sized (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+
+  for (const { read, key, version, at, json } of decodeUnsizedHeldReads(
+    connection.prepare("SELECT read, key, version, at, json FROM held_read").all(),
+  )) {
+    sized.run(read, key, version, at, json.length, json);
+  }
+
+  connection.exec(HELD_READ_SIZED_IN_PLACE);
 }
 
 function metaValue(connection: LocalDatabaseConnection, key: string): string | undefined {
