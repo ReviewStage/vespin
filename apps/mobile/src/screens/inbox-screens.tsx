@@ -94,6 +94,7 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
+  readFailedWords,
   readingWords,
   SELECTION_WORDS,
   selectedWords,
@@ -1734,6 +1735,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   );
 }
 
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
+
 const FEED_LIST_WORDS = {
   LABEL: "Show",
   [FEED_LIST.NEEDS_YOU]: "Needs you",
@@ -1901,6 +1904,11 @@ function feedView(
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
+      failure={
+        shown.retryThreads === undefined
+          ? undefined
+          : { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+      }
       empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
       onAtEnd={shown.onAtEnd}
     />

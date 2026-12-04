@@ -187,6 +187,7 @@ export {
   FeedList,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
