@@ -116,6 +116,12 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
 - assertVisible: "Ship invites without the audit log line\\?"

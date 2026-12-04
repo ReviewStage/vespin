@@ -10,6 +10,12 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"
