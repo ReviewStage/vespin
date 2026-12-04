@@ -61,7 +61,8 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
@@ -228,14 +229,20 @@ export function useAgentComposer(
     );
   }, [agentId, draftAs, ownWords, laidFor]);
 
-  const takeLaid = useCallback((laid: string) => {
-    setWords(laid);
-    setFocusAsk((count) => count + 1);
-  }, []);
+  const focused = useIsFocused();
+
+  const takeLaid = useMemo(
+    () => ({
+      words: setWords,
+      focus: () => setFocusAsk((count) => count + 1),
+    }),
+    [],
+  );
 
   useLaidDraft(
     agentId,
     draftAs === undefined && editing === undefined && rewriting === undefined,
+    focused,
     takeLaid,
   );
 

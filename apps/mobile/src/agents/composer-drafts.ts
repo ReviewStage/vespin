@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
 export interface UnsentDraft {
@@ -12,11 +12,11 @@ const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
 
 const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
 
-const laidAsks = new Set<string>();
+const laidCounts = new Map<string, number>();
+
+const laidFocus = new Set<string>();
 
 const layHearers = new Set<() => void>();
-
-let lays = 0;
 
 let wasSignedIn = false;
 
@@ -26,8 +26,8 @@ function hearLays(hear: () => void): () => void {
   return () => layHearers.delete(hear);
 }
 
-function laysNow(): number {
-  return lays;
+function laidCountOf(agentId: string): number {
+  return laidCounts.get(agentId) ?? 0;
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {
@@ -58,19 +58,38 @@ export function keepDraft(
 export function layDraft(agentId: string, laid: (written: string) => string): void {
   const was = keptDraft(agentId, undefined);
   keepDraft(agentId, undefined, { words: laid(was?.words ?? ""), laidFor: was?.laidFor });
-  laidAsks.add(agentId);
-  lays += 1;
+  laidCounts.set(agentId, laidCountOf(agentId) + 1);
+  laidFocus.add(agentId);
 
   for (const hear of layHearers) hear();
 }
 
-export function useLaidDraft(agentId: string, hears: boolean, take: (words: string) => void): void {
-  const laid = useSyncExternalStore(hearLays, laysNow, laysNow);
+export interface LaidDraftTake {
+  readonly words: (words: string) => void;
+  readonly focus: () => void;
+}
+
+export function useLaidDraft(
+  agentId: string,
+  hears: boolean,
+  focused: boolean,
+  take: LaidDraftTake,
+): void {
+  const now = () => laidCountOf(agentId);
+  const laid = useSyncExternalStore(hearLays, now, now);
+  const seen = useRef(laid);
+  const { words, focus } = take;
 
   useEffect(() => {
-    if (!hears || !laidAsks.delete(agentId)) return;
-    take(keptDraft(agentId, undefined)?.words ?? "");
-  }, [agentId, hears, laid, take]);
+    if (!hears) return;
+
+    if (seen.current !== laid) {
+      seen.current = laid;
+      words(keptDraft(agentId, undefined)?.words ?? "");
+    }
+
+    if (focused && laidFocus.delete(agentId)) focus();
+  }, [agentId, hears, focused, laid, words, focus]);
 }
 
 export function keptThreadPictures(agentId: string, thread: string): readonly HeldPicture[] {
@@ -96,7 +115,7 @@ export function followDraftsAccount(signedIn: boolean): void {
     unsentWords.clear();
     unsentReplies.clear();
     unsentReplyPictures.clear();
-    laidAsks.clear();
+    laidFocus.clear();
   }
 
   wasSignedIn = signedIn;
