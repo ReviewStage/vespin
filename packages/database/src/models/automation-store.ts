@@ -254,9 +254,6 @@ export function failedRunToldTo(userId: string): SQL | undefined {
   );
 }
 
-// Note that every workspace member may read, change, toggle, run, and delete any automation
-// of the workspace, personal ones included; a run still starts as its creator, on the
-// creator's keys and connections, and only taking one over stays with owners and admins.
 function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
   const rule =
     access === AUTOMATION_ACCESS.TAKE_OVER
