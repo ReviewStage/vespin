@@ -13,7 +13,11 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
+import { idleAgentSandboxes, recordAgentSandboxOpen } from "../agent-sandboxes.js";
 import {
+  forgetSessionSnapshot,
+  instanceSnapshotOf,
+  recordSessionSnapshot,
   sessionSandboxOf,
   settledSessionSandbox,
   UNKNOWN_SANDBOX_PROVIDER,
@@ -60,7 +64,12 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       );
       assert.deepEqual(
         yield* sessionSandboxOf(ask.sessionId),
-        Option.some({ provider: SANDBOX_PROVIDER.VERCEL, instanceId: made[0] }),
+        Option.some({
+          agentId: ask.agentId,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          instanceId: made[0],
+          snapshotId: null,
+        }),
       );
     }),
   );
@@ -78,7 +87,12 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         assert.deepEqual(
           yield* sessionSandboxOf(ask.sessionId),
-          Option.some({ provider: UNKNOWN_SANDBOX_PROVIDER, instanceId: "m_elsewhere" }),
+          Option.some({
+            agentId: ask.agentId,
+            provider: UNKNOWN_SANDBOX_PROVIDER,
+            instanceId: "m_elsewhere",
+            snapshotId: null,
+          }),
         );
 
         const made: string[] = [];
@@ -117,10 +131,83 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(
           yield* sessionSandboxOf(sessionId),
           Option.some({
+            agentId,
             provider: SANDBOX_PROVIDER.VERCEL,
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
+            snapshotId: null,
           }),
         );
       }),
+  );
+
+  it.effect("keeps a snapshot only for the instance it holds, and forgets only that snapshot", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* openSession;
+      const made: string[] = [];
+
+      const { instanceId } = yield* settledSessionSandbox(
+        ask,
+        SANDBOX_PROVIDER.VERCEL,
+        minting(made),
+      );
+
+      assert.equal(yield* recordSessionSnapshot(ask.sessionId, "m_replaced", "snap_stale"), false);
+      assert.equal(yield* recordSessionSnapshot(ask.sessionId, instanceId, "snap_first"), true);
+      yield* recordSessionSnapshot(ask.sessionId, instanceId, "snap_second");
+      yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
+
+      assert.deepEqual(
+        yield* instanceSnapshotOf(ask.agentId, instanceId),
+        Option.some({ sessionId: ask.sessionId, snapshotId: "snap_second" }),
+      );
+
+      yield* forgetSessionSnapshot(ask.sessionId, "snap_second");
+
+      assert.deepEqual(yield* instanceSnapshotOf(ask.agentId, instanceId), Option.none());
+    }),
+  );
+
+  it.effect("reads as idle only a live sandbox last used between the stop and idle bounds", () =>
+    Effect.gen(function* () {
+      const opened = (at: string) =>
+        Effect.gen(function* () {
+          const { userId, ask } = yield* openSession;
+
+          const { instanceId } = yield* settledSessionSandbox(
+            ask,
+            SANDBOX_PROVIDER.VERCEL,
+            minting([]),
+          );
+
+          yield* recordAgentSandboxOpen(ask.agentId, {
+            sandboxName: instanceId,
+            at: new Date(at),
+            writtenBefore: new Date(at),
+          });
+
+          return {
+            sandboxName: instanceId,
+            agentId: ask.agentId,
+            userId,
+            sessionId: ask.sessionId,
+          };
+        });
+
+      yield* opened("2026-12-04T11:40:00Z");
+      const idle = yield* opened("2026-12-04T11:52:00Z");
+      yield* opened("2026-12-04T11:57:00Z");
+
+      const read = yield* idleAgentSandboxes(
+        new Date("2026-12-04T11:55:00Z"),
+        new Date("2026-12-04T11:48:00Z"),
+        10,
+      );
+
+      assert.deepEqual(
+        read.filter((each) => each.sandboxName === idle.sandboxName),
+        [idle],
+      );
+      assert.equal(read.length, 1);
+    }),
   );
 });

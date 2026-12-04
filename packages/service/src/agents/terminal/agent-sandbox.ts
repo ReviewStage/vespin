@@ -371,10 +371,10 @@ function agentSandboxOver(
 
       if (sandbox === undefined || state === SANDBOX_STATE.RUNNING) return state;
 
-      const opened = yield* Effect.flatMap(
-        Effect.provideContext(reopenedOf(sessionId, sandbox), context),
-        (of) => openAgentSandboxPromptly(of),
+      const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
+        openAgentSandboxPromptly(of),
       ).pipe(
+        Effect.provideContext(context),
         Effect.provideService(AgentImage, image),
         Effect.provideService(Sandbox, api),
         Effect.catchTag("ImageNotReady", () => Effect.succeed(undefined)),
