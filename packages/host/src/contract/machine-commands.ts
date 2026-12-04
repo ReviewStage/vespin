@@ -58,13 +58,6 @@ export const MACHINE_COMMAND_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
-  COMPUTER_USE_ASK_PERMISSIONS: hostAct({
-    input: EffectSchema.Struct({}),
-    output: computerPermissionsSchema,
-    refusal: "Could not ask macOS for computer use's permissions.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-  }),
 });
 
 const computerUseFollowSchema = EffectSchema.Struct({ userId: EffectSchema.NonEmptyString });

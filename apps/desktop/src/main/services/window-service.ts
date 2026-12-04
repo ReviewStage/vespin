@@ -61,6 +61,13 @@ import { reportUnresponsivePanel } from "./telemetry-service";
 
 const DISPLAY_SETTLE_MS = 100;
 
+const COACH_FLOW = {
+  GUIDE: "guide",
+  NOTIFICATIONS: "notifications",
+} as const;
+
+type CoachFlow = (typeof COACH_FLOW)[keyof typeof COACH_FLOW];
+
 export interface WindowServiceDependencies {
   config: DesktopConfig;
   state: AppStateStore;
@@ -149,11 +156,19 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     rendererUrl: coachUrl,
   });
 
-  function coachOver(coach: PermissionCoach | null, over: Rectangle | undefined): void {
-    state.update({ permissionCoach: coach });
+  const coaching = new Map<CoachFlow, { coach: PermissionCoach; over: Rectangle }>();
 
-    if (coach === null || over === undefined) permissionCoach.hide();
-    else permissionCoach.showOver(over);
+  function coachedBy(flow: CoachFlow) {
+    return (coach: PermissionCoach | null, over: Rectangle | undefined): void => {
+      if (coach === null || over === undefined) coaching.delete(flow);
+      else coaching.set(flow, { coach, over });
+
+      const shown = coaching.get(COACH_FLOW.NOTIFICATIONS) ?? coaching.get(COACH_FLOW.GUIDE);
+      state.update({ permissionCoach: shown?.coach ?? null });
+
+      if (shown === undefined) permissionCoach.hide();
+      else permissionCoach.showOver(shown.over);
+    };
   }
 
   const permissionGuide = new PermissionGuideWindow({
@@ -166,17 +181,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     appIcon: () =>
       nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
     openExternal: config.openExternal,
-    onCoach: coachOver,
+    onCoach: coachedBy(COACH_FLOW.GUIDE),
   });
 
   const notificationPrompt = new NotificationPrompt({
     helper: guideHelper,
-    onCoach: coachOver,
+    onCoach: coachedBy(COACH_FLOW.NOTIFICATIONS),
     onAnswered: (status) => {
       if (state.snapshot().notifications.status !== status) {
         state.update({ notifications: { status } });
       }
     },
+    report: config.report,
   });
 
   const callPresence = new CallWindowPresence(callWindow);

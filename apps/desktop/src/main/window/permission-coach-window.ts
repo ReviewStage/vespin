@@ -2,6 +2,9 @@ import type { RunMode } from "@repo/host";
 import { BrowserWindow, type Rectangle, type WebContents } from "electron";
 import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
 
+const CRASHES_REVIVED = 3;
+const REVIVE_AFTER_MS = 1000;
+
 export interface PermissionCoachOptions {
   runMode: RunMode;
   preloadPath: string;
@@ -14,6 +17,8 @@ export class PermissionCoachWindow {
   #window: BrowserWindow | undefined;
   #ready = false;
   #wanted: Rectangle | undefined;
+  #crashes = 0;
+  #reviving: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: PermissionCoachOptions) {
     this.#options = options;
@@ -28,7 +33,7 @@ export class PermissionCoachWindow {
   }
 
   hide(): void {
-    this.#wanted = undefined;
+    this.#settle();
     this.current()?.hide();
   }
 
@@ -41,12 +46,29 @@ export class PermissionCoachWindow {
   }
 
   close(): void {
+    this.#settle();
+    this.#drop();
+  }
+
+  #settle(): void {
+    clearTimeout(this.#reviving);
+    this.#reviving = undefined;
+    this.#wanted = undefined;
+    this.#crashes = 0;
+  }
+
+  #drop(): void {
     const window = this.#window;
     this.#window = undefined;
     this.#ready = false;
-    this.#wanted = undefined;
 
     if (window && !window.isDestroyed()) window.destroy();
+  }
+
+  #revive(): void {
+    this.#reviving = undefined;
+
+    if (this.#wanted !== undefined) this.showOver(this.#wanted);
   }
 
   #open(bounds: Rectangle): BrowserWindow {
@@ -88,10 +110,16 @@ export class PermissionCoachWindow {
     });
     window.webContents.on("render-process-gone", () => {
       if (window !== this.#window) return;
-      const wanted = this.#wanted;
-      this.close();
+      this.#drop();
+      this.#crashes += 1;
 
-      if (wanted !== undefined) this.showOver(wanted);
+      if (this.#wanted === undefined || this.#crashes > CRASHES_REVIVED) {
+        this.#settle();
+
+        return;
+      }
+
+      this.#reviving = setTimeout(() => this.#revive(), REVIVE_AFTER_MS);
     });
     void window.loadFile(this.#options.rendererHtmlPath);
 

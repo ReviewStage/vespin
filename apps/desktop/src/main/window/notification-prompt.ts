@@ -8,6 +8,8 @@ import { rectWithin } from "./permission-guide-placement";
 const ANSWER_AWAITED_MS = 60_000;
 const BANNER_GONE_MS = 1500;
 const BANNER_RING_GAP = 6;
+const SHOWN_RING_MS = 3000;
+const BASELINE_AWAITED_MS = 400;
 
 const FIRST_NOTICE = {
   title: PRODUCT_NAME,
@@ -18,6 +20,7 @@ export interface NotificationPromptOptions {
   helper: PermissionGuideHelper;
   onCoach: (coach: PermissionCoach | null, over: Rectangle | undefined) => void;
   onAnswered: (status: NotificationsStatus) => void;
+  report: (line: string) => void;
 }
 
 function ringed(banner: ScreenRect): ScreenRect {
@@ -29,11 +32,25 @@ function ringed(banner: ScreenRect): ScreenRect {
   };
 }
 
+function sameRect(one: ScreenRect | undefined, other: ScreenRect): boolean {
+  return (
+    one !== undefined &&
+    one.x === other.x &&
+    one.y === other.y &&
+    one.width === other.width &&
+    one.height === other.height
+  );
+}
+
 export class NotificationPrompt {
   readonly #options: NotificationPromptOptions;
   #unwatch: (() => void) | undefined;
   #ending: ReturnType<typeof setTimeout> | undefined;
+  #posting: ReturnType<typeof setTimeout> | undefined;
+  #baselined = false;
+  #baseline: ScreenRect | undefined;
   #bannerSeen = false;
+  #bannerUp = false;
   #notice: Notification | undefined;
 
   constructor(options: NotificationPromptOptions) {
@@ -42,29 +59,51 @@ export class NotificationPrompt {
 
   ask(): void {
     if (this.#unwatch !== undefined || !Notification.isSupported()) return;
+    this.#baselined = false;
+    this.#baseline = undefined;
     this.#bannerSeen = false;
+    this.#bannerUp = false;
     this.#options.onCoach({ dim: true }, screen.getPrimaryDisplay().bounds);
     this.#unwatch = this.#options.helper.watch((watched) => this.#bannerMoved(watched.banner));
     this.#endAfter(ANSWER_AWAITED_MS);
-
-    const notice = new Notification({ ...FIRST_NOTICE, silent: true });
-    this.#notice = notice;
-    notice.on("show", () => this.#answered(NOTIFICATIONS_STATUS.ON));
-    notice.on("failed", () => this.#answered(NOTIFICATIONS_STATUS.OFF));
-    notice.show();
+    this.#posting = setTimeout(() => this.#post(), BASELINE_AWAITED_MS);
   }
 
   end(): void {
+    if (this.#unwatch === undefined) return;
     clearTimeout(this.#ending);
+    clearTimeout(this.#posting);
     this.#ending = undefined;
-    this.#unwatch?.();
+    this.#posting = undefined;
+    this.#unwatch();
     this.#unwatch = undefined;
     this.#notice = undefined;
     this.#options.onCoach(null, undefined);
   }
 
-  #answered(status: NotificationsStatus): void {
-    this.#options.onAnswered(status);
+  #post(): void {
+    clearTimeout(this.#posting);
+    this.#posting = undefined;
+
+    if (this.#unwatch === undefined || this.#notice !== undefined) return;
+    const notice = new Notification({ ...FIRST_NOTICE, silent: true });
+    this.#notice = notice;
+    notice.on("show", () => this.#shown(notice));
+    notice.on("failed", (_event, error) => this.#failed(notice, error));
+    notice.show();
+  }
+
+  #shown(notice: Notification): void {
+    if (notice !== this.#notice) return;
+    this.#options.onAnswered(NOTIFICATIONS_STATUS.ON);
+
+    if (!this.#bannerSeen) this.#endAfter(SHOWN_RING_MS);
+  }
+
+  #failed(notice: Notification, error: string): void {
+    if (notice !== this.#notice) return;
+    this.#options.report(`macOS did not show ${PRODUCT_NAME}'s first notice: ${error}`);
+    this.#options.onAnswered(NOTIFICATIONS_STATUS.OFF);
     this.end();
   }
 
@@ -74,13 +113,29 @@ export class NotificationPrompt {
   }
 
   #bannerMoved(banner: ScreenRect | null): void {
-    if (banner === null) {
-      if (this.#bannerSeen) this.#endAfter(BANNER_GONE_MS);
+    if (!this.#baselined) {
+      this.#baselined = true;
+      this.#baseline = banner ?? undefined;
+      this.#post();
 
       return;
     }
 
+    if (banner === null) {
+      this.#baseline = undefined;
+
+      if (this.#bannerUp) {
+        this.#bannerUp = false;
+        this.#endAfter(BANNER_GONE_MS);
+      }
+
+      return;
+    }
+
+    if (sameRect(this.#baseline, banner)) return;
+    this.#baseline = undefined;
     this.#bannerSeen = true;
+    this.#bannerUp = true;
     this.#endAfter(ANSWER_AWAITED_MS);
     const display = screen.getDisplayMatching(banner).bounds;
     this.#options.onCoach({ dim: true, spotlight: rectWithin(ringed(banner), display) }, display);

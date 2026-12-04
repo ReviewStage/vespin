@@ -354,7 +354,6 @@ const MACHINE_COMMAND_ACT_KIND = {
   COMPUTER_USE_STATUS_RETRY: "macCommands.computerUseStatusRetry",
   COMPUTER_USE_APPS: "macCommands.computerUseApps",
   COMPUTER_USE_APP_ICON: "macCommands.computerUseAppIcon",
-  COMPUTER_USE_ASK_PERMISSIONS: "macCommands.computerUseAskPermissions",
 } as const;
 
 const PORT_FORWARD_ACT_KIND = {
@@ -749,7 +748,6 @@ export const PORT_ACT_USE = {
   COMPUTER_USE_STATUS_RETRY: ACT_USE.READ,
   COMPUTER_USE_APPS: ACT_USE.FETCH,
   COMPUTER_USE_APP_ICON: ACT_USE.FETCH,
-  COMPUTER_USE_ASK_PERMISSIONS: ACT_USE.WRITE,
 
   MAC_PHOTO_TO_JPEG: ACT_USE.FETCH,
 
