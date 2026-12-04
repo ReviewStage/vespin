@@ -100,7 +100,6 @@ const upsertDeviceListener = SqlSchema.findAll({
           target: machineCommandDeviceListener.deviceId,
           set: { seenAt: now },
         })
-        // Note that `xmax` is zero only on a row the statement inserted rather than updated.
         .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
     ),
 });
@@ -632,7 +631,6 @@ export function markMachineListening(userId: string, deviceId?: string): TaskSto
             const [listener] = yield* upsertDeviceListener({ userId, deviceId, now });
             const cleared = yield* clearCommandsAway({ userId, deviceId });
 
-            // Note that only a first listen, or one that brings the listener back from away, arms its timer.
             if (listener?.inserted === true || cleared.length > 0) {
               yield* armCommandsAway(deviceId, now);
             }

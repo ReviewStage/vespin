@@ -524,7 +524,6 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
         });
 
-        // The Chief of Staff serves Dana alone, so no list names it to Eli, but its page reads to every member.
         const polled = yield* askTask({ bearer: eli, taskId: chief.id, path });
         assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(polled.body));
         const rows = Schema.decodeUnknownSync(AGENT_PAGES_READ.answer)(polled.body);
@@ -1268,7 +1267,6 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
         yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
         const acme = yield* openWorkspace(ada);
         yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
-        // Alan joins Acme uninvited, beside Grace's accepted invitation.
         yield* joinWorkspace(acme, alan);
         const left = yield* openWorkspace(ada);
         yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });

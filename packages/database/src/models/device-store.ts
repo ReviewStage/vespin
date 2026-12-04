@@ -49,7 +49,6 @@ import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
-/** How long a machine's command listener reads online after it was last seen. */
 export const MACHINE_LISTENER_FRESH_MS = 45_000;
 
 type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -141,7 +140,6 @@ export type DeviceRegistration = Omit<
     readonly setupFailure?: string | undefined;
   };
 
-// Note that a host reads online until its away stamp; a device that never registered a home is no host.
 const hostStandsOnline: SQL | undefined = and(
   isNull(device.awayAt),
   isNull(device.removedAt),
@@ -244,7 +242,6 @@ const touchDevice = SqlSchema.findAll({
   Result: Schema.Struct({ id: Schema.String, wasAway: Schema.Boolean }),
   execute: ({ userId, id, now, updating }) =>
     Database.use((db) => {
-      // Note that the beat clears the away stamp, so whether it stood rides out of the CTE to be returned.
       const prior = db.$with("prior").as(
         db
           .select({
@@ -644,7 +641,6 @@ const markCommandsAway = SqlSchema.findAll({
         )
         .returning({
           id: device.id,
-          // Note that the listener read is a built subquery, because a returning list writes its own columns bare, which would leave `device_id = id` resting on the listener table having no `id`.
           listenerSeenAt: sql<Date>`(${queryBuilder
             .select({ seenAt: machineCommandDeviceListener.seenAt })
             .from(machineCommandDeviceListener)
@@ -812,11 +808,6 @@ const findWorkspaceMachines = SqlSchema.findAll({
     ),
 });
 
-/**
- * Answers when a device last seen at `seenAt` is due away: a fresh window later, rounded up to the
- * next beat. Note that the rounding lands every timer armed for one device in one beat on the
- * same due time, so a second chain armed beside a live one is the same message and folds into it.
- */
 export function awayDueAt(seenAt: number, freshMs: number): number {
   return Math.ceil((seenAt + freshMs) / DEVICE_BEAT.EVERY_MS) * DEVICE_BEAT.EVERY_MS;
 }
@@ -828,7 +819,6 @@ const armHostAway = (id: string, seenAt: Date) =>
     dueAt: awayDueAt(seenAt.getTime(), MAC_PRESENCE.FRESH_MS),
   });
 
-/** Arms the command-listener away timer for a device whose listener was just seen online again. */
 export function armCommandsAway(id: string, seenAt: Date): DeviceEffect<void> {
   return armDueCheck({
     kind: DUE_CHECK_KIND.COMMANDS_AWAY,
@@ -837,7 +827,6 @@ export function armCommandsAway(id: string, seenAt: Date): DeviceEffect<void> {
   });
 }
 
-// Note that a register always clears the away stamp, so it always arms the host's away timer.
 export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
@@ -889,7 +878,6 @@ export function beatDevice(
           failure: update === HOST_UPDATE.FAILED ? (updating.updateFailure ?? null) : null,
         };
 
-  // Note that only a beat that brings a host back from away arms its timer; the timer re-arms itself while beats go on.
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.flatMap(touchDevice({ userId, id, now, updating: said }), ([touched]) =>
       touched === undefined
@@ -899,7 +887,6 @@ export function beatDevice(
   );
 }
 
-/** Answers when a host still online was last seen, or none for one gone, removed, or already away. */
 export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
   return Effect.map(
     findAwayDue({ id }),
@@ -907,7 +894,6 @@ export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
   );
 }
 
-/** Stamps one host away if its beats stopped `freshMs` before `now`, through the sweep's compare-and-set. */
 export function markHostAway(id: string, now: number, freshMs: number): DeviceEffect<boolean> {
   return Effect.map(
     markOneAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
@@ -915,7 +901,6 @@ export function markHostAway(id: string, now: number, freshMs: number): DeviceEf
   );
 }
 
-/** Answers the hosts still online whose last beat is older than `staleBefore`, oldest first. */
 export function hostsOverdueAway(
   staleBefore: number,
   limit: number,
@@ -1093,7 +1078,6 @@ export function markCommandsAwayDevices(
   );
 }
 
-/** Answers when a device's command listener still online was last seen, or none for one gone or already away. */
 export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
   return Effect.map(
     findCommandsAwayDue({ id }),
@@ -1101,7 +1085,6 @@ export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
   );
 }
 
-/** Stamps one device's command listener away if it went quiet `freshMs` before `now`, through the sweep's compare-and-set. */
 export function markCommandsAwayDevice(
   id: string,
   now: number,
@@ -1113,7 +1096,6 @@ export function markCommandsAwayDevice(
   );
 }
 
-/** Answers the devices whose command listener still reads online but was last seen before `staleBefore`, oldest first. */
 export function commandsOverdueAway(
   staleBefore: number,
   limit: number,

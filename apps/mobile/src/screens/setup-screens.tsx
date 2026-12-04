@@ -76,7 +76,6 @@ const WORDS = {
   TEAM_MADE: "Your team workspace",
   AGENT: "Connect an agent",
   GITHUB: SETUP_WORDS.GITHUB,
-  /** Under GitHub's row, the workspace it connects, since the bar's title has no room for its name. */
   GITHUB_FOR: (workspace: string) => `Agents in ${workspace} reach the repositories you add.`,
   PERSONAL: "your personal workspace",
   TOOLS: "Connect your tools",
@@ -216,7 +215,6 @@ function WelcomeStep({ read, at, forward }: StepProps) {
   );
 }
 
-/** The team an invited account joins, in Welcome's place: its tile and name, and who invited the account where the service says, else the account's role in it. */
 function JoiningStep({ read, at, forward }: StepProps) {
   const { joined } = useSetupWorkspace(read);
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
@@ -453,7 +451,6 @@ function useFinishSetup(read: SetupPlaceRead): () => void {
   const { joined, choose } = useSetupWorkspace(read);
 
   return () => {
-    // Note that an invited account opens on the team it joined, since its own first workspace holds nothing of the team's.
     if (read.place.audience === SETUP_AUDIENCE.INVITED && joined !== undefined) choose(joined.id);
 
     void write(
@@ -492,7 +489,6 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
 
   if (at < 0) return <Redirect href="/setup" />;
 
-  // Note that the next step is read at the press, because Welcome's next step differs by audience and the one just picked is written but not yet read back.
   const forward = () => {
     const next = read.latestSteps()[at + 1];
 

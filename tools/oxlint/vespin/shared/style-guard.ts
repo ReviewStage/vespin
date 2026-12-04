@@ -690,7 +690,6 @@ const RING_PROPERTY = /^(?:-webkit-)?box-shadow$/u;
 const OUTLINE_PROPERTY = /^outline(?:-color)?$/u;
 const OUTSIDE_EDGE_UTILITY = /^(?:ring|shadow|outline)-/u;
 
-/** Whether a declaration draws the card's edge past its box: a box-shadow layer that is not `inset`, or an outline. */
 function drawsEdgeOutside({ property, value }: CssDeclaration): boolean {
   if (OUTLINE_PROPERTY.test(property)) return CARD_EDGE.test(value);
   if (!RING_PROPERTY.test(property)) return false;
@@ -699,7 +698,6 @@ function drawsEdgeOutside({ property, value }: CssDeclaration): boolean {
   );
 }
 
-/** Each selector of a block that draws the card's edge past its box, one apiece, so a box added to a counted rule still grows its file's count. */
 function edgeRingSelectors(block: CssBlock): readonly string[] {
   if (!block.declarations.some(drawsEdgeOutside)) return [];
   return splitTopLevel(selectorOf(block), /,/u);

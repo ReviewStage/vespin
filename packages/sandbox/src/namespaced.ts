@@ -64,9 +64,6 @@ function namespaceOf(namespace: string) {
 export function namespacedSandbox(sandbox: SandboxService, namespace: string): SandboxService {
   const named = namespaceOf(namespace);
 
-  // Note that a delete hands its ended sessions on beneath this layer, so
-  // they are named here as every other read names them, without the
-  // namespace, which is how their owner was recorded.
   const handedOuter = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const hand = yield* EndedSessionsOnDelete;

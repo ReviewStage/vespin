@@ -145,6 +145,14 @@ pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --chec
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 
+if ! (cd "$APP_REPO_ROOT" && git ls-files -z -- '*.css' '*.sh' '*.bash' '*.swift' '*.yml' '*.yaml' \
+    '*.json' '*.jsonc' '*.html' .agents tools/oxlint/vespin \
+    ':!.github/workflows/ci.yml' ':!.github/workflows/turnstile-select-map.yml' |
+    env -u INIT_CWD xargs -0 node tools/strip-comments/src/cli.ts --check); then
+  printf 'error: the files above hold comments, which vespin/no-comments bans where oxlint cannot see: strip them with `pnpm --filter @repo/strip-comments strip <file>`; only a comment a tool reads stays (tools/strip-comments/src/rules.ts)\n' >&2
+  exit 1
+fi
+
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/api-callers.ts
 
 extensionless_imports=$(grep -rEn '(from|import) "\.\.?/[^"]*"' \

@@ -443,7 +443,6 @@ export function failAgentBoot(
   );
 }
 
-/** Fails the attempt of a first launch for no response, only while it still stands lapsed at `at`, read again under the queue's lock. */
 export function failLapsedAgentBoot(
   agentId: string,
   at: Date,

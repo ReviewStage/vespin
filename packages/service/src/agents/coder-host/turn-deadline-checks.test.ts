@@ -72,7 +72,6 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           }),
         );
 
-        // The first millisecond past the 15-minute progress deadline.
         const startDeadline = start + 15 * MINUTE + 1;
 
         assert.deepEqual(armed.at(-1), {

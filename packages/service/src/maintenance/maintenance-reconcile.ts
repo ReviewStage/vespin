@@ -1,12 +1,3 @@
-/**
- * maintenance-reconcile.ts -- the slow safety net: every ten minutes, catch what events and timers let slip.
- *
- * The every-minute sweep's jobs move onto events and `due-checks` timers;
- * this is what stays behind them. Each step catches up one kind of slipped
- * work, and every item it catches is counted and logged once a run, so a
- * timer's catch, which only a lost message makes, reads as a bug's signal.
- */
-
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
@@ -47,7 +38,6 @@ class ReconcileStepsFailed extends Data.TaggedError("ReconcileStepsFailed")<{
   readonly answer: ReconcileAnswer;
 }> {}
 
-// Note that the log is pruned in batches until a batch finds nothing or the budget is spent, so a write burst never leaves it behind.
 const syncLogPruned = (now: number) =>
   Effect.gen(function* () {
     const until =
@@ -63,7 +53,6 @@ const syncLogPruned = (now: number) =>
     }
   });
 
-// Note that the steps run in this order, each isolated from the rest, and a catch-up added later is one more line here.
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
     name: "dueChecks",
@@ -86,7 +75,6 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
 ];
 
-// Note that the function's time less a margin is split evenly among the steps, so however slow a queue is, every step gets its turn and the closing check-in is sent; a step cut off at its share is counted failed.
 const STEP_BUDGET = Duration.seconds(
   (MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS -
     Duration.toSeconds(MAINTENANCE_RECONCILE.RUN_MARGIN)) /
@@ -128,7 +116,6 @@ const reconciled = /* @__PURE__ */ Effect.fn("web/maintenanceReconcile")(
   },
 );
 
-// Note that a run with a failed step still answers what every step caught, while its check-in tells the monitor it failed.
 export function maintenanceReconcileApp(): WebRoutes<ReconcileServices | HostedEnvironment> {
   const monitor = sentryCronCheckIns(RECONCILE_MONITOR);
 
