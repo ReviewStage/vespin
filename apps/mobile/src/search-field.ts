@@ -27,6 +27,8 @@ const PLACEMENT_OF = {
   [SEARCH_FIELD_STANDS.BEHIND_BUTTON]: "integratedButton",
 } as const satisfies Record<SearchFieldStands, SearchBarPlacement>;
 
+const IN_BAR: SearchBarPlacement = "integrated";
+
 function useStanding(
   field: SearchFieldRef,
   words: string,
@@ -61,5 +63,5 @@ export function useListSearchField(
 
   useStanding(field, search, stands, setSearch);
 
-  return { field, placement: PLACEMENT_OF[stands] };
+  return { field, placement: APP_SIDEBAR ? IN_BAR : PLACEMENT_OF[stands] };
 }
