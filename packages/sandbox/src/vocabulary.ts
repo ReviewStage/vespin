@@ -27,7 +27,6 @@ export const SANDBOX_CALL = {
   KILL: "kill",
   TAGS: "tags",
   GET: "get",
-  DRIVE: "drive",
   LIST: "list",
   SESSIONS: "sessions",
   DELETE: "delete",
@@ -171,10 +170,6 @@ export interface OpenedSandbox extends ListedSandbox {
   readonly running: string;
 }
 
-export interface CreatedSandbox extends OpenedSandbox {
-  readonly driveKept: boolean;
-}
-
 export interface SandboxRunning {
   readonly name: string;
   readonly running: string;
@@ -208,13 +203,6 @@ export type SandboxSource =
   | { readonly image: string }
   | { readonly snapshotId: string };
 
-export type DriveOrigin = { readonly base: string } | { readonly ownedBy: string };
-
-export type SandboxDrive =
-  | { readonly fill: string; readonly at: string }
-  | { readonly fork: DriveOrigin; readonly at: string }
-  | { readonly own: true; readonly at: string };
-
 export interface SandboxUser {
   readonly name: string;
   readonly homeFolders: readonly string[];
@@ -223,7 +211,6 @@ export interface SandboxUser {
 export interface SandboxCreate {
   readonly name: string;
   readonly from: SandboxSource;
-  readonly drive?: SandboxDrive;
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;

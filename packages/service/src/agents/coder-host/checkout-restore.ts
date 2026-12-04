@@ -19,7 +19,6 @@ import {
   Sandbox,
   type SandboxRunning,
   type SandboxService,
-  SandboxUnavailable,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
@@ -37,7 +36,6 @@ import {
 } from "../machine/agent-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
-import { AgentSandbox } from "../terminal/agent-sandbox.js";
 
 const CHECKOUT_RESTORE = {
   TIMEOUT: Duration.seconds(60),
@@ -62,19 +60,6 @@ function stderrTail(stderr: string): string {
     .slice(-CHECKOUT_RESTORE.STDERR_TAIL);
 }
 
-const wokenOnDrive = (sandboxes: SandboxService, sessionId: string, name: string) =>
-  Effect.gen(function* () {
-    yield* (yield* AgentSandbox).resume(sessionId);
-    const woken = yield* sandboxes.get(name);
-    const running = woken === undefined ? undefined : runningOf(woken);
-
-    if (running === undefined) {
-      return yield* new SandboxUnavailable({ detail: "the agent's sandbox is still starting" });
-    }
-
-    return running;
-  });
-
 const ranInCheckout = (
   sandboxes: SandboxService,
   sessionId: string,
@@ -94,11 +79,9 @@ const ranInCheckout = (
       runningOf(sandbox) ??
       ((yield* isPutAway(sessionId, sandbox))
         ? yield* savedSandboxRunning(sessionId, sandbox)
-        : (yield* sandboxes.ownDriveStands(sandbox.name))
-          ? yield* wokenOnDrive(sandboxes, sessionId, sandbox.name)
-          : yield* resumedRunning(sandbox.name).pipe(
-              Effect.catchTag("SnapshotGone", () => Effect.succeed(undefined)),
-            ));
+        : yield* resumedRunning(sandbox.name).pipe(
+            Effect.catchTag("SnapshotGone", () => Effect.succeed(undefined)),
+          ));
 
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
@@ -171,7 +154,7 @@ const diffIn = (sandboxes: SandboxService, ask: DiffAsk) =>
 export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(function* (
   sandboxes: SandboxService,
   ask: DiffAsk,
-): Effect.fn.Return<CheckoutDiffOutcome, never, DatabaseServices | AgentSandbox> {
+): Effect.fn.Return<CheckoutDiffOutcome, never, DatabaseServices> {
   const outcome = yield* diffIn(sandboxes, ask).pipe(
     Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
     Effect.catch((failure) =>
@@ -191,7 +174,7 @@ export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(functi
 export const restoreCheckout = /* @__PURE__ */ Effect.fn("web/restoreCheckout")(function* (
   sandboxes: SandboxService,
   ask: RestoreAsk,
-): Effect.fn.Return<RestoreOutcome, never, DatabaseServices | AgentSandbox> {
+): Effect.fn.Return<RestoreOutcome, never, DatabaseServices> {
   const outcome = yield* restoreIn(sandboxes, ask).pipe(
     Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
     Effect.catch((failure) =>
