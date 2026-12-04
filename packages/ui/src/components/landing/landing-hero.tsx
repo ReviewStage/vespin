@@ -32,8 +32,9 @@ import { STATUS_TONE } from "../../status-tone.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
+import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
+import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar } from "../choice-bar/choice-bar.js";
 import { CHOICE_LOOK, CHOICE_SELECT, ChoiceList } from "../choice-list/choice-list.js";
 import { Comment, type CommentAuthor } from "../comment/comment.js";
 import { ComposerBody } from "../composer-frame/composer-body.js";
@@ -1323,13 +1324,49 @@ function HomePage({
   );
 }
 
+const HERO_CHAPTER = {
+  DISPATCH: "dispatch",
+  AGENT: "agent",
+  INBOX: "inbox",
+  PULL_REQUEST: "pull-request",
+} as const;
+
+type HeroChapter = (typeof HERO_CHAPTER)[keyof typeof HERO_CHAPTER];
+
+const CHAPTER_BEAT: Readonly<Record<HeroChapter, number>> = {
+  [HERO_CHAPTER.DISPATCH]: BEAT.AIM_START,
+  [HERO_CHAPTER.AGENT]: BEAT.TEST,
+  [HERO_CHAPTER.INBOX]: BEAT.PICK,
+  [HERO_CHAPTER.PULL_REQUEST]: BEAT.DONE,
+};
+
+const CHAPTER_ITEMS = [
+  { value: HERO_CHAPTER.DISPATCH, label: "01 Dispatch" },
+  { value: HERO_CHAPTER.AGENT, label: "02 Agent" },
+  { value: HERO_CHAPTER.INBOX, label: "03 Inbox" },
+  { value: HERO_CHAPTER.PULL_REQUEST, label: "04 PR #218" },
+] as const;
+
+function chapterForBeat(beat: number): HeroChapter {
+  if (beat < BEAT.START || beat >= BEAT.HOME_AGAIN) return HERO_CHAPTER.DISPATCH;
+
+  if (beat < BEAT.INBOX) return HERO_CHAPTER.AGENT;
+
+  if (beat < BEAT.BACK) return HERO_CHAPTER.INBOX;
+
+  return HERO_CHAPTER.PULL_REQUEST;
+}
+
 export function LandingHeroApp(): React.JSX.Element {
   const fit = useAppFit();
   const app = useRef<HTMLDivElement>(null);
-  const beat = useTimeline(app, STORY_BEATS);
-  const typed = useTyping(TASK_ASK, beat === BEAT.TYPE, false);
+  const liveBeat = useTimeline(app, STORY_BEATS);
+  const [pinned, setPinned] = useState<HeroChapter | null>(null);
+  const beat = pinned === null ? liveBeat : CHAPTER_BEAT[pinned];
+  const chapter = pinned ?? chapterForBeat(liveBeat);
+  const typed = useTyping(TASK_ASK, pinned === null && beat === BEAT.TYPE, false);
   const view = storyView(beat);
-  const point = usePointer(fit.ref, pointerTarget(beat), beat);
+  const point = usePointer(fit.ref, pinned === null ? pointerTarget(beat) : null, beat);
   const started = beat >= BEAT.START && beat < BEAT.HOME_AGAIN;
   const tasks = started ? [storyTask(beat), ...TASKS] : TASKS;
 
@@ -1421,8 +1458,16 @@ export function LandingHeroApp(): React.JSX.Element {
     if (view.place === DESKTOP_PLACE.HOME) {
       return (
         <HomePage
-          draft={beat === BEAT.TYPE ? typed : beat === BEAT.AIM_START ? TASK_ASK : ""}
-          typing={beat === BEAT.TYPE}
+          draft={
+            pinned === HERO_CHAPTER.DISPATCH
+              ? TASK_ASK
+              : beat === BEAT.TYPE
+                ? typed
+                : beat === BEAT.AIM_START
+                  ? TASK_ASK
+                  : ""
+          }
+          typing={pinned === null && beat === BEAT.TYPE}
           inbox={
             <section className="ui-hero-home-section">
               <GroupHeader
@@ -1445,21 +1490,51 @@ export function LandingHeroApp(): React.JSX.Element {
   };
 
   return (
-    <section
-      ref={fit.ref}
-      className="ui-hero-app-room"
-      role="img"
-      aria-label="The Mac app: a task is started from Home, its agent asks a question in the Inbox, is answered, and opens its pull request"
-      style={fit.style}
-      data-scaled={fit.scale < 1}
-    >
-      <div ref={app} className="ui-hero-app" inert {...APP_SURFACE}>
-        <Sidebar view={view} tasks={tasks} needYou={needYou} go={still} />
-        <main className="ui-hero-main" data-page={view.place}>
-          {page()}
-        </main>
+    <div className="ui-hero-deck">
+      <div className="ui-hero-deck-bar" {...APP_SURFACE}>
+        <div className="ui-hero-deck-status">
+          <span className="ui-hero-deck-beacon" data-live={pinned === null || undefined} />
+          <span className="ui-hero-deck-label">
+            {pinned === null ? "Live walkthrough" : "Paused · Inspecting step"}
+          </span>
+        </div>
+        <div className="ui-hero-deck-controls">
+          <ChoiceBar
+            label="Walkthrough step"
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            items={CHAPTER_ITEMS}
+            value={chapter}
+            onChange={(next) => setPinned(next)}
+          />
+          {pinned === null ? null : (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              icon={<PlayIcon />}
+              onClick={() => setPinned(null)}
+            >
+              Resume
+            </Button>
+          )}
+        </div>
       </div>
-      <DemoPointer point={point} pressed={PRESSES.has(beat)} />
-    </section>
+      <section
+        ref={fit.ref}
+        className="ui-hero-app-room"
+        role="img"
+        aria-label="The Mac app: a task is started from Home, its agent asks a question in the Inbox, is answered, and opens its pull request"
+        style={fit.style}
+        data-scaled={fit.scale < 1}
+      >
+        <div ref={app} className="ui-hero-app" inert {...APP_SURFACE}>
+          <Sidebar view={view} tasks={tasks} needYou={needYou} go={still} />
+          <main className="ui-hero-main" data-page={view.place}>
+            {page()}
+          </main>
+        </div>
+        {pinned === null ? <DemoPointer point={point} pressed={PRESSES.has(beat)} /> : null}
+      </section>
+    </div>
   );
 }
