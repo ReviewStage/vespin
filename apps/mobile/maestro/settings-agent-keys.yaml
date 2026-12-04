@@ -13,8 +13,10 @@ appId: dev.vespin.ios
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
 - waitForAnimationToEnd
 - assertVisible: "Paste a Claude token"
 - assertVisible: "Sign in with ChatGPT"

@@ -91,6 +91,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
     words: ["Keys", "Plans", "Default permissions", "Commit author"],
+    testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
   [SETTINGS_VIEW.INTEGRATIONS]: {
