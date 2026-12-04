@@ -1,0 +1,39 @@
+appId: com.apple.mobileslideshow
+---
+- launchApp:
+    stopApp: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Don’t Allow"
+    optional: true
+- tapOn: "Select"
+- tapOn:
+    text: "Photo, [^,]+, [^,]+, [^,]+"
+    index: 0
+- tapOn:
+    text: "Photo, [^,]+, [^,]+, [^,]+"
+    index: 1
+- tapOn:
+    text: "Photo, [^,]+, [^,]+, [^,]+"
+    index: 2
+- tapOn:
+    text: "Photo, [^,]+, [^,]+, [^,]+"
+    index: 3
+- tapOn: "Share"
+- waitForAnimationToEnd
+- tapOn: "Vespin"
+- extendedWaitUntil:
+    visible: "zz-never-shown-zz"
+    timeout: 20000
+    optional: true
+- takeScreenshot: sheet-end
+- tapOn:
+    id: "share-close"
+    optional: true
+- extendedWaitUntil:
+    visible: "zz-never-shown-zz"
+    timeout: 4000
+    optional: true

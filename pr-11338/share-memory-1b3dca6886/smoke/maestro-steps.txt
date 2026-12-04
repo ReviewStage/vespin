@@ -1,0 +1,12 @@
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Release manager" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Launch app "com.apple.mobileslideshow"... COMPLETED
+Assert that "Select|Continue" is visible... COMPLETED
+Tap on "Select"... COMPLETED
+Tap on "Photo, [^,]+, [^,]+, [^,]+", Index: 0... COMPLETED
+Assert that "Show Selected.*" is visible... COMPLETED
+Tap on "Share"... COMPLETED
+Assert that "Vespin" is visible... COMPLETED
+Tap on "Vespin"... COMPLETED
+Assert that id: share-field is visible... FAILED
