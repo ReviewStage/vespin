@@ -19,7 +19,6 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -41,7 +40,6 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
@@ -442,13 +440,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       "a pick of another provider's model answers without ending the old harness's runner, and words sent at once go to the new harness, the runner ended after the answer",
       () =>
         Effect.gen(function* () {
-          const { owner, taskId, workspaceId } = yield* openTeam;
-          yield* setWorkspaceExperiment({
-            organizationId: workspaceId,
-            experiment: EXPERIMENT.HARNESS_SWITCH,
-            on: true,
-            by: owner,
-          });
+          const { owner, taskId } = yield* openTeam;
           const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
           const { claudeCode, codex, native } = runtimes();
           const kept = keptAfterResponse();
