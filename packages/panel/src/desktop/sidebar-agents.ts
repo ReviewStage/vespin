@@ -2,6 +2,8 @@ import { type ListedAgent, PULL_REQUEST_STATE } from "@repo/features/agent-wire"
 import {
   type AgentHolds,
   type GroupedTask,
+  type PinnedAgent,
+  pinnedAgentsOf,
   sidebarAgentGroups,
 } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
@@ -22,7 +24,6 @@ import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import type { SidebarAgentGroups } from "./sidebar-agent-rows.js";
 import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { type PinnedAgent, pinnedAgentsOf } from "./sidebar-pinned.js";
 
 const OPEN_PULL_REQUEST: ReadonlySet<string> = new Set([
   PULL_REQUEST_STATE.OPEN,

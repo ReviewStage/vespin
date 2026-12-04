@@ -570,7 +570,9 @@
         "apps/mobile/src/app/(app)/(tabs)/(dms)/",
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
-        "packages/features/src/dms-list-model.ts"
+        "apps/mobile/src/sidebar-folds.ts",
+        "packages/features/src/sidebar-agents-model.ts",
+        "packages/ui-native/src/agent-tree.tsx"
       ],
       "flows": ["managers"]
     },

@@ -11,7 +11,7 @@ onFlowComplete:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"

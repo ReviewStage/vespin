@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000

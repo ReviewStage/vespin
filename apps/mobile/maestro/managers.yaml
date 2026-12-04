@@ -9,21 +9,65 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Docs manager"
     timeout: 30000
 - assertVisible:
     text: "Docs manager"
     below:
-      text: "Release manager"
+      text: "Chief of Staff"
 - assertVisible:
     text: "Alerts manager"
     below:
       text: "Docs manager"
-- assertVisible: "Triage manager"
+- assertVisible:
+    text: "Triage manager"
+    below:
+      text: "Alerts manager"
+- assertVisible: "Pinned(, 2)?"
+- assertVisible: "Experiments(, 1)?"
+- assertVisible: "Ideas"
 - waitForAnimationToEnd
-- takeScreenshot: dms-list
+- takeScreenshot: agents-list
+- scrollUntilVisible:
+    element: "Send the weekly digest"
+    direction: DOWN
+- assertVisible: "Managers(, 1)?"
+- assertVisible:
+    text: "Send the weekly digest"
+    below:
+      text: "Release manager"
+- assertVisible: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: agents-list-managers
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - longPressOn:
+          text: "Managers"
+          childOf: "Managers, [0-9]+"
+      - assertVisible: "New Manager"
+      - assertVisible: "New section"
+      - tapOn: "View options"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: agents-managers-menu
+      - runFlow:
+          file: subflows/dismiss.yaml
+      - scrollUntilVisible:
+          element: "Docs manager"
+          direction: UP
+      - tapOn: "Pinned(, 2)?"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Docs manager"
+      - takeScreenshot: agents-pinned-folded
+      - tapOn: "Pinned(, 2)?"
+      - waitForAnimationToEnd
+      - assertVisible: "Docs manager"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -36,34 +80,43 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Docs manager"
     timeout: 30000
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-      notVisible: "No conversation selected"
+      notVisible: "No agent selected"
     commands:
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
       - swipe:
-          start: "12%, 16%"
-          end: "45%, 16%"
-          duration: 800
+          from:
+            text: "Release manager"
+          direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-pin
       - tapOn: "Pin"
       - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Pinned(, 3)?"
+          timeout: 10000
       - swipe:
-          start: "12%, 16%"
-          end: "45%, 16%"
-          duration: 800
+          from:
+            text: "Release manager"
+          direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-unpin
       - tapOn: "Unpin"
       - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Pinned(, 2)?"
+          timeout: 10000
 - scrollUntilVisible:
     element: "Release manager"
-    direction: UP
+    direction: DOWN
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
@@ -94,12 +147,12 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: DMs
+            TAB: Agents
 - tapOn: "More"
 - extendedWaitUntil:
     visible: "Sort by"
     timeout: 10000
-- takeScreenshot: dms-menu
+- takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:
     visible: "Repositories"
