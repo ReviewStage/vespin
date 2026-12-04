@@ -4,8 +4,8 @@
 // text attachment, or both, and its link as a URL attachment, one provider
 // offering both a link and its caption; each is read, in that order. A file
 // URL is not a web link, so it is left out. The page lays these into its
-// field (`@repo/features/ios-share-extension`'s `sharedField`), which drops
-// the same words twice and a link the words already hold.
+// field (`SharePage.swift`), dropping the same words twice and a link the
+// words already hold.
 //
 // A picture is read as the page sends it, a JPEG within the service's bounds
 // for a message's files (`AGENT_BOUNDS`, `@repo/features/agent-wire`):
@@ -25,6 +25,15 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// What another app shared: its words, its web links, the page's title, its pictures' files by address, and how many pictures were left out.
+struct SharedRead {
+  let texts: [String]
+  let links: [String]
+  let title: String?
+  let pictures: [String]
+  let leftOut: Int
+}
+
 enum SharedItems {
   /// The service's bounds on a message's files (`AGENT_BOUNDS`): one image's bytes, and all of them together.
   private static let maxImageBytes = 1_500_000
@@ -40,7 +49,7 @@ enum SharedItems {
   private static let leftAfter: TimeInterval = 60 * 60
 
   /// What `items` share, for the page: `texts`, `links`, the page's `title`, the `pictures`' file addresses, and how many pictures were `leftOut`.
-  static func read(_ items: [NSExtensionItem]) async -> [String: Any] {
+  static func read(_ items: [NSExtensionItem]) async -> SharedRead {
     var texts: [String] = []
     var links: [String] = []
     var title: String?
@@ -61,9 +70,7 @@ enum SharedItems {
       }
     }
     let (pictures, leftOut) = await pictures(of: items)
-    var read: [String: Any] = ["texts": texts, "links": links, "pictures": pictures, "leftOut": leftOut]
-    if let title { read["title"] = title }
-    return read
+    return SharedRead(texts: texts, links: links, title: title, pictures: pictures, leftOut: leftOut)
   }
 
   /// The pictures `items` share, each as a JPEG file that fits, in order while they fit together, and how many did not.
@@ -101,6 +108,13 @@ enum SharedItems {
     let file = named.standardizedFileURL
     guard file.deletingLastPathComponent().path == folder.standardizedFileURL.path else { return nil }
     return try? Data(contentsOf: file)
+  }
+
+  /// A small copy of a picture this sheet wrote, at most `side` pixels on its longest side, decoded at that size so the sheet never holds the whole JPEG's pixels; none for any other file.
+  static func thumbnail(_ address: String, side: Int) -> CGImage? {
+    guard let data = picture(address), let source = CGImageSourceCreateWithData(data as CFData, nil)
+    else { return nil }
+    return scaled(source, side: side)
   }
 
   /// Removes every picture this sheet wrote.

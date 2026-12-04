@@ -464,33 +464,24 @@ if [[ -n "$provider_shaped_literals" ]]; then
 fi
 
 # The iOS share extension holds the account's access token only while its
-# page sends a share (apps/mobile/AGENTS.md, "The share extension"): the
-# extension's Swift reads it in one place, the host's `accessToken`, the
-# page's JavaScript asks for it in one place, as it sends, and nothing in
-# either logs but the extension's measure of itself, which logs numbers. So
-# a second read, or a log line beside one, fails here rather than in a
-# review. `ShareToken.swift` itself is where the read is defined, and the
-# Live Activity's module reads the same item for its own calls. Each match
-# is its own line (`-o`), so two on one line count as two.
+# page sends a share (apps/mobile/AGENTS.md, "The share extension"): its Swift
+# reads it in one place, as the page sends (`SharePage.swift`), and nothing in
+# it logs but its measure of itself, which logs numbers. So a second read, or a
+# log line beside one, fails here rather than in a review. `ShareToken.swift`
+# itself is where the read is defined, and the Live Activity's module reads the
+# same item for its own calls. Each match is its own line (`-o`), so two on one
+# line count as two.
 share_extension="$APP_REPO_ROOT/apps/mobile/share-extension"
-share_token_reads=$(grep -rno --include='*.swift' 'ShareToken\.read()' "$share_extension" \
-    "$APP_REPO_ROOT/apps/mobile/modules/share-extension" | sed "s|^$APP_REPO_ROOT/||" || true)
-if [[ "$(grep -c . <<<"$share_token_reads")" != 1 || "$share_token_reads" != apps/mobile/share-extension/ShareViewController.swift:* ]]; then
-    printf 'error: the share extension reads its token once, in ShareViewController.swift'"'"'s accessToken; found:\n%s\n' \
+share_token_reads=$(grep -rno --include='*.swift' 'ShareToken\.read()' "$share_extension" |
+    sed "s|^$APP_REPO_ROOT/||" || true)
+if [[ "$(grep -c . <<<"$share_token_reads")" != 1 || "$share_token_reads" != apps/mobile/share-extension/SharePage.swift:* ]]; then
+    printf 'error: the share extension reads its token once, in SharePage.swift as it sends; found:\n%s\n' \
         "$share_token_reads" >&2
     exit 1
 fi
-share_token_asks=$(grep -rno 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
-    sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts:' || true)
-if [[ "$(grep -c . <<<"$share_token_asks")" != 1 || "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx:* ]]; then
-    printf 'error: the share page asks for the token only as it sends, in share-extension-page.tsx; found:\n%s\n' \
-        "$share_token_asks" >&2
-    exit 1
-fi
-share_logs=$( (grep -rnE '\b(Logger|os_log|NSLog|print|debugPrint|dump)\(' "$share_extension" "$APP_REPO_ROOT/apps/mobile/modules/share-extension" \
+share_logs=$( (grep -rnE '\b(Logger|os_log|NSLog|print|debugPrint|dump)\(' "$share_extension" \
     "$APP_REPO_ROOT/apps/mobile/modules/share-token/ios/ShareToken.swift" |
-    grep -v '^[^:]*/ShareGate\.swift:' || true; grep -nE '\bconsole\.' "$APP_REPO_ROOT"/apps/mobile/src/share/share-extension-*.ts* \
-    "$APP_REPO_ROOT/apps/mobile/src/share/share-page.tsx" "$APP_REPO_ROOT/apps/mobile/share.ts" || true) | sed "s|^$APP_REPO_ROOT/||")
+    grep -v '^[^:]*/ShareGate\.swift:' || true) | sed "s|^$APP_REPO_ROOT/||")
 if [[ -n "$share_logs" ]]; then
     printf 'error: the share extension logs nothing but its own measure (ShareGate.swift), since what it holds may be the token:\n%s\n' \
         "$share_logs" >&2

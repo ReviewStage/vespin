@@ -346,70 +346,57 @@ without the module copies through expo-clipboard. Pasting into Messages
 
 Vespin stands in the system's share sheet for text, a web link and up to
 four pictures: a share extension `app.config.ts` adds beside the other two,
-whose sheet is the app's own share page (`src/share/share-page.tsx`), drawn
-by React Native from the extension's own JavaScript entry, `share.ts`. Xcode
-bundles that entry into the extension as `share.jsbundle` (Hermes bytecode,
-named apart from the app's `main.jsbundle`), in Debug too, since a share
-sheet has no Metro to reach. Its Swift, under `share-extension/`, hosts the
-page through Expo's React Native factory under the system's own bar (the
-title, the search field stacked under it, the close button), reads what was
-shared, and is the page's host behind the extension's own module
-(`modules/share-extension/`, which the Podfile links into the extension and
-leaves out of the app). The extension's Podfile target links Expo's modules
-but those the app alone stands on (`EXCLUDED_EXPO_MODULES`: notifications,
-background tasks, the database, the Live Activity, calls, updates and the
-rest) and only the community modules the page's components load
-(`COMMUNITY_MODULES`); a module the page comes to load, which the build
-leaves out, kills the extension as its JavaScript first reaches it, so a
-change to what the page imports is checked against that list. A share
-extension is held to a small memory, so its bundle is built apart
-(`VESPIN_BUNDLE=share`, `metro.config.js`): each module runs as it is first
-used (`inlineRequires`) rather than as its importer loads, `effect`'s barrel
-loads each of its modules as it is first read, its polyfills are
-`src/host/polyfills-core.ts` (no dates, whose zone data is the heaviest),
-and the page draws through `@repo/ui-native/share-sheet` alone.
+whose Swift is under `share-extension/`. Its sheet is the app's share page
+(`src/share/share-page.tsx`) drawn natively in SwiftUI
+(`share-extension/SharePage.swift`), under the system's own bar: the title,
+the search field stacked under it, and the close button. It is native, not
+React Native, because iOS holds a share extension to a small memory and a
+quick start, and React Native in the extension measured 93–97 MB at its peak
+and 2.2 s to its first frame, against 70 MB and 1.0 s (STAG-5860). So a change
+to the app's share page is made in both, and the share sheet's places, words
+and sends follow the app's (`@repo/features/ios-share-page-model`,
+`ios-share-send`).
 
-The page runs with no host. It reads the snapshot the app writes into their
-App Group as it leaves the front (`src/share-sheet.tsx`, through `src/app-group.ts`,
-decoded by `@repo/features/ios-share-wire`'s `shareSnapshotRead`): the
-account, its workspaces and their repositories, where its calls go, and
-where a share may go in the workspace the phone works in. What was shared
-lands in its field as pills (`@repo/features/ios-share-extension`'s
-`sharedField`): the words, the link as its chip, and each picture, which
-the Swift writes as a JPEG within the service's bounds
-(`share-extension/SharedItems.swift`). Send sends each place ticked the
-write its own composer makes (`@repo/features/ios-share-send`), through the
-hosted clients the app's acts call, named as the app is, under the
-account's current access token. The token is read only there, only as the
-page sends, through `ShareToken.swift`, which reads an expired token as
-none: the app keeps it in one Keychain item it and the extension alone share
+The sheet runs with no host. It reads the snapshot the app writes into their
+App Group as it leaves the front (`src/share-sheet.tsx`, through
+`src/app-group.ts`, and `share-extension/ShareWire.swift`, which reads it as
+`@repo/features/ios-share-wire` writes it): the account, its workspaces and
+their repositories, where its calls go, and where a share may go in the
+workspace the phone works in. What was shared lands in its field: the words,
+the link, and each picture as a thumbnail, which the Swift writes as a JPEG
+within the service's bounds (`share-extension/SharedItems.swift`). Send sends
+each place ticked the write its own composer makes in the app
+(`share-extension/ShareSends.swift`, after `@repo/features/ios-share-send`),
+through the service's own routes, named as the app is, under the account's
+current access token. The token is read only there, only as the page sends,
+through `ShareToken.swift`, which reads an expired token as none:
+the app keeps it in one Keychain item it and the extension alone share
 (`modules/share-token/`, written through `@repo/host`'s
 `issued-token-account-source.ts` on every sign-in and renewal and deleted on
 sign-out; the Keychain group is each target's `VespinShareKeychainGroup`),
 and it never enters the snapshot, a draft, a log, or a notification. The
 refresh token never leaves the app, since it rotates on every use. A share
 New task made posts a local notification naming the task and its agent
-(`shareStartedNotice`, posted by `share-extension/ShareNotice.swift`),
-whose tap the app routes as a push of `PUSH_KIND.SHARE_STARTED`
-(`@repo/features/inbox-push-wire`), since no public API lets an extension
-open its app. Where any place did not take it, or no token stood, the page
-keeps the share as a draft in the group naming the places it did not reach,
-its pictures as JPEGs beside it under fixed names
-(`SHARE_DRAFT_PICTURE_FILES`), and the app opens the share page again on it
-(`/share`) the next time it comes forward. Every file the app and its
-extensions share goes through `src/app-group.ts`, flat JSON at the group's
-root but for those pictures, and each Swift target reads the group from its
-Info.plist's `VespinAppGroup`.
+(`share-extension/ShareNotice.swift`), whose tap the app routes as a push of
+`PUSH_KIND.SHARE_STARTED` (`@repo/features/inbox-push-wire`), since no public
+API lets an extension open its app. Where any place did not take it, or no
+token stood, the sheet keeps the share as a draft in the group naming the
+places it did not reach and the keys it sent them under, its pictures as JPEGs
+beside it under fixed names (`SHARE_DRAFT_PICTURE_FILES`), and the app opens
+the share page again on it (`/share`) the next time it comes forward, sending
+each place under the same key, so a write that landed unanswered is never made
+twice. Every file the app and its extensions share goes through
+`src/app-group.ts`, flat JSON at the group's root but for those pictures, and
+each Swift target reads the group from its Info.plist's `VespinAppGroup`.
 
-The extension logs its own peak memory and cold start (process start to the
-page's first frame) to the subsystem `dev.vespin.ios.share` as public
-numbers and nothing else (`share-extension/ShareGate.swift`); read them with
-`log stream --predicate 'subsystem == "dev.vespin.ios.share"'` beside
-`footprint -p` on its pid. iOS ends a share extension past its memory limit,
-so a change to what the page loads is measured there before it ships.
-`scripts/simulator-bundle.sh` rebundles the extension with the app, so a
-change to its JavaScript needs no native build over a base that already has
-it, and `maestro/share-extension.yaml` shares a picture from Photos into it.
+The extension logs its own peak memory, its cold start (process start to the
+page's first frame), and the time and memory at each phase of its launch, to
+the subsystem `dev.vespin.ios.share` as public numbers and nothing else
+(`share-extension/ShareGate.swift`); read them with
+`log stream --predicate 'subsystem == "dev.vespin.ios.share"'`. iOS ends a
+share extension past its memory limit, so a change to the sheet is measured
+there before it ships. `maestro/share-extension.yaml` shares a picture from
+Photos into it.
 
 ## Tests
 

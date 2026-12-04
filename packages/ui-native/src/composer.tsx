@@ -239,9 +239,6 @@ type ComposerProps = {
   readonly above?: ReactNode;
   readonly saving?: ComposerSaving | undefined;
   readonly autoFocus?: boolean | undefined;
-  /** Whether its words may be changed; they stand read-only where it is false, as while a share it holds is on its way. */
-  readonly editable?: boolean | undefined;
-  /** Asks the field to take the keyboard, its caret after its words, each time the count moves, as Edit does once it lays a message's words in; none where nothing asks. */
   readonly focusAsk?: number | undefined;
   readonly sendAsk?: number | undefined;
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
@@ -809,7 +806,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
-          editable={props.editable !== false}
           testID={testIds?.field ?? "composer-field"}
         />
       </HostedViews>

@@ -6,8 +6,7 @@
   "description": "The iOS app's design system: React Native components over @expo/ui's SwiftUI, and the brand's tokens for them",
   "exports": {
     ".": "./src/index.js",
-    "./thread-panel-model": "./src/thread-panel-model.js",
-    "./share-sheet": "./src/share-sheet.js"
+    "./thread-panel-model": "./src/thread-panel-model.js"
   },
   "types": "./src/index.ts",
   "scripts": {

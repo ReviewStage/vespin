@@ -1,4 +1,4 @@
-// ShareGate.swift -- the share extension's measure of itself, logged for the memory and launch gate the React Native sheet must pass: its peak physical footprint and its cold start, from the process's launch to the page's first frame, with the time and footprint at each phase of its launch between.
+// ShareGate.swift -- the share extension's measure of itself, logged for the memory and launch gate the sheet must pass: its peak physical footprint and its cold start, from the process's launch to the page's first frame, with the time and footprint at each phase of its launch between.
 //
 // iOS ends a share extension that outgrows its memory limit, so the sheet
 // samples its own footprint (`TASK_VM_INFO`'s `phys_footprint`, the number
@@ -6,7 +6,7 @@
 // peak, and logs it as the sheet ends and three seconds after its first
 // frame, the moment the rig's own measure stops. The cold start is counted
 // from the process's start, which the system's share sheet launches it at on
-// a tap, to the first frame the page tells it it drew, and each phase between
+// a tap, to the page's first frame, and each phase between
 // (`Phase`) logs its time and footprint, so a miss says where the time and
 // memory went. All of it goes to the unified
 // log under the subsystem `dev.vespin.ios.share` as public numbers and
@@ -18,12 +18,10 @@ import Foundation
 import os
 
 final class ShareGate {
-  /// The moments of the sheet's launch the gate logs its time and footprint at, from the process's start: the controller loading, React Native's factory standing, its root view made, the JavaScript bundle run, the page's first frame, and the sheet settled.
+  /// The moments of the sheet's launch the gate logs its time and footprint at, from the process's start: the controller loading, its page made, the page's first frame, and the sheet settled.
   enum Phase: String {
     case controller = "controller loaded"
-    case factory = "factory ready"
     case rootView = "root view made"
-    case bundle = "bundle loaded"
     case firstFrame = "first frame"
     case settled
   }

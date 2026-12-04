@@ -3,11 +3,10 @@
 // No public API lets an extension bring its app forward, so the way back to
 // what was sent is a local notification the app's own tap handler routes
 // (`PUSH_KIND.SHARE_STARTED`, `@repo/features/inbox-push-wire`). Its words
-// and payload are the page's (`@repo/features/ios-share-extension`'s
-// `shareStartedNotice`): the ids alone and none of the task's words, so a
-// locked phone shows nothing of the share whatever its previews setting.
-// It posts only where the app's notifications are already allowed, and
-// never asks.
+// and payload are the page's (`SharePage.swift`): the ids alone and none of
+// the task's words, so a locked phone shows nothing of the share whatever its
+// previews setting. It posts only where the app's notifications are already
+// allowed, and never asks.
 
 import UserNotifications
 

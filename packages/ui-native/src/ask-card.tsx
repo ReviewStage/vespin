@@ -42,21 +42,22 @@ import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { Pressable } from "react-native";
+import { useAnnounced } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
-import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
+import { ProblemLine } from "./problem-line.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** What a flow finds an ask's note by. */
+const ASK_NOTE_ID = "ask-note";
 
 const RESOLVE_ASK_ID = "resolve-ask";
 
@@ -181,7 +182,12 @@ export function AskRows({
   );
 }
 
-/** The small bordered tag after what the agent recommends, muted, as the panel's stands, so copper is left for what is picked; its one word on one line at every size, never broken inside the tag. */
+export function AskNote({ words }: { readonly words: string }) {
+  useAnnounced(words, true);
+
+  return <ProblemLine text={words} id={ASK_NOTE_ID} />;
+}
+
 export function RecommendedTag() {
   const colors = useColors();
 

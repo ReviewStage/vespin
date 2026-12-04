@@ -2,11 +2,11 @@
 //
 // The app writes the snapshot as it leaves the front (the sheet opens only
 // over another app), and opens the share page again on the draft the next
-// time it comes forward, then removes it (`src/share-sheet.tsx`,
-// `@repo/features/ios-share-wire`). The page reads the snapshot's text and
-// writes the draft's: this file only moves bytes, so the shape of both stays
-// in one place, `ios-share-wire.ts`. The group is read from this bundle's
-// Info.plist (`VespinAppGroup`), never spelled here.
+// time it comes forward, then removes it (`src/share-sheet.tsx`). This file
+// only moves bytes; the shape of both is read and written in
+// `ShareWire.swift`, as `@repo/features/ios-share-wire` reads and writes it.
+// The group is read from this bundle's Info.plist (`VespinAppGroup`), never
+// spelled here.
 
 import Foundation
 
