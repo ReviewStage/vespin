@@ -17,8 +17,9 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+# Note that the fixture opens on the Inbox feed, whose first card is the Release manager's.
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd
 # Photos picks one of the simulator's sample pictures, as a person would
