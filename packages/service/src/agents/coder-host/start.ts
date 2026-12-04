@@ -9,6 +9,7 @@ import {
   discardAgent,
   readAgentByKey,
   readNewestAgentPlace,
+  taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
@@ -52,6 +53,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
@@ -187,6 +189,7 @@ export type StartAsk = StartPlace & {
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly suggestedBy?: SuggestedBy | undefined;
   readonly byTool?: boolean | undefined;
+  readonly forTeammate?: boolean | undefined;
 };
 
 export interface StartReach {
@@ -716,14 +719,62 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   };
 });
 
-const keptPick = (userId: string, ask: Pick<StartAsk, "runsOn" | "byTool" | "automationOrigin">) =>
-  ask.runsOn === undefined || ask.byTool === true || ask.automationOrigin !== undefined
+const keptPick = (
+  userId: string,
+  ask: Pick<StartAsk, "runsOn" | "byTool" | "automationOrigin" | "forTeammate">,
+) =>
+  ask.runsOn === undefined ||
+  ask.byTool === true ||
+  ask.automationOrigin !== undefined ||
+  ask.forTeammate === true
     ? Effect.void
     : keepRunsOnPick(userId, ask.runsOn).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(`the last Runs on pick could not be kept: ${failure._tag}`),
         ),
       );
+
+/**
+ * Who a Start runs as: a Start that names another member's Mac runs as that
+ * Mac's owner, on their login and GitHub, since a Mac's host runs only its
+ * owner's agents. The Mac takes it while its commands are not Never and its
+ * owner can see where the agent lands; one away or paused is refused as the
+ * owner's own start there would be.
+ */
+const startedAsOf = Effect.fnUntraced(function* (
+  userId: string,
+  ask: StartAsk,
+): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
+  const { runsOn } = ask;
+
+  if (runsOn?.machine !== AGENT_MACHINE.DEVICE || ask.forTeammate === true) return userId;
+  const found = yield* hostedStoreOrUnavailable(devicesNamed([runsOn.deviceId]));
+  const device = found.get(runsOn.deviceId);
+
+  if (device === undefined || device.userId === userId) return userId;
+  const owner = device.userId;
+
+  const seen =
+    ask.taskId === null
+      ? isWorkspaceMember(owner, ask.workspaceId)
+      : Effect.map(taskNamesOf(owner, [ask.taskId]), (names) => names.has(ask.taskId));
+
+  if (
+    device.commandMode !== MACHINE_COMMAND_MODE.NEVER &&
+    (yield* hostedStoreOrUnavailable(seen))
+  ) {
+    return owner;
+  }
+
+  const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
+
+  return yield* Effect.fail(
+    localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
+      name: device.name,
+      ...(name === undefined ? undefined : { owner: name }),
+    }),
+  );
+});
 
 const extrasReached = Effect.fnUntraced(function* (
   landing: StartLanding,
@@ -758,6 +809,12 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   userId: string,
   ask: StartAsk,
 ): Effect.fn.Return<AgentStarted, HostedRefusal | ModelChoiceRefused, StartServices> {
+  const startedAs = yield* startedAsOf(userId, ask);
+
+  if (startedAs !== userId) {
+    return yield* startAgent(agentSessions, startedAs, { ...ask, forTeammate: true });
+  }
+
   const taken = yield* takeoverOf(userId, ask);
 
   if (taken.made !== undefined) {

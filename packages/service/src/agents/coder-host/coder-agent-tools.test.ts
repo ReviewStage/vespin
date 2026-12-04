@@ -16,7 +16,7 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { registerDevice } from "@repo/database/models/device-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listMemories } from "@repo/database/models/memory-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -68,6 +68,7 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { MACHINE_COMMAND_MODE, type MachineCommandMode } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -1005,21 +1006,23 @@ test("start_agent from a Manager starts the agent as the member whose line opene
   });
 });
 
-test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {
+test("start_agent naming another member's Mac starts the agent there as that Mac's owner's, keeping no pick of either member's, and is refused while the owner keeps its commands at Never", async () => {
   const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.teammates.userId;
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const deviceId = randomUUID();
 
   const billing = await database.run(
     Effect.gen(function* () {
-      yield* registerDevice(agents.teammates.userId, {
+      yield* registerDevice(owner, {
         id: deviceId,
         name: "Studio",
         ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
       });
 
-      return yield* createTask(agents.teammates.userId, {
+      return yield* createTask(owner, {
         organizationId: workspaceId,
         name: "Metered billing",
         repository: RELAY_FULL_NAME,
@@ -1027,43 +1030,39 @@ test("start_agent naming another member's device is refused in words that name w
     }),
   );
 
+  const commandsAt = (commandMode: MachineCommandMode) =>
+    database.run(
+      saveCommandDeviceSettings(owner, deviceId, { commandMode, alwaysAllowedApps: [] }),
+    );
+
+  const start = (callId: string) =>
+    call(
+      AGENT_TOOL.START_AGENT,
+      {
+        ...CHOSEN,
+        taskId: billing.id,
+        branch: DEFAULT_BRANCH,
+        prompt: "Bill by seat.",
+        runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+      },
+      callId,
+    );
+
+  await commandsAt(MACHINE_COMMAND_MODE.NEVER);
+  assert.deepEqual(await start("call-never"), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      'Not started: it would run on Studio, which takes no agent here: Test User set its commands to Never in Settings › Machines, or cannot see where the agent would work. Ask them, or start it in the cloud with runsOn {"machine":"vercel"}.',
+  });
+
+  await commandsAt(MACHINE_COMMAND_MODE.ASK);
+  const onTheirMac = await storedStart(owner, await start("call-ask"));
+
   assert.deepEqual(
-    await call(AGENT_TOOL.START_AGENT, {
-      ...CHOSEN,
-      taskId: billing.id,
-      branch: DEFAULT_BRANCH,
-      prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
-    }),
-    {
-      status: ACTION_RESULT_STATUS.REJECTED,
-      reason:
-        'Not started: it would run on Studio. Only Test User can start agents on it, so ask them to, or start it in the cloud with runsOn {"machine":"vercel"}.',
-    },
+    [onTheirMac.userId, onTheirMac.machine, onTheirMac.deviceId],
+    [owner, AGENT_MACHINE.DEVICE, deviceId],
   );
-  assert.equal(agentSessions.sent.length, 0, "nothing was started, in the cloud or anywhere");
-
-  const inCloud = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      ...CHOSEN,
-      taskId: billing.id,
-      branch: DEFAULT_BRANCH,
-      prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
-    },
-    "call-in-cloud",
-  );
-
-  assert.equal(inCloud.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(inCloud));
-  assert.ok(isRecord(inCloud.agent) && isWireString(inCloud.agent.id), JSON.stringify(inCloud));
-
-  const stored = Option.getOrThrow(
-    await database.run(readAgent(agents.caller.userId, inCloud.agent.id)),
-  );
-
-  assert.deepEqual([stored.machine, stored.deviceId ?? null], [AGENT_MACHINE.VERCEL, null]);
-  assert.equal(agentSessions.sent.length, 1);
+  assert.ok(Option.isNone(await database.run(readRunsOnPick(owner))));
   assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
 });
 
