@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -30,7 +30,7 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useAgentWindow } from "../tasks/task-windows.js";
+import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox } from "./use-inbox.js";
@@ -100,9 +100,15 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
   );
 
   const workspaceId = chosen?.id;
-  const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
+  const scoped = useAgentRow(agent);
+
+  const threadsOn =
+    on && (agent === undefined || scoped === undefined || scoped.kind === AGENT_KIND.MANAGER);
+
+  const managerThreads = useManagerThreads(threadsOn);
+  const threads = threadsOn ? managerThreads.standing : HELD_STANDING.LIVE;
   const managers = useWorkspaceManagers(workspaceId);
-  const paged = useManagerThreadsPaged(on ? page : undefined);
+  const paged = useManagerThreadsPaged(threadsOn ? managerThreads.page : undefined);
   const { onAtEnd, retryOlder } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
@@ -114,10 +120,11 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
   );
 
   const workspaceThreads = useMemo(() => {
+    if (agent !== undefined) return paged.threads;
     const ids = new Set(managers.map((manager) => manager.id));
 
     return paged.threads.filter((thread) => ids.has(thread.agentId));
-  }, [paged.threads, managers]);
+  }, [paged.threads, managers, agent]);
 
   const entries = useMemo(
     () =>
@@ -138,7 +145,7 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
     entries,
     groupsRead: read,
     threads,
-    retryThreads,
+    retryThreads: managerThreads.retry,
     readerId,
     workspaceId,
     onAtEnd,
