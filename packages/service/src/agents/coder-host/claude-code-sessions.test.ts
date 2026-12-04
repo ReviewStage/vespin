@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
@@ -28,7 +28,9 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
@@ -125,11 +127,9 @@ const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-const RELAY_INSTALLATION: InstallationFixture = {
-  id: 7,
-  login: RELAY.owner,
-  repositories: [RELAY],
-};
+function relayInstallation(): InstallationFixture {
+  return { id: randomInt(100_000, 1_000_000_000), login: RELAY.owner, repositories: [RELAY] };
+}
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -327,7 +327,8 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
     );
     yield* savePlan(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
-    yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
+    const installation = relayInstallation();
+    yield* connectWorkspaceGitHub(task.workspaceId, installation);
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -342,7 +343,7 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
 
     const agent = Option.getOrThrow(started).agent;
 
-    const github = githubReaching([RELAY_INSTALLATION], undefined, {}, (sent) =>
+    const github = githubReaching([installation], undefined, {}, (sent) =>
       new URL(sent.url).hostname === "vercel.com"
         ? api.respond(sent.url, {
             method: sent.method,
@@ -373,6 +374,51 @@ const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
 
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
+  const openedOnSeed = (gone: boolean) =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+      const api = runnerSandboxApi();
+      const { agent, sessions } = yield* repositoryAgent(api);
+      const seed = `snap_seed_${randomUUID()}`;
+
+      yield* recordWorkspaceSeed(agent.organizationId, {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
+        snapshotId: seed,
+        builtAt: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      if (gone) api.goneSnapshots.add(seed);
+
+      const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+      return {
+        seed,
+        from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
+        kept: Option.map(yield* workspaceSeedOf(agent.organizationId), (each) => each.snapshotId),
+      };
+    });
+
+  it.effect("a new repository agent's sandbox is created from its workspace's seed", () =>
+    Effect.gen(function* () {
+      const { seed, from, kept } = yield* openedOnSeed(false);
+
+      assert.equal(from, seed);
+      assert.deepEqual(kept, Option.some(seed));
+    }),
+  );
+
+  it.effect("a new repository agent on a gone seed opens from the base and forgets the seed", () =>
+    Effect.gen(function* () {
+      const { from, kept } = yield* openedOnSeed(true);
+
+      assert.equal(from, FIXTURE_BASE_SNAPSHOT);
+      assert.ok(Option.isNone(kept));
+    }),
+  );
+
   it.effect(
     "open starts the image's runner as the agent's own user, its bearer and the plan's token in its environment alone, and queues its config and first message for its pull",
     () =>
