@@ -1,5 +1,5 @@
 import { EventEmitter, on } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
@@ -18,6 +18,7 @@ async function* inboxLines() {
       continue;
     }
 
+    await unlink(path);
     next += 1;
     yield line;
   }
