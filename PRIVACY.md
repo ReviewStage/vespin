@@ -198,8 +198,7 @@ token, key, or file contents, that goes too.
 
 ### Apps on your Mac
 
-If you turn on Computer use in Settings › Experimental and allow it in
-Settings › This Mac, agents can see and use apps on your Mac: Vespin asks you the first time an
+Unless you turn computer use off in Settings › This Mac, agents can see and use apps on your Mac: Vespin asks you the first time an
 agent wants each app, and you can answer Allow once, Always allow, or Deny.
 For an app you allow, the agent reads its window's controls and their text and
 a screenshot of the window, and clicks and types in it. The screenshot is sent
@@ -244,7 +243,7 @@ asked.
 The apps you always allow on a Mac are kept with that Mac's settings on our
 servers, by bundle id, with each app's name and icon as the Mac shows them,
 so that `@` in the web app, or on another of your machines, can list them.
-Only you see them, and only while Computer use is on for you.
+Only you see them.
 
 When the web app, the iOS app, or another of your machines draws a mention of
 an app on a Mac, and none of your Macs always allows that app, it may ask one
@@ -252,8 +251,7 @@ of your own Macs for that one app's icon. The Mac answers with the app's icon,
 or that it has no such app; it never sends the list of apps it holds. We keep
 that answer on our servers for your account alone, by the app's bundle id: the
 icon, or that the Mac had no such app, so asking about an app tells us whether
-one of your Macs has it. Only you see it, and only while Computer use is on for
-you. We ask again after a week for an icon, a day for an app your Mac didn't
+one of your Macs has it. Only you see it. We ask again after a week for an icon, a day for an app your Mac didn't
 have, and an hour where no Mac answered, and every answer is deleted with your
 account.
 

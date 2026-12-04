@@ -450,7 +450,6 @@ interface Gate {
   computer?: {
     helper: ComputerUseHelperSeam;
     enabled: boolean;
-    offered?: boolean;
     allowed: string[];
   };
   device?: { id: string; apps: string[]; applyFails?: number };
@@ -520,7 +519,6 @@ const subject = (
       dependencies.computer = {
         helper: gate.computer.helper,
         enabled: Effect.sync(() => gate.computer?.enabled === true),
-        offered: Effect.sync(() => gate.computer?.offered !== false),
         allowedApps: Effect.sync(() => [...(gate.computer?.allowed ?? [])]),
         allowApp: (app: string) =>
           Effect.sync(() => {

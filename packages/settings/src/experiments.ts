@@ -2,7 +2,6 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
-  COMPUTER_USE: "computer-use",
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
@@ -119,16 +118,6 @@ export const EXPERIMENTS = [
       "Rewinding or editing a message can also put the agent's files back to how they stood before it.",
     owner: "Dean",
     since: "2026-11-10",
-  },
-  {
-    key: EXPERIMENT.COMPUTER_USE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Computer use",
-    detail:
-      "Let agents see and use the apps you allow on your Mac, in the background, while you keep working.",
-    owner: "Dean",
-    since: "2026-11-09",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

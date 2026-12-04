@@ -574,7 +574,6 @@ const CATALOG = [
     COMPUTER_TOOL,
     (admitted, input, { sandbox }) => runComputerTool(admitted.target, input, sandbox),
     {
-      gates: [TOOL_GATE.COMPUTER_USE],
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
       refused: machineCommandNotRun,
