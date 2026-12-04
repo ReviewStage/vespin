@@ -208,10 +208,18 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 MAESTRO_SILENT_SECONDS=300
 MAESTRO_FLOW_SECONDS=2700
 
+skip_keyboard_tips() {
+    if ! { simctl spawn "$1" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true &&
+        simctl spawn "$1" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false; }; then
+        echo "warning: slide to type is left on $1; its tip may cover the keyboard" >&2
+    fi
+}
+
 boot_simulator() {
     local said
     said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
+    skip_keyboard_tips "$1"
     grep -q 'Data Migration Failed' <<<"$said" || return 0
     if [[ "$(simulator_migrates "$1")" == false ]]; then
         echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
@@ -230,6 +238,7 @@ boot_simulator() {
     simctl erase "$1" || return 1
     said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
+    skip_keyboard_tips "$1"
     if grep -q 'Data Migration Failed' <<<"$said"; then
         echo "warning: the data migration failed again on $1 after an erase; going on" >&2
     fi
