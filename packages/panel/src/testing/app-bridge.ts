@@ -1,7 +1,3 @@
-/**
- * app-bridge.ts -- the bridge and act port a test's window reaches main through: fakes answering only the calls its test gives them.
- */
-
 import { ORPCError } from "@orpc/client";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ViewChoiceWriteParams, ViewChoiceWrittenView } from "@repo/features/agent-view";
@@ -41,7 +37,6 @@ import { testQueryClientNow } from "./copy-feedback.js";
 let answering: Partial<AppBridge> = {};
 let answeringPort: Partial<FakeActPort> = {};
 
-/** A tasks slice a test wrote, held apart as the host holds it: the slice the document carries, and the task list's lists beside it (`ListedAppState`). */
 function heldApart(written: TasksView): ListedApart {
   // SAFETY: a test writes the task list's lists into its documents' tasks slice (`ListedAppState`), which this is where it does.
   const listed = written as Partial<ListedTasksView> & TasksView;
@@ -49,7 +44,6 @@ function heldApart(written: TasksView): ListedApart {
   return listedApart({ ...listed, tasks: listed.tasks ?? [] });
 }
 
-/** `read` with the task list's lists a test wrote into it handed beside it, as the host answers a whole read. */
 function withListsBeside(read: AppStateRead): AppStateRead {
   if (read.taskList !== undefined) return read;
   const { tasks, lists } = heldApart(read.tasks);
@@ -57,7 +51,6 @@ function withListsBeside(read: AppStateRead): AppStateRead {
   return { ...read, tasks, taskList: lists };
 }
 
-/** `delivery` with the task list's lists a test wrote into its tasks slice handed beside it, as the host carries them. */
 function withRowsBeside(delivery: AppStateDelivery): AppStateDelivery {
   const whole = delivery.entries.tasks;
 
@@ -71,11 +64,6 @@ function withRowsBeside(delivery: AppStateDelivery): AppStateDelivery {
   };
 }
 
-/**
- * The document's whole read and deliveries with the task list's lists a
- * test wrote into them handed beside them, as the host holds the two apart
- * (`AppStateRead`, `appStateDelivery`).
- */
 function withTaskLists(calls: Partial<AppBridge>): Partial<AppBridge> {
   const { onAppState, requestAppState } = calls;
 
@@ -94,19 +82,16 @@ function withTaskLists(calls: Partial<AppBridge>): Partial<AppBridge> {
   };
 }
 
-/** Installs a bridge answering only the calls given, in place of whatever the window held. */
 export function fakeAppBridge(calls: Partial<AppBridge>): void {
   answering = calls;
   // SAFETY: a test's window makes only the calls its test answers, and any other is undefined and throws where it is made.
   installAppBridge(withTaskLists(calls) as AppBridge);
 }
 
-/** The calls the fake bridge answers now, for a test that answers one more beside them or puts them back. */
 export function fakeAppBridgeCalls(): Partial<AppBridge> {
   return answering;
 }
 
-/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, an Inbox thread's earlier pages, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, a task's description, and a repository's files, folders, and paths. */
 type HoldKind =
   | typeof AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_TRANSCRIPT
@@ -149,7 +134,6 @@ type HoldKind =
   | typeof WORKSPACE_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_HELD_FOLLOW;
 
-/** Every hold a window keeps on a read the host lays on app state, which a test's port holds quietly unless it answers it. */
 const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW,
   AGENT_ACT_KIND.AGENTS_TRANSCRIPT,
@@ -193,12 +177,10 @@ const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   TASKS_ACT_KIND.TASKS_HELD_FOLLOW,
 ]);
 
-/** A hold as the host answers it: a stream carrying nothing, standing until the window closes it. */
 export function quietHold<Kind extends HoldKind>(): Promise<PortActResult<Kind>> {
   return heldUntilClosed<Kind>(() => undefined);
 }
 
-/** A hold as the host answers it, as `quietHold`, telling `closed` as the window closes it. */
 export function heldUntilClosed<Kind extends HoldKind>(
   closed: () => void,
 ): Promise<PortActResult<Kind>> {
@@ -226,22 +208,11 @@ export function heldUntilClosed<Kind extends HoldKind>(
   return Promise.resolve(stream as PortActResult<Kind>);
 }
 
-/** A promise that never settles, so a patch drawn ahead over it stands for the window's life, as the host goes on holding what it drew. */
 const NEVER_SETTLED = new Promise<never>(() => undefined);
 
-/**
- * A view choice kept or forgotten, drawn over the account's choices at
- * once, in its place, as the host draws it before the service answers
- * (`@repo/host`'s `viewChoiceWritten`): over the test's document and over
- * every document the window is handed after it (`drawAhead`), so a later
- * push or a window drawn anew still reads it, as the host goes on holding
- * it, under the account each document names. A document with no account
- * signed in draws nothing, as the host keeps nothing for it.
- */
 function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
   const { id, key, workspaceId, value } = write;
 
-  // Note that the choice is drawn under each document's own account as it is drawn, since a test may hand the window's account, and its id, after the write.
   const drawn = (snapshot: AppStateSnapshot): AppStateSnapshot => {
     const accountId = signedInAccountId(snapshot.account);
 
@@ -261,23 +232,7 @@ function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWritte
   return Promise.resolve({});
 }
 
-/**
- * Installs an act port answering only the procedures given, each by its
- * kind, as a test's window calls them. A hold it does not answer, on a
- * task's or an agent's inbox or pages, an agent's or a worker's transcript, a pull request's chapters or parts,
- * the account's beats, hosts, models, integrations, provider keys, or GitHub token,
- * an agent's or a server's tools, the outside MCP clients, a workspace's
- * memories, skills, or repositories, a link's standing, the automations'
- * lists and histories, a description's or a page's comments, a task's description
- * history, the run that started an agent, a workspace's people, token
- * repositories, own integrations, or Slack channels, or a task's description, is
- * held quietly, and an automations', the integrations', the memories', the
- * skills', a repository list's, a workspace's integrations', its Slack
- * channels', the models', the preferences', or a transcript's Try again taken, since what
- * the hold reads reaches the window on app state.
- */
 export function fakeActPort(procedures: Partial<FakeActPort>): void {
-  // Note that the host's holds are answered quietly unless the test answers them, since their reads arrive on app state.
   const answered: Partial<FakeActPort> = {
     ...Object.fromEntries([...QUIET_HOLDS].map((kind) => [kind, quietHold])),
     [INTEGRATION_ACT_KIND.INTEGRATIONS_RETRY]: () => Promise.resolve(),
@@ -300,51 +255,37 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
   installActPortClient(answered as ActPortClient);
 }
 
-/** The procedures the fake act port answers now, for a test that answers one more beside them or puts them back. */
 export function fakeActPortCalls(): Partial<FakeActPort> {
   return answeringPort;
 }
 
-/** A procedure's refusal as the act port answers it: the declared error, carrying `sentence`. */
 function refusedOnPort(sentence: string): ORPCError<string, unknown> {
   return new ORPCError(ACT_ERROR.REFUSED, { message: sentence });
 }
 
-/** Each port kind's procedure as a test answers it: its payload in, its answer or a rejection out. */
 export type FakeActPort = {
   readonly [Kind in PortActKind]: (payload: PortActPayload<Kind>) => Promise<PortActResult<Kind>>;
 };
 
-/** One act a window sent on its act port, its payload typed by its kind, and absent where the kind carries none. */
 type PortAct = {
   [Kind in PortActKind]: PortActPayload<Kind> extends undefined
     ? { readonly kind: Kind; readonly payload?: undefined }
     : { readonly kind: Kind; readonly payload: PortActPayload<Kind> };
 }[PortActKind];
 
-/** One act a test's window sent on its act port, its payload typed by its kind. */
 export type AnyAct = PortAct;
 
-/** How a test's switch answers an act: with the kind's value, refused in a sentence, or not at all. */
 export const FAKE_ANSWER = {
   DONE: "done",
   REFUSED: "refused",
-  /** A kind the switch does not answer, which the port rejects as a kind this build does not know. */
   UNKNOWN_ACT: "unknown-act",
 } as const;
 
-/** What a test's switch answers any act with: a kind's value, a refusal's sentence, or no answer. */
 export type FakeActAnswer =
   | { readonly status: typeof FAKE_ANSWER.DONE; readonly value: PortActResult<PortActKind> }
   | { readonly status: typeof FAKE_ANSWER.REFUSED; readonly reason: string }
   | { readonly status: typeof FAKE_ANSWER.UNKNOWN_ACT };
 
-/**
- * Installs an act port answered by `calls.act`, as a test whose one switch
- * answers every kind does: a done answer is the kind's bare value, a refusal
- * is the port's refusal in its sentence, and a kind the switch does not know
- * rejects. The bridge's calls are the rest of `calls`.
- */
 export function fakeActs(
   calls: Partial<AppBridge> & {
     readonly act: (request: AnyAct) => Promise<FakeActAnswer>;
@@ -354,7 +295,6 @@ export function fakeActs(
   fakeAppBridge(bridge);
   const procedures: Partial<FakeActPort> = {};
 
-  /** One act answered by the switch: the kind's value, or the port's refusal or rejection. */
   const settled = (kind: PortActKind, outcome: FakeActAnswer): PortActResult<PortActKind> => {
     if (outcome.status === FAKE_ANSWER.DONE) return outcome.value;
 
@@ -366,14 +306,12 @@ export function fakeActs(
     settled(request.kind, await answer(request));
 
   for (const kind of Record.keys(actContract)) {
-    // Note that each kind is answered alike, whatever its own answer is, so it is assigned rather than typed by the kind.
     Object.assign(procedures, {
       [kind]: async (payload: WireBoundaryInput) => {
         // SAFETY: the window paired this payload with this kind, as its own procedure takes it.
         const request = (payload === undefined ? { kind } : { kind, payload }) as PortAct;
 
         if (!QUIET_HOLDS.has(request.kind)) return answered(request);
-        // A hold the switch does not answer is held quietly, as the host holds one, its read laid on app state.
         const outcome = await answer(request);
 
         if (outcome.status === FAKE_ANSWER.DONE) return outcome.value;
@@ -383,6 +321,5 @@ export function fakeActs(
     });
   }
 
-  // Note that a view choice is drawn as the host draws it, as `fakeActPort` draws one, rather than asked of the switch, since a surface reads its own choice back; a test that answers it otherwise hands it to `fakeActPort` after.
   fakeActPort({ ...procedures, [ACCOUNT_ASK_ACT_KIND.VIEW_CHOICE_WRITE]: drawnViewChoice });
 }

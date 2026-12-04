@@ -207,7 +207,6 @@ export function accountInboxOfLiveRows(
   return { ...answer, cursor: liveCursorOf(answer), readAt: now };
 }
 
-/** `answer` as it stands at `now`: its failed runs past the window let go, and its cursor taken again where any were, as an answer kept on an earlier day is drawn. */
 export function accountInboxAt(answer: AccountInboxAnswer, now: number): AccountInboxAnswer {
   const failedRuns = answer.failedRuns?.filter(
     (run) => run.failedAt >= now - FAILED_RUN_WINDOW_MILLIS,
@@ -241,7 +240,6 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   text: EffectSchema.String,
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
-  /** The member the message is addressed to, by id and name; null where it names no one, and absent from a statement before they were carried. */
   addresseeId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   addresseeName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -301,7 +299,6 @@ export const SCOPE_INBOX_PARTS = {
   }),
 } as const;
 
-/** A task's inbox: past a sync id it answers the items that moved alone (`LIVE_MODE.DELTA`), and a reader that names none, as a build from before it did, is answered whole as a snapshot's. */
 export const TASK_INBOX_READ = liveRead({
   name: "taskInbox",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_INBOX,
@@ -380,7 +377,6 @@ function inboxMessageOfLiveRow(
   };
 }
 
-/** The messages of a thread an item read carries, oldest first: its newest `MAX_MESSAGES_READ`, its first, and its open ask, as the service selects them. */
 function threadOf<Message extends { readonly id: string; readonly createdAt: number }>(
   messages: readonly Message[],
   openAskMessageId: string | null,
@@ -470,16 +466,6 @@ export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] 
   return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
 }
 
-/**
- * The items of an answer that carries each moved item's messages that moved
- * alone (`INBOX_THREADS.PAGED`), each thread laid over the one held of it
- * (`held`): its messages joined by id, those carried taking the place of
- * those held, then cut to the messages a whole answer carries of it
- * (`threadOf`), so a thread stands as the service's whole read would answer
- * it. Note that a message's ask stands on its item, so the service carries
- * every message whose ask is still open with any of its item's moves, and
- * those held that it does not carry stand as they were read.
- */
 export function inboxOfLiveRowsLaid(
   rows: ScopeInboxLiveRows,
   held: (itemId: string) => readonly InboxMessage[] | undefined,
@@ -498,12 +484,6 @@ export function inboxOfLiveRowsLaid(
   });
 }
 
-/**
- * Whether `item`'s thread holds fewer messages than a whole read carries of
- * a thread of `messages` messages: each where it holds no more than its
- * newest `MAX_MESSAGES_READ` and its first, or else at least those, as one
- * laid over a thread never held, or held short, does.
- */
 export function inboxThreadShort(item: Pick<InboxItem, "thread">, messages: number): boolean {
   return (item.thread?.length ?? 0) < Math.min(messages, INBOX_BOUNDS.MAX_MESSAGES_READ + 1);
 }
@@ -575,14 +555,6 @@ export const INBOX_OLDER_READ = liveRead({
 
 export type AccountInboxItemsLiveRows = typeof INBOX_ITEMS_READ.rows.Type;
 
-/**
- * One inbox thread's messages: the newest the items read carries of it
- * (`threadOf`), or, past `before`, a message of it, the page of those older
- * than that message, the latest `MAX_MESSAGES_READ`, with whether older
- * ones stand below them (`older`). Each part reads the thread's item, so a
- * message's ask stands as its item's does, and none of an item the account
- * may not read, which it refuses as not found.
- */
 export const INBOX_THREAD_READ = liveRead({
   name: LIVE_READ.INBOX_THREAD,
   path: HOSTED_SERVICE_PATH.LIVE_INBOX_THREAD,

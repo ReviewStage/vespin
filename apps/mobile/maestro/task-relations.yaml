@@ -1,12 +1,5 @@
-# task-relations.yaml -- a task row's long press holding Task relation, Move to section, and its repository in its More menu; a task's ⋯ holding Task relation, opening the Task relation sheet on its four kinds, as its Task relations group's + does while it holds a row; and Mark as blocked by…, which lists the workspace's other tasks under a search, a task that cannot take the relation dimmed with why.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so the tree holds
-# the fixture's tasks and no server is reached. Nothing here is picked, since
-# the fixture stages no relation write.
 - launchApp:
     clearState: true
     arguments:
@@ -17,7 +10,6 @@ appId: dev.vespin.ios
       TAB: Home
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
-# A row's long press menu holds Task relation in More, the four kinds under it.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -33,9 +25,6 @@ appId: dev.vespin.ios
 - assertVisible: "Mark as blocked by"
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-# The task's ⋯ holds Task relation, the four kinds under it, which open the
-# sheet; its Task relations group, with the same + at its header's end,
-# stands only while it holds a row.
 - tapOn: "Weekly digest email"
 - waitForAnimationToEnd
 - takeScreenshot: task-relations-page
@@ -48,3 +37,47 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: task-relations-search
 - tapOn: "Cancel"
+- waitForAnimationToEnd
+- launchApp:
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- assertVisible: "Link existing task"
+- tapOn:
+    text: "New sub-task"
+    above: "Link existing task"
+    index: -1
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Invite reminder email"
+- assertVisible: "Invite email copy"
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sub-task-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000

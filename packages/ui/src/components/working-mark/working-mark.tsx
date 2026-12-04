@@ -1,57 +1,19 @@
-/**
- * working-mark.tsx -- the one mark an agent at work wears: two pixels chasing round the edge of a small grid, in the gray ink around it.
- *
- * Every place that says an agent is working draws this mark. It stands inside
- * the 16px icon seat: eight 3px cells lapped round a 3×3 grid, 2px apart,
- * two pixels and the fainter tail behind each lit on them, mid-lap, so the
- * mark always lights four cells and reads as working. Every mark plays the
- * lap over them, each pixel stepping a cell two and a half times a second
- * (`working-mark.css`), as an animated image on a layer of its own; reduced
- * motion, a capture run, and a hidden page hold it on these cells. The mark
- * itself is decorative; the seat it stands in names it. Its side is 16px unless a
- * container sets `--ui-working-mark-size`.
- *
- * It is drawn in the Tailwind theme's utilities: every cell is placed and
- * sized in percentages of the mark's side, so the grid scales with the side
- * and a glyph's seat around it never stretches it.
- */
-
-/**
- * The pixels the mark lights: each chaser and the fainter tail one cell
- * behind it, with the track cell it stands on.
- */
-const WORKING_DOTS = [
-  { dot: "lead", restsOn: 1, tail: false },
-  { dot: "lead-tail", restsOn: 0, tail: true },
-  { dot: "trail", restsOn: 5, tail: false },
-  { dot: "trail-tail", restsOn: 4, tail: true },
-] as const;
-
-/** One cell's side, in CSS pixels. */
 const CELL = 3;
 
-/** One step from a cell to the next, cell and gap, in CSS pixels. */
 const PITCH = 5;
 
-/** The mark's side, in CSS pixels: the 16px icon seat. */
 const SIDE = 16;
 
-/** Where the first cell starts, from the mark's corner: the grid centered in the side. */
 const INSET = (SIDE - (2 * PITCH + CELL)) / 2;
 
-/** The cells of the track, in the order the chasers lap them. */
-const TRACK = [
-  [0, 0],
-  [1, 0],
-  [2, 0],
-  [2, 1],
-  [2, 2],
-  [1, 2],
-  [0, 2],
-  [0, 1],
-] as const;
+const REST_INK = 0.3;
 
-/** A cell's box in the mark, in percentages of its side, so the grid scales with the side. */
+const BREATH_FRAMES = 16;
+
+const BREATH_LAG = 2;
+
+const GRID = [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => [column, row] as const));
+
 function cellStyle(column: number, row: number): React.CSSProperties {
   const percent = (pixels: number) => `${(pixels / SIDE) * 100}%`;
 
@@ -63,46 +25,25 @@ function cellStyle(column: number, row: number): React.CSSProperties {
   };
 }
 
-/** The `transform` that sets a pixel on the track cell at `index`, from the first cell it is drawn on. */
-function cellTransform(index: number): string {
-  const [column, row] = TRACK[index % TRACK.length] ?? TRACK[0];
-  // Note that a percentage in `translate` is of the pixel's own side, so one step is a pitch in cells.
-  const step = (cells: number) => `${Number(((cells * PITCH * 100) / CELL).toFixed(3))}%`;
+function cellInk(column: number, row: number): number {
+  const phase = ((((-(column + row) * BREATH_LAG) / BREATH_FRAMES) % 1) + 1) % 1;
 
-  return `translate(${step(column)}, ${step(row)})`;
+  return REST_INK + (1 - REST_INK) * (1 - Math.abs(1 - 2 * phase));
 }
 
-/** The lit pixels, each on its cell of the lap. */
-function WorkingDots(): React.JSX.Element {
-  return (
-    <>
-      {WORKING_DOTS.map(({ dot, restsOn, tail }) => (
-        <span
-          key={dot}
-          className={`ui-working-mark-dot absolute rounded-avatar-tile bg-current${tail ? " opacity-60" : ""}`}
-          data-dot={dot}
-          style={{ ...cellStyle(0, 0), transform: cellTransform(restsOn) }}
-        />
-      ))}
-    </>
-  );
-}
-
-/** The mark, hidden from a reader, since the seat it stands in says it. */
 export function WorkingMark(): React.JSX.Element {
   return (
     <span
       className="ui-working-mark relative inline-block size-working-mark flex-none align-middle"
       aria-hidden="true"
     >
-      {TRACK.map(([column, row], index) => (
+      {GRID.map(([column, row], index) => (
         <span
           key={index}
-          className="ui-working-mark-track absolute rounded-avatar-tile bg-current opacity-30"
-          style={cellStyle(column, row)}
+          className="ui-working-mark-cell absolute rounded-avatar-tile bg-current"
+          style={{ ...cellStyle(column, row), opacity: cellInk(column, row) }}
         />
       ))}
-      <WorkingDots />
     </span>
   );
 }

@@ -1,7 +1,3 @@
-/**
- * labeled-rule.tsx -- a hairline with its words at its middle, parting a form's prefill from the fields filled by hand.
- */
-
 import {
   BUTTON_VARIANT,
   Button,

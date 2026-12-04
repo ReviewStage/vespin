@@ -1,16 +1,7 @@
-# mention-list.yaml -- the field's own native list of what an `@` offers, in UIKit's popover over the composer: a bare `@` opening Suggested and Browse on the keystroke, a list narrowed to a kind under its way back, the workspace's agents with its Managers, and the same list over an Inbox thread's box and under New task's words, near the window's top.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-# Note that each wait for the screen to settle is capped at five seconds,
-# because the agent's page draws its agent still running, whose mark never
-# stops moving, so an uncapped wait always ran to Maestro's fifteen.
 ---
-# Launched on the host's Inbox fixture, opened on its invitations agent's page
-# as `compose.yaml` is, so nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -20,8 +11,6 @@ env:
     visible:
       id: "composer-field"
     timeout: 30000
-# A bare `@` stands the list on the keystroke, from what the field was handed
-# ahead of it: what the task suggests, then a row for each kind.
 - tapOn:
     id: "composer-field"
 - inputText: "@"
@@ -31,7 +20,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: mention-bare
-# A kind's word narrows the list to it, under its way back to every kind.
 - inputText: "files:"
 - extendedWaitUntil:
     visible: "All kinds"
@@ -40,7 +28,6 @@ env:
     timeout: 5000
 - takeScreenshot: mention-kind
 - eraseText: 7
-# The workspace's agents, its Managers among them, each led by its face.
 - inputText: "@agents:"
 - extendedWaitUntil:
     visible: "All kinds"
@@ -50,18 +37,17 @@ env:
 - takeScreenshot: mention-agents
 - eraseText: 8
 - assertNotVisible: "All kinds"
-# The same list over an Inbox thread's box, the ask's controls standing where
-# they were under the popover. Note that a feed card's box is read by
-# `inbox-feed.yaml`'s `@gra`, which reaches its card by the thread's words, where
-# a scroll to the first box landed on an ask's box or one that took no tap.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-- tapOn: "Recorded the invite flow"
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - extendedWaitUntil:
     visible:
       id: "composer-field"
@@ -75,13 +61,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: mention-inbox-ask
-# And at New task's words, the sheet's page field near the window's top,
-# which takes the keyboard as the sheet opens: with no room over the words,
-# the list stands under them, its arrow up, over the docked + and capsules.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

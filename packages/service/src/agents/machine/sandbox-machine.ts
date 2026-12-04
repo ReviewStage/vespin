@@ -1007,7 +1007,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
       }
 
-      // A launch fills its workspace's drive with what it misses, past the answer, unless a fill runs already; one forked from another agent's own drive asks nothing.
       if (
         workspaceId !== undefined &&
         source === undefined &&

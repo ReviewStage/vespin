@@ -4,6 +4,7 @@ import {
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
+import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import {
   callAccountNames,
   INTEGRATION_GRANT,
@@ -38,11 +39,17 @@ export interface HandedConnection {
   readonly accountNote?: string;
 }
 
+export interface HandedCustomServer {
+  readonly connectionName: string;
+  readonly url: string;
+}
+
 export type ServerStanding =
   | {
       readonly on: true;
       readonly account: string;
       readonly connections: readonly HandedConnection[];
+      readonly customServers: readonly HandedCustomServer[];
     }
   | { readonly on: false };
 
@@ -163,7 +170,7 @@ export function turnServers(
     const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
     if (policy === CONNECTION_POLICY.ALWAYS_ON) {
-      return { on: true, account: userId, connections: handed } as const;
+      return { on: true, account: userId, connections: handed, customServers: [] } as const;
     }
 
     const agent = yield* readAgentOfConversation(userId, conversationId);
@@ -172,12 +179,19 @@ export function turnServers(
     const { disabledServers } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 
-    const connections = handed.filter(
-      ({ connectionName }) =>
-        !disabledServers.includes(connectionName) || mentioned.includes(connectionName),
-    );
+    const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
+      !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    return { on: true, account: userId, connections } as const;
+    const custom = yield* listConnectedCustomMcpServers(caller);
+
+    return {
+      on: true,
+      account: userId,
+      connections: handed.filter(switchedOn),
+      customServers: custom
+        .map((row) => ({ connectionName: row.name, url: row.url }))
+        .filter(switchedOn),
+    } as const;
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.as(

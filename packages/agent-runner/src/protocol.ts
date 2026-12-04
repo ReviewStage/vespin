@@ -52,18 +52,14 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
-/** The name our workspace MCP server is registered under, whatever the harness. */
 export const MCP_SERVER = "team";
 
-/** How Claude Code and Cursor name a tool of an MCP server: `mcp__<server>__<tool>`. */
 const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
 
-/** The permission rule that covers every tool of one MCP server: `mcp__<server>`. */
 export function mcpServerRule(server: string): string {
   return `${MCP_TOOL_NAME.LEAD}${server}`;
 }
 
-/** What every tool name of one MCP server starts with: `mcp__<server>__`. */
 export function mcpToolPrefix(server: string): string {
   return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
 }
@@ -72,13 +68,6 @@ export function mcpToolName(server: string, tool: string): string {
   return `${mcpToolPrefix(server)}${tool}`;
 }
 
-/**
- * A tool name `mcpToolName` wrote split back into its server and its tool,
- * the server up to the first `__` after its first character, as
- * `/^mcp__(.+?)__(.+)$/` would split it, but read in one pass, since that
- * pattern backtracks for a long while over a name of many `__`; none for any
- * other name.
- */
 export function parseMcpToolName(
   name: string,
 ): { readonly server: string; readonly tool: string } | undefined {
@@ -119,7 +108,6 @@ export const CLAUDE_CODE_UNRECORDED_TOOL = {
   TOOL_SEARCH: "ToolSearch",
 } as const;
 
-/** Claude Code tools the runner denies, which the service never reads a call of. */
 const CLAUDE_CODE_DENIED_TOOL = {
   LIST_AGENTS: "ListAgents",
   CRON_CREATE: "CronCreate",
@@ -539,23 +527,22 @@ export const GEMINI_EFFORT = {
 
 export type GeminiEffort = (typeof GEMINI_EFFORT)[keyof typeof GEMINI_EFFORT];
 
-/**
- * The tools of ours a Gemini agent's harness (agy) declares upfront: the ways
- * an agent answers, whichever of them it holds. agy spends one budget, of
- * about 56,000 characters as agy 1.5.21 was seen to, on the name of every
- * lazy tool it lists and on each tool it declares upfront, and deletes the
- * upfront tools past it whole, so the upfront set is kept this small.
- */
 export const AGY_EAGER_TOOL = {
   CHAT_SEND: "chat_send",
   INBOX_POST: "inbox_post",
   MESSAGE_AGENT: "message_agent",
 } as const;
 
-/** The characters of integration tool names agy is handed, shared fairly across integrations, which keeps the upfront set well within agy's budget. */
 export const AGY_INTEGRATION_NAME_CHARS = 24_000;
 
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
+
+const AgyToolListingSchema = Schema.Struct({
+  names: Schema.Array(Schema.String),
+  readOnly: Schema.Array(Schema.String),
+});
+
+export type AgyToolListing = typeof AgyToolListingSchema.Type;
 
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
@@ -572,6 +559,7 @@ export const GeminiConfigSchema = Schema.Struct({
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
+  toolLists: Schema.Record(Schema.String, AgyToolListingSchema),
   warm: Schema.optionalKey(Schema.Boolean),
   trace: Schema.optionalKey(RunnerTraceSchema),
   warmForMs: Schema.optionalKey(Schema.Number),
@@ -782,17 +770,10 @@ export const RUNNER_UNANSWERED = {
 
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
-// Note that agy waits up to 10 minutes on a silent response, so the watchdog waits 12 and
-// agy gets its first restart of a stalled request. Every silence threshold here stays under
-// `TURN_DEADLINE.PROGRESS_MS - RENEW_AFTER_MS` (13 minutes), where a throttled renewal can
-// leave the service's progress deadline; `@repo/features`' `turn-deadline.test.ts` holds that.
-// agy's further retries (up to 4 minutes) can still outlast us; only a per-harness service
-// deadline would cover them.
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,
 } as const;
 
-/** Why a Gemini turn fails as it starts where our MCP server's tools could not be loaded, since the agent then could not answer. */
 export const GEMINI_TOOLS_MISSING_DETAIL =
   "Gemini could not load the workspace's tools as it started, so it could not reply. Send a message to try again, or switch this agent to a Claude or GPT model.";
 

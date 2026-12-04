@@ -1,25 +1,3 @@
-/**
- * workspace-environment.ts -- a workspace's environment variables' live read bound: its one statement, the tables it reads, the topics that wake it, who it admits, and each config's value beside it.
- *
- * Each variable's name, whether it is a secret, and when and by whom it was
- * added and last changed, the names as their accounts hold them now, null
- * where the account is gone or the variable predates who set it being kept;
- * none at all once the reader is no member of the workspace, so a
- * subscription stays bound to the rule its endpoint checked
- * (`WORKSPACE_ENVIRONMENT_READ`). A value is sealed at rest, which no
- * statement can open, so each config's value is opened as the list opens it
- * and answered beside the rows (`workspaceConfigValues`), the reader's
- * membership held in the statement that reads them, since a held poll reads
- * them after its wait; a secret's is never opened, as no one is ever
- * answered it. Note that a value set again moves
- * the row's `updated_at`, so the digest moves and the value beside it is
- * read again.
- *
- * It is woken on the workspace's environment topic by a variable added, set
- * again, made secret, or deleted, and on the reader's own by their
- * membership made or ended, which decides whether they read it at all.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { user } from "@repo/database/schemas/auth";
@@ -76,7 +54,6 @@ export const workspaceEnvironmentRead = bindLiveRead(WORKSPACE_ENVIRONMENT_READ,
   admit: admitWorkspaceMember,
   beside: ({ params }) =>
     Effect.gen(function* () {
-      // Note that a deployment holding no ring answers no config's value, as the list answers none.
       const ring = Option.getOrUndefined(yield* Effect.option(hostedKeyRing));
 
       return { configs: yield* workspaceConfigValues(ring, params.userId, params.workspaceId) };

@@ -1,16 +1,3 @@
-/**
- * use-taskless-inbox-groups.ts -- the threads of agents on no task, as the window's Inbox lists them: each agent's items under the agent, named as every place names it.
- *
- * The account's feed tells an item on no task under the agent that posted
- * it (`AppInboxItems`'s `agents`). Each such agent is named from the task
- * list where it carries it, and else from its one read by its id
- * (`agentPageQueryOptions`), so its row leads with the agent's name where a
- * task's row leads with the task's. An agent not read yet, or of another
- * workspace than the one listed, lists nothing, as a task not listed yet
- * lists nothing; every workspace's stands while none is listed, as every
- * task's does (`use-inbox-slices.ts`).
- */
-
 import type { AgentPageAnswerView } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
@@ -35,29 +22,23 @@ import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
 
-/** No agent on no task holding items. */
 const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
-/** No agent's items, before the feed first answers. */
 const NO_AGENTS: Readonly<Record<string, readonly unknown[]>> = {};
 
-/** An agent as an Inbox names it, from what the list or its own read holds of it. */
 type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face"> &
   Parameters<typeof agentName>[0];
 
-/** The agents the reads answered, each as its page names it. Note that it is one function for every render, so the reads' answers are combined again only as they move. */
 function answeredAgents(
   reads: readonly { readonly data?: AgentPageAnswerView | undefined }[],
 ): readonly NamedSource[] {
   return reads.flatMap(({ data }) => (data === undefined || "failure" in data ? [] : [data.agent]));
 }
 
-/** Whether any of the reads has not answered yet. Note that it answers a boolean, so its holder is drawn again only as it flips. */
 function anyPending(reads: readonly { readonly isPending: boolean }[]): boolean {
   return reads.some((read) => read.isPending);
 }
 
-/** Whether two namings of an agent say the same, so its holder, and every row drawn of it, stays as it was. */
 function sameAgent(a: InboxHolderAgent, b: InboxHolderAgent): boolean {
   return (
     a.id === b.id &&
@@ -69,31 +50,15 @@ function sameAgent(a: InboxHolderAgent, b: InboxHolderAgent): boolean {
   );
 }
 
-/** The agents on no task the Inbox lists, and where the account's feed they are told in stands. */
 export interface TasklessInboxGroups {
   readonly groups: readonly InboxGroup<InboxAgentHolder>[];
-  /** Each agent's whole items as the feed holds them, by the agent's id, for a surface drawing a thread itself; none until it first answers. */
   readonly whole: Readonly<Record<string, readonly InboxItem[]>> | undefined;
-  /** The groups with the older items handed in beside the feed's (`inboxWithOlder`), as All lists them; the very `groups` where none was handed. */
   readonly listed: readonly InboxGroup<InboxAgentHolder>[];
-  /** Each agent's whole items with the older ones handed in, as `whole` holds the feed's. */
   readonly listedWhole: Readonly<Record<string, readonly InboxItem[]>> | undefined;
-  /** Whether the feed, or the read naming an agent it holds items of, has not answered yet, so an agent's items may still be on their way. */
   readonly pending: boolean;
-  /** Whether the feed refused, so the list offers to read it again whether or not a task holds items. */
   readonly failed: boolean;
 }
 
-/**
- * Every agent on no task the feed holds items of in `workspaceId`, or in any
- * while none is named, each with its items, the agents named from the list
- * followed live first, where it carries them (`carried`), and else from their
- * own read; and where the feed stands, since a
- * reader whose only threads stand on no task is told the feed's state by
- * nothing else. Where `older` hands the account's older items in, as All
- * lists them, its agents are named and grouped beside the feed's too
- * (`listed`), an item the feed holds the feed's alone.
- */
 export function useTasklessInboxGroups(
   workspaceId: string | undefined,
   carried: boolean,
@@ -115,7 +80,6 @@ export function useTasklessInboxGroups(
   const ids = useMemo(() => Object.keys(all ?? fed ?? NO_AGENTS), [all, fed]);
   const { agents } = useTaskListCollections();
 
-  // Note that the agents are read as what names them alone, and only those the feed holds, so a step of any agent's turn tells the query nothing.
   const { data: listed } = useLiveQuery((q) =>
     carried
       ? q
@@ -155,7 +119,6 @@ export function useTasklessInboxGroups(
     [listed],
   );
 
-  // Note that only an agent the list does not carry is read by its id.
   const unlisted = ids.filter((id) => !byId.has(id));
 
   const pages = useQueries({
@@ -163,13 +126,11 @@ export function useTasklessInboxGroups(
     combine: answeredAgents,
   });
 
-  // Note that an agent being named lists nothing yet, so a thread of its that a link opens waits on it rather than reading as missing.
   const naming = useQueries({
     queries: unlisted.map((agentId) => agentPageQueryOptions(agentId)),
     combine: anyPending,
   });
 
-  // The holders named last, by agent, so an agent named the same is held by the very holder it was.
   const kept = useRef(new Map<string, InboxHolderAgent>());
 
   const sources = useMemo(() => {

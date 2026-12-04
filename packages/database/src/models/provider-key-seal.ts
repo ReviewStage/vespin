@@ -6,87 +6,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Redacted, Result, Schema } from "effect";
 
-/**
- * provider-key-seal.ts -- an account's own provider key, or a member's GitHub token, sealed for the database, and opened again for the one call that needs it.
- *
- * Envelope encryption under AES-256-GCM. Every save draws a fresh 32-byte
- * data key, seals the provider key under it, and wraps the data key under
- * the deployment's current key-encryption key. The wrapped data key, the
- * sealed provider key, and the key-encryption key's version are what the
- * row holds; the key-encryption keys live only in the deployment's
- * environment, so a copy of the database alone opens nothing.
- *
- * Both seals bind the account and the provider as additional authenticated
- * data, and a subscription credential's its kind beside them, and the wrap
- * binds the version too, so a sealed key moved onto another account's row,
- * another provider's, another kind's, or another version fails its tag
- * rather than opening as someone else's. An API key binds no kind, as every
- * key sealed before kinds does, so those rows open as they always have.
- * Note that a subscription binds no row id either, because every
- * subscription of a kind is the same account's: a seal moved onto another
- * of its own subscriptions of that kind opens there, which binds nothing
- * worth a re-seal of the rows from before an account could hold several. Every failure to open is one
- * answer, unreadable, which names no cause: a wrong key, a tampered byte,
- * and a version the environment no longer holds are all a key the service
- * must not use.
- *
- * A member's GitHub personal access token is sealed the same way under the
- * same ring, with purposes of its own (`luke/github-token/*`) and the
- * account alone bound beside them, so a provider key's seal never opens as
- * a token's or the reverse.
- *
- * A local agent's launch secrets, its runner's bearer and its harness's
- * credential with the first lines it is handed, are sealed the same way for
- * the seconds their launch line waits for its Mac (`device_agent_line`), with
- * purposes of their own (`luke/mac-launch/*`) and the account and the agent
- * bound beside them, so the seal opens for no other agent's line. The
- * rewrap does not visit those rows, which the Mac's claim clears.
- *
- * The swaps a cloud agent's runner launch holds at its sandbox firewall,
- * each credential behind the placeholder its runner was handed, are sealed
- * the same way for as long as the launch runs (`sandbox_firewall`), with
- * purposes of their own
- * (`luke/sandbox-firewall/*`) and the account and the sandbox session bound
- * beside them, so the seal opens for no other session's row. The rewrap
- * does not visit those rows either: no session runs a day and an hour past
- * its row's last write, so a version stays in the ring that long past the
- * rewrap that moved every other row off it, and a row still sealed under it
- * then is one no read reaches, its session long stopped.
- *
- * A pending ChatGPT device-code login's codes, which together claim the
- * sign-in at OpenAI, are sealed the same way for the fifteen minutes the
- * login may stand (`account_chatgpt_device_login`), with purposes of their
- * own (`luke/chatgpt-device-login/*`) and the account and the login bound
- * beside them, so the seal opens for no other login. The rewrap does not
- * visit those rows either, which a login's settling clears and the
- * account's next start deletes once its code lapsed.
- *
- * A workspace's environment variables, each one's value, are sealed the
- * same way for as long as the variable stands
- * (`workspace_environment_variable`), with purposes of their own
- * (`luke/workspace-environment/*`) and the workspace and the variable's name
- * bound in place of an account, so a value opens for no other workspace's
- * row and no other name's. The rewrap does not visit those rows: a version
- * stays in the ring until every variable sealed under it is set again.
- *
- * A workspace's Slack bot token, which Slack granted when the workspace
- * installed our Slack app, is sealed the same way for as long as the
- * installation holds it (`slack_installation`), with purposes of its own
- * (`luke/slack-bot-token/*`) and the workspace and the Slack team bound in
- * place of an account, so a token opens for no other workspace's row and
- * no other team's. The rewrap does not visit those rows: a version stays in
- * the ring until every workspace sealed under it installs the app again.
- *
- * Rotation is a new version at the head of the environment's list: new
- * saves wrap under it, and `scripts/rewrap-provider-keys.sh` moves every
- * standing row onto it by unwrapping and rewrapping its data key, never
- * touching the sealed secret itself. A version stays in the list until no
- * row names it.
- */
-
-/** The environment the key-encryption keys are read from. */
 export const PROVIDER_KEY_ENCRYPTION_ENVIRONMENT = {
-  /** `<version>:<base64 of 32 random bytes>` entries, comma-separated, the current version first. */
   KEYS: "PROVIDER_KEY_ENCRYPTION_KEYS",
 } as const;
 
@@ -97,11 +17,6 @@ const SEAL = {
   TAG_BYTES: 16,
 } as const;
 
-/**
- * What each seal's additional data names first, one pair per kind of secret
- * sealed under the ring: a wrapped data key never opens as a sealed secret
- * or the reverse, and a provider key's seal never opens as a GitHub token's.
- */
 const SEAL_PURPOSE = {
   PROVIDER_KEY: { DATA_KEY: "luke/provider-key/data-key", SECRET: "luke/provider-key/key" },
   GITHUB_TOKEN: { DATA_KEY: "luke/github-token/data-key", SECRET: "luke/github-token/token" },
@@ -122,15 +37,16 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/slack-bot-token/data-key",
     SECRET: "luke/slack-bot-token/token",
   },
+  CUSTOM_MCP_SERVER: {
+    DATA_KEY: "luke/custom-mcp-server/data-key",
+    SECRET: "luke/custom-mcp-server/credential",
+  },
 } as const;
 
-/** One kind of secret's purposes: the data key's wrap, and the secret's own seal. */
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
 
-/** One entry of the environment's list: a version of one to six digits and a 32-byte key in standard base64. */
 const KEY_ENTRY = /^(\d{1,6}):([A-Za-z0-9+/]{43}=)$/u;
 
-/** Why the environment's list is no list; it names the shape that is wrong and never a value. */
 const KEY_RING_FAULT = {
   EMPTY: "it names no key",
   MALFORMED: "an entry is not <version>:<base64 of 32 bytes>",
@@ -139,61 +55,56 @@ const KEY_RING_FAULT = {
 
 export type KeyRingFault = (typeof KEY_RING_FAULT)[keyof typeof KEY_RING_FAULT];
 
-/** The deployment's key-encryption keys: the version new seals wrap under, and every version a row may still name. */
 export interface KeyRing {
   readonly current: number;
   readonly keys: ReadonlyMap<number, Redacted.Redacted<Uint8Array>>;
 }
 
-/** What a row holds of one provider key. */
 export interface SealedProviderKey {
   readonly keyVersion: number;
-  /** base64 of nonce, ciphertext, and tag: the data key under the key-encryption key. */
   readonly sealedDataKey: string;
-  /** base64 of nonce, ciphertext, and tag: the provider key under the data key. */
   readonly sealedKey: string;
 }
 
-/** What a row holds of one member's GitHub personal access token. */
 export interface SealedGitHubToken {
   readonly keyVersion: number;
-  /** base64 of nonce, ciphertext, and tag: the data key under the key-encryption key. */
   readonly sealedDataKey: string;
-  /** base64 of nonce, ciphertext, and tag: the token under the data key. */
   readonly sealedToken: string;
 }
 
-/** What a row holds of one workspace environment variable's value. */
 export interface SealedWorkspaceVariable {
   readonly keyVersion: number;
-  /** base64 of nonce, ciphertext, and tag: the data key under the key-encryption key. */
   readonly sealedDataKey: string;
-  /** base64 of nonce, ciphertext, and tag: the value under the data key. */
   readonly sealedValue: string;
 }
 
-/** Whose a workspace environment variable is: the workspace and the variable's name, which its seal binds. */
+export interface SealedCustomMcpCredential {
+  readonly keyVersion: number;
+  readonly sealedDataKey: string;
+  readonly sealedCredential: string;
+}
+
+export interface CustomMcpCredentialOwner {
+  readonly userId: string;
+  readonly serverId: string;
+}
+
 export interface WorkspaceVariableOwner {
   readonly organizationId: string;
   readonly name: string;
 }
 
-/** What a Slack installation's row holds of its bot token. */
 export interface SealedSlackBotToken {
   readonly keyVersion: number;
-  /** base64 of nonce, ciphertext, and tag: the data key under the key-encryption key. */
   readonly sealedDataKey: string;
-  /** base64 of nonce, ciphertext, and tag: the token under the data key. */
   readonly sealedToken: string;
 }
 
-/** Whose a Slack bot token is: the workspace and the Slack team it was granted in, which its seal binds. */
 export interface SlackBotTokenOwner {
   readonly organizationId: string;
   readonly teamId: string;
 }
 
-/** What a seal kept in one text column holds, as a launch line's secrets and a sandbox firewall's launch swaps are: the version, the wrapped data key, and the seal. */
 const SealedColumnSchema = Schema.Struct({
   keyVersion: Schema.Number,
   sealedDataKey: Schema.String,
@@ -204,47 +115,39 @@ const encodeSealedColumn = Schema.encodeSync(Schema.fromJsonString(SealedColumnS
 
 const decodeSealedColumn = Schema.decodeUnknownResult(Schema.fromJsonString(SealedColumnSchema));
 
-/** Whose a local agent's launch is: its starter and the agent, which its seal binds. */
 export interface MacLaunchOwner {
   readonly userId: string;
   readonly agentId: string;
 }
 
-/** Whose sandbox firewall a seal is: the account whose agent's session it stands on, and the session, which its seal binds. */
 export interface FirewallOwner {
   readonly userId: string;
   readonly sandboxSessionId: string;
 }
 
-/** Whose pending device-code login a seal is: the account and the login, which its seal binds. */
 export interface DeviceLoginOwner {
   readonly userId: string;
   readonly loginId: string;
 }
 
-/** Whose key a seal is, and what kind of credential, which both seals bind. */
 export interface SealOwner {
   readonly userId: string;
   readonly provider: ProviderKeyProvider;
   readonly kind: ProviderKeyKind;
 }
 
-/** A sealed key the service cannot open: it is used for nothing until it is replaced. */
 export const PROVIDER_KEY_UNREADABLE = "unreadable";
 
 export type ProviderKeyUnreadable = typeof PROVIDER_KEY_UNREADABLE;
 
-/** A data key's wrap as a row holds it: the version it is wrapped under, and the wrap. */
 interface WrappedDataKey {
   readonly keyVersion: number;
   readonly sealedDataKey: string;
 }
 
-/** What a seal binds besides its purpose: the account first, then whatever else names the row, as the provider. */
 type SealNames = readonly string[];
 
 function additionalData(purpose: string, names: SealNames, version?: number): Buffer {
-  // A JSON array, so no account id can be spelled to run into the name beside it.
   const named = version === undefined ? [purpose, ...names] : [purpose, ...names, version];
 
   return Buffer.from(JSON.stringify(named), "utf8");
@@ -259,7 +162,6 @@ function sealBytes(key: Uint8Array, plaintext: Uint8Array, aad: Buffer): string 
   return Buffer.concat([nonce, body, cipher.getAuthTag()]).toString("base64");
 }
 
-/** The plaintext, or nothing where the tag does not verify or the bytes are no seal. */
 function openBytes(key: Uint8Array, sealed: string, aad: Buffer): Buffer | undefined {
   const bytes = Buffer.from(sealed, "base64");
 
@@ -275,12 +177,10 @@ function openBytes(key: Uint8Array, sealed: string, aad: Buffer): Buffer | undef
 
     return Buffer.concat([decipher.update(body), decipher.final()]);
   } catch {
-    // Note that the cause is dropped on purpose: a failed tag is the one answer, and its wording is no one's to read.
     return undefined;
   }
 }
 
-/** The data key a row wraps, or nothing where its version is gone or its wrap does not open. */
 function openDataKey(
   ring: KeyRing,
   purpose: SealPurpose,
@@ -304,7 +204,6 @@ function wrapDataKey(
 ): WrappedDataKey {
   const wrapping = ring.keys.get(ring.current);
 
-  // The parse puts the current version in the map, so its absence is a ring built by hand wrongly.
   if (wrapping === undefined)
     throw new Error("The key ring names a current version it does not hold.");
   const aad = additionalData(purpose.DATA_KEY, names, ring.current);
@@ -315,7 +214,6 @@ function wrapDataKey(
   };
 }
 
-/** A secret sealed under a fresh data key, wrapped under the ring's current version, both bound to the purpose and the names. */
 function sealSecret(
   ring: KeyRing,
   purpose: SealPurpose,
@@ -336,7 +234,6 @@ function sealSecret(
   return { ...wrapped, sealed };
 }
 
-/** The secret a row seals, sealed again at once, or nothing where any part of it does not open for these names. */
 function openSecret(
   ring: KeyRing,
   purpose: SealPurpose,
@@ -357,7 +254,6 @@ function openSecret(
   return secret;
 }
 
-/** The row's data key wrapped again under the ring's current version, or nothing where its wrap does not open. */
 function rewrapSecret(
   ring: KeyRing,
   purpose: SealPurpose,
@@ -379,7 +275,6 @@ function providerNames(owner: SealOwner): SealNames {
     : [owner.userId, owner.provider, owner.kind];
 }
 
-/** The ring the environment's value names, or which shape it breaks. */
 export function parseKeyRing(value: Redacted.Redacted): Result.Result<KeyRing, KeyRingFault> {
   const entries = Redacted.value(value)
     .split(",")
@@ -409,7 +304,6 @@ export function parseKeyRing(value: Redacted.Redacted): Result.Result<KeyRing, K
   return Result.succeed({ current, keys });
 }
 
-/** The provider key sealed for its owner's row under a fresh data key, wrapped under the ring's current version. */
 export function sealProviderKey(
   ring: KeyRing,
   owner: SealOwner,
@@ -425,7 +319,6 @@ export function sealProviderKey(
   return { ...wrapped, sealedKey: sealed };
 }
 
-/** The provider key a row seals, sealed again at once, or unreadable where any part of it does not open for this owner. */
 export function openProviderKey(
   ring: KeyRing,
   owner: SealOwner,
@@ -442,7 +335,6 @@ export function openProviderKey(
   return key === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(key);
 }
 
-/** The row's data key wrapped again under the ring's current version, the provider key's seal untouched; unreadable where its wrap does not open. */
 export function rewrapProviderKey(
   ring: KeyRing,
   owner: SealOwner,
@@ -455,7 +347,6 @@ export function rewrapProviderKey(
     : Result.succeed({ ...wrapped, sealedKey: sealed.sealedKey });
 }
 
-/** A member's GitHub token sealed for their row under a fresh data key, wrapped under the ring's current version. */
 export function sealGitHubToken(
   ring: KeyRing,
   userId: string,
@@ -466,7 +357,6 @@ export function sealGitHubToken(
   return { ...wrapped, sealedToken: sealed };
 }
 
-/** The GitHub token a row seals, sealed again at once, or unreadable where any part of it does not open for this member. */
 export function openGitHubToken(
   ring: KeyRing,
   userId: string,
@@ -477,7 +367,6 @@ export function openGitHubToken(
   return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
 }
 
-/** Whether the GitHub token a row seals opens for this member, the token itself left sealed: what Settings shows of it. */
 export function githubTokenOpens(
   ring: KeyRing,
   userId: string,
@@ -486,7 +375,6 @@ export function githubTokenOpens(
   return Result.isSuccess(openGitHubToken(ring, userId, sealed));
 }
 
-/** The row's data key wrapped again under the ring's current version, the token's seal untouched; unreadable where its wrap does not open. */
 export function rewrapGitHubToken(
   ring: KeyRing,
   userId: string,
@@ -499,7 +387,6 @@ export function rewrapGitHubToken(
     : Result.succeed({ ...wrapped, sealedToken: sealed.sealedToken });
 }
 
-/** A local agent's launch secrets sealed for its launch line under a fresh data key, wrapped under the ring's current version, as the line's one text column holds them. */
 export function sealMacLaunchSecrets(
   ring: KeyRing,
   owner: MacLaunchOwner,
@@ -510,7 +397,6 @@ export function sealMacLaunchSecrets(
   return encodeSealedColumn(sealed);
 }
 
-/** The launch secrets a launch line seals, or unreadable where the column is no seal or any part of it does not open for this owner. */
 export function openMacLaunchSecrets(
   ring: KeyRing,
   owner: MacLaunchOwner,
@@ -531,7 +417,6 @@ export function openMacLaunchSecrets(
   return secrets === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secrets);
 }
 
-/** The swaps a launch holds at a sandbox session's firewall sealed for its row under a fresh data key, wrapped under the ring's current version, as the row's one text column holds them. */
 export function sealFirewallEntries(
   ring: KeyRing,
   owner: FirewallOwner,
@@ -542,7 +427,6 @@ export function sealFirewallEntries(
   return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.SANDBOX_FIREWALL, names, entries));
 }
 
-/** The swaps a sandbox firewall's row seals, or unreadable where the column is no seal or any part of it does not open for this owner. */
 export function openFirewallEntries(
   ring: KeyRing,
   owner: FirewallOwner,
@@ -563,7 +447,6 @@ export function openFirewallEntries(
   return entries === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(entries);
 }
 
-/** A pending device-code login's codes sealed for its row under a fresh data key, wrapped under the ring's current version, as the row's one text column holds them. */
 export function sealChatGptDeviceCodes(
   ring: KeyRing,
   owner: DeviceLoginOwner,
@@ -574,7 +457,6 @@ export function sealChatGptDeviceCodes(
   return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CHATGPT_DEVICE_LOGIN, names, codes));
 }
 
-/** The codes a pending device-code login's row seals, or unreadable where the column is no seal or any part of it does not open for this owner. */
 export function openChatGptDeviceCodes(
   ring: KeyRing,
   owner: DeviceLoginOwner,
@@ -595,7 +477,6 @@ export function openChatGptDeviceCodes(
   return codes === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(codes);
 }
 
-/** A workspace environment variable's value sealed for its row under a fresh data key, wrapped under the ring's current version. */
 export function sealWorkspaceVariable(
   ring: KeyRing,
   owner: WorkspaceVariableOwner,
@@ -607,7 +488,6 @@ export function sealWorkspaceVariable(
   return { ...wrapped, sealedValue: sealed };
 }
 
-/** The value a workspace environment variable's row seals, or unreadable where any part of it does not open for this workspace and name. */
 export function openWorkspaceVariable(
   ring: KeyRing,
   owner: WorkspaceVariableOwner,
@@ -624,7 +504,41 @@ export function openWorkspaceVariable(
   return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
 }
 
-/** A workspace's Slack bot token sealed for its installation's row under a fresh data key, wrapped under the ring's current version. */
+export function sealCustomMcpCredential(
+  ring: KeyRing,
+  owner: CustomMcpCredentialOwner,
+  credential: Redacted.Redacted<string>,
+): SealedCustomMcpCredential {
+  const names = [owner.userId, owner.serverId];
+
+  const { sealed, ...wrapped } = sealSecret(
+    ring,
+    SEAL_PURPOSE.CUSTOM_MCP_SERVER,
+    names,
+    credential,
+  );
+
+  return { ...wrapped, sealedCredential: sealed };
+}
+
+export function openCustomMcpCredential(
+  ring: KeyRing,
+  owner: CustomMcpCredentialOwner,
+  sealed: SealedCustomMcpCredential,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const credential = openSecret(
+    ring,
+    SEAL_PURPOSE.CUSTOM_MCP_SERVER,
+    [owner.userId, owner.serverId],
+    sealed,
+    sealed.sealedCredential,
+  );
+
+  return credential === undefined
+    ? Result.fail(PROVIDER_KEY_UNREADABLE)
+    : Result.succeed(credential);
+}
+
 export function sealSlackBotToken(
   ring: KeyRing,
   owner: SlackBotTokenOwner,
@@ -636,7 +550,6 @@ export function sealSlackBotToken(
   return { ...wrapped, sealedToken: sealed };
 }
 
-/** The bot token a Slack installation's row seals, or unreadable where any part of it does not open for this workspace and team. */
 export function openSlackBotToken(
   ring: KeyRing,
   owner: SlackBotTokenOwner,

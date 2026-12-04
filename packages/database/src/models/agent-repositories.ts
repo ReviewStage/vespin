@@ -1,24 +1,3 @@
-/**
- * agent-repositories.ts -- the repositories an agent works in, its primary first, read as one list.
- *
- * An agent's primary repository is its own row's (`agent.repository`, its
- * start branch, its branch, and its pull request), and the repositories it
- * works in beside it are `agent_repository`'s rows, by position. Every
- * reader that must see an agent's extras reads them here, in that order,
- * and none reads the extras' table by itself: the token minted for the set
- * and `open_pull_request`. Starts no longer name extras, so only agents
- * started before then have any. An agent with no repository has none. The read is made as the
- * account the agent works for, as the agent reads itself (`agentReachableBy`),
- * so an account reads none of another's agent.
- *
- * An extra's head branch is written here too, on its own row: the branch
- * `open_pull_request` opened its pull request from. Each repository's pull
- * request is read from the pull requests the agent opened
- * (`agent_pull_request`), the one from the branch it stands on there. An
- * extra is named by its repository, matched as GitHub matches one, its case
- * aside, since an agent's repositories were each named once.
- */
-
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -33,12 +12,9 @@ import {
 } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
 
-/** One repository an agent works in: `owner/name`, its pull request's head, and that pull request as GitHub last answered. */
 export interface AgentRepositoryEntry {
   readonly repository: string;
-  /** None until a pull request opens. */
   readonly headBranch: string | null;
-  /** None where it opened none from its head branch. */
   readonly pullRequest: StoredPullRequest | null;
 }
 
@@ -52,7 +28,6 @@ const AgentRepositoryRowSchema = Schema.Struct({
   extraPullRequest: Schema.NullOr(PublishedColumnSchema),
 });
 
-/** The agent's row with each of its extras beside it, in their order: one row with no extra where it has none. */
 const findAgentRepositories = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: AgentRepositoryRowSchema,
@@ -79,12 +54,6 @@ const findAgentRepositories = SqlSchema.findAll({
     ),
 });
 
-/**
- * The repositories the agent works in, as the account reaches the agent:
- * its primary, from its own row, then its extras by position; none for an
- * agent with no repository, and none where the account does not reach the
- * agent.
- */
 export function readAgentRepositories(
   userId: string,
   agentId: string,
@@ -116,7 +85,6 @@ export function readAgentRepositories(
   });
 }
 
-/** The condition that a row is the named extra of an agent the account reaches. */
 function extraOf(userId: string, agentId: string, repository: string): SQL | undefined {
   return and(
     eq(agentRepository.agentId, agentId),
@@ -148,7 +116,6 @@ const updateExtraHead = SqlSchema.void({
     ),
 });
 
-/** The head branch of the pull request the agent opened in a repository it works in beside its own, written on that repository's row; nothing written for a repository it does not work in, or an agent the account does not reach. */
 export function recordAgentRepositoryHead(
   userId: string,
   agentId: string,

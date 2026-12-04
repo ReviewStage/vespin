@@ -5,14 +5,6 @@ SCRIPT_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/workspace.sh
 source "$SCRIPT_DIRECTORY/lib/workspace.sh"
 
-# The Node major is stated in more than one place because different readers look
-# in different files, so they have to agree. `.nvmrc` is what local shells and
-# CI read — the workflows name it as `node-version-file` — and Vercel reads
-# neither it nor the root manifest: it takes `engines.node` from the deployed
-# app and overrides its own dashboard setting with it. A stale `engines`
-# therefore fails nothing and announces nothing local, and quietly ships
-# production on a major no test ever ran on, which is how `22.x` outlived the
-# move to 24. `.nvmrc` is the source; every declared major is checked against it.
 nvmrc_major=$(sed -E 's/^v?([0-9]+).*$/\1/' "$APP_REPO_ROOT/.nvmrc" | head -1)
 engines_drift=""
 for manifest in "$APP_REPO_ROOT/package.json" \
@@ -34,34 +26,6 @@ if [[ -n "$engines_drift" ]]; then
     exit 1
 fi
 
-# The packages that import `@repo/runtime/vocabulary` open it precisely
-# because it resolves no Node module and no Effect layer that would carry one
-# in. The renderer's own `node:` grep
-# (below) can only see files inside one directory; this walks the door's
-# actual relative-import graph, so a later re-export cannot quietly reintroduce
-# `@effect/platform-node` or `effect/sql` a few files deep.
-#
-# `@repo/host` and every door of it a browser loads are walked the same way:
-# `/effect`, `/client`, `/act-port`, `/service-layer`, `/agent-notices` and
-# `/task-code`, which the web app runs the host in a tab through, `/acts`,
-# `/app-state`, `/bridge` and `/contract`, which the panel reads, and
-# `/app-state-reads`, `/inbox-rows`, `/task-list-windows`, `/task-list-kept-rows`, `/fixture-stage`, `/fixture-inbox`,
-# `/follow-stream` and `/task-code-remote`, which the Expo app runs the host on Hermes through
-# beside them (`packages/host/AGENTS.md`). Their graphs name no `node:` module, no `ws`, no
-# `electron`, no `@repo/host/node` or `@repo/features/node`, and no `Buffer` or `process` global, and
-# what needs one sits behind
-# `@repo/host/node`. The walk crosses into `@repo/credentials` through the
-# doors the host names (its barrel and `/snapshot`), since the account's
-# sign-in lives there: the loopback consent sits behind
-# `@repo/credentials/node`, handed to the host as its `SignInConsent` seam.
-# It crosses into `@repo/sync` too, since every row the host holds lives in
-# its pool, and into `@repo/wire`, whose doors (`/effect` among them, which
-# `/follow-stream` reopens a stream on) every one of these reaches. The relay sockets and port-forward tunnel the host composes from
-# `@repo/features` (`/relay-socket`, `/relay-credential`,
-# `/port-forward-tunnel`) are walked as doors of their own, held to the same
-# imports and globals, since their Node seams sit behind
-# `@repo/features/node`. Every other package a walk reaches is still left
-# unchecked here.
 node --input-type=module -e '
   import { readFile } from "node:fs/promises";
   import path from "node:path";
@@ -90,7 +54,6 @@ node --input-type=module -e '
         "app-state-reads.ts",
         "inbox-rows.ts",
         "task-list-windows.ts",
-        "task-list-kept-rows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",
         "follow-stream.ts",
@@ -152,103 +115,45 @@ node --input-type=module -e '
   if (failed) process.exit(1);
 ' "$APP_REPO_ROOT"
 
-# The vercel.json rewrites are what land a route on its grouped function, and
-# they are generated from server/routes/ and the functions, ending in the one
-# fallback onto the hosted oRPC route; --check fails if a rewrite went stale.
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --check
 
-# The docs' Keyboard shortcuts page is generated from @repo/settings' shortcut
-# table, as the Mac app's own Keyboard shortcuts page lists it; --check fails
-# if a shortcut changed without the page.
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
 
-# Every launch in an iOS Maestro flow is waited out for half a minute or more,
-# since launchApp answers before the app stands in front, and a loaded
-# runner's app stood its first words some 21 seconds after it.
 node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
 
-# Each workspace's TypeScript project references are written from the
-# workspaces its package.json names; --check fails where one no longer
-# matches, since a missing reference reads that package's source again.
 node "$APP_REPO_ROOT/scripts/tsconfig-references.mjs" --check
 
-# The brand's colors are written from packages/brand's one table into
-# @repo/ui's roles, the plain values, and @repo/ui-native's tokens, and the
-# motion tokens beside them; --check fails if a copy no longer matches.
 node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 
-# The iOS app's integration marks are the desktop's, rendered from @repo/ui's
-# ProviderMark into @repo/ui-native's assets; --check fails if one drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
 
-# The working mark's lap and a Manager's typing dots play on
-# frames written from their geometry into @repo/ui's loop-frames.css;
-# --check fails if they drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
-# The iOS app's Manager faces are the desktop's, each character at rest and
-# at work rendered from @repo/ui's ManagerFace into @repo/ui-native's assets;
-# --check fails if one drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-manager-faces.ts --check
 
-# The emoji every picker offers are emojibase's English data trimmed to what
-# @repo/features' emoji model reads; --check fails if an upgrade of
-# emojibase-data was not written through.
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --check
 
-# Every hosted answer a client decodes reads its closed sets through
-# @repo/wire's tolerant readers (lenient-read.ts), so a word the service
-# gains never fails a released build's read; --check fails on a strict set
-# beyond scripts/strict-read-sets.json, on one in it that no longer is, and,
-# with STRICT_READ_SETS_BASE set, on one the base lacked. On GitHub Actions the
-# base is the merge commit's first parent, fetched here because the checkout
-# is shallow; a laptop sets none and skips that comparison.
 if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${STRICT_READ_SETS_BASE:-}" ]; then
   git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
   export STRICT_READ_SETS_BASE="$GITHUB_SHA^1"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
 
-# The loopback sign-in page the desktop and the CLI serve is @repo/ui's
-# AuthPage, rendered with its sheet, face, and favicon into
-# @repo/features' generated module, which the preview pages draw too;
-# --check fails if it drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 
-# The loading frame the web's app.html and the desktop's renderer index.html
-# draw before the panel is @repo/ui's BootFrame, written into both by its
-# script; --check fails if either drifted from it.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 
-# The constants clients build /api/ URLs from are the other half of that
-# table: a path constant can outlive its route and nothing fails until
-# production answers 404. Every /api/ literal and path builder under
-# apps/desktop/src, packages/*/src, scripts, and tools must resolve to an
-# extensionless alias the Build Output emits, a rewrite of the table ahead of
-# its fallback, or a procedure of the hosted oRPC contract; the fallback alone
-# resolves nothing, since a path no procedure matches is the router's 404.
+if ! (cd "$APP_REPO_ROOT" && git ls-files -z -- '*.css' '*.sh' '*.bash' '*.swift' '*.yml' '*.yaml' \
+    '*.json' '*.jsonc' '*.html' '*.rb' '*.podspec' '*.py' '**/Podfile' '**/Gemfile' '**/Fastfile' \
+    .agents tools/oxlint/vespin |
+    env -u INIT_CWD xargs -0 node tools/strip-comments/src/cli.ts --check); then
+  printf 'error: the files above hold comments, which vespin/no-comments bans where oxlint cannot see (CSS, shell, Swift, YAML, JSON, HTML, Ruby, Python): strip them with `pnpm --filter @repo/strip-comments strip <file>`; only a comment a tool reads stays (tools/strip-comments/src/rules.ts)\n' >&2
+  exit 1
+fi
+
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/api-callers.ts
 
-# Every relative import the Vercel builder compiles must carry its .js
-# extension. The builder compiles this TypeScript into the web functions but
-# leaves the specifiers alone, and Node's ESM loader refuses an extensionless
-# one at run time — a break the build cannot see and production reports only as
-# FUNCTION_INVOCATION_FAILED. The desktop's esbuild and the web's Vite both
-# accept the .js form, so the stricter spelling costs the other consumers
-# nothing.
-#
-# The function sources are checked alongside the packages because the builder
-# treats them identically: `apps/web/server` — whose `routes/` subtree holds one
-# module per deployed function — is the entry point of the very graph the doors
-# in `packages/service/src/core.ts` exist to pull in, so a rule enforced on the packages alone
-# leaves the directory nearest the failure uncovered. Side-effect imports count
-# — a door is spelled `import "…"` with no names, and an extensionless one fails
-# exactly the same way. An import `?raw` is a file's text, which the function's
-# bundle inlines (`apps/web/server/function-bundles.ts`), so no loader ever
-# reads its specifier. The iOS app's sources are held to the same spelling,
-# since its Metro (`apps/mobile/metro.config.js`) reads a `.js` specifier as
-# the `.ts` beside it the way the packages are written.
 extensionless_imports=$(grep -rEn '(from|import) "\.\.?/[^"]*"' \
     "$APP_REPO_ROOT"/packages/*/src \
     "$APP_REPO_ROOT"/apps/web/server \
@@ -260,13 +165,6 @@ if [[ -n "$extensionless_imports" ]]; then
     exit 1
 fi
 
-# A Maestro flow hands each `launchApp` argument to the iOS app as a launch
-# argument, which the app reads as a string from its defaults. Maestro passes
-# a value YAML reads as a boolean as a bare flag with no dash, so
-# `refuseWrites: true` never reached the fixture and a flow chased an app bug
-# that wasn't there (Nov 12). A value YAML reads as a number or null takes the
-# same untyped path. So a flow's argument is a string, quoted wherever YAML
-# would read it as anything else: `refuseWrites: "true"`.
 untyped_flow_arguments=$(awk '
     FNR == 1 { inside = 0 }
     /^[[:space:]]*arguments:[[:space:]]*$/ {
@@ -295,15 +193,6 @@ if [[ -n "$untyped_flow_arguments" ]]; then
     exit 1
 fi
 
-# The web functions are bundled from server/routes/ and server/orpc-route.ts
-# into dist-functions/ and
-# the Build Output tree with every workspace package inlined, so a bare
-# `@repo/…` specifier is resolved by
-# esbuild at build time from apps/web's own node_modules. pnpm links there only
-# what apps/web/package.json declares, so a specifier the web app's sources name
-# without declaring resolves in a developer's hoisted tree, typechecks, and
-# fails the deploy's bundle step, or, for the Vite client, ships a bundle that
-# happened to resolve through another package's link. Declare what is named.
 undeclared_packages() {
     local manifest=$1
     shift
@@ -329,12 +218,6 @@ if [[ -n "$undeclared_web_packages" ]]; then
     exit 1
 fi
 
-# Every call of a sandbox goes through `@repo/sandbox`, and its provider's SDK
-# through `packages/sandbox/src/vercel/` alone, so changing providers changes
-# that package and nothing else. The package itself reaches nothing of the
-# repository but `@repo/wire`, so it can never learn what an agent or a
-# session is. `tools/claude-code-probe`, a developer's command line, drives a
-# sandbox through the SDK by hand and is left out.
 sandbox_sdk_escapes=$(grep -rnE --include='*.ts' --include='*.tsx' --include='*.mjs' --include='package.json' \
     --exclude-dir=node_modules '"@vercel/(sandbox|oidc)"' \
     "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" |
@@ -347,17 +230,6 @@ if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
     exit 1
 fi
 
-# The renderer is a sandboxed browser context: it reaches the main process
-# through the preload bridge alone, so `@repo/host/bridge`, `#shared/messages/*`,
-# and the packages' own wire vocabularies are its widest doors. A `#main/` import compiles and bundles happily and then fails in the
-# browser, and a `node:` import does the same — neither is a mistake the type
-# checker or esbuild can report, because both are real modules that simply are
-# not there at run time.
-#
-# A colocated test is not the renderer: it runs under Node and never enters
-# the bundle, so a `node:assert` import is its whole point. The main-process
-# door stays shut for it either way — a renderer test that needs main is
-# testing the wrong side.
 renderer_escapes=$(grep -ranE 'from "(#main/|node:)' \
     "$APP_REPO_ROOT/apps/desktop/src/renderer" "$APP_REPO_ROOT/packages/panel/src" |
     grep -vE '\.test\.tsx?:[0-9]+:import .*"node:' || true)
@@ -367,10 +239,6 @@ if [[ -n "$renderer_escapes" ]]; then
     exit 1
 fi
 
-# The changelog page splits releases on "## <version> — <YYYY-MM-DD>" and its
-# parser throws on any other shape — at module load in the browser, which no
-# build step executes. This check is what keeps a malformed heading out of a
-# visitor's tab.
 malformed_release_headings=$(grep -E '^## ' "$APP_REPO_ROOT/CHANGELOG.md" |
     grep -vE '^## [0-9]+\.[0-9]+\.[0-9]+ — [0-9]{4}-[0-9]{2}-[0-9]{2}$' || true)
 if [[ -n "$malformed_release_headings" ]]; then
@@ -379,11 +247,6 @@ if [[ -n "$malformed_release_headings" ]]; then
     exit 1
 fi
 
-# Effect's Context.Service identity is per module instance: two resolved copies of
-# "effect" in the dependency tree mint two tags that fail their own equality
-# check. The catalog is what pins every package to the one resolved version, so
-# a literal version here is the one thing that can quietly reintroduce a second
-# copy.
 literal_effect_versions=$(grep -rnE '"effect": *"[^c]' --include=package.json \
     --exclude-dir=node_modules \
     "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" || true)
@@ -393,20 +256,6 @@ if [[ -n "$literal_effect_versions" ]]; then
     exit 1
 fi
 
-# The root `vitest.config.ts` names every workspace with tests, which is what
-# `pnpm exec vitest run <path>` from the root reads, and each of those
-# workspaces runs its tests through turbo under `lib/turbo.mjs`'s TEST_TASK,
-# which is what the checks and CI ask turbo for. A workspace that gains a
-# `vitest.config.ts` and is left off the list, or whose tests are under no
-# such name, has tests nothing runs, and CI stays green over them; one that
-# loses its config and stays on the list fails the run outright. All three are
-# the same drift. CI's job for the whole task may leave a workspace out with
-# `--filter=!<name>` only where another job in `ci.yml` runs that task for it
-# alone with `--filter=<name>`, and no job may run one the whole task's job
-# still runs, so each workspace's tests run in exactly one job. A workspace
-# cut into vitest shards (`-- --shard=<i>/<n>`) runs in one job per shard,
-# and must run in every shard of one set, or the files hashed to the missing
-# one never run.
 node --input-type=module -e '
   import { glob, readFile } from "node:fs/promises";
   import path from "node:path";
@@ -470,13 +319,6 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
-# Turbo's global hash covers the lockfile, `globalDependencies`, `globalEnv`
-# values and its own flags, and no OS, CPU architecture, or Node version, so a
-# check that passed on one platform would replay as a pass on another.
-# `lib/turbo.mjs` names the platform in `APP_TURBO_PLATFORM` and `turbo.json`
-# hashes it through `globalEnv`; this holds both halves. The first asks turbo
-# for one task's hash, which its dry run documents as the key it caches under,
-# under two values of the variable; the second asks the wrapper what it sets.
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
   import path from "node:path";
@@ -509,11 +351,6 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
-# A root tsconfig sits in no workspace, so turbo hashes it into no task of
-# its own accord; every one is a base a workspace's tsconfig extends, so each
-# must be a `globalDependencies` entry, or a change to it alone leaves every
-# typecheck's hash as it was and `--affected` finds no workspace to run. This
-# asks turbo's dry run for the files its global hash covers.
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
   const root = process.argv[1];
@@ -536,13 +373,6 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
-# `@effect/platform-node` and `effect/sql` reach `node:` modules, so an import
-# of either compiles and bundles happily and then fails where there is no Node:
-# the sandboxed renderer. The renderer's `node:` grep above catches the direct
-# reach; this catches the Effect layer that would carry it in behind a bare
-# specifier. (A web function inlines its whole graph and runs on Node, and the
-# isolation guard in apps/web/tests/build-output.test.ts is what proves each one
-# loads.)
 node_reaching_effect=$(grep -rEn --include='*.ts' --include='*.tsx' \
     '"(@effect/platform-node|effect/sql)' \
     "$APP_REPO_ROOT/apps/desktop/src/renderer" "$APP_REPO_ROOT/packages/panel/src" || true)
@@ -552,26 +382,8 @@ if [[ -n "$node_reaching_effect" ]]; then
     exit 1
 fi
 
-# The rules about the repository's state a lint rule cannot see: the agents'
-# pins against what is installed, the probes' committed fixtures
-# against their own leak guards, the lint rules' baselines against the files
-# they name, the catalog against `@repo/ui`'s components, the panel's launch
-# bundle, the site's page heads and Tailwind entries, and the workflows'
-# runners, held to GitHub's free standard labels. Each was a test that
-# read the repository, which root AGENTS.md's "Testing" leaves to a check
-# (`tools/oxlint/vespin/repository-guard.ts`); several load the module whose
-# constants they compare, so they run under the tsx loader.
 (cd "$APP_REPO_ROOT" && node --import tsx tools/oxlint/vespin/repository-guard.ts)
 
-# The repository is written in American English (AGENTS.md's "Code style"):
-# prose, comments, identifiers, user-facing words, and file names. A British
-# spelling is refused as a word or as one part of an identifier, but where the
-# name belongs to an outside spec or API (ARIA's `labelledby`, the Web Audio
-# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, UIKit's `touchesCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
-# status, the `tasks.colourCode` kind), which keeps the spelling it shipped with.
-# Migrations, the generated Codex protocol, the emoji data generated from
-# CLDR's keywords (whose "grey" a search must still find), and patches against
-# other source are written as they must apply, so they are left out.
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
   import { readFileSync } from "node:fs";
@@ -625,17 +437,6 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
-# This is the one scan for secrets the repository runs (AGENTS.md's "Never"), and
-# a test fixture shaped like a provider's live credential is what GitHub's
-# secret scanning raises an alert on, which history keeps open once pushed. So
-# a tracked file may hold no literal in the shape of a provider's key or token
-# (each pattern below is held to the length and characters the real one has),
-# an AWS access key id, or a private key block: a test that needs one builds it
-# at run time or uses a low-entropy fake shorter than the real shape.
-# Note that git grep answers 1 for no match and more for a scan that failed,
-# which must fail the check rather than pass it, and that a hit is named by its
-# file and line alone, so the literal never reaches a CI log. This file is
-# tracked too, so no pattern's own text may match a pattern.
 provider_shaped_status=0
 provider_shaped_literals=$(git -C "$APP_REPO_ROOT" grep -nIE \
     -e 'sk-ant-(api03|admin01|oat01)-[A-Za-z0-9_-]{93}AA' \
@@ -669,16 +470,6 @@ if [[ -n "$provider_shaped_literals" ]]; then
     exit 1
 fi
 
-# The service deploys from `main` on merge, while a client ships only when its
-# tag is pushed, so a `HOSTED_API_FLOOR` above what a released client sends
-# refuses that client before any build it could update to exists. So the floor
-# may not pass the `HOSTED_API_VERSION` the newest `v*`, `host-v*`, `cli-v*`,
-# or `ios-v*` tag was built with. A build from before `client-identity.ts`
-# sends no version and is served at every floor, so a tag without the file is
-# passed over; one whose version can no longer be read fails. Note that the
-# tags and files are read from GitHub rather than the checkout, which CI clones
-# shallow and without tags, and which a shallow fetch here would cut the
-# history of; and that a TestFlight build dispatched with no tag is not seen.
 api_floor=$(sed -n 's/^const HOSTED_API_FLOOR = \([0-9][0-9]*\);$/\1/p' \
     "$APP_REPO_ROOT/packages/service/src/orpc/handler.ts")
 if [[ -z "$api_floor" ]]; then
@@ -709,12 +500,6 @@ for client_prefix in v host-v cli-v ios-v; do
     fi
 done
 
-# An agent's model and its conversation's harness must agree, since a harness
-# runs its own provider's models alone and every launch of a row that
-# disagrees is refused. So both are written by one way alone: a pick through
-# `agentChoiceWritten` (`packages/service/src/agents/agent-change.ts`), and a
-# switch through `switch.ts`, which writes them in one transaction. No other
-# module imports the store's writes of either, but the store's own test.
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
   import { readFileSync } from "node:fs";

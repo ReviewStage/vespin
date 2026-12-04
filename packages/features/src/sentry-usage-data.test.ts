@@ -1,7 +1,3 @@
-/**
- * sentry-usage-data.test.ts -- Sentry's own offline transport under the usage data switch: what leaves, what is kept, and what is dropped, over an inner transport that writes down what it would have sent.
- */
-
 import assert from "node:assert/strict";
 import {
   createEnvelope,
@@ -13,7 +9,6 @@ import {
 import { afterEach, beforeEach, it, vi } from "vitest";
 import { usageDataTransportOptions } from "./sentry-usage-data.js";
 
-/** The switch as a test sets it, and what the offline transport sent, kept, and was handed. */
 interface Fixture {
   readonly device: { shares: boolean | undefined };
   readonly sent: Envelope[];
@@ -21,17 +16,14 @@ interface Fixture {
   readonly transport: Transport;
 }
 
-/** An error event's envelope, as one a client sends. */
 function report(id: string): Envelope {
   return createEnvelope({ event_id: id }, [[{ type: "event" }, { event_id: id }]]);
 }
 
-/** The events envelopes carry, by id: a retried envelope is stamped with when it was sent again. */
 function ids(envelopes: readonly Envelope[]): unknown[] {
   return envelopes.map(([headers]) => headers.event_id);
 }
 
-/** Sentry's offline transport over a store in memory and an inner transport that sends nothing, gated by the switch. */
 function fixture(shares: boolean | undefined): Fixture {
   const device = { shares };
   const sent: Envelope[] = [];
@@ -59,7 +51,6 @@ function fixture(shares: boolean | undefined): Fixture {
   return { device, sent, kept, transport };
 }
 
-/** The transport trying what it kept again, as it does on its own timer. */
 async function retry(state: Fixture): Promise<void> {
   void state.transport.flush();
   await vi.runAllTimersAsync();

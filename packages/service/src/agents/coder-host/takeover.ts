@@ -84,47 +84,10 @@ import { canceledTurn } from "./stop.js";
 import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/**
- * takeover.ts -- what a Start does because it starts from another agent: the continue-versus-fork rules, the read of the source it inherits from, and the source's stop around the new agent's open.
- *
- * A Start from another agent, to continue it or to fork it at one of its messages,
- * hands the new agent that agent's brief with its transcript replayed after
- * it (`replay.ts`) and its work, what it had not pushed included, in a
- * snapshot of its stopped sandbox or copied to a branch of its own
- * (`snapshot.ts`),
- * the note after both with the files the note carries, and runs it on that
- * agent's choice, servers, place, branch, and extra repositories unless the
- * ask names its own, and an agent started from an automation's run is no run
- * of that automation. Its mentions and servers are read from the source's
- * brief and the note, as a fresh start's would be, and never from the
- * replay. A continue is named after its source, `<title> (continued)`,
- * where the ask names no title and the source has one, and once its harness has
- * taken it the source is stopped as a Stop stops it, since the work goes on
- * in the new agent; a fork leaves its source running, and a source that
- * could not be stopped is logged, never the Start's failure. A continue
- * stops its source, so one its starter's plan pays for is continued only by
- * those the plan's policy admits (`admitsPlanWriter`). A continue or fork
- * of an agent stored as a pilot, from before Pilot was removed, makes a coder
- * like any other. Every Start records only the coding agent whose
- * `start_agent` asks as its starter, the one its note tells it to report to.
- *
- * The rules are decided once, from the source and the ask, with no read
- * (`takeoverRules`), so `start.ts` reads what a Start inherits rather than
- * asking which kind of Start it is; a fresh Start's rules are the ask's own
- * values. Every Start reads its source first (`takeoverOf`), which answers
- * a retry under its key before any source is read, decides its rules from
- * that source and its ask, then fits the source's replay once its choice is
- * accepted (`landedInheriting`), and
- * opens its agent through `openedTakingOver`, which copies a carried
- * transcript before the open and stops the source only after it.
- */
-
-/** How a Start stands to the agent it starts from: none, a continue of its whole work, or a fork at one of its messages. */
 const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
 
 type Takeover = (typeof TAKEOVER)[keyof typeof TAKEOVER];
 
-/** What a takeover reads of a Start's ask: where it goes, its key, its source, and the values a source stands in for where the ask names none. */
 export type TakeoverAsk = StartWhere & {
   readonly idempotencyKey: string;
   readonly from?: AgentStartFrom | undefined;
@@ -139,62 +102,44 @@ export type TakeoverAsk = StartWhere & {
   readonly runsOn?: AgentRunsOnRequest | undefined;
 };
 
-/** Where a Start puts its agent: a task, or a workspace on no task, which an agent it is started from must stand in too. */
 export type StartWhere = TaskWhere | WorkspaceWhere;
 
-/** A Start on a task, whose workspace and repository the agent takes. */
 export interface TaskWhere {
   readonly taskId: string;
 }
 
-/** A Start on no task, in a workspace the starter is a member of, working in the repositories the Start names. */
 export interface WorkspaceWhere {
   readonly taskId: null;
   readonly workspaceId: string;
-  /** The repository the agent's checkout is cloned from; null for an agent in none. */
   readonly repository: string | null;
-  /** The repositories it works in beside its own, in the order named; none for one in one or none. */
   readonly extraRepositories?: readonly string[] | undefined;
 }
 
-/** What the first line of a Start from another agent says it is, and names. */
 interface TakenLine {
   readonly brief: typeof START_LINE_BRIEF.CONTINUE | typeof START_LINE_BRIEF.FORK;
   readonly sourceAgentId: string;
 }
 
-/** The words a Start reads its mentions and its first turn's servers from. */
 interface MentionWords {
   readonly words: string | undefined;
   readonly serverWords: string | undefined;
 }
 
-/** What a Start's kind decides, with no read: the ask's own values for a fresh Start, a source's where the ask names none for one from another agent. */
 export interface TakeoverRules {
   readonly kind: Takeover;
-  /** The agent it starts from, whose place it runs at where the ask names none (`machineOfStart`); none for a fresh Start. */
   readonly source: Agent | undefined;
-  /** Whether the source's plan must admit the starter (`admitsPlanWriter`): a continue stops its source; a fork runs on the forker's own payer. */
   readonly checksPlanWriter: boolean;
-  /** The choice the Start asks the catalog for; none for the account's default. */
   readonly choice: ModelChoice | undefined;
-  /** The files the agent is handed: the source's brief's that fit, then the ask's. */
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
   readonly title: string | undefined;
-  /** Whether the source is stopped once the new agent's session opened: a continue alone. */
   readonly stopsSource: boolean;
-  /** The branch the source was started on, which the new agent is cloned at where GitHub still holds it and the ask names none. */
   readonly branch: string | null;
-  /** The Start as it is counted. */
   readonly startKind: ServerAgentStartKind;
-  /** What the first line says it is where it names a source; none for a fresh Start's, which says its brief. */
   readonly startLine: TakenLine | undefined;
-  /** The words mentions and servers are read from, given the words the landing handed in the prompt's place, which only a fresh Start reads. */
   readonly mentionWords: (handed: string | null) => MentionWords;
 }
 
-/** The agent a Start takes over from as its landing reads it: the source's prompt, the new agent's brief in the description's place where it was handed one, and how its replay is fitted to the first message it is written into, which `firstMessage` writes for a replay or none. */
 export interface ReplayFitter {
   readonly prompt: string | undefined;
   readonly fit: (
@@ -202,41 +147,30 @@ export interface ReplayFitter {
   ) => Effect.Effect<FittedReplay, never, DatabaseServices>;
 }
 
-/** What a Start inherits: the source as read, none for a fresh Start, and the rules `takeoverRules` decides of it. */
 export interface Inherited {
   readonly from: StartFrom | undefined;
   readonly rules: TakeoverRules;
 }
 
-/** What `takeoverOf` answers: the agent a retry's key already made, or the source a new Start is from, none for a fresh one. */
 export type TakeoverRead =
   | { readonly made: Agent }
   | { readonly made: undefined; readonly from: StartFrom | undefined };
 
-/** A choice as the catalog accepted it, with the account's stored credentials it was checked against. */
 interface AcceptedRead {
   readonly choice: ModelChoice;
   readonly keys: AccountKeyRows;
 }
 
-/** What a continue's title adds to its source's. */
 const CONTINUED_SUFFIX = " (continued)";
 
-/** That suffix, however many times a chain of continues stacked it on a title written by hand. */
 const CONTINUED_SUFFIXES = /(?: \(continued\))+$/u;
 
-/** The kind each takeover is counted as. */
 const START_KIND_OF: Readonly<Record<Takeover, ServerAgentStartKind>> = {
   [TAKEOVER.FRESH]: SERVER_AGENT_START_KIND.FRESH,
   [TAKEOVER.CONTINUE]: SERVER_AGENT_START_KIND.CONTINUE,
   [TAKEOVER.FORK]: SERVER_AGENT_START_KIND.FORK,
 };
 
-/**
- * A continue's title from its source's: the source's, with any suffix a
- * continue already gave it taken off and cut to fit, and the suffix after
- * it; none where the source has no title, so the model names the continue.
- */
 function continuedTitle(source: string | null): string | undefined {
   const base = (source ?? "").replace(CONTINUED_SUFFIXES, "").trim();
 
@@ -244,7 +178,6 @@ function continuedTitle(source: string | null): string | undefined {
   const room = AGENT_BOUNDS.MAX_TITLE_CHARS - CONTINUED_SUFFIX.length;
   let kept = "";
 
-  // Note that the title is cut by code point, so a cut never leaves half of a character.
   for (const char of base) {
     if (kept.length + char.length > room) break;
     kept += char;
@@ -253,31 +186,22 @@ function continuedTitle(source: string | null): string | undefined {
   return `${kept.trimEnd()}${CONTINUED_SUFFIX}`;
 }
 
-/** A prompt with the note after it, the words a Start from another agent reads mentions from; none where there is neither. */
 function wordsOf(prompt: string | undefined, note: string | undefined): string | undefined {
   const words = [prompt, note].filter((each) => each !== undefined);
 
   return words.length === 0 ? undefined : words.join("\n\n");
 }
 
-/**
- * How many of the note's files are text files and how many images and PDFs.
- * Note that a text file written into the machine rather than inlined still
- * counts as text, because the replay card parts a first message's files by
- * their type alone (`replay-card-model.ts`), released windows among them.
- */
 function noteFilesOf(files: readonly AgentAttachment[]): NoteFiles {
   const text = files.filter((file) => file.mediaType === AGENT_ATTACHMENT_TYPE.TEXT).length;
 
   return { text, other: files.length - text };
 }
 
-/** The kind of Start that hands on `from`: a continue where it names no message, a fork where it does. */
 function takeoverKindOf(from: StartFrom): Takeover {
   return from.told.messageId === undefined ? TAKEOVER.CONTINUE : TAKEOVER.FORK;
 }
 
-/** The place an agent stands in, which a Start from it puts the new agent in: its task, or its workspace and repository where it stands on none. */
 export function placeOfAgent(
   agent: Pick<Agent, "taskId" | "organizationId" | "repository">,
 ): StartWhere {
@@ -286,7 +210,6 @@ export function placeOfAgent(
     : { taskId: agent.taskId };
 }
 
-/** Whether an agent stands in the place: on its task, or on no task in its workspace. */
 function standsIn(agent: Pick<Agent, "taskId" | "organizationId">, place: StartWhere): boolean {
   return place.taskId === null
     ? agent.taskId === null && agent.organizationId === place.workspaceId
@@ -298,13 +221,6 @@ type InheritedPlace = {
   readonly deviceId?: string | null | undefined;
 };
 
-/**
- * Where a Start from another agent runs where its ask names no place: where
- * its source runs, so a continue or a fork goes on where the work was, but
- * in the cloud for a source on another member's Mac, since a Mac runs its
- * owner's agents alone, and a teammate takes such an agent up in the cloud
- * unless they name a Mac of their own.
- */
 export function inheritedPlaceOf(
   userId: string,
   source: Pick<Agent, "userId" | "machine" | "deviceId">,
@@ -318,7 +234,6 @@ export function inheritedPlaceOf(
   return { machine, deviceId: source.deviceId };
 }
 
-/** The place alone, as a Start from another agent reads its source against it. */
 export function whereOf(place: StartWhere): StartWhere {
   if (place.taskId !== null) return { taskId: place.taskId };
   const { workspaceId, repository, extraRepositories } = place;
@@ -326,14 +241,6 @@ export function whereOf(place: StartWhere): StartWhere {
   return { taskId: null, workspaceId, repository, extraRepositories };
 }
 
-/**
- * What a Start's kind decides of it, read off the source it hands on and the
- * ask, with no read: none for a fresh Start, whose values are the ask's own;
- * for one from another agent, the source's choice, servers, branch, and
- * place where the ask names none, its brief's files ahead of the ask's, and
- * its extra repositories; and for a continue alone, the plan-writer check,
- * the title after its source's and the source's stop.
- */
 export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): TakeoverRules {
   const own = ask.attachments ?? [];
 
@@ -361,7 +268,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   const { source } = from;
   const kind = takeoverKindOf(from);
   const continued = kind === TAKEOVER.CONTINUE;
-  // Note that the replay is never read for mentions, because its words name what the source read, not what to hand on.
   const words = wordsOf(from.prompt, ask.note);
   const serverWords = ask.serverWords ?? wordsOf(from.serverWords ?? from.prompt, ask.note);
 
@@ -384,7 +290,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   };
 }
 
-/** Whether an agent a retry found under its key stands in the place asked, and the account still reaches that place. */
 const madeInPlace = Effect.fnUntraced(function* (
   userId: string,
   made: Agent,
@@ -392,7 +297,6 @@ const madeInPlace = Effect.fnUntraced(function* (
 ): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices> {
   if (!standsIn(made, place)) return false;
 
-  // Note that a place on no task is reached by its workspace's membership, as the agent is read.
   if (place.taskId === null) {
     return yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, place.workspaceId));
   }
@@ -400,15 +304,6 @@ const madeInPlace = Effect.fnUntraced(function* (
   return Option.isSome(yield* hostedStoreOrUnavailable(readTaskWorkspace(userId, place.taskId)));
 });
 
-/**
- * The agent a Start from `from`, its source and the message it forks at
- * where it names one, under `idempotencyKey` already made,
- * where it stands in the place asked, or, with none asked, the one it stands
- * in, and the account still reaches that place; none otherwise. Note that it
- * reads the source not at all, because a retry is answered with the agent
- * its key made though the source may be gone since: every Start from an
- * agent asks this first, by its task or by the source's own path.
- */
 export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   idempotencyKey: string,
@@ -416,7 +311,6 @@ export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   place: StartWhere | undefined,
 ): Effect.fn.Return<Option.Option<Agent>, HostedRefusal, DatabaseServices> {
   const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, idempotencyKey));
-  // Note that only the same Start is answered: the same source, forked at the same message or continued.
   const startedFrom = Option.isSome(made) ? made.value.startedFrom : null;
 
   if (
@@ -434,7 +328,6 @@ export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   return made;
 });
 
-/** Whether a pull request is still open, a draft among them, so work that goes on goes on in it. */
 function stillOpen(published: AgentPullRequest | null): boolean {
   return (
     published !== null &&
@@ -442,13 +335,6 @@ function stillOpen(published: AgentPullRequest | null): boolean {
   );
 }
 
-/**
- * Whether a continue goes on in its source's pull request: one its row last
- * read open, read again on GitHub now, since one merged or closed since the
- * row was written must not take the work. A read that fails is logged and
- * answered no, so the continue opens a pull request of its own rather than
- * pushing to a branch that may be done.
- */
 const goesOnInPullRequest = (userId: string, source: Agent, stored: AgentPullRequest | null) =>
   source.branch === null || !stillOpen(stored)
     ? Effect.succeed(false)
@@ -464,21 +350,6 @@ const goesOnInPullRequest = (userId: string, source: Agent, stored: AgentPullReq
         ),
       );
 
-/**
- * Where the source's work reaches the new agent. A source whose sandbox
- * stands stopped (`agentSandboxOf`) owning a drive of its own hands that
- * sandbox, whose drive the new agent's is created from the image with a
- * fork of at its first open (`../machine/sandbox-machine.ts`), so it is
- * never woken; any other has its work copied to a branch (`snapshot.ts`),
- * a source with no drive of its own among them, and a source on a Mac
- * hands only the branch it pushed, since nothing of the Mac's is read for
- * a Start, whoever asks it. Note that a sandbox still running is copied
- * rather than handed, because Vercel does not document forking a drive a
- * running sandbox holds read-write; that a source in another
- * repository than the one the new agent works in hands no sandbox, since
- * its checkout would be none of the new agent's; and that a sandbox that
- * could not be read is a miss, logged, as a copy that failed is.
- */
 const sourceWorkOf = (
   userId: string,
   source: Agent,
@@ -492,7 +363,6 @@ const sourceWorkOf = (
   };
 
   return Effect.gen(function* () {
-    // A source on a Mac hands only the branch it pushed: nothing is read from the Mac, whoever starts from it.
     if (source.machine === AGENT_MACHINE.DEVICE) {
       return {
         on: TAKEN_ON.COPY,
@@ -524,7 +394,6 @@ const sourceWorkOf = (
   );
 };
 
-/** The repository the new agent clones in the place: the task's as it stands now, or the one a place on no task names; none where it names none. */
 const placeRepository = (userId: string, place: StartWhere) =>
   Effect.gen(function* () {
     if (place.taskId === null) return place.repository;
@@ -533,17 +402,6 @@ const placeRepository = (userId: string, place: StartWhere) =>
     return Option.isSome(task) ? task.value.repository : null;
   });
 
-/**
- * What a Start from another agent of the place is handed and runs on, read
- * as the account, the source's files held to what fits beside `noteFiles`.
- * Note that a source the account reaches in no such place is refused as
- * naming nothing, so a source on another plan is never dropped and started
- * afresh; a message that is none of its journals is invalid, as is a fork
- * at a message before its latest switch to another harness while its
- * workspace has the switch on (`switch-guard.ts`). The work is
- * taken once the transcript reads, so a Start refused on its message pushes
- * nothing.
- */
 export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   place: StartWhere,
@@ -559,7 +417,6 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent: source, published } = found;
 
-  // An agent on its starter's own GitHub token is continued or forked by its starter alone, before its work is copied.
   if (!startsFromAgent(userId, source)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const repository = yield* placeRepository(userId, place);
 
@@ -571,7 +428,6 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const forked = from.messageId !== undefined;
   const sourceTarget = { userId: source.userId, conversationId: source.conversationId };
 
-  // Note that a fork at a message before the source's latest switch to another harness is refused while its workspace has the switch on, since no fork crosses harnesses (`switch.ts`, `switch-guard.ts`).
   if (
     from.messageId !== undefined &&
     (yield* hostedStoreOrUnavailable(
@@ -610,14 +466,6 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/**
- * What a Start takes over from, read before anything it makes: the agent
- * its key already made where it is a retry of this Start, a fresh one's in
- * the place asked and one from another agent's before its source is read,
- * which may be gone since; a key that names another Start's agent refused
- * as invalid. Otherwise the source read against the place asked, one not of
- * it refused, never dropped (`startFromOf`); none for a fresh Start.
- */
 export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   ask: TakeoverAsk,
@@ -637,7 +485,6 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const made = yield* startedFromBefore(userId, ask.idempotencyKey, asked, ask);
 
   if (Option.isSome(made)) return { made: made.value };
-  // A key that already names the agent of another Start is refused, never answered with that agent.
   const other = yield* hostedStoreOrUnavailable(readAgentByKey(userId, ask.idempotencyKey));
 
   if (Option.isSome(other)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -653,12 +500,6 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { made: undefined, from };
 });
 
-/**
- * The newest step the source's work measured, read down its lineage from
- * the source to the first agent that ran one, since a source that never ran
- * a step carried the work of the agent before it; nothing where none did or
- * none reads.
- */
 const measuredStepOf = Effect.fnUntraced(function* (userId: string, lineage: readonly Agent[]) {
   for (const agent of lineage) {
     const context = yield* readAgentContext(userId, agent.id).pipe(
@@ -674,17 +515,6 @@ const measuredStepOf = Effect.fnUntraced(function* (userId: string, lineage: rea
   return undefined;
 });
 
-/**
- * How the replay of the agent a Start takes over from is fitted: against
- * the window of the model the new agent runs on, as the catalog lists it,
- * less the instructions the source's work last measured, or a fallback
- * where it measured none, and within the context it last measured where
- * it was compacted (`measuredBoundBytes`), with the steps that do not fit
- * summarized on the model `summaryModel` finds at the model's lowest
- * effort, where it finds one (`replay-summary.ts`); then the whole first
- * prompt, the files and what a mention may add included, held to the
- * window (`withinWindow`).
- */
 const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   from: StartFrom,
@@ -704,8 +534,6 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const lowest = offered.find((model) => model.id === choice.model)?.efforts[0] ?? choice.effort;
   const measured = yield* measuredStepOf(userId, from.lineage);
 
-  // Note that a native harness's step estimates no instructions (`runner-events-app.ts`), since
-  // the CLI composes its own, so it is told the fallback as a source that measured none is.
   const estimated =
     measured === undefined
       ? 0
@@ -724,7 +552,6 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const model =
     summaryModel === undefined ? undefined : yield* summaryModel(userId, choice, lowest);
 
-  // Note that what a mention adds is written after the replay is fitted, so its bound is held back for it.
   const besideBytes = filesBytes(files) + MENTIONED_BOUNDS.PART_CHARS;
 
   return {
@@ -766,24 +593,20 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/** The source's CLI session a Start carries, the line its session is cut just before as the new agent forks it, none where it is forked whole, and the source's checkout where the new agent's stands at another path. */
 interface CarriedSession {
   readonly session: string;
   readonly cutBefore: string | undefined;
   readonly movedFrom: string | undefined;
 }
 
-/** Where agents on a machine keep their checkouts, by an agent's id. */
 interface MachineCheckouts {
   readonly checkoutPathOf: (agentId: string) => string;
 }
 
-/** A sandbox's: every agent's checkout at the one path. */
 const SANDBOX_CHECKOUTS: MachineCheckouts = {
   checkoutPathOf: () => CODER.CHECKOUT_PATH,
 };
 
-/** The checkouts of the machine given, a Mac's as the account holds it (`macCheckoutsOf`); none where the account holds no such Mac standing. */
 const checkoutsOn = (
   userId: string,
   machine: AgentMachineKind,
@@ -796,14 +619,6 @@ const checkoutsOn = (
   return hostedStoreOrUnavailable(macCheckoutsOf(userId, deviceId));
 };
 
-/**
- * Where the source's session is cut as the new agent forks it: a fork at a
- * message just before the line that opened the turn after it, or the
- * source's own rewind still waiting where none did (`readForkCut`); a
- * continue just before that rewind, since a rewind the source never
- * relaunched after has not cut its session yet. None where it cannot be cut:
- * a fork at a message whose next line a turn under way took, which no harness cuts through, so it is replayed.
- */
 const sessionCutOf = Effect.fnUntraced(function* (from: StartFrom) {
   const { source, told } = from;
   const target = { userId: source.userId, conversationId: source.conversationId };
@@ -819,16 +634,6 @@ const sessionCutOf = Effect.fnUntraced(function* (from: StartFrom) {
   return Result.isSuccess(cut) ? Option.some(cut.success) : Option.none();
 });
 
-/**
- * The source's CLI session a continue or a fork forks as its own, in place
- * of a replay of its steps, cut where `sessionCutOf` cuts it: one the
- * service holds the transcript of from its first entry (`holdsSession`),
- * since the fork reads the copy alone, on the harness the new agent runs
- * (`runtime`), for an agent on a machine still known, and from a source whose
- * checkout's place is still known, since a Mac keeps each agent's checkout
- * at a path of its own, which the copy re-keys the session to; none
- * wherever else, and for a fork its session cannot be cut for.
- */
 const carriedSessionOf = Effect.fnUntraced(function* (
   userId: string,
   ask: Pick<TakeoverAsk, "runsOn">,
@@ -860,7 +665,6 @@ const carriedSessionOf = Effect.fnUntraced(function* (
   const cut = yield* sessionCutOf(from);
 
   if (Option.isNone(cut)) return undefined;
-  // Note that sandboxes alone share one checkout path, since every Mac agent's checkout is its own.
   const shared = place.machine === AGENT_MACHINE.VERCEL && sourceMachine === AGENT_MACHINE.VERCEL;
 
   return {
@@ -870,7 +674,6 @@ const carriedSessionOf = Effect.fnUntraced(function* (
   } satisfies CarriedSession;
 });
 
-/** The source as a Start hands it on where its transcript is carried: none of its steps replayed, and its session named with where it is cut. */
 function carryingTranscript(from: StartFrom, carried: CarriedSession): StartFrom {
   return {
     ...from,
@@ -886,15 +689,6 @@ function carryingTranscript(from: StartFrom, carried: CarriedSession): StartFrom
   };
 }
 
-/**
- * A Start's accepted choice and its landing, with what it inherits fitted
- * to them: a fresh Start's landing does not wait on its choice, so the two
- * are read together; one from another agent is first held to its source's
- * plan's policy where it stops that source, then fits that agent's replay to the
- * choice's window, its transcript carried whole in place of its replayed
- * steps where the service keeps it on the harness `runtimeOf` decides, so
- * its landing waits on it.
- */
 export const landedInheriting = <
   A extends AcceptedRead,
   L extends { readonly repository: string | null },
@@ -940,21 +734,12 @@ export const landedInheriting = <
       rules.attachments,
     );
 
-    // The note's files go after the source's in each group the harness is handed, so the marker counts them by group.
     const landing = yield* land(fitter, noteFilesOf(ask.attachments ?? []));
 
     return { read, landing };
   });
 };
 
-/**
- * The source of a continue stopped as a Stop stops it, over the sessions the
- * Start reached: a turn it still runs canceled and stamped, and nothing
- * where it runs none or a Stop already stands on it. Its sandbox is
- * stopped by its own turn's end, as a Stop leaves it. Answers whether the
- * stop held, false where the source could not be stopped, which is logged,
- * since the new agent stands either way.
- */
 const stoppedSource = (
   agentSessions: Effect.Effect<
     AgentSessions<TypedTurn>,
@@ -962,7 +747,6 @@ const stoppedSource = (
     HttpClient.HttpClient | DatabaseServices
   >,
   source: Agent,
-  /** The coding agent whose `start_agent` continues the source; none for a member's Continue. */
   by: string | undefined,
 ) =>
   canceledTurn(
@@ -980,13 +764,6 @@ const stoppedSource = (
     ),
   );
 
-/**
- * The new agent's `opening` run around what it inherits: the source's CLI
- * transcript made the new agent's own before its first open forks it,
- * Claude Code's sessions re-keyed to the project of the new agent's
- * checkout (`claudeProjectKey`), then the opening, and once that succeeded
- * the source of a continue stopped, since the work goes on in the new agent.
- */
 export const openedTakingOver = <E, R>(
   agentSessions: Effect.Effect<
     AgentSessions<TypedTurn>,
@@ -1008,7 +785,6 @@ export const openedTakingOver = <E, R>(
         agent.deviceId,
       );
 
-      // Note that a Mac the account no longer holds standing launches nothing, so its copy is left unkeyed.
       const rekey = Option.map(checkouts, (each) => ({
         projectKey: claudeProjectKey(each.checkoutPathOf(agent.id)),
         keptProjects: [RUNNER_TRANSCRIPTS.CODEX_PROJECT, RUNNER_TRANSCRIPTS.CURSOR_PROJECT],

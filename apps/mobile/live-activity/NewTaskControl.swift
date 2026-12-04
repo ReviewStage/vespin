@@ -1,5 +1,3 @@
-// NewTaskControl.swift -- New task as a control: in Control Center, on the Lock Screen, and on the Action button, opening the app on New task with its field focused, by Start a task (`app-intents/StartTaskIntent.swift`), which iOS runs in the app's process.
-
 import AppIntents
 import SwiftUI
 import WidgetKit

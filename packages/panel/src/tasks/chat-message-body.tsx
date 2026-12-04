@@ -1,14 +1,26 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
+import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
+import { LONE_LINK, loneLinkOf } from "./lone-link.js";
+import { LoneLinkCard } from "./lone-link-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 const NONE_SHOWN: readonly ShownPicture[] = [];
+
+function managerWords(text: string): ReactNode {
+  const words = <TranscriptWords text={text} />;
+  const link = readMarkdownLink(text);
+
+  if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;
+
+  return <LoneLinkCard target={link.target} words={link.label} fallback={words} />;
+}
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
@@ -69,6 +81,6 @@ export function ChatMessageBody({
           {files.length === 0 ? null : <KeptFileChips files={files} />}
         </div>
       ),
-    words: message.text === "" ? null : <TranscriptWords text={message.text} />,
+    words: message.text === "" ? null : managerWords(message.text),
   });
 }

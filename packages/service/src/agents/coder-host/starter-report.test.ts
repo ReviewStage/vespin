@@ -21,25 +21,12 @@ import { githubReaching } from "../../testing/github-app-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
 import { reportToStarter } from "./starter-report.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A started agent's failed turn handed to its starter as the store writer
- * settles it, where the starter, which takes a turn only when a message
- * reaches it, would otherwise wait on a report the agent could not send;
- * a turn completed or stopped hands nothing, since the agent messages its
- * starter itself.
- * Over a real dialect, the agents' sessions a recording fake, the writer told
- * to hand each settled turn here as the deployment's listener does.
- * Synthetic accounts and agents.
- */
 
 const T0 = new Date("2026-10-28T12:00:00Z").getTime();
 
 const REPORT = "Opened the pull request; the checks are green and auto-merge is armed.";
 
-/** A member of a fresh workspace, their orchestrating agent with its session recorded, and an agent it started, both on Claude Code. */
 const openStarted = () =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -87,7 +74,6 @@ const openStarted = () =>
     return { member, starter, agent, sessionId };
   });
 
-/** The writer told to hand each turn it settles to the agent's starter over the sessions given, as the deployment's listener does. */
 const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
   Layer.succeed(SettledTurnListener, {
     heard: (turn) =>

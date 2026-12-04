@@ -6,18 +6,11 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
 import { sentryLogger } from "./sentry.js";
 
-/**
- * The deployment's Sentry at its own boundary, its transport
- * (`testing/sentry-transport.ts`): nothing reaches the network, and each test
- * asserts the envelope items Sentry would have received.
- */
-
 it.effect(
   "a presigned Blob URL an error or a log line quotes leaves naming its object, its grant redacted",
   () =>
     Effect.gen(function* () {
       const sentry = recordingSentry();
-      // Note that the grant is built rather than written, because an event carries the source lines around its throw.
       const grant = ["never", "reported"].join("-");
       const url = `https://store.private.blob.vercel-storage.com/attachments/7f0c?vercel-blob-delegation=${grant}&vercel-blob-signature=${grant}`;
 
@@ -84,7 +77,6 @@ it.effect(
       const sentry = recordingSentry();
       const callback = "https://app.test/api/auth/callback/github?code=fixture-oauth-code";
       yield* Effect.gen(function* () {
-        // Note that the request is attached as Sentry's HTTP and request-data integrations attach the one a web function answers.
         yield* Effect.sync(() => {
           Sentry.addIntegration(Sentry.requestDataIntegration());
           Sentry.getIsolationScope().setSDKProcessingMetadata({
@@ -94,7 +86,6 @@ it.effect(
         });
         yield* Effect.exit(Effect.withErrorReporting(Effect.fail(new TypeError("refused"))));
       }).pipe(Effect.provide(sentry.layer));
-      // Note that the request and the breadcrumbs are read apart, because the event's context lines quote this file.
       const [event] = sentOfType(sentry.sent, "event").map((item) => item.text);
       const { request, breadcrumbs } = JSON.parse(event ?? "{}");
       assert.deepEqual(

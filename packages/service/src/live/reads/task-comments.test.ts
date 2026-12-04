@@ -39,30 +39,14 @@ import {
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { taskCommentsRead } from "./task-comments.js";
 
-/** Which of the task's threads a read follows: the description's own where it names no page, or the page's it names. */
 interface TaskCommentsSubject {
   readonly taskId: string;
   readonly pageId?: string;
 }
 
-/**
- * One subject of a task's comments as a live read answers it, over the
- * real migrations on PGlite: the statements run as raw SQL,
- * their rows decoded and joined as the desktop does, beside
- * `readDescriptionCommentThreads`, the held read a surface read them with. The two
- * agree for the description's own threads and for a page's, as threads are
- * started, answered by a member and an agent, sent to an agent, edited,
- * resolved, reopened, and deleted, files among them, and for an account
- * that does not reach the task. A delta reader is answered whole where the
- * task moved and shut it out (`lost`).
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const DESCRIPTION_TEXT =
   "## Goal\n\nAn admin invites a teammate by email, and the invite lands as a single-use link that expires in seven days.\n";
 
-/** A new account under `name`, as the store holds one. */
 const openAccount = (name: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -77,7 +61,6 @@ const member = (userId: string): DescriptionCommentWriterRef => ({
   userId,
 });
 
-/** The thread an outcome answered, failing the test where it answered none. */
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
   assert.ok(
     outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer,
@@ -87,11 +70,9 @@ function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread 
   return outcome.answer.thread;
 }
 
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** One subject's threads as a live read answers them to `reader`, as the desktop reads them. */
 const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -111,7 +92,6 @@ const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
     return threadsOfLiveRows(rows);
   });
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live", (it) => {
@@ -201,7 +181,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           }),
         );
 
-        // Note that these start in the millisecond the description's thread did, so the threads are ordered by their ids.
         const onElement = threadOf(
           yield* startDescriptionCommentThread(member(teammate), taskId, {
             clientKey: randomUUID(),
@@ -299,7 +278,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           name: "Invites",
         });
 
-        // The task moves onto its starter's own GitHub token, which the teammate has none of.
         const db = yield* Database;
         yield* db
           .update(task)

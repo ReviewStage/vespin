@@ -27,18 +27,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * settings-page.tsx -- a page of sections with a Reset at the end of its
- * title's line, tall enough to scroll inside its frame; and the same page
- * in a frame narrower than the 480px a desktop page insets less under, its
- * long title pushing the Reset below it; the page on a phone, its way back
- * and a ⋯ holding its Reset in its bar's corners; a page whose content is an empty
- * state, standing in the room under its title; a page at the wide
- * measure holding a table of records, its head following it; and a page's
- * column alone in a dialog's look, as a settings dialog's section stands, its
- * top at the card's inset and its title in the dialog's role.
- */
-
 function HeldSwitch({ label, describedBy }: { label: string; describedBy: string | undefined }) {
   const [on, setOn] = useState(true);
 
@@ -64,7 +52,6 @@ function Page({ title, look }: { title: string; look?: ToolbarLook }): React.JSX
         ) : undefined
       }
       actions={
-        // A phone's corner holds one control, so its reset stands in a ⋯, as the app's does.
         look === TOOLBAR_LOOK.PHONE ? (
           <MoreButton thing={title} onClick={() => undefined} />
         ) : (

@@ -1,4 +1,3 @@
-# thread-stands.yaml -- waits for a Manager chat's thread to stand open: its "Thread" title, the bar of its page in a compact window and of the split view's inspector it stands in on an iPad.
 appId: dev.vespin.ios
 ---
 - extendedWaitUntil:

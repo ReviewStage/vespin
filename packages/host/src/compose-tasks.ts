@@ -60,7 +60,7 @@ import {
   TASK_SEARCH_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
@@ -236,13 +236,7 @@ import {
 import type { RunMode } from "./run-mode.js";
 import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
-import {
-  TASK_LIST_KEEPING,
-  type TaskListCollections,
-  type TaskListKinds,
-  taskListCollections,
-  taskListKinds,
-} from "./task-list-collections.js";
+import { PLAN, type TaskListCollections, taskListCollections } from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
@@ -280,14 +274,8 @@ class LinkStandingKey extends Data.Class<{
   readonly address: string;
 }> {}
 
-/** How many workspaces keep the standing of the links their descriptions name, the oldest kept let go first, and how many links each keeps. */
 const KEPT_LINK_STANDINGS = { WORKSPACES: 16, EACH: 200 } as const;
 
-/**
- * Each link's standing last read, kept by its workspace and within it by
- * the link's address (`keptNested`), so a description draws its pull requests' and
- * issues' states at once on a launch while the read asks again.
- */
 function keptLinkStandings(
   dependencies: Pick<TasksDependencies, "held">,
   reachesWorkspace: (workspaceId: string) => boolean,
@@ -341,7 +329,9 @@ class PageOwnerKey extends Data.Class<{
 }> {}
 
 function pageOwnerOf(place: PagePlace): PageOwnerKey {
-  return new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: place.taskId });
+  return "taskId" in place
+    ? new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: place.taskId })
+    : new PageOwnerKey({ kind: PAGE_OWNER.AGENT, id: place.agentId });
 }
 
 class BrowserTabsOwnerKey extends Data.Class<{
@@ -457,9 +447,7 @@ export interface TasksDependencies {
   offlineRefused: Pick<OfflineRefused, "clear">;
   member: () => { readonly userId: string; readonly name: string } | undefined;
   recordProductEvent: RecordProductEvent;
-  taskListKinds?: TaskListKinds;
   held?: HeldKeptStore | undefined;
-  /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
 }
 
@@ -486,7 +474,6 @@ export interface TasksComposer extends Composer {
   queueable: readonly AnyWrite[];
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
-  /** What the account still reaches, which every kept copy keyed by a workspace, a task, or an agent is drawn and written for. */
   reaches: Reaches;
   taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   openedOutside: (id: string) => Effect.Effect<void>;
@@ -499,7 +486,6 @@ function pageSourceLines(html: string): CodeLines {
   return html.split("\n").map((text) => (text === "" ? [] : [{ text }]));
 }
 
-/** What a move reads of the host as it is asked: whether the account is a member where it lands, and the workspace the task stood in, none where the list does not hold it. */
 interface MoveRead {
   readonly member: boolean;
   readonly from: string | undefined;
@@ -618,10 +604,8 @@ function withNewestPage(
 const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
 
-/** How many tasks keep their history and their pages across a launch, and how many pages of its history one keeps. */
 const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
 
-/** A history as it is kept with the older pages a reader read beside its newest. */
 const keptHistoryPagesSchema = Schema.Struct({
   revisions: Schema.Array(descriptionRevisionLineSchema).check(
     Schema.isMaxLength(DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_TASK_READS.HISTORY_PAGES),
@@ -629,7 +613,6 @@ const keptHistoryPagesSchema = Schema.Struct({
   earlier: Schema.optionalKey(descriptionRevisionSeqSchema),
 });
 
-/** The newest `pages` pages of a history, cut where a page ends, so its cursor names where the page older than them is read. */
 function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages: number) {
   const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE * pages);
   const oldest = page.at(-1);
@@ -641,10 +624,6 @@ function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pag
   return earlier === undefined ? { revisions } : { revisions, earlier };
 }
 
-/**
- * Each task's history kept in `store`: its newest page and the older pages a
- * reader read beside it, as far as `KEPT_TASK_READS.HISTORY_PAGES` allows.
- */
 function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
   return keptHeld(store, {
     read: "taskHistoryPages",
@@ -759,7 +738,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
   const { kernel, account, client, kept } = dependencies;
-  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -913,7 +891,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     accountId: dependencies.accountId,
     kept,
     held: dependencies.held,
-    // Note that a task's files are kept only while the list holds the task, and a workspace's only while the account is a member of it.
     reaches: (place) =>
       "taskId" in place ? reaches.task(place.taskId) : reaches.workspace(place.workspaceId),
     tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
@@ -926,7 +903,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       (workspace) => workspace === EVERY_WORKSPACE || workspaceIds.has(workspace),
     );
 
-  // Note that the account's first workspace, listed with no workspace named, is woken rather than laid, since it may be the one checked.
   const appRepositoryWritten: AppRepositoryWrites = yield* appRepositoryWrites({
     pool: dependencies.pool,
     fetched: () => repositoryListsFetched,
@@ -943,10 +919,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let view: ListedTasksView = idleView();
 
-  /** Whether the list holds the task, through which a page version kept is answered without asking the service. */
   const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
 
-  /** What the account still reaches, by the task list's answer this session (`Reaches`). */
   const reaches: Reaches = {
     workspace: (workspaceId) =>
       view.listAnswered !== true || view.workspaces.some((each) => each.id === workspaceId),
@@ -1000,7 +974,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const historyTxWaits = new Map<string, TxWait>();
-  /** The tasks whose history the service answered while it is followed, so the account reaches them now: none read from a kept copy alone, or refused. */
   const historiesAnswered = new Set<string>();
 
   const keptVersions =
@@ -1047,20 +1020,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         first,
         TASK_HISTORY_READ.rows,
-        // Note that the newest page is joined by seq over a copy kept from a launch before too, as over one read this session, so the older versions it drew stand; a page that no longer reaches them takes their place.
         (rows) =>
           Effect.sync(() => {
             historiesAnswered.add(taskId);
             answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows)));
           }),
       ).pipe(Effect.ignore);
-      // Note that a stream that ended, a poll refused among them, says nothing more of the account's reach until it is read again, so no version kept is drawn meanwhile.
       historiesAnswered.delete(taskId);
 
       return true;
     });
 
-    // Note that a history no longer followed says nothing more of the account's reach, so a version kept is drawn again only once it is followed and answered anew.
     return Effect.ensuring(
       restarting(attempt),
       Effect.sync(() => historiesAnswered.delete(taskId)),
@@ -1144,7 +1114,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       seal: (poll, after) =>
         gate() && userId !== undefined
           ? Effect.map(
-              sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after),
+              sealedLive(
+                owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ,
+                { id: owner.id, userId },
+                poll,
+                after,
+              ),
               (sealed) => {
                 refused = "failure" in sealed && sealed.failure === TASK_CALL_FAILURE.NOT_FOUND;
 
@@ -1222,7 +1197,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
-    // Note that a task found gone lets go of its history, its pages, and its description's threads too, held and kept, so no window draws any of them again.
     gone: (taskId) =>
       Effect.all(
         [
@@ -1265,7 +1239,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const listed = (txid: string | undefined): Effect.Effect<void> =>
     Effect.suspend(() => confirmWrite(listWait, txid));
 
-  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, listKinds.plan);
+  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, PLAN);
 
   const listings = yield* Effect.acquireRelease(
     PubSub.unbounded<PullRequestListing>(),
@@ -1293,7 +1267,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           taskAgentPins,
           pendingTasks,
         }) => {
-          // Note that the list is said drawn only once its agents are, since every reader of `listed` reads a list of no agents as the account having none.
           const { pendingTasks: _held, listed: _said, ...rest } = view;
           const standing = agentsListed ? { ...rest, listed: true } : rest;
           view = pendingTasks.length === 0 ? standing : { ...standing, pendingTasks };
@@ -1314,7 +1287,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
-        kinds: listKinds,
       }),
     );
 
@@ -1328,7 +1300,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const decodeTaskPage = Schema.decodeUnknownOption(TASK_PAGE_READ.rows);
   const decodePersonPage = Schema.decodeUnknownOption(PERSON_PAGE_READ.rows);
 
-  /** A workspace's page of settled tasks below `before`, read and drawn into `collections` as cold tasks while it is still the list's; none where the service did not answer it. */
   const settledPageRead = (
     collections: TaskListCollections,
     userId: string,
@@ -1359,7 +1330,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return { rows: rows.value, next: settledPageCursorOf(rows.value.tasks) };
     });
 
-  /** The settled pages the list read, and the list they were drawn into. */
   const settledKeep = settledPagesKeep(
     dependencies.held === undefined
       ? undefined
@@ -1375,12 +1345,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const coldPending = new Set<string>();
   const coldWaiting = new Set<string>();
 
-  /**
-   * One person's page read from the service: how many of their tasks and
-   * agents it counted, and the newest of theirs, laid into the task list as
-   * rows read outside it (`cold`); none where it did not answer, or the
-   * list does not stand yet, since a cold read lays nothing before it does.
-   */
   const readPersonPage = (
     workspaceId: string,
     personId: string,
@@ -1416,14 +1380,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return { counts: { assigned, created, agents: started } };
     });
 
-  /**
-   * Each person's page a window holds, by the workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
-   * window holds it, on each focus, as the task list first stands, and as
-   * the page asks again when what the list holds of theirs moves; and its
-   * counts kept across a launch. Note that the tasks it reads are laid into
-   * the task list alone, never kept beside it: the list keeps their newest
-   * itself, and a task kept here would stand against the list's own word.
-   */
   const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
@@ -1484,7 +1440,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const coldWanted = new Set<string>();
 
-  /** Holds the reads again of tasks a launch before kept to a few at once, as windows restoring their tabs and chips hold many together. */
   const keptReadsAtOnce = (yield* Semaphore.make(INBOX_READS_AT_ONCE)).withPermits(1);
 
   const readOutside = (id: string, pass?: ColdPass): Effect.Effect<void> =>
@@ -1501,13 +1456,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           : Effect.void;
       }
 
-      // Note that a task a launch before kept is drawn at once as a window first holds it, and only then read again, so a kept task no window holds costs no read; it is read by its own id, held through an agent of it or not, so the answer settles the task and every agent of it.
       return Effect.flatMap(collections.restore(id), (kept) =>
         kept === undefined ? readFresh(id, pass, false) : readFresh(kept, pass, true),
       );
     });
 
-  /** Reads the task `id` names from the service, where the list holds it not or holds it only as a launch before kept it (`kept`), and draws it as a cold task. */
   const readFresh = (id: string, pass: ColdPass | undefined, kept: boolean): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
@@ -1539,7 +1492,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
 
-        // Note that a read answering no row, as of a task deleted or one the reader can no longer reach, lets go of what a launch before kept of it.
         if (rows.value.tasks.length + rows.value.agents.length === 0) {
           coldNone.add(id);
           yield* collections.coldGone([id]);
@@ -1635,7 +1587,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const inboxAsked = new Set<string>();
   const inboxReads = yield* FiberHandle.make<void>();
 
-  /** Waits on the cold read of `id` out now, where one is. */
   const coldReadDone = (id: string): Effect.Effect<void> =>
     Effect.gen(function* () {
       const pending = yield* FiberMap.get(coldReads, id);
@@ -1790,7 +1741,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
-          // Note that a list still drawing its kept rows together finishes first, so the service's first answer never stands a task with only some of its agents drawn.
           if (view.listKept === true) yield* taskList.collections.keptDrawn;
           const stoodBefore = view.listStatus === TASKS_READ.READY;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
@@ -1829,7 +1779,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
           publish();
 
-          // Note that a person's page held before the list stood read nothing, so it is read now.
           if (!stoodBefore) yield* personPages.wake(() => true);
           yield* resendQueued;
         }),
@@ -1945,7 +1894,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const { kept } = stored;
         const { collections, scope } = taskList;
 
-        // Note that the list says at once that it stands on kept rows, so no surface draws a reading line or a skeleton while they are drawn.
         write({ listKept: true });
 
         yield* Effect.forkIn(
@@ -1962,7 +1910,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   : { taskWorkspaces: kept.taskWorkspaces }),
               });
 
-              // Note that a person's page held before the list stood read nothing, so it is read now.
               return personPages.wake(() => true);
             }),
           ),
@@ -2059,14 +2006,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
-  /**
-   * The fields of a row whose task moves to another workspace, as the service
-   * writes them: under no Manager, since a Manager stands in its own
-   * workspace, and waiting on nothing and holding nothing up, since its
-   * blocks stay behind. Note that its assignee is drawn as it stands, since
-   * the host does not hold who is a member where it lands, and the service's
-   * answer draws whether it kept them.
-   */
   function movedOut(row: PlanRow): Partial<PlanRow> {
     return {
       ...(row.managerAgentId === undefined || row.managerAgentId === null
@@ -2078,7 +2017,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
-  /** The fields of a row once `gone`, a task it waits on or holds up, leaves its workspace and every block with it. */
   function blocksLeft(row: PlanRow, gone: string): Partial<PlanRow> {
     const blockedBy = row.blockedBy?.includes(gone)
       ? row.blockedBy.filter((id) => id !== gone)
@@ -2250,7 +2188,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const renamed: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksRenameParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ name }) =>
@@ -2292,14 +2230,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const stood: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksSetStandingParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ assigneeName, manager, ...standing }) =>
       (row) => {
         const mover = dependencies.member();
 
-        // Note that with no member signed in no mover is drawn assigned, and the service's answer draws who it assigned.
         const assigneeId =
           mover === undefined
             ? standing.assigneeId
@@ -2363,7 +2300,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const pinned: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksPinParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ pinned: pin, position }) =>
@@ -2412,7 +2349,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TasksMarkReadParams,
     boolean
   > = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ readMark }) =>
@@ -2449,7 +2386,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const started: WriteDeclaration<PlanRow, FieldChange<PlanRow>, Start, TasksStartAnswer> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
     send: (start, { key, waited }) =>
@@ -2525,7 +2462,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     { readonly taskId: string },
     boolean
   > = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change: () => () => ROW_GONE,
     send: ({ taskId }) =>
@@ -2557,7 +2494,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     readonly answered: (task: Task) => Answer;
     readonly refused: (failure: Failure | typeof TASK_CALL_FAILURE.UNANSWERED) => Answer;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, Answer> => ({
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: declared.keys,
     change: declared.drawn,
     send: (input) =>
@@ -2593,7 +2530,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
   });
 
-  // Note that a move reads where the task stood as it was asked (`from`), since a task moved to its own workspace moves nothing, and its blocks stay.
   const moved = taskChanged({
     keys: ({ taskId, workspaceId, from }: TasksMoveParams & MoveRead) => {
       const listed = view.tasks.find((row) => row.id === taskId);
@@ -2682,7 +2618,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       HttpClient.HttpClient
     >;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, TasksFollowersAnswer> => ({
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: (input) => [input.taskId],
     change: (input) => (row) => {
       const followers = rowFollowersOf(row);
@@ -2771,13 +2707,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
-  // Note that pages are kept across a launch only for a task the list holds, so one read outside it is read as it always was.
   const pagesKept =
     dependencies.keptPageVersions === undefined
       ? undefined
       : pageVersionsKept(dependencies.keptPageVersions, taskListed);
 
-  /** A revision as the history followed now names it: none where the service has not answered the history this session, or where its task's name is not held. */
   const revisionStanding = ({ taskId, seq }: { readonly taskId: string; readonly seq: number }) => {
     if (!historiesAnswered.has(taskId)) return undefined;
     const revisions = heldHistories.rowsOf(taskId)?.revisions ?? [];
@@ -2787,7 +2721,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     if (line === undefined || name === undefined) return undefined;
 
-    // Note that a history behind the description's own last save may name its newest revision as it stood before a save that rewrote it, so that one is read from the service until the history catches up.
     if (line === revisions[0] && edited !== undefined && line.lastEdit.at < edited)
       return undefined;
 
@@ -2800,8 +2733,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
       const { pageId, version } = read;
-      const place = { taskId: read.taskId };
-      const owner = pageOwnerOf(read);
+
+      const place: PagePlace =
+        "taskId" in read ? { taskId: read.taskId } : { agentId: read.agentId };
+
+      const owner = pageOwnerOf(place);
 
       const asked = Effect.map(
         served(client.readPageVersion(place, pageId, version)),
@@ -2812,7 +2748,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* kept.answer(
         new PageVersionKey({ ownerKind: owner.kind, ownerId: owner.id, pageId, version }),
         dependencies.accountId,
-        pagesKept === undefined ? asked : pagesKept.read(read, version, asked),
+        pagesKept === undefined || !("taskId" in read)
+          ? asked
+          : pagesKept.read(read, version, asked),
         (page) => ("page" in page ? page : undefined),
       );
     });
@@ -2835,7 +2773,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
-  // Note that a kept-only read never asks the service, so where nothing is kept, or its workspace keeps no pages, it answers unanswered and the live read beside it draws the page.
   const keptPageRead = (read: {
     readonly taskId: string;
     readonly pageId: string;
@@ -2950,7 +2887,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const read = (at: SettledPageCursor | undefined) =>
           settledPageRead(collections, userId, workspaceId, at);
 
-        // Note that the pages read are kept and drawn at once on the next launch, read again before the list pages on past them (`settled-pages-kept.ts`), for as long as the list they were drawn into stands.
         if (settledFor !== collections) {
           settledKeep.clear();
           settledFor = collections;
@@ -2985,7 +2921,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
         }
 
-        // Note that an older page is laid as a page of the read, over the service's rows as well as those drawn, so the history keeps it across a launch.
         heldHistories.paged(taskId, (held) =>
           held === undefined ? undefined : withOlderPage(held, before, page),
         );

@@ -1,33 +1,27 @@
-/**
- * attachment-blob-purge.ts -- the sweep's purge of deleted attachments' objects from the Blob store, through the tombstones their rows left.
- *
- * A deleted attachment is unreachable at once, since nothing names its
- * object but its row; its object leaves the store here, within the minute
- * the sweep runs on. A batch of tombstones is taken oldest first and
- * deleted a request at a time, each request's tombstones dropped only once
- * the store answered it, so a failure leaves the rest standing for the next
- * sweep. An object already gone is no failure, so a batch two sweeps took at
- * once, or one whose drop failed after its delete, is deleted again
- * harmlessly. A deployment that names no store purges nothing and keeps
- * every tombstone until one is named.
- */
-
 import {
+  ATTACHMENT_BLOB_PURGE_NUDGE,
   dropAttachmentBlobTombstones,
+  oldestPurgeableTombstoneAt,
   readAttachmentBlobTombstones,
 } from "@repo/database/models/attachment-blob-tombstones";
-import { Array as Arr, Effect } from "effect";
+import { Array as Arr, Clock, Effect, Option } from "effect";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../due-checks/due-check-handler.js";
+import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
 import { ATTACHMENT_BLOB_PURGE } from "../maintenance/maintenance-bounds.js";
 import { BLOB_STORE_FAILURE, BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
-/** Whether the store failed only because this deployment names none, which no retry this minute would mend. */
 const isUnconfigured = (failure: BlobStoreFailure) =>
   failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
 
-/** Deletes a sweep's worth of tombstoned objects and then their tombstones, answering how many it purged. */
 export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAttachmentBlobs")(
-  function* () {
+  function* (late?: LateCatches) {
     const store = yield* BlobStore;
+    const now = yield* Clock.currentTimeMillis;
 
     const tombstones = yield* readAttachmentBlobTombstones(
       ATTACHMENT_BLOB_PURGE.TOMBSTONES_PER_SWEEP,
@@ -43,9 +37,37 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
 
       if (!deleted) break;
       yield* dropAttachmentBlobTombstones(batch);
+      late?.add(
+        lateAmong(
+          batch.map((tombstone) => Number(tombstone.version) / 1000),
+          now,
+        ),
+      );
       purged += batch.length;
     }
 
     return purged;
   },
 );
+
+const purgedOnNudge = (dueAt: number) =>
+  Effect.gen(function* () {
+    const purged = yield* purgeAttachmentBlobs();
+
+    if (purged >= ATTACHMENT_BLOB_PURGE.TOMBSTONES_PER_SWEEP) {
+      return dueCheckMoved(Math.max(yield* Clock.currentTimeMillis, dueAt + 1));
+    }
+
+    return purged === 0 ? DUE_CHECK_SETTLED : DUE_CHECK_ACTED;
+  });
+
+export const attachmentBlobPurgeDueCheck: DueCheckHandler = {
+  handle: (_id, dueAt) => purgedOnNudge(dueAt),
+  overdue: (now, graceMs) =>
+    Effect.map(oldestPurgeableTombstoneAt(new Date(now - graceMs)), (oldest) =>
+      Option.match(oldest, {
+        onNone: () => [],
+        onSome: (at) => [{ id: ATTACHMENT_BLOB_PURGE_NUDGE.ID, dueAt: at.getTime() }],
+      }),
+    ),
+};

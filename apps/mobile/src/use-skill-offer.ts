@@ -1,28 +1,23 @@
-/**
- * use-skill-offer.ts -- the skills a `/` being typed offers in any of the app's composers, an agent's own and New task's and New agent's sheets alike, as the panel's box offers them.
- *
- * A `/` starting the word the words end with offers the skills of the place
- * they go (`TASKS_SKILLS`): a task's repository by the task, or, for a task
- * not made yet, the workspace's and the repository it starts in, as the
- * panel's New task reads them. They are read the first time one is typed,
- * kept a minute for the place under the account signed in, and narrowed as
- * the name is typed (`@repo/features/skill-mention`'s `skillOffer`); a
- * press writes the skill's `/name` in the word's place, which the agent
- * loads before it acts. Note that a field hands no caret, so the word is
- * the one the words end with, which is where the caret stands as a `/` is
- * typed.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   mentionAt,
   SKILLS_UNANSWERED,
   type SkillOffer,
+  type SkillOption,
   type SkillsRead,
   skillOffer,
   skillsReadOf,
 } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
+import {
+  type CommandReach,
+  commandLine,
+  matchingCommands,
+  SLASH_COMMAND,
+  type SlashCommand,
+  skillsBesideCommands,
+  typedCommand,
+} from "@repo/features/slash-command";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
@@ -30,43 +25,107 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
-/** Where the skills read are kept among the app's queries. */
 const QUERY_ROOT = "repository-skills";
 
-/** How long a read of a place's skills stands before a `/` reads them again, as the panel's list reads them again behind. */
 const SKILLS_FRESH_MS = 60_000;
 
-/** The skills a `/` being typed offers, what stands in their place where none is offered, and the press that writes one. */
-export interface SkillsOffered extends SkillOffer {
-  /** Writes the skill's `/name` in the `/` word's place. */
+interface SlashOffer extends SkillOffer {
+  readonly commands: readonly SlashCommand[];
+  readonly query: string;
+}
+
+interface SkillsOffered extends SlashOffer {
   readonly pick: (name: string) => void;
 }
 
-/**
- * The skills the `/` word `words` end with offers, read for `place`, a pick
- * handing the words with the skill written in to `onWords`; none while no
- * `/` word ends them or no place is known.
- */
+export interface SkillsState {
+  readonly offered: SkillsOffered | undefined;
+  readonly bare: SlashOffer | undefined;
+  readonly typed: string | undefined;
+  readonly known: readonly SkillOption[] | undefined;
+  readonly reading: boolean;
+}
+
+export interface SkillCommands {
+  readonly reach: CommandReach;
+  readonly onRun: (name: SlashCommand) => void;
+}
+
+const NO_COMMANDS: readonly SlashCommand[] = [];
+
+const NOT_READ = Symbol("not-read");
+
+function skillsBeside(
+  offer: SkillOffer,
+  commands: SkillCommands | undefined,
+  leads: boolean,
+): SkillOffer {
+  if (commands === undefined || !leads) return offer;
+
+  const skills = skillsBesideCommands(offer.skills, commands.reach);
+
+  return { ...offer, skills };
+}
+
+function slashOffer(
+  read: SkillsRead | undefined | typeof NOT_READ,
+  commands: SkillCommands | undefined,
+  query: string,
+  found: readonly SlashCommand[],
+  leading: boolean,
+): SlashOffer {
+  const skills =
+    read === NOT_READ
+      ? { skills: [], empty: undefined }
+      : skillsBeside(skillOffer(read, query), commands, leading);
+
+  return { ...skills, empty: found.length > 0 ? undefined : skills.empty, commands: found, query };
+}
+
+export function ranTypedCommand(typed: string, commands: SkillCommands): boolean {
+  const command = typedCommand(typed, commands.reach);
+
+  if (command === undefined) return false;
+  buzz(BUZZ.SELECTION);
+  commands.onRun(command);
+
+  return true;
+}
+
 export function useSkillOffer(
   words: string,
   onWords: (words: string) => void,
   place: TasksSkillsParams | undefined,
-): SkillsOffered | undefined {
+  focused: boolean,
+  commands?: SkillCommands | undefined,
+  mentioning = false,
+): SkillsState {
   const acts = useHostActs();
 
-  // Note that the read is kept under the account signed in, so another account's never offers from it.
   const { data: accountId } = useQuery({
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),
   });
 
   const mention = useMemo(() => mentionAt(words, words.length), [words]);
-  const asks = mention !== undefined && place !== undefined;
+  const readsSkills = place !== undefined;
+  const leads = mention !== undefined && words.slice(0, mention.start).trim() === "";
+
+  const found =
+    commands === undefined || !leads || mention === undefined
+      ? NO_COMMANDS
+      : matchingCommands(mention.query, commands.reach);
+
+  const asks = mention !== undefined && (readsSkills || found.length > 0);
+  const settled = useSettledFocus(focused);
+  const bareCommands = commands === undefined ? NO_COMMANDS : matchingCommands("", commands.reach);
+  const ahead = settled && (readsSkills || bareCommands.length > 0);
 
   const { data: read } = useQuery({
     queryKey: [QUERY_ROOT, accountId, place],
-    enabled: asks,
+    enabled: readsSkills && (asks || ahead || mentioning),
     staleTime: SKILLS_FRESH_MS,
     queryFn: (): Promise<SkillsRead> =>
       acts[ACT_KIND.TASKS_SKILLS](place ?? { taskId: "" }).then(skillsReadOf, (cause: unknown) => {
@@ -76,13 +135,59 @@ export function useSkillOffer(
       }),
   });
 
-  if (!asks) return undefined;
+  const skillsRead = readsSkills ? read : NOT_READ;
+
+  const bare = useMemo(
+    () =>
+      ahead
+        ? slashOffer(
+            skillsRead,
+            commands,
+            "",
+            commands === undefined ? NO_COMMANDS : matchingCommands("", commands.reach),
+            true,
+          )
+        : undefined,
+    [ahead, skillsRead, commands],
+  );
+
+  const known = useMemo(
+    () =>
+      read !== undefined && "skills" in read
+        ? skillsBesideCommands(read.skills, commands?.reach)
+        : undefined,
+    [read, commands],
+  );
+
+  const reading = readsSkills && read === undefined && (asks || ahead || mentioning);
+
+  if (!asks) return { offered: undefined, bare, typed: undefined, known, reading };
+
+  const run = (name: SlashCommand) => {
+    buzz(BUZZ.SELECTION);
+
+    if (name === SLASH_COMMAND.COMPACT || name === SLASH_COMMAND.GOAL) {
+      return onWords(commandLine(name, words));
+    }
+
+    onWords("");
+    commands?.onRun(name);
+  };
 
   return {
-    ...skillOffer(read, mention.query),
-    pick: (name) => {
-      onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
-      buzz(BUZZ.SELECTION);
+    offered: {
+      ...slashOffer(skillsRead, commands, mention.query, found, leads),
+      pick: (name) => {
+        const command = found.find((each) => each === name);
+
+        if (command !== undefined) return run(command);
+        onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
+        buzz(BUZZ.SELECTION);
+      },
     },
+    bare,
+    typed: mention.query,
+    known,
+    reading,
   };
 }

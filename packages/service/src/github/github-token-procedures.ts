@@ -1,29 +1,3 @@
-/**
- * github-token-procedures.ts -- the member's own classic GitHub personal access token: read what it is, save one, remove it.
- *
- * `GET /api/github/token` answers the member's token as its login, hint,
- * status, and expiry; `PUT` saves one, first asking GitHub whose it is with
- * one `GET /user` on it, and keeps it sealed
- * (`@repo/database/models/provider-key-seal`) only where GitHub accepts it
- * and it carries the `repo` scope, with the GitHub user GitHub named it as;
- * `DELETE` removes it. The token stands on its own: it need not match a
- * GitHub account linked to the member's, since holding it is what grants
- * what it reaches. A fine-grained token is refused before it
- * is sent anywhere. Every answer is the token as it then stands and none
- * carries it: the one body that holds a token is the `PUT`'s own, it is
- * sealed the moment it is checked, and neither it nor what GitHub said of it
- * is logged. A save whose body its schema refuses is answered as the bare
- * `invalid-request` slug (`orpc/errors.ts`), so what the schema said of the
- * token never leaves the function.
- *
- * A deployment holding no ring, or one it cannot parse, answers every
- * request unavailable. The caller and then the ring are checked on the
- * resource's implementer, so they run before oRPC decodes the save's body
- * against its schema. A save is braked per member, ten an hour, as the
- * provider keys' is, so the endpoint is no oracle for tokens that are not
- * the caller's.
- */
-
 import {
   type GitHubTokenRow,
   readGitHubTokenRow,
@@ -56,7 +30,6 @@ const SAVE_BRAKE = {
   maxTrackedUsers: 10_000,
 } as const;
 
-/** How long GitHub is given to answer before the save is answered unreachable. */
 const CHECK_TIMEOUT = Duration.seconds(10);
 
 const HINT_TAIL_CHARS = 4;
@@ -65,7 +38,6 @@ export interface GitHubTokenProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-/** The hint a member is shown of a token: the classic prefix where it has it and its last four characters, as `ghp_…abcd`. */
 function tokenHint(token: Redacted.Redacted<string>): string {
   const revealed = Redacted.value(token);
   const prefix = revealed.startsWith(CLASSIC_TOKEN_PREFIX) ? CLASSIC_TOKEN_PREFIX : "";
@@ -73,17 +45,9 @@ function tokenHint(token: Redacted.Redacted<string>): string {
   return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
 }
 
-/**
- * Asks GitHub whose the token is (`@repo/github`'s `checkMemberToken`):
- * what it said of a token it accepted, or why it is not kept. Never fails,
- * since every outcome is an answer: an App not configured, or a GitHub
- * that did not answer within `CHECK_TIMEOUT`, is unreachable. Nothing of
- * the exchange is logged.
- */
 const checkGitHubToken = (token: Redacted.Redacted<string>) => {
   const unkept = formatRefusal(token);
 
-  // Note that a token refused by its form is answered before the App is needed, so a deployment without one still says why.
   if (unkept !== undefined) return Effect.succeed(Result.fail<GitHubTokenRejection>(unkept));
 
   return Effect.flatMap(GitHubApp, (app) =>
@@ -96,7 +60,6 @@ const checkGitHubToken = (token: Redacted.Redacted<string>) => {
   );
 };
 
-/** The token as the member is shown it, answered unreadable where the ring cannot open it. */
 function summaryOf(userId: string, ring: KeyRing, row: GitHubTokenRow): GitHubTokenSummary {
   const readable = githubTokenOpens(ring, userId, row);
 
@@ -123,7 +86,6 @@ const tokenAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   } satisfies GitHubTokenAnswer;
 });
 
-/** The token's three procedures, braked per instance, each to a signed-in member, on a deployment that holds a ring. */
 export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
 
@@ -136,7 +98,6 @@ export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
       return yield* tokenAnswer(context.userId, context.ring);
     }),
 
-    /** A save: braked, checked with GitHub, and kept sealed only where GitHub accepts it. */
     save: held.save.effect(function* ({ context, input }) {
       const { userId, ring } = context;
       const token = Redacted.make(input.token);

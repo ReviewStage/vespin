@@ -17,7 +17,6 @@ export const ANSWER = {
 
 export type Answer = (typeof ANSWER)[keyof typeof ANSWER];
 
-/** Our MCP server as the MCP SDK's client reaches it: its handshake taken and `tools/list` answering the tools given. */
 function mcpAnswer(tools: readonly unknown[], init: RequestInit): Response {
   if (init.method !== "POST") return new Response(null, { status: 405 });
   const asked = JSON.parse(String(init.body));
@@ -42,7 +41,6 @@ export function makeFakeService(options: {
   readonly answers?: readonly Answer[] | undefined;
   readonly watchFor?: string | undefined;
   readonly picturesUrl?: string | undefined;
-  /** Our MCP server's address, whose `tools/list` answers `tools`. */
   readonly mcp?: { readonly url: string; readonly tools: readonly unknown[] } | undefined;
 }) {
   const answers = options.answers ?? [];

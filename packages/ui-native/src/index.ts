@@ -1,12 +1,17 @@
-// index.ts -- @repo/ui-native: the iOS app's components over @expo/ui's SwiftUI, its Markdown in React Native views, and the brand's tokens they draw with.
-
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
-export { ArchivedBar, ArchivedNote } from "./agent-end.js";
+export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
+
+export {
+  AGENTS_FOLD,
+  AgentTree,
+  type AgentTreeGroup,
+  type AgentTreeTop,
+} from "./agent-tree.js";
 
 export {
   ANSWER_FIELD,
@@ -157,8 +162,6 @@ export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
-  type DocumentFieldOpening,
-  OPENS_AT_START,
 } from "./document-field.js";
 
 export type { DocumentComments } from "./document-field-comments.js";
@@ -189,8 +192,10 @@ export {
   FeedCard,
   type FeedCardThread,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
@@ -383,9 +388,12 @@ export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
   type FieldOffer,
+  OFFER_SIGIL,
+  type OfferedWord,
   type OfferPress,
   type OfferSource,
   offerPressed,
+  skillSource,
   useOfferTrees,
 } from "./offer-tree.js";
 
@@ -458,6 +466,8 @@ export {
 export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
+
+export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
@@ -603,6 +613,7 @@ export {
 export {
   type ChipMenu,
   type ChipMenuGroup,
+  ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
   START_LAYOUT,

@@ -1,17 +1,9 @@
-/**
- * intro-cards.tsx -- the card a page opens with on its first visit, at the
- * width of a page's column and in a narrow one, where its presses drop
- * under its words; Got it, its one press, takes it away at once, and Show
- * again brings it back.
- */
-
 import { BUTTON_VARIANT, Button, IntroCard, TEXT_TONE, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** One card over a line of the page it heads, with a press that brings it back. */
 function Sample({ glyph, children }: { glyph: ReactNode; children: string }): React.JSX.Element {
   const [shown, setShown] = useState(true);
 

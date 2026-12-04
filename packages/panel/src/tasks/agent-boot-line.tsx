@@ -95,7 +95,6 @@ export function AgentBootLine({
     case BOOT_LINE.STARTING:
       return <WorkingLine startedAt={line.since} {...startingSaid(machine, host)} />;
     case BOOT_LINE.HANDING_OFF:
-      // Note that the hand-off says what the start said, "Preparing…" in the cloud and the Mac's own name on a Mac.
       return <WorkingLine startedAt={undefined} {...startingSaid(machine, host)} />;
     case BOOT_LINE.READY:
       return <ReadyLine byReader={line.byReader} />;

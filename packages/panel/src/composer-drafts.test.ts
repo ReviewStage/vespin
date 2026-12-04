@@ -31,20 +31,8 @@ import { sidebarTaskRow } from "./testing/sidebar-task.js";
 import { agentsControl, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
 import { windowRouter } from "./testing/window-router.js";
 
-// Each test's host starts with no message on its way.
 beforeEach(resetOutbox);
 
-/**
- * A draft as the developer meets it: words typed in one task's agent's box
- * wait there while another task is open and while the agent's tab is away,
- * which its task's sidebar row marks with the Draft pencil while another
- * task is open, and only then, and its own tab while another of the open
- * task's tabs is chosen, outlast a reload of the window, and go with the message that sends them;
- * and an inbox card's answer, kept the same way, until the agent changes
- * the item it answers.
- */
-
-/** A task with one agent of its own, open on its agent's tab. */
 function task(id: string, name: string, agentId: string) {
   const summary: Task = {
     id,
@@ -84,7 +72,6 @@ const BILLING = task(
 
 const roots: Root[] = [];
 
-// Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
 beforeEach(() => {
@@ -106,27 +93,23 @@ async function settle(): Promise<void> {
   });
 }
 
-/** A signed-in identity: its id, where it was stored with one, and its address. */
 interface Identity {
   readonly id?: string;
   readonly email: string;
 }
 
-/** The account signed in to the window, as the panel's root hands it the drafts. */
 function SignedIn({ account }: { account: Identity | undefined }): null {
   useDraftsOwner(account);
 
   return null;
 }
 
-/** The developer moving to another window, which takes the focus from this one, as a window's own blur says. */
 function leaveWindow(): void {
   act(() => {
     window.dispatchEvent(new Event("blur"));
   });
 }
 
-/** Closes the window standing, its document ending (`pagehide`), as a reload or a relaunch does. */
 function closeWindow(): void {
   act(() => {
     window.dispatchEvent(new Event("pagehide"));
@@ -138,14 +121,8 @@ function closeWindow(): void {
 const DEAN = { id: "user-dean", email: "dean@example.com" } as const;
 const SAM = { id: "user-sam", email: "sam@example.com" } as const;
 
-/** Sends nothing anywhere: every message stays out, unanswered. */
 const NEVER_ANSWERED: MessageSender = () => new Promise(() => undefined);
 
-/**
- * A window, as one launch of it holds: the sidebar's row
- * of each task beside the plan's column, open on `open`'s agent's tab, or on
- * its plan's own where `onPlan`, its messages sent through `send`.
- */
 function openWindow() {
   const container = document.createElement("div");
   document.body.append(container);
@@ -212,7 +189,6 @@ function openWindow() {
     await settle();
   };
 
-  /** The sidebar's row of a task. */
   const row = (name: string) =>
     [...container.querySelectorAll<HTMLElement>("ul > li")].find((each) =>
       each.textContent?.includes(name),
@@ -221,12 +197,9 @@ function openWindow() {
   return {
     container,
     show,
-    /** The words the open agent's box shows. */
     box: () => composerEditor(container).textContent,
-    /** Whether a task's sidebar row wears the Draft pencil. */
     rowDrafted: (name: string) =>
       row(name).querySelector(`[role="img"][aria-label="${DRAFT_WORD}"]`) !== null,
-    /** Whether an agent's tab in the plan's column wears the Draft pencil. */
     tabDrafted: (label: string) => {
       const tab =
         [...container.querySelectorAll<HTMLElement>(".ui-tab")].find(
@@ -238,7 +211,6 @@ function openWindow() {
   };
 }
 
-/** The words storage keeps, draft by draft. */
 function keptWords(): readonly string[] {
   const kept: { text: string }[] = JSON.parse(
     window.localStorage.getItem("app.composerDrafts") ?? "[]",
@@ -277,7 +249,6 @@ test("a draft outlasts a reload of the window, words and mark alike", async () =
   assert.equal(after.box(), "Expire invites after a week");
 });
 
-/** Closes the window standing and opens it afresh, signed in as `account`. */
 function signedIn(account: { readonly id: string; readonly email: string }): void {
   closeWindow();
 
@@ -335,7 +306,6 @@ test("a window that read kept lines before another let them go never writes them
   lines.set(() => [{ id: "sent" }]);
   assert.deepEqual(lines.store.state, [{ id: "sent" }]);
 
-  // Another window lets the line go, a write this one has not heard.
   window.localStorage.setItem(key, "[]");
   lines.set((now) => [...now, { id: "new" }]);
 
@@ -364,7 +334,6 @@ test("a draft is its account's: another signing in on the same Mac meets none of
   assert.equal(relaunched.rowDrafted(INVITES.plan.name), true);
 });
 
-/** A draft as storage keeps it: an agent's words on a plan, by the account that wrote them. */
 function keptEntry(accountId: string, taskId: string, agentId: string, text: string) {
   return { accountId, place: { kind: "agent", taskId: taskId, agentId }, text };
 }
@@ -376,7 +345,6 @@ test("words another window wrote for another box stand in storage when this wind
   await settle();
   leaveWindow();
 
-  // The other window's write, which this one has not heard of as its own write lands.
   window.localStorage.setItem(
     "app.composerDrafts",
     JSON.stringify([

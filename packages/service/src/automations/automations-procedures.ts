@@ -10,6 +10,7 @@ import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { Array as Arr, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
+import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -78,17 +79,32 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
 
     change: automations.change.effect(function* ({
       input: { params, body: asked },
-      context: { userId },
+      context: { userId, request },
     }) {
       const id = yield* pathUuid(params.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
       if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { action } = asked;
+
+      const disabledServers =
+        action?.disabledServers === undefined
+          ? undefined
+          : switchedOffServers(
+              request,
+              standing.value.action.disabledServers ?? [],
+              action.disabledServers,
+            );
+
+      if (action?.disabledServers !== undefined && disabledServers === undefined)
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       const written = yield* changeAutomationAs(
         userId,
         standing.value,
-        asked,
+        action === undefined || disabledServers === undefined
+          ? asked
+          : { ...asked, action: { ...action, disabledServers } },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         undefined,
       );
@@ -146,7 +162,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
 
       if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      // Note that a client released before paging names no run to read below, and is answered the newest page as it always was.
       const runs = yield* hostedStoreOrUnavailable(
         input.before === undefined
           ? listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD)
@@ -156,7 +171,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       return { runs: yield* runSummaries(userId, runs) };
     }),
 
-    // Note that only a client that pages a workspace's runs asks this, and a released one never does, so it is answered as it was declared, with no older shape to keep.
     workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {
       const runs = yield* hostedStoreOrUnavailable(
         listWorkspaceRunsBefore(

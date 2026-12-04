@@ -1,4 +1,3 @@
-# VespinQuickLook.podspec -- the app's Quick Look module (`QuickLookModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinQuickLook'
   s.version        = '0.1.0'

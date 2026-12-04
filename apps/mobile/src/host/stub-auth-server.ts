@@ -1,6 +1,10 @@
 import { AUTH_SESSION_END, type AuthSession } from "@repo/credentials";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
+import { type AnyLiveRead, LIVE_MODE } from "@repo/features/live-read";
 import { LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import type { WireRecord } from "@repo/wire";
 
 export const STUB_ACCOUNT = {
@@ -50,12 +54,15 @@ function json(body: WireRecord): Response {
   });
 }
 
-function polledPart(name: string, rows: readonly unknown[], unchanged: boolean) {
+const FEED_READS: readonly AnyLiveRead[] = [INBOX_ITEMS_READ, MANAGER_THREADS_READ, TASK_LIST_READ];
+
+function polledPart(name: string, rows: readonly unknown[], unchanged: boolean, delta = false) {
   return {
     capability: name,
     queryFingerprint: name,
     expiresAt: 4_000_000_000_000,
     digest: "1",
+    ...(delta ? { sync: { next: "1" } } : undefined),
     ...(unchanged ? undefined : { rows: JSON.stringify(rows) }),
   };
 }
@@ -68,6 +75,17 @@ function workspacesAnswer(unchanged: boolean): Response {
       installations: polledPart("installations", [], unchanged),
       experiments: polledPart("experiments", [], unchanged),
     },
+  });
+}
+
+function emptyReadAnswer(read: AnyLiveRead, unchanged: boolean): Response {
+  const delta = read.mode === LIVE_MODE.DELTA;
+
+  return json({
+    url: LIVE_POLL_URL,
+    queries: Object.fromEntries(
+      Object.keys(read.parts).map((part) => [part, polledPart(part, [], unchanged, delta)]),
+    ),
   });
 }
 
@@ -86,8 +104,15 @@ export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
       return Promise.resolve(json({}));
     case HOSTED_SERVICE_PATH.LIVE_WORKSPACES:
       return Promise.resolve(workspacesAnswer(url.searchParams.has(LIVE_POLL.AFTER)));
-    default:
-      return Promise.resolve(new Response(null, { status: 404 }));
+    default: {
+      const read = FEED_READS.find((each) => each.path === url.pathname);
+
+      return Promise.resolve(
+        read === undefined
+          ? new Response(null, { status: 404 })
+          : emptyReadAnswer(read, url.searchParams.has(LIVE_POLL.AFTER)),
+      );
+    }
   }
 };
 

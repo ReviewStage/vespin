@@ -61,16 +61,6 @@ export interface AgyBuild {
   readonly SHA512: string;
 }
 
-// Before bumping, run by hand on a billed Gemini key and a free-tier key, never in CI:
-// - Every workspace tool, `send_to_user` and `chat_send` among them, reaches the model, and a tool call lands on our server.
-// - Each model accepts each effort we offer, and agy's `configOptions` still list them.
-// - Compare the words and code agy gives for a free-tier key on Neon (429, limit 0), a revoked key, an unrestricted key, and a 402 with `gemini-moments.ts`'s readers.
-// - `usage` is per-turn or cumulative, and thought tokens are inside output or not.
-// - A cancel mid-tool-call ends with `cancelled` and settles open permission requests.
-// - A tool call past 180 s: agy's timeout and its words.
-// - A session loads after a restart.
-// - A plan launch from a sealed login file works, and removing the file gives `-32000`.
-// - A GIF and a 1.5 MB PNG in a prompt are accepted.
 export const AGY_PIN = {
   VERSION: "1.5.21",
   BUILD: "6662629461196800",

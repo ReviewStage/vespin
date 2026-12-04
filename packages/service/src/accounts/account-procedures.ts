@@ -4,9 +4,15 @@ import { stampPresence } from "@repo/database/models/presence-store";
 import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
 import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
-import { Clock, Effect } from "effect";
+import {
+  isNewAgentServersOffJson,
+  newAgentServersOffFrom,
+  newAgentServersOffJsonOf,
+} from "@repo/settings";
+import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
+import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -70,7 +76,24 @@ export function accountProcedures(seams: AccountProcedureSeams) {
     }),
 
     writePreferences: signedIn.writePreferences.effect(function* ({ context, input }) {
-      return yield* writeOwnPreferences(seams, context.userId, input);
+      const asked = input.newAgentServersOff;
+
+      if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
+        return yield* writeOwnPreferences(seams, context.userId, input);
+      const row = yield* hostedStoreOrUnavailable(seams.readPreferences(context.userId));
+
+      const servers = switchedOffServers(
+        context.request,
+        newAgentServersOffFrom(row?.preferences.newAgentServersOff),
+        newAgentServersOffFrom(asked),
+      );
+
+      if (servers === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+      return yield* writeOwnPreferences(seams, context.userId, {
+        ...input,
+        newAgentServersOff: newAgentServersOffJsonOf(servers),
+      });
     }),
 
     sendFeedback: signedIn.sendFeedback.effect(function* ({ context, input }) {

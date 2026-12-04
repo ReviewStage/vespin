@@ -23,21 +23,12 @@ import {
 } from "./guides";
 import { SiteBarDownload, SiteDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
-/**
- * The guides' index and each guide's own page, drawn from the Markdown under
- * `apps/web/guides/` (`site-markdown.tsx` draws them when the site is built,
- * and `guides.ts` decides which an address shows). Nothing in the site's bar
- * or foot links here: a reader arrives from a search or an answer engine, or
- * from another guide, so each page links to the guides related to it.
- */
 export const GUIDES: readonly Guide[] = guides;
 
-/** A day as the page writes it, in a `<time>` a machine reads. */
 function Day({ day }: { readonly day: string }): React.JSX.Element {
   return <time dateTime={day}>{formatDayHeading(day)}</time>;
 }
 
-/** When a guide's words last changed and when it went up, the first a reader checks. */
 function GuideDays({ guide }: { readonly guide: Guide }): React.JSX.Element {
   return (
     <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -46,7 +37,6 @@ function GuideDays({ guide }: { readonly guide: Guide }): React.JSX.Element {
   );
 }
 
-/** A guide as a list names it: its title, which links to it, and what it answers. */
 function GuideEntry({
   guide,
   heading,

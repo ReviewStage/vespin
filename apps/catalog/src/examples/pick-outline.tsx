@@ -1,7 +1,3 @@
-/**
- * pick-outline.tsx -- picking an element on a remote surface: the outline over the element under the pointer, naming it.
- */
-
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -23,10 +19,8 @@ import { CatalogSection } from "../section";
 const WIDTH = 320;
 const HEIGHT = 180;
 
-/** The stand-in page's elements: a grid of boxes, four across and two down. */
 const CELL = { width: WIDTH / 4, height: HEIGHT / 2 } as const;
 
-/** The stand-in element under a point: the cell of the grid it falls in, inset a little. */
 function cellAt(point: RemotePoint): PickBox {
   const column = Math.min(3, Math.floor(point.x / CELL.width));
   const row = Math.min(1, Math.floor(point.y / CELL.height));

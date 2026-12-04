@@ -1,35 +1,3 @@
-/**
- * agent-boot-store.ts -- the one writer of an agent's first launch: its boot begun with its first message queued, its phases moved on, failed with its queue paused, booted again, and gone once its first turn settles.
- *
- * Every write holds the agent's queue lock (`underAgentQueueLock`), the same
- * lock a send diverted into the queue and the queue's hand-off take, so a
- * line sent while the boot moves either reads the boot as it stood before
- * or as it stands after, never between: a send that read the boot under way
- * is in the queue before the boot's end hands it on. Each write that moves
- * the queue (a line queued, a pause written or lifted) moves its revision
- * on as every queue write does.
- *
- * The phases (`@repo/features/agent-boot`'s `BOOT_PHASE`), and nothing else:
- *
- *   (none)      -> STARTING     beginAgentBoot, its first line queued
- *   STARTING    -> HANDING_OFF  agentBootRunnerUp, its queue holding a
- *                               message it may hand on, keeping the
- *                               instant its attempt began; READY where
- *                               none, or where a Stop paused the queue
- *   HANDING_OFF -> READY        agentBootHandedOff, or pauseQueueForStop
- *   STARTING | BUILDING | HANDING_OFF -> FAILED  failAgentBoot, its
- *                               queue paused; BUILDING only as an earlier
- *                               build left a boot it held for its
- *                               workspace's drive, which nothing moves on
- *   FAILED      -> STARTING     rebootAgent, the pause lifted
- *   READY       -> (none)       endAgentBoot, once the first turn settles
- *
- * The runner coming up names the attempt its machine was begun under, and a
- * failure may, so a delivery or a sweep of a boot Retry has since replaced
- * moves nothing. Nothing here reads the clock: each write is handed its
- * instant.
- */
-
 import {
   BOOT_BOUNDS,
   BOOT_FAILURE,
@@ -56,30 +24,19 @@ import {
   resumeInLock,
   underAgentQueueLock,
 } from "./agent-queue-store.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type AgentBootEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const PHASES: readonly BootPhase[] = Object.values(BOOT_PHASE);
 const FAILURES: readonly BootFailure[] = Object.values(BOOT_FAILURE);
 
-/**
- * The phases a boot can fail from and lapse in: under way, left waiting on
- * its workspace's drive by an earlier build, or handing its first message
- * off, so a hand-off whose queue read failed, or a boot nothing would move
- * on again, is failed by the minute sweep past its deadline and booted
- * again by Retry rather than standing for good. A hand-off stopped at
- * a first message a member is editing never lapses, since it waits on them,
- * and one whose first message moved within a deadline, as their save or
- * cancel moves it and the claim that sends it does, lapses only a deadline
- * after that.
- */
 const UNSETTLED_PHASES: readonly BootPhase[] = [
   ...BOOTING_PHASES,
   BOOT_PHASE.BUILDING,
   BOOT_PHASE.HANDING_OFF,
 ];
 
-/** An agent's first launch as its row keeps it. */
 export interface AgentBootRow {
   readonly agentId: string;
   readonly attempt: number;
@@ -98,7 +55,6 @@ const BootRowSchema = Schema.Struct({
   failure: Schema.NullOr(Schema.Literals(FAILURES)),
 });
 
-/** Where an agent's first launch stands as a read joining its boot record (`agent_boot.phase`) says it: null where none stands. */
 export const BootPhaseColumnSchema = Schema.NullOr(Schema.Literals(PHASES));
 
 const BOOT_COLUMNS = {
@@ -117,10 +73,16 @@ function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
   };
 }
 
-/** When a boot that entered its phase at `at` is failed by the minute sweep: a deadline later. */
 const deadlineFrom = (at: Date) => new Date(at.getTime() + BOOT_BOUNDS.DEADLINE_MS);
 
-/** The earliest a hand-off's first message may have moved and still keep it from lapsing at `now`: a deadline back. */
+const armedBootDeadline = (agentId: string, deadlineAt: Date) =>
+  armDueCheck({ kind: DUE_CHECK_KIND.AGENT_BOOT, id: agentId, dueAt: deadlineAt.getTime() });
+
+const armedIfMoved = (moved: Option.Option<AgentBootRow>) =>
+  Option.isSome(moved)
+    ? armedBootDeadline(moved.value.agentId, moved.value.deadlineAt)
+    : Effect.void;
+
 const movedSince = (now: Date) => new Date(now.getTime() - BOOT_BOUNDS.DEADLINE_MS);
 
 const findBoots = SqlSchema.findAll({
@@ -144,12 +106,10 @@ const upsertStarting = SqlSchema.void({
           phaseAt: at,
           deadlineAt: deadlineFrom(at),
         })
-        // Note that a Start repeated keeps the boot it began first.
         .onConflictDoNothing({ target: agentBootTable.agentId }),
     ),
 });
 
-/** A boot moved from one of `from` to `to` at `at`, under `attempt` where one is named; answers it where it moved. */
 const updatePhase = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -171,7 +131,6 @@ const updatePhase = SqlSchema.findAll({
           ...(keepsPhaseAt ? undefined : { phaseAt: at }),
           deadlineAt: deadlineFrom(at),
           ...(failure === null ? undefined : { failure }),
-          // Note that a next attempt keeps nothing of the last, its failure among it.
           ...(nextAttempt
             ? { attempt: sql`${agentBootTable.attempt} + 1`, failure: null }
             : undefined),
@@ -199,6 +158,14 @@ const deleteReady = SqlSchema.void({
     ),
 });
 
+function lapsedAt(now: Date) {
+  return and(
+    inArray(agentBootTable.phase, UNSETTLED_PHASES),
+    lte(agentBootTable.deadlineAt, now),
+    sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
+  );
+}
+
 const findLapsed = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, limit: Schema.Number }),
   Result: BootRowSchema,
@@ -207,20 +174,24 @@ const findLapsed = SqlSchema.findAll({
       db
         .select(BOOT_COLUMNS)
         .from(agentBootTable)
-        .where(
-          and(
-            inArray(agentBootTable.phase, UNSETTLED_PHASES),
-            lte(agentBootTable.deadlineAt, now),
-            // Note that a hand-off whose first message a member is editing waits on them, not on its machine, and one whose first message moved within a deadline (an edit saved, a hold let go, a claim to send) is under way again, so neither lapses.
-            sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
-          ),
-        )
+        .where(lapsedAt(now))
         .orderBy(asc(agentBootTable.deadlineAt))
         .limit(limit),
     ),
 });
 
-/** One phase move, answered as the boot it moved, none where the boot stood elsewhere. */
+const findLapsedOf = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
+  Result: BootRowSchema,
+  execute: ({ agentId, now }) =>
+    Database.use((db) =>
+      db
+        .select(BOOT_COLUMNS)
+        .from(agentBootTable)
+        .where(and(eq(agentBootTable.agentId, agentId), lapsedAt(now))),
+    ),
+});
+
 function moved(
   agentId: string,
   move: {
@@ -230,7 +201,6 @@ function moved(
     readonly at: Date;
     readonly failure?: BootFailure | undefined;
     readonly nextAttempt?: boolean | undefined;
-    /** Whether the move keeps the instant the boot entered the phase it leaves, as a hand-off still says the boot is starting. */
     readonly keepsPhaseAt?: boolean | undefined;
   },
 ): AgentBootEffect<Option.Option<AgentBootRow>> {
@@ -249,7 +219,6 @@ function moved(
   );
 }
 
-/** The agents' first launches, by agent, where a boot record stands. */
 export function agentBootsOf(
   agentIds: readonly string[],
 ): AgentBootEffect<ReadonlyMap<string, AgentBootRow>> {
@@ -261,17 +230,10 @@ export function agentBootsOf(
   );
 }
 
-/** The agent's first launch, where a boot record stands. */
 export function agentBootOf(agentId: string): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(agentBootsOf([agentId]), (boots) => Option.fromNullishOr(boots.get(agentId)));
 }
 
-/**
- * The agent's first launch begun at `at` ((none) -> STARTING), its first
- * line queued as `userId`'s in the same transaction, so the line waits for
- * the machine before any send can overtake it. A Start repeated keeps the
- * boot and the line it began first.
- */
 export function beginAgentBoot(
   agentId: string,
   at: Date,
@@ -288,7 +250,7 @@ export function beginAgentBoot(
 ): AgentBootEffect<void> {
   let inserted = false;
 
-  return Effect.asVoid(
+  return Effect.andThen(
     underAgentQueueLock(
       agentId,
       Effect.gen(function* () {
@@ -300,21 +262,10 @@ export function beginAgentBoot(
       }),
       () => inserted,
     ),
+    armedBootDeadline(agentId, deadlineFrom(at)),
   );
 }
 
-/**
- * The agent's runner up (STARTING -> HANDING_OFF) under `attempt`, so its
- * queue's head goes next, still counted from when its attempt began, since
- * the transcript says it is starting until the hand-off ends; straight to
- * READY where nothing stands queued, or where the queue stands paused, as a
- * Stop while it booted leaves it. Note that a paused queue hands nothing
- * on, so a hand-off over one would stand until the sweep failed it as a
- * machine that never answered.
- * Answers the boot where it moved, none where it stood elsewhere or under
- * another attempt: an earlier poll moved it, or Retry replaced the machine
- * that came up.
- */
 export function agentBootRunnerUp(
   agentId: string,
   at: Date,
@@ -337,7 +288,6 @@ export function agentBootRunnerUp(
   );
 }
 
-/** The queue's head handed off to the agent's runner (HANDING_OFF -> READY). */
 export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(
@@ -348,18 +298,6 @@ export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<v
   );
 }
 
-/**
- * The agent's queue paused for a Stop (`pauseAgentQueue`), and a first
- * launch handing its queue off settled (HANDING_OFF -> READY) in the same
- * transaction, since the paused queue hands nothing on: the boot ends as
- * the Stop asked, its first message kept for Resume, rather than standing
- * until the sweep fails it. A boot still under way is left to come up,
- * which settles it the same way (`agentBootRunnerUp`). Note that a hand-off
- * whose message stands claimed at `at` is left handing off, because the
- * pause stops no send already on its way: its turn opens, and ends the
- * hand-off, as one the Stop never reached, rather than the agent reading
- * as stopped meanwhile.
- */
 export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(
@@ -382,45 +320,66 @@ export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<vo
   );
 }
 
-/**
- * The agent's first launch failed (STARTING | BUILDING | HANDING_OFF -> FAILED) for `failure`,
- * under `attempt` where one is named, and its queue paused in
- * the same transaction, its messages kept for Retry. Answers whether it
- * moved.
- */
+function failedInLock(
+  agentId: string,
+  failure: BootFailure,
+  at: Date,
+  attempt: number | undefined,
+): AgentBootEffect<{ readonly failed: boolean; readonly paused: boolean }> {
+  return Effect.gen(function* () {
+    const failed = yield* moved(agentId, {
+      attempt,
+      from: UNSETTLED_PHASES,
+      to: BOOT_PHASE.FAILED,
+      at,
+      failure,
+    });
+
+    if (Option.isNone(failed)) return { failed: false, paused: false };
+
+    return { failed: true, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
+  });
+}
+
 export function failAgentBoot(
   agentId: string,
   failure: BootFailure,
   at: Date,
   attempt?: number,
 ): AgentBootEffect<boolean> {
-  let paused = false;
-
-  return underAgentQueueLock(
-    agentId,
-    Effect.gen(function* () {
-      const failed = yield* moved(agentId, {
-        attempt,
-        from: UNSETTLED_PHASES,
-        to: BOOT_PHASE.FAILED,
-        at,
-        failure,
-      });
-
-      if (Option.isNone(failed)) return false;
-      paused = yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED);
-
-      return true;
-    }),
-    () => paused,
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      failedInLock(agentId, failure, at, attempt),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
   );
 }
 
-/**
- * A failed first launch begun again (FAILED -> STARTING) under the next
- * attempt, the queue's boot pause lifted, so its messages go once this one
- * is up. Answers the boot where it stood failed.
- */
+export function failLapsedAgentBoot(
+  agentId: string,
+  at: Date,
+  attempt: number,
+): AgentBootEffect<boolean> {
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      Effect.gen(function* () {
+        const lapsed = yield* findLapsedOf({ agentId, now: at });
+
+        if (Option.isNone(lapsed) || lapsed.value.attempt !== attempt) {
+          return { failed: false, paused: false };
+        }
+
+        return yield* failedInLock(agentId, BOOT_FAILURE.NO_RESPONSE, at, attempt);
+      }),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
+  );
+}
+
 export function rebootAgent(
   agentId: string,
   at: Date,
@@ -442,10 +401,9 @@ export function rebootAgent(
       return boot;
     }),
     () => resumed,
-  );
+  ).pipe(Effect.tap(armedIfMoved));
 }
 
-/** The boots still under way, building, or handing off past their deadline at `now`, the longest past first, bar a hand-off held for an edit to its first message or whose first message moved within a deadline. */
 export function lapsedAgentBoots(
   now: Date,
   limit: number,
@@ -453,7 +411,17 @@ export function lapsedAgentBoots(
   return Effect.map(findLapsed({ now, limit }), (rows) => rows.map(bootOf));
 }
 
-/** The agent's boot record gone once its first message went and its first turn settled (READY -> (none)), so a later cold start reads as it always has. */
+export function lapsedAgentBoot(
+  agentId: string,
+  now: Date,
+): AgentBootEffect<Option.Option<AgentBootRow>> {
+  return Effect.map(findLapsedOf({ agentId, now }), Option.map(bootOf));
+}
+
+export function agentBootSettled(boot: Pick<AgentBootRow, "phase">): boolean {
+  return !UNSETTLED_PHASES.includes(boot.phase);
+}
+
 export function endAgentBoot(agentId: string): AgentBootEffect<void> {
   return deleteReady({ agentId });
 }

@@ -1,5 +1,3 @@
-// integration.tsx -- one connection's own page, as iOS Settings opens an account from its row: its mark, name and where it stands, what it gives agents, its acts in the ink, and Disconnect alone in red at its foot, asked first.
-
 import { SERVER_ROW } from "@repo/features/agent-servers-model";
 import {
   INTEGRATION_ROW_WORDS,
@@ -31,10 +29,8 @@ import {
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** What the page says while it reads the integrations, as Integrations says it. */
 const READING = readingWords("the integrations");
 
-/** The bar's title before the connection is read: none, since its name comes with it. */
 const NO_BAR_TITLE = "";
 
 export default function IntegrationScreen() {
@@ -43,13 +39,11 @@ export default function IntegrationScreen() {
   const { statuses, page, rows, asked, setAsked } = useIntegrations();
   const row = rows.find((each) => each.connection === connection);
 
-  // Note that a sign-in begun here (Reconnect, Try again) keeps the page while it is waited on, with its Cancel and Reopen, as the row kept them.
   const shown =
     statuses.answer !== undefined &&
     row !== undefined &&
     (opensPage(row, statuses) || row.kind === SERVER_ROW.SIGNING_IN);
 
-  // Note that a connection disconnected, here or elsewhere, has no page left, so it goes back to the list, where it stands under Not connected or is gone.
   const gone = statuses.answer !== undefined && !shown;
 
   useEffect(() => {
@@ -82,11 +76,9 @@ export default function IntegrationScreen() {
   const act = page.actOf(row);
   const lines = rowLines(row, page.refusals.get(row.connection));
 
-  // Note that a connection that works says so on its own page, where the list's Connected header no longer stands over it.
   const said =
     lines.length === 0 ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }] : lines;
 
-  // Note that the page keeps its acts while one is out, dimmed, rather than dropping them as a row's menu does.
   const acts = [
     ...(act === undefined ? [] : [act]),
     ...page

@@ -82,6 +82,7 @@
     "vespin/github-through-module": "error",
     "vespin/live-query-through-window": "error",
     "vespin/no-browser-form-validation": "error",
+    "vespin/no-comments": "error",
     "vespin/no-direct-view-storage": "error",
     "vespin/no-document-press-listener": "error",
     "vespin/no-focused-or-skipped-test": "error",

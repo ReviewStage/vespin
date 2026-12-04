@@ -27,6 +27,8 @@ export const CHAT_THREAD_WORDS = {
   BOX: "Reply…",
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
+  SLACK: "Slack",
+  SLACK_REPLIES: "Replies here are also posted to Slack.",
 } as const;
 
 export const CHAT_NEW_WORDS = "New";
@@ -84,13 +86,6 @@ export type ChatLanding =
   | { readonly kind: typeof CHAT_LANDING.THREAD; readonly root: string }
   | { readonly kind: typeof CHAT_LANDING.UNREAD };
 
-/**
- * Where a message of the chat lands: on its row in the chat, in its thread
- * by the message it stands on, or nowhere read yet. Note that where the chat
- * is read by its own messages a reply is held only in its thread's read, so
- * its root is found where a row's summary names it among the replies asks
- * stand on, or where `rootOf` knows it, as the reader's threads do.
- */
 export function chatMessageLanding(
   view: ManagerChatView,
   messageId: string,
@@ -108,7 +103,10 @@ export function chatMessageLanding(
     : { kind: CHAT_LANDING.THREAD, root };
 }
 
-type RunMark = Pick<ManagerChatLiveMessage, "authorKind" | "authorUserId" | "createdAt">;
+type RunMark = Pick<
+  ManagerChatLiveMessage,
+  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
+>;
 
 function sameSender(a: RunMark, b: RunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
@@ -117,6 +115,8 @@ function sameSender(a: RunMark, b: RunMark): boolean {
 }
 
 function continuesRun(before: RunMark, next: RunMark): boolean {
+  if (next.slackMirrored === true) return false;
+
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
@@ -206,6 +206,16 @@ export function chatReactionEmoji({
 
 const YOU = "You";
 
+export function chatReactionOthers({
+  count,
+  reacted,
+  by,
+}: ManagerChatReactionCount): string | undefined {
+  const rest = count - (reacted ? 1 : 0) - (by?.length ?? 0);
+
+  return rest > 0 ? countWords(rest, OTHER_NOUN) : undefined;
+}
+
 function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
   const named = [...(reacted ? [YOU] : []), ...(by ?? [])];
 
@@ -273,16 +283,26 @@ export function managerChatView(
   options: {
     readonly running: string | undefined;
     readonly sending?: readonly ChatSendingMark[];
+    readonly workAt?: Map<string, string> | undefined;
   },
 ): ManagerChatView {
   const { work, live } = turnWork(transcript, options.running);
   const ordered = rows.toReversed();
   const firstOfTurn = new Map<string, ManagerChatLiveMessage>();
+  const held = options.workAt;
+  const byId = held === undefined ? undefined : new Map(rows.map((row) => [row.id, row] as const));
 
   for (const message of ordered) {
     if (message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT || message.turnId === null) continue;
 
-    if (!firstOfTurn.has(message.turnId)) firstOfTurn.set(message.turnId, message);
+    if (!firstOfTurn.has(message.turnId)) {
+      const drawn = byId?.get(held?.get(message.turnId) ?? "");
+      firstOfTurn.set(message.turnId, drawn ?? message);
+    }
+  }
+
+  for (const [turn, message] of work.size === 0 ? [] : firstOfTurn) {
+    if (work.has(turn) && held?.has(turn) === false) held.set(turn, message.id);
   }
 
   const going = options.sending ?? [];

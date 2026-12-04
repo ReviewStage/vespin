@@ -1,19 +1,3 @@
-/**
- * workspace-sandbox-moved.ts -- when a workspace's sandbox setup or size last moved, as a live read bound: its four statements, the tables they read, the topics that wake it, and who it admits.
- *
- * The size chosen, and the id and last save of the install script, of each
- * repository's setup script, and of each run action
- * (`WORKSPACE_SANDBOX_MOVED_READ`), never a script or a command: the host
- * reads those through the setup's own GET as these move. Each statement
- * reads nothing once the reader is no member of the workspace, so a
- * subscription stays bound to the rule the GETs check (`answeredWorkspace`),
- * and a reader who is no member is answered as not found, as they are.
- *
- * It is woken on the workspace's topic by a script or a run action saved or
- * removed and by the size chosen, which no other read of the topic reads,
- * and on the reader's own by their membership made or ended.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import {

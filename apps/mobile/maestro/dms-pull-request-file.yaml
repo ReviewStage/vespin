@@ -1,15 +1,7 @@
-# dms-pull-request-file.yaml -- a pull request's file opened from the DMs tab: a Manager's Overview, the pull request its agent opened, its Files changed, and one file's diff, on the DMs tab's own stack, as every page a pull request opens stands under each tab that reaches it.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, whose release Manager started the
-# invitations agent, whose pull request #128 changes the invented files
-# `pull-request-files.yaml` reads (`@repo/host/fixture-inbox`); nothing
-# reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -17,16 +9,17 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Chief of Staff"
     timeout: 30000
-- tapOn: "Release manager"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
-# The chat's Overview lists the pull request the invitations agent opened,
-# whose press opens its page on the DMs tab's stack.
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "At a glance"
@@ -45,8 +38,6 @@ env:
 - extendedWaitUntil:
     visible: "resend.ts"
     timeout: 15000
-# A file's diff opens on the same stack, its route standing under the DMs
-# tab as the pull request's other pages do.
 - tapOn: "resend.ts"
 - extendedWaitUntil:
     visible: ".*fresh expiry.*"

@@ -54,28 +54,6 @@ import type { AgentsControl } from "./use-agents.js";
 import { type ShellTab, TerminalsContext, useTerminalTabSession } from "./use-terminal-session.js";
 import { useWindowAccount } from "./window-account.js";
 
-/**
- * terminal-tab.tsx -- one terminal tab, "Cloud 1" in the agent's own sandbox or "Local 1" on this Mac in the agent's mirrored files: its shell's screen, under a bar naming the agent and where the connection stands.
- *
- * Each terminal is a tab of its own: the panel's "+", New terminal, and ⌘K
- * open another, and closing the tab ends its shell
- * (`use-terminal-session.ts`). The tab is the File tab's frame: a bar across
- * its top, here naming the agent (`AgentRef`, which hangs the agent's card
- * and opens its tab) and the connection in a word or two; then the
- * terminal's screen (`terminal/`), which fills the rest. A state with
- * something to do lays one slim bar over the screen with one text action and
- * its key, and the title bar says the rest (`terminal-model.ts`). The tab
- * keeps its terminal while it is hidden (`terminal-session.ts`).
- *
- * The screen draws on a canvas, which the screen recording leaves blank;
- * the bar over it records masked.
- */
-
-/**
- * The screen's scrollback as the source ⌘F finds in, since the terminal
- * draws its words on a canvas the window's find cannot read: found as
- * typed, stepped, tallied, and seeded from the screen's selection.
- */
 function useScrollbackFind(find: TerminalFind | undefined): FindSource | undefined {
   return useMemo(
     () =>
@@ -90,7 +68,6 @@ function useScrollbackFind(find: TerminalFind | undefined): FindSource | undefin
               ),
             clear: find.clear,
             onTally: find.onTally,
-            // A selection over several lines seeds its first, the one line the field holds, its spaces kept.
             selection: () =>
               find
                 .selection()
@@ -101,16 +78,13 @@ function useScrollbackFind(find: TerminalFind | undefined): FindSource | undefin
   );
 }
 
-/** What an action's tab says it is, beside where the action stands. */
 const READ_ONLY = "Read-only";
 
-/** What the tab's Run and Stop say to a reader, its glyph saying it on screen. */
 const RUN_WORDS = {
   RUN: (label: string) => `Run ${label}`,
   STOP: (label: string) => `Stop ${label}`,
 } as const;
 
-/** A run action's tab's own press: Stop while its process runs, Run otherwise, which runs it again in this tab, each held while it cannot be pressed. */
 function runControlOf(
   run: RunTabLook,
   label: string,
@@ -136,10 +110,8 @@ function runControlOf(
       };
 }
 
-/** What a phone's ⋯ calls the agent's name in the bar, which opens its tab. */
 const OPEN_AGENT = "Open agent";
 
-/** The slim bar over the screen: its words, a count or a note, and its one action with its key. */
 function StateBar({
   bar,
   onAction,
@@ -148,7 +120,6 @@ function StateBar({
   onAction: (action: TerminalAction) => void;
 }): React.JSX.Element {
   const { action } = bar;
-  // Note that a late bar is hidden until it has held a second, so its words are said once its reveal has run: a blip that mends first is never seen, so it is never said.
   const [revealed, setRevealed] = useState(false);
   useAnnounceShown(ANNOUNCE.POLITE, bar.late && !revealed ? "" : bar.words);
 
@@ -158,8 +129,6 @@ function StateBar({
       data-late={String(bar.late)}
       onAnimationEnd={() => setRevealed(true)}
     >
-      {/* Note that the glyph and the words are one item, so a bar too narrow for its action puts the action on a line of its own rather than the glyph apart from its words. */}
-      {/* Note that the words wrap rather than hold to one line, because they say what to do and a cut line loses that first; the glyph keeps to their first line's baseline. */}
       <span className="flex min-w-0 flex-initial items-baseline gap-control-gap">
         {bar.busy ? (
           <span className="flex-none tracking-busy text-muted-foreground" aria-hidden="true">
@@ -198,21 +167,16 @@ export function TerminalTab({
 }: {
   tab: ShellTab;
   agents: AgentsControl;
-  /** Whether the tab is on screen, the one moment its screen stands in its box. */
   shown: boolean;
-  /** Opens the agent's own tab in the task's column. */
   onOpenAgent: () => void;
-  /** Closes the tab, as an archived agent's does. */
   onClose: () => void;
 }): React.JSX.Element {
   const agentId = tab.kind === STRIP_TAB_KIND.TERMINAL ? tab.terminal : tab.local;
   const subject = agentSubject(agents, agentId, NOTHING_HELD, false);
   const session = useTerminalTabSession(tab, shown, onClose);
   useFindSource(useScrollbackFind(session.find));
-  // Note that a Local tab says which step of the agent's mirror it waits on while it connects, where the host said.
   const mirrors = useQuery({ ...appStateQuery, select: selectMirrors }).data;
   const mirror = tab.kind === STRIP_TAB_KIND.LOCAL ? mirrors?.[agentId] : undefined;
-  // A run action's tab is read-only, and its bar says where the action stands and offers to run or stop it.
   const tabs = useMemo(() => [tab], [tab]);
   const runLook = useRunTabLooks(tabs, shown)(tab);
 
@@ -223,7 +187,6 @@ export function TerminalTab({
 
   const press = useRunActionPress(agentId, tab.kind === STRIP_TAB_KIND.LOCAL);
 
-  // A run action's tab whose shell went says it ended, and attaches again once its action runs again, from here or the Run button.
   const ranAgain =
     shown && runLook?.running === true && session.state.kind === TERMINAL_STATE.EXITED;
 
@@ -232,9 +195,7 @@ export function TerminalTab({
     if (ranAgain) onAction(TERMINAL_ACTION.RETRY);
   }, [ranAgain, onAction]);
   const runControl = runLook === undefined ? undefined : runControlOf(runLook, tab.title, press);
-  // A phone draws no bar over the screen: its header's ⋯ opens the agent.
   const phone = usePhoneRoom();
-  // Note that a phone has no title bar to carry "connecting…", so a state only that bar says is said in a bar over the screen.
   const bar = look.bar ?? (phone ? look.phoneBar : undefined);
   useTabActions(
     phone
@@ -266,8 +227,6 @@ export function TerminalTab({
       {phone ? null : (
         <PaneBar
           middle={
-            // Note that the name and where the connection stands share one shrinking box, so a long name is cut rather than running past the bar.
-            // Note that each fact stands as its own element a gap apart, never joined by a dot: a run action's read-only as a badge, the connection as quiet words.
             <span className="terminal-tab-title inline-flex min-w-0 items-center gap-item-gap overflow-hidden whitespace-nowrap text-muted-foreground">
               <AgentRef
                 subject={subject}
@@ -299,7 +258,6 @@ export function TerminalTab({
       <Fill flow={FILL_FLOW.ROW} clip className={TERMINAL_BODY_CLASS}>
         <div className={TERMINAL_HOST_CLASS}>
           {bar === undefined ? null : (
-            // Note that each entry into a state's bar is a bar of its own, because a late bar's reveal runs again and its words wait for it, even when the state it follows was late too.
             <StateBar key={session.state.kind} bar={bar} onAction={session.onAction} />
           )}
           {session.failed ? (
@@ -323,11 +281,6 @@ export function TerminalTab({
   );
 }
 
-/**
- * An agent's terminals of a kind, as its row in the panel's "+" says them
- * after the agent's name: how many this window holds, nothing before the
- * first. Whether the agent works is the row's glyph's to say.
- */
 export function TerminalCount({
   kind,
   agentId,

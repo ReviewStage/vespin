@@ -1,12 +1,3 @@
-/**
- * node-kept-collections.ts -- a database of collections kept on disk whole on Node's own SQLite, through TanStack DB's persistence core, as a platform hands one to the pool: what the tests keep a stored kind in, the iPhone's being Expo's.
- *
- * The persistence drives SQLite through its own driver contract, answered
- * here over one `node:sqlite` connection, each call in turn and a nested
- * transaction a savepoint, as the Expo adapter answers it over
- * `expo-sqlite`'s async API.
- */
-
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
   createSQLiteCorePersistenceAdapter,
@@ -17,13 +8,11 @@ import {
 import type { StoredKind } from "../entity-pool.js";
 import type { KeepCollection } from "../synced-collection.js";
 
-/** The values a statement binds, as `node:sqlite` takes them. */
 function bound(params: readonly unknown[]): SQLInputValue[] {
   // SAFETY: the persistence binds SQLite's own values alone, text, numbers, null, and blobs, each of which `node:sqlite` takes.
   return params as SQLInputValue[];
 }
 
-/** TanStack's SQLite driver over one `node:sqlite` connection, each call in turn, a nested transaction a savepoint. */
 function nodeDriver(database: DatabaseSync): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
@@ -84,15 +73,12 @@ function nodeDriver(database: DatabaseSync): SQLiteDriver {
   };
 }
 
-/** A database of kept collections as a platform opened it: how a stored kind's collection is kept in it, and its close. */
 export interface NodeKeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection;
   readonly close: () => Promise<void>;
-  /** The persistence's cache generations, as a platform hands them for its retired kinds to be dropped. */
   readonly generations: ReturnType<typeof createSQLiteCorePersistenceAdapter>;
 }
 
-/** The database of kept collections at `file`, each stored kind's collection kept on demand as the iPhone keeps it. */
 export function nodeKeptCollections(file: string): NodeKeptCollections {
   const database = new DatabaseSync(file);
 

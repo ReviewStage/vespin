@@ -1,16 +1,8 @@
-/* harness-mark.css -- a harness's mark keeps its box in a row however tight the row is.
-
-   The mark has no size of its own: the row, tab, or chip it leads sizes its
-   glyph cell (`harness-mark.tsx`). */
-
 @layer components {
   .ui-harness-mark {
     flex: none;
   }
 
-  /* OpenAI's blossom and Cursor's cube are one ink each, as their own brand
-     files draw them: the text's own, near-white on dark and near-black on
-     light, never the muted ink of the row it leads. */
   .ui-harness-mark[data-provider="openai"],
   .ui-harness-mark[data-provider="cursor"] {
     color: var(--ui-color-text);

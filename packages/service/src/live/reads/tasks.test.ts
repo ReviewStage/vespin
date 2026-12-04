@@ -102,19 +102,8 @@ import {
   tasksRead,
 } from "./tasks.js";
 
-/**
- * The plan list's live statements against the held read it stands in for:
- * run as raw SQL, decoded as the desktop decodes the
- * rows, and built into the list at the instant the held read was read, they
- * answer what the held read answers, for every member and for no one else.
- *
- * Synthetic accounts, plans, and words throughout.
- */
-
-/** The instant the list is read at. */
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
-/** A live window holding every task, as the test clock writes each at its epoch: what a list read whole by the held read's rule reads. */
 const EVERY_TASK = "0";
 
 const openUser = Effect.gen(function* () {
@@ -125,7 +114,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent the account starts on the plan, started `ago` before the list is read. */
 const openAgent = (
   userId: string,
   place: { readonly taskId: string; readonly blank?: boolean },
@@ -160,7 +148,6 @@ const openAgent = (
     return agent;
   });
 
-/** A turn of the agent's conversation, queued `ago` before the list is read. */
 const turnOf = (
   agent: { readonly userId: string; readonly conversationId: string },
   status: TurnStatus,
@@ -192,7 +179,6 @@ const turnOf = (
     return row?.id ?? "";
   });
 
-/** A line of the developer's to the agent, taken into the turn named or awaiting one, written `ago` before the list is read. */
 const lineOf = (
   agent: { readonly userId: string; readonly conversationId: string },
   seq: number,
@@ -218,7 +204,6 @@ const lineOf = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** The rows the live statements deliver to the account, decoded as the desktop decodes them. */
 const liveRowsOf = (userId: string, liveSince = EVERY_TASK) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(tasksRead.statements({ userId, liveSince }));
@@ -229,7 +214,6 @@ const liveRowsOf = (userId: string, liveSince = EVERY_TASK) =>
     });
   });
 
-/** The rows one task's read delivers to the account, by the task or the agent `id` names, decoded as the desktop decodes them. */
 const taskRowsOf = (userId: string, id: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(taskRowsRead.statements({ userId, id }));
@@ -245,7 +229,6 @@ const taskRowsOf = (userId: string, id: string) =>
     };
   });
 
-/** The tasks related to the task `id` names and their agents, as its relations' read delivers them to the account, decoded as the desktop decodes them. */
 const relatedOf = (userId: string, id: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(taskRelationsRead.statements({ userId, id }));
@@ -261,7 +244,6 @@ const relatedOf = (userId: string, id: string) =>
     };
   });
 
-/** The tasks and agents a search delivers to the account, decoded as the desktop decodes them. */
 const searchedOf = (userId: string, query: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(taskSearchRead.statements({ userId, query }));
@@ -277,7 +259,6 @@ const searchedOf = (userId: string, query: string) =>
     };
   });
 
-/** One page of the workspace's settled tasks the account reads past `before`, decoded as the desktop decodes them: its tasks in the order a reader lists them, newest finished first, their names, its agents, and the cursor the next page reads past. */
 const settledPageOf = (userId: string, workspaceId: string, before?: SettledPageCursor) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -307,7 +288,6 @@ const settledPageOf = (userId: string, workspaceId: string, before?: SettledPage
     };
   });
 
-/** A person's page in the workspace as the account reads it, decoded as the desktop decodes it: the counts, then the page's tasks and agents by id. */
 const personPageOf = (userId: string, workspaceId: string, personId: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -327,25 +307,21 @@ const personPageOf = (userId: string, workspaceId: string, personId: string) =>
     };
   });
 
-/** An agent on a plan as the plan's own list names it, the workspace and repository the live list keeps beside it left out. */
 const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   settledAt: _settledAt,
   ...agent
 }: ListedAgent) => {
-  // Note that the list carries a coder's read mark beside its summary, which the held list leaves out (`listedAgentOf`).
   if (agent.kind === AGENT_KIND.MANAGER) return agent;
   const { readThrough: _readThrough, markedUnread: _markedUnread, ...summary } = agent;
 
   return summary;
 };
 
-/** The list as the desktop builds it from the live rows, at `now`. */
 const liveListOf = (userId: string, now: number) =>
   Effect.map(liveRowsOf(userId), (rows) => taskListOfLiveRows(rows, now));
 
-/** A plan's agents as its own list answers them at `now`, archived ones among them, as the service's endpoint builds them. */
 const heldTaskAgentsOf = (userId: string, taskId: string, now: number) =>
   Effect.gen(function* () {
     const agents = yield* listAgents(userId, taskId, { includeArchived: true });
@@ -369,11 +345,6 @@ const heldTaskAgentsOf = (userId: string, taskId: string, now: number) =>
     );
   });
 
-/**
- * A clock reading `now` for the held read alone, sleeping as the test's own
- * does. Note that the test's clock is not moved there, because a store test
- * on Postgres shares its connection pool with that clock.
- */
 const clockAt = (now: number) =>
   Effect.map(
     Clock.Clock,
@@ -388,7 +359,6 @@ const clockAt = (now: number) =>
     }),
   );
 
-/** The list as the service's collection answers it to the desktop at `now`, archived agents among them. */
 const heldListOf = (userId: string, now: number) =>
   Effect.gen(function* () {
     const clock = yield* clockAt(now);
@@ -396,7 +366,6 @@ const heldListOf = (userId: string, now: number) =>
     return yield* Effect.provideService(heldList(userId), Clock.Clock, clock);
   });
 
-/** A plan as the held read answers it, counted as the live list counts it: the lines it keeps for released clients left out. */
 function countedOf(plan: HeldTaskSummary): TaskSummary {
   const { agents, ...rest } = plan;
 
@@ -406,7 +375,6 @@ function countedOf(plan: HeldTaskSummary): TaskSummary {
   return { ...rest, agents: counts };
 }
 
-/** Each listed task's direct children among `tasks`, the finished ones apart, by the parent's id, as the live row counts them over the tasks its reader reaches. */
 function subTasksAmong(
   tasks: readonly { readonly parentTaskId?: string; readonly status?: string }[],
 ): ReadonlyMap<string, { readonly finished: number; readonly total: number }> {
@@ -423,7 +391,6 @@ function subTasksAmong(
   return counts;
 }
 
-/** The held list with each plan's followers as the store reads them, which the held read leaves to the live one, and its sub-tasks counted over the held list itself, which the held read carries no count of. */
 const heldList = (userId: string) =>
   Effect.gen(function* () {
     const tasks = yield* listTasks(userId);
@@ -489,12 +456,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       }),
   );
 
-  // Note that `liveTaskOf` and `standsLive` are one rule written twice, the
-  // service's SQL and the reader's own, which lets a task go at the
-  // `liveSince` the service answered. Each case runs through both, so a
-  // change to one alone (`>` for `>=` at the edge, a pin of the task's or of
-  // its agent's forgotten, Canceled read as open) fails here, rather than as
-  // a task the reader drops while the service still sends it.
   it.effect.each([
     { name: "open, touched before the window", status: TASK_STATUS.TODO, ago: 1, stands: true },
     { name: "Done, touched at the window's edge", status: TASK_STATUS.DONE, ago: 0, stands: true },
@@ -575,7 +536,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const shelved = yield* startTask(owner, { name: "Billing export" });
         yield* joinWorkspace(plan.workspaceId, teammate);
 
-        // A plan's agents in every standing the list says.
         const done = yield* openAgent(owner, { taskId: plan.id }, 60 * 60_000);
         yield* turnOf(done, TURN_STATUS.SETTLED, 50 * 60_000, { settled: true });
         yield* openedPullRequest(owner, done.id, PUBLISHED);
@@ -590,13 +550,11 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const messaged = yield* openAgent(owner, { taskId: plan.id }, 40 * 60_000);
         const ended = yield* turnOf(messaged, TURN_STATUS.SETTLED, 35 * 60_000, { settled: true });
         yield* lineOf(messaged, 1, "Fix the flaky test.", ended);
-        // Its second line queued the next turn, which no runner has taken yet.
         yield* turnOf(messaged, TURN_STATUS.QUEUED, 1000);
         yield* lineOf(messaged, 2, "And the other one.", null);
         const archived = yield* openAgent(owner, { taskId: plan.id }, 90 * 60_000);
         yield* turnOf(archived, TURN_STATUS.FAILED, 80 * 60_000, { settled: true });
         yield* archiveAgent(owner, archived.id, true);
-        // A line no turn took long ago, and a line after a turn whose session ended for good: the turn alone says each status.
         const unanswered = yield* openAgent(owner, { taskId: plan.id }, 45 * 60_000);
 
         const answered = yield* turnOf(unanswered, TURN_STATUS.SETTLED, 44 * 60_000, {
@@ -613,19 +571,14 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         });
 
         yield* lineOf(orphaned, 1, "Try again.", null, 60_000);
-        // The newest agent's failure, which alone the row counts, since every other failed before an agent was started after it.
         const latest = yield* openAgent(owner, { taskId: plan.id }, 30_000);
         yield* turnOf(latest, TURN_STATUS.FAILED, 20_000, { settled: true });
 
-        // A settled plan the owner pinned.
-        // An agent started blank, long past the starting grace: it reads completed, not failed.
         yield* openAgent(owner, { taskId: shelved.id, blank: true }, STARTING_GRACE_MILLIS * 3);
-        // A failure a later agent took over from, which stays taken over once that agent is archived.
         const retried = yield* openAgent(owner, { taskId: shelved.id }, 20 * 60_000);
         yield* turnOf(retried, TURN_STATUS.FAILED, 15 * 60_000, { settled: true });
         const retry = yield* openAgent(owner, { taskId: shelved.id }, 10 * 60_000);
         yield* archiveAgent(owner, retry.id, true);
-        // An agent its plan's usage limit stopped since, which is no failure to count.
         const limited = yield* openAgent(owner, { taskId: shelved.id }, 5 * 60_000);
         yield* turnOf(limited, TURN_STATUS.FAILED, 4 * 60_000, {
           settled: true,
@@ -634,7 +587,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* updateTask(owner, plan.id, { assigneeId: teammate });
         yield* updateTask(owner, shelved.id, { pinned: true });
         yield* updateTask(owner, shelved.id, { status: TASK_STATUS.DONE });
-        // A local agent on the owner's Mac running Claude Code, continued and forked on a plan of its own.
         const runs = yield* startTask(owner, { name: "Local runs" });
         const deviceId = randomUUID();
         yield* registerDevice(owner, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
@@ -652,23 +604,19 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           startedFrom: { agentId: local.id, messageId: randomUUID(), steps: 1, totalSteps: 2 },
         });
 
-        // One whose first launch failed inside its starting grace: failed, as the agent's own summary says, never starting.
         const unbooted = yield* openAgent(owner, { taskId: runs.id }, 60_000);
         yield* beginAgentBoot(unbooted.id, new Date(NOW - 60_000), undefined);
         yield* failAgentBoot(unbooted.id, BOOT_FAILURE.CHECKOUT_FAILED, new Date(NOW - 30_000));
 
-        // One the local agent started with its own start_agent, which names that agent as its starter.
         const helper = yield* openAgent(owner, { taskId: runs.id }, 5 * 60_000, {
           startedByAgentId: local.id,
         });
 
-        // A task made for the owner by a coding agent.
         const followUp = yield* startTask(owner, {
           name: "Invite emails",
           origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: done.id },
         });
 
-        // The follow-up made a child of the first plan.
         const db = yield* Database;
         yield* db.update(task).set({ parentTaskId: plan.id }).where(eq(task.id, followUp.id));
 
@@ -676,13 +624,9 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           assert.deepEqual(yield* liveListOf(reader, NOW), yield* heldListOf(reader, NOW));
         }
 
-        // Every plan's agents, the archived among them, as each plan's own list names them, for its
-        // tabs, their harness, Mac, and continues among it; the live rows come in the order they
-        // were started across the plans.
         const byId = (agents: readonly { readonly id: string }[]) =>
           agents.toSorted((a, b) => a.id.localeCompare(b.id));
 
-        // The live row names a Mac and not its last beat, which wakes nothing.
         const withoutBeat = (agent: AgentSummary): AgentSummary => {
           if (agent.mac === undefined) return agent;
           const { seenAt: _seenAt, ...mac } = agent.mac;
@@ -859,7 +803,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const { workspaceId } = open;
         yield* joinWorkspace(workspaceId, teammate);
 
-        // Two more settled tasks than a page holds, a minute apart, the newest first; the last two finished in the same millisecond, and the one before kept no finish, so its last save stands for it.
         const finished = Array.from({ length: SETTLED_PAGE_SIZE + 2 }, (_, index) => ({
           id: randomUUID(),
           at: new Date(NOW - (Math.min(index, SETTLED_PAGE_SIZE) + 1) * 60_000),
@@ -887,18 +830,15 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         const first = finished[0]?.id ?? "";
         const agent = yield* openAgent(owner, { taskId: first }, 30_000);
-        // Note that the two finished in one millisecond stand by id, the greater first.
         const tied = finished.slice(SETTLED_PAGE_SIZE).toSorted((a, b) => (a.id < b.id ? 1 : -1));
         const order = [...finished.slice(0, SETTLED_PAGE_SIZE), ...tied].map(({ id }) => id);
 
         const page = yield* settledPageOf(teammate, workspaceId);
         assert.deepEqual(page.plans, order.slice(0, SETTLED_PAGE_SIZE));
         assert.deepEqual(page.agents, [agent.id]);
-        // The page ends on the task that kept no finish: the reader's cursor reads its last save, as the service's order did (`taskFinishedAt`, `FINISHED_AT`).
         const unkept = finished[SETTLED_PAGE_SIZE - 1];
         assert.deepEqual(page.next, { finishedAt: unkept?.at.getTime(), taskId: unkept?.id });
 
-        // A task of the first page reopened, and one of the next renamed, while the reader pages: the next page reads past where the first ended, the rename with it.
         yield* updateTask(owner, first, { status: TASK_STATUS.TODO });
         yield* updateTask(owner, order[SETTLED_PAGE_SIZE] ?? "", { name: "Shipped, renamed" });
         const next = yield* settledPageOf(teammate, workspaceId, page.next);
@@ -935,7 +875,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         yield* db.update(task).set({ parentTaskId: working.id }).where(eq(task.id, grandchild.id));
         yield* updateTask(owner, shipped.id, { status: TASK_STATUS.DONE });
-        // A child on its owner's own token, which the teammate does not reach, and so does not count.
         yield* db
           .update(task)
           .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/side" })
@@ -960,7 +899,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         ]);
         assert.deepEqual(yield* countsOf(outsider), [undefined, undefined, undefined]);
 
-        // The finished child moves to the other parent, which the log names as both of its parents (`TOPIC.TASK_PARENT`).
         yield* db.update(task).set({ parentTaskId: other.id }).where(eq(task.id, shipped.id));
 
         const moved: SyncMoved = {
@@ -1050,7 +988,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the task under the renamed Manager is sent again, and no other",
         );
 
-        // A Manager on its owner's own token is seen by its owner alone, so a teammate's row names none of it.
         const db = yield* Database;
         yield* db
           .update(agentTable)
@@ -1133,7 +1070,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* joinWorkspace(workspaceId, person);
         yield* joinWorkspace(workspaceId, reader);
 
-        /** A task of the workspace, saved `minutes` before the list is read. */
         const row = (
           name: string,
           minutes: number,
@@ -1150,7 +1086,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           updatedAt: new Date(NOW - minutes * 60_000),
         });
 
-        // Two more tasks assigned to them than a page holds, the oldest of them Done; one of them they created themselves, which counts as assigned alone.
         const assigned = Array.from({ length: PERSON_PAGE_TASKS + 2 }, (_, index) =>
           row(`Assigned ${index}`, index + 1, { by: owner, to: person }),
         );
@@ -1176,7 +1111,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             ...created,
           ]);
 
-        // Their agent on the oldest assigned task, past the page's tasks, their archived one, and the owner's beside it.
         const theirs = yield* openAgent(person, { taskId: oldest?.id ?? "" }, 60_000);
         const archived = yield* openAgent(person, { taskId: own.id }, 90_000);
         yield* db

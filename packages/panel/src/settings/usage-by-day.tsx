@@ -1,17 +1,3 @@
-/**
- * usage-by-day.tsx -- Settings › Billing's Usage by day: the month to read, and its days as bars stacked by member.
- *
- * The month is picked from the months the ledger holds usage in, this one
- * always among them, and every section of the page reading a month follows
- * it. Each day of the month, up to today in this one, is a column of the
- * members' charges that day, the most costly members a series each and the
- * rest one more, so a day's height is its whole cost and its bands say whose
- * it was; today's column wears the partial-day fade, since its sessions are
- * still ending. A month with nothing charged says so rather than drawing a
- * flat row of zeros. Names and amounts are a member's own, so session replay
- * masks the plot and its legend.
- */
-
 import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
 import { formatMonth } from "@repo/features/time-format";
@@ -38,7 +24,6 @@ import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.j
 import { SelectRow } from "./select-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/** The words the section says. */
 const WORDS = {
   CAPTION: "What cloud agents cost each day, by when each session ended, in UTC.",
   MONTH: "Month",
@@ -47,7 +32,6 @@ const WORDS = {
   READING: "usage by day",
 } as const;
 
-/** The series a month's members are drawn in, the most costly first, and the rest last in the muted ink. */
 const SERIES = [
   { key: "first", fill: "var(--ui-color-chart-1)" },
   { key: "second", fill: "var(--ui-color-chart-2)" },
@@ -56,23 +40,19 @@ const SERIES = [
   { key: "rest", fill: "var(--ui-color-chart-5)" },
 ] as const;
 
-/** The plot's height, which the chart and its skeleton both stand. */
 const PLOT_HEIGHT = "12rem";
 
 const MICRO_USD_PER_USD = 1_000_000;
 
 const DAY_MS = 86_400_000;
 
-/** The month's row while it is read: a pop-up. */
 const MONTH_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: false,
   controls: [SETTINGS_SKELETON_CONTROL.SELECT],
 };
 
-/** Who a member of the month is, as the chart names them: a member's id, or null for the usage that was no member's. */
 type Spender = string | null;
 
-/** One series drawn: its key and ink, and whom it stands for, every spender past the first four where it is the rest. */
 interface DrawnSeries {
   readonly key: string;
   readonly fill: string;
@@ -80,7 +60,6 @@ interface DrawnSeries {
   readonly spenders: readonly Spender[];
 }
 
-/** The days of the month the chart draws, `YYYY-MM-DD`: every one, or those up to the day read in this month. */
 function monthDays(month: string, generatedAt: number): readonly string[] {
   const first = Date.parse(`${month}-01T00:00:00Z`);
   const [year = 0, index = 1] = month.split("-").map(Number);
@@ -93,7 +72,6 @@ function monthDays(month: string, generatedAt: number): readonly string[] {
   return days;
 }
 
-/** The month's spenders, the most costly over the month first. */
 function rankedSpenders(days: BillingDailyUsageAnswer["days"]): readonly Spender[] {
   const totals = new Map<Spender, number>();
 
@@ -103,7 +81,6 @@ function rankedSpenders(days: BillingDailyUsageAnswer["days"]): readonly Spender
   return [...totals.entries()].toSorted((a, b) => b[1] - a[1]).map(([spender]) => spender);
 }
 
-/** The series the spenders are drawn in: one each where they fit, else the first four and the rest together. */
 function seriesOf(
   spenders: readonly Spender[],
   nameOf: (spender: Spender) => string,
@@ -124,7 +101,6 @@ function seriesOf(
   return [...drawn, { key: last.key, fill: last.fill, label: WORDS.REST, spenders: rest }];
 }
 
-/** Each day of the month as the chart reads it: the day, and each series' dollars that day. */
 function chartRows(
   answer: BillingDailyUsageAnswer,
   days: BillingDailyUsageAnswer["days"],
@@ -153,7 +129,6 @@ function chartRows(
   }));
 }
 
-/** The month's days as stacked bars, or a line where nothing was charged. */
 function UsageChart({
   answer,
   days,
@@ -195,11 +170,6 @@ function UsageChart({
   );
 }
 
-/**
- * Usage by day: the month's pop-up over its days' bars. `days` are the
- * rows the reader may read of the answer, every member's to an owner or
- * admin and their own to a member, and `nameOf` names each spender.
- */
 export function UsageByDaySection({
   answer,
   days,
@@ -228,7 +198,6 @@ export function UsageByDaySection({
   );
 }
 
-/** Usage by day while its month is read: the pop-up's row, and the plot's block. */
 export function UsageByDaySkeleton(): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>

@@ -626,7 +626,7 @@ function DescriptionDocument({
 
         return openPlace?.(
           itemId === undefined
-            ? { kind: LINK_DESTINATION.INBOX, taskId: taskId }
+            ? { kind: LINK_DESTINATION.INBOX }
             : { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId },
         );
       }
@@ -1257,8 +1257,6 @@ function DescriptionDocument({
 
   const overview = { column: MAIN_TAB.OVERVIEW, panel: { open: false, tab: undefined } };
 
-  // Back to the task's details from one of its agents: a step back where the details are the step behind, else the details
-  // chosen, a panel filling the window giving way, since the details draw no panel.
   const backToDetails = () =>
     taskId === undefined
       ? showOverview()

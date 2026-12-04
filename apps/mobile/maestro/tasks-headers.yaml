@@ -1,15 +1,7 @@
-# tasks-headers.yaml -- Home's group headers as the desktop's sidebar heads them: a repository's Add task row on an iPhone, or its header's + on an iPad, opening New task with the repository chosen, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so the tree holds
-# the fixture's sections, Experiments wearing a rocket and Ideas an emoji,
-# and its tasks in two repositories, relay and ledger. Nothing is picked
-# from a menu, since the fixture stages no section or repository pin write.
 - launchApp:
     clearState: true
     arguments:
@@ -19,11 +11,6 @@ env:
     env:
       TAB: Home
 - assertVisible: "Pinned"
-# A repository's group opens New task with the repository chosen rather than
-# the newest one the account's tasks were about: on an iPhone from the Add
-# task row that ends it, as Home's groups end, told from the other groups'
-# by the nearest one under the header; on an iPad from its header's +, New
-# task in it, as the desktop's sidebar heads it (Dean, Dec 1, 2026).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -37,9 +24,6 @@ env:
             text: "Add task"
             below: "ledger"
           direction: DOWN
-      # Note that the row is moved clear of the tab bar as `clear-of-tabs.yaml`
-      # moves one, but only ledger's own, since another group's Add task
-      # standing above the bar would pass that check by its words alone.
       - runFlow:
           when:
             notVisible:
@@ -67,16 +51,26 @@ env:
             ROW: "New task in ledger"
       - takeScreenshot: tasks-headers-repository-add
       - tapOn: "New task in ledger"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/ledger"
-- waitForAnimationToEnd
-- takeScreenshot: tasks-headers-repository-new-task
-- tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "Describe the task"
+    visible:
+      id: "quick-add-field"
     timeout: 5000
-# A long press on the repository's header holds Keep at top beside Open on
-# GitHub, as the desktop's right-click on it does.
+- assertNotVisible: "Describe the task"
+- inputText: "Pin the ledger export"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -88,11 +82,6 @@ env:
 - assertVisible: "Open on GitHub"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-repository-menu
-# A section's long press holds Change icon after Rename, as the desktop's
-# does. Note that the app is launched again rather than the menu tapped
-# away, because a tall menu stands over any point a tap off it could take,
-# from a cleared state, so the list opens at its top whatever it kept, and
-# Experiments is scrolled down to as a row is, in an iPad's list column too.
 - launchApp:
     clearState: true
     arguments:
@@ -113,12 +102,6 @@ env:
 - assertVisible: "Delete section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-section-menu
-# Change icon opens the app's one icon picker over the section, full
-# height, as the desktop's icon well does: Remove and Close in its bar,
-# Icons and Emoji, the filter with the swatch beside it, and the suggested
-# glyphs, the rocket ringed. The swatch opens the text's own ink and the
-# eight colors, and a color chosen draws every glyph in it; Close puts the
-# sheet away, so nothing is written.
 - tapOn: "Change icon"
 - extendedWaitUntil:
     visible: "Suggested"
@@ -141,9 +124,6 @@ env:
 - extendedWaitUntil:
     notVisible: "Section icon"
     timeout: 5000
-# A row's Move to, in More, holds New section after the sections, as the
-# desktop's Move to section does, which asks for the name in the system's
-# alert, saying the task moves into it; Cancel makes nothing.
 - launchApp:
     arguments:
       fixture: inbox
@@ -161,11 +141,6 @@ env:
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-move-to
-# Note that My tasks' header holds a + named New section too, and the
-# menu's is the one just above its Remove from section; Maestro reads the
-# whole tree, the list behind the menu included (`config.yaml`), and takes
-# the first match in the tree's order, the header's, so the lowest above
-# that item is taken (`index: -1`).
 - tapOn:
     text: "New section"
     above: "Remove from section"
@@ -178,10 +153,6 @@ env:
     notVisible: ".* moves into it"
     timeout: 5000
 - assertVisible: "Launch checklist"
-# My tasks heads the member's sections and the repository groups whatever
-# the grouping, as the desktop's and the web's phone's Tasks head does,
-# counting their tasks; its + and its long press hold New section, which
-# asks for the name in the system's alert; Cancel makes nothing.
 - launchApp:
     arguments:
       fixture: inbox
@@ -210,10 +181,6 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
-# Note that My tasks is scrolled to the window's middle before its + is
-# pressed, because on the folded Duo the header stood at the window's foot,
-# its + under the floating New task round, which took the press and opened
-# New task (run 46859525145, light and dark).
 - scrollUntilVisible:
     element:
       text: "My tasks"

@@ -1,13 +1,3 @@
-/**
- * recording-sessions.ts -- an account's agent sessions as a sweep's test fakes them, writing down every message sent.
- *
- * A sweep that hands an agent a line (`steerAgent`) reaches the agents'
- * sessions per account; this stands in for them at the interface, opening every
- * session it is asked to and writing down each message sent by session, or
- * refusing every send as unreachable, so a test reads back what each agent
- * was told.
- */
-
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
@@ -22,7 +12,6 @@ import {
 } from "../agents/sessions/agent-sessions.js";
 import { bootedAtOnce } from "./native-harness-fake.js";
 
-/** A session the transport could not reach, as the client fails a call refused before it answered. */
 export function refusedSession(): SessionUnreachable {
   return new SessionUnreachable({
     cause: new HttpClientError.HttpClientError({
@@ -34,7 +23,6 @@ export function refusedSession(): SessionUnreachable {
   });
 }
 
-/** An account's agent sessions, writing down every message sent, by session, or refusing every send. */
 export function recordingSessions(refusing = false) {
   const sent: { readonly sessionId: string; readonly message: SessionMessage }[] = [];
 
