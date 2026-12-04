@@ -77,6 +77,7 @@ import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentRepositoryRead,
   agentCheckoutPlan,
+  agentGitHubCredential,
   agentRepositoryRead,
   CheckoutRefused,
   claimAgentCheckout,
@@ -251,15 +252,19 @@ const SETUP_FILE = {
 
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
-const SETUP_RUN_SCRIPT = [
-  GROUP_WRITES,
-  `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  "status=0",
-  `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && sudo -n bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
-  `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
-  `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  'exit "$status"',
-].join("\n");
+function setupRunScript(preserved: readonly string[]): string {
+  const sudo = preserved.length === 0 ? "sudo -n" : `sudo -n --preserve-env=${preserved.join(",")}`;
+
+  return [
+    GROUP_WRITES,
+    `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    "status=0",
+    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${sudo} bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
+    `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
+    `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    'exit "$status"',
+  ].join("\n");
+}
 
 const SETUP_RECORD_WAIT = Duration.minutes(3);
 
@@ -788,7 +793,7 @@ export function sandboxMachine(
 
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: ["-c", SETUP_RUN_SCRIPT],
+        args: ["-c", setupRunScript(Object.keys(held))],
         cwd: CODER.CHECKOUT_PATH,
         env: environment,
         sudo: false,
@@ -806,12 +811,13 @@ export function sandboxMachine(
     agent: Agent,
     opened: SandboxRunning,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
+    github?: RepositoryCredential,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
       const context = yield* Effect.context<DatabaseServices>();
       const later = yield* Effect.serviceOption(AfterResponse);
-      yield* setUp(context, later, agent, opened, yield* setup);
+      yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
   const checkedOutIn = (
@@ -1143,7 +1149,7 @@ export function sandboxMachine(
         if (!hasRepository(agent)) return;
 
         if (yield* ownCheckoutRestored(place, target, agent)) {
-          yield* setUpAgain(agent, place, setup);
+          yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
         }
       }),
 
