@@ -3424,7 +3424,13 @@ function AgentTabBody({
     [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
   );
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
+  const box = useAgentBox({
+    agentId: agent.id,
+    agent,
+    agents: control,
+    goalRuns: goalRunning,
+    reach: transcript.switchReach,
+  });
 
   const { published } = useAgentPullRequest({
     agentId: agent.id,
