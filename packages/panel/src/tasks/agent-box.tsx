@@ -70,15 +70,14 @@ export function useAgentBox(input: {
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
-  const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
   const permissionMode = agent?.permissionMode;
 
   const switchReach = useMemo(
     () =>
-      switchOn && goalRuns === false && reach !== undefined
+      goalRuns === false && reach !== undefined
         ? { permissionMode, macProviders: reach.macProviders, paidProviders: reach.paidProviders }
         : undefined,
-    [switchOn, goalRuns, reach, permissionMode],
+    [goalRuns, reach, permissionMode],
   );
 
   const model = useSteadyDoors(
