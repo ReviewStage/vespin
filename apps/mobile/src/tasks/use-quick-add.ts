@@ -1,7 +1,7 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
 export interface QuickAddInto {
@@ -91,27 +91,27 @@ export function useQuickAdd(
   };
 }
 
-const subTaskAsked = new Set<(taskId: string) => boolean>();
-
-export function askSubTaskQuickAdd(taskId: string): boolean {
-  return [...subTaskAsked].reverse().some((hear) => hear(taskId));
+export interface SubTaskOpener {
+  current: (() => void) | undefined;
 }
 
-export function useSubTaskQuickAddAsked(taskId: string, open: () => void): void {
+export const SubTaskOpenerContext = createContext<SubTaskOpener | undefined>(undefined);
+
+export function useSubTaskOpener(): SubTaskOpener {
+  return useRef<(() => void) | undefined>(undefined);
+}
+
+export function useOpensSubTasks(open: () => void): void {
+  const opener = useContext(SubTaskOpenerContext);
   const opens = useEffectEvent(open);
 
   useEffect(() => {
-    const hear = (asked: string) => {
-      if (asked !== taskId) return false;
-      opens();
-
-      return true;
-    };
-
-    subTaskAsked.add(hear);
+    if (opener === undefined) return;
+    const own = () => opens();
+    opener.current = own;
 
     return () => {
-      subTaskAsked.delete(hear);
+      if (opener.current === own) opener.current = undefined;
     };
-  }, [taskId]);
+  }, [opener]);
 }

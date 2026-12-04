@@ -64,6 +64,8 @@ env:
     visible:
       id: "quick-add-field"
     timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
 - pressKey: Enter
 - extendedWaitUntil:
     notVisible:

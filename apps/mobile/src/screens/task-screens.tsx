@@ -317,11 +317,13 @@ import {
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import {
-  askSubTaskQuickAdd,
   type QuickAdd,
   type QuickAddInto,
+  type SubTaskOpener,
+  SubTaskOpenerContext,
+  useOpensSubTasks,
   useQuickAdd,
-  useSubTaskQuickAddAsked,
+  useSubTaskOpener,
 } from "../tasks/use-quick-add.js";
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
@@ -1443,7 +1445,7 @@ function GroupSection({
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       count={group.rows.length}
-      foldable={headed && group.rows.length > 0}
+      foldable={headed && (group.rows.length > 0 || quick.drafting || quick.pending.length > 0)}
       folded={folded}
       onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
@@ -1904,12 +1906,17 @@ export function useTaskRowDoors(): TaskRowDoors {
   return { history, moveDoor };
 }
 
-function useNewSubTask(): (task: TaskSummary) => void {
+function useNewSubTask(opener: SubTaskOpener): (task: TaskSummary) => void {
   const router = useRouter();
   const handTask = useHandTask();
 
   return (task) => {
-    if (askSubTaskQuickAdd(task.id)) return;
+    if (opener.current !== undefined) {
+      opener.current();
+
+      return;
+    }
+
     handTask(task);
     router.push({ pathname: "/start-task", params: { parent: task.id } });
   };
@@ -2203,7 +2210,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
     quick.open();
   };
 
-  useSubTaskQuickAddAsked(task.id, addSubTask);
+  useOpensSubTasks(addSubTask);
 
   const { listing } = useListingAsks(useRelatedRowsListing(overview), useTaskRowDoors());
 
@@ -3709,7 +3716,8 @@ function useTaskDetail(
   doors: TaskDetailDoors,
   chrome: InlineChrome,
 ): TaskDetail {
-  const newSubTask = useNewSubTask();
+  const opener = useSubTaskOpener();
+  const newSubTask = useNewSubTask(opener);
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
@@ -3728,14 +3736,16 @@ function useTaskDetail(
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
-        <OverviewPage
-          key={overview.task.id}
-          overview={overview}
-          onRefresh={refreshTasks}
-          asking={asking}
-          drawn={drawn}
-          chrome={chrome}
-        />
+        <SubTaskOpenerContext value={opener}>
+          <OverviewPage
+            key={overview.task.id}
+            overview={overview}
+            onRefresh={refreshTasks}
+            asking={asking}
+            drawn={drawn}
+            chrome={chrome}
+          />
+        </SubTaskOpenerContext>
       </InlineFoot>
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
@@ -3943,7 +3953,8 @@ export function TaskScreen() {
   const overview = held === undefined ? undefined : { ...held, setStatus };
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove, () => router.back());
-  const newSubTask = useNewSubTask();
+  const opener = useSubTaskOpener();
+  const newSubTask = useNewSubTask(opener);
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
@@ -4010,14 +4021,16 @@ export function TaskScreen() {
       <InlineDock chrome={chrome}>
         <Screen>
           {overview !== undefined ? (
-            <OverviewPage
-              overview={overview}
-              onRefresh={refreshTasks}
-              asking={asking}
-              drawn={drawn}
-              chrome={chrome}
-              onHeadUnderBar={setHeadUnder}
-            />
+            <SubTaskOpenerContext value={opener}>
+              <OverviewPage
+                overview={overview}
+                onRefresh={refreshTasks}
+                asking={asking}
+                drawn={drawn}
+                chrome={chrome}
+                onHeadUnderBar={setHeadUnder}
+              />
+            </SubTaskOpenerContext>
           ) : (
             <TaskMissing taskId={id} workspace={workspace} />
           )}
