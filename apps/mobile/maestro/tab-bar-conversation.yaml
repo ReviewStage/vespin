@@ -54,7 +54,7 @@ env:
           timeout: 30000
       - tapOn: "Inbox, \\d+ waiting"
       - extendedWaitUntil:
-          visible: "Who can withdraw an invite\\?"
+          visible: ".*withdrawing one deletes it.*"
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000

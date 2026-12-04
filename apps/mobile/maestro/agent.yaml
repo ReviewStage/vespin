@@ -407,8 +407,8 @@ env:
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-- assertVisible: "Who can withdraw an invite\\?"
-- assertNotVisible: "Cut the release\\?"
+- assertVisible: ".*withdrawing one deletes it.*"
+- assertNotVisible: ".*Should I cut 0.25.0 now.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-threads-line-opened
