@@ -1,7 +1,6 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
-import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
@@ -133,13 +132,12 @@ export function askSubTaskAdd(taskId: string): void {
 
 export function useSubTaskAddAsks(taskId: string, open: () => void): void {
   const asked = useSyncExternalStore(hearSubTaskAsks, subTaskAskNow, subTaskAskNow);
-  const focused = useIsFocused();
   const opens = useEffectEvent(open);
 
   useEffect(() => {
-    if (!focused || asked === undefined || asked.taskId !== taskId) return;
+    if (asked === undefined || asked.taskId !== taskId) return;
     tellSubTaskAsk(undefined);
 
     if (Date.now() <= asked.until) opens();
-  }, [asked, focused, taskId]);
+  }, [asked, taskId]);
 }
