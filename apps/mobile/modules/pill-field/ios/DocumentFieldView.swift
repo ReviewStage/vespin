@@ -1532,8 +1532,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     }
 
     for range in shown {
-      storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-      storage.addAttribute(.underlineColor, value: markedInk, range: range)
+      storage.enumerateAttribute(.attachment, in: range) { attachment, piece, _ in
+        guard attachment == nil else { return }
+        storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: piece)
+        storage.addAttribute(.underlineColor, value: self.markedInk, range: piece)
+      }
     }
 
     storage.endEditing()
