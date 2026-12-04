@@ -29,15 +29,15 @@ const UserGatewaySchema = Schema.Struct({
 
 const decodeUserGateway = Schema.decodeUnknownOption(Schema.fromJsonString(UserGatewaySchema));
 
-export function runsOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
-  return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
-}
-
-export function handedOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
+function handedOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
   return (
     runsOnHost(env) &&
     PROVIDER_CREDENTIALS.some((name) => env[name] !== undefined && env[name] !== "")
   );
+}
+
+export function runsOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
 export function harnessEnvOf(
