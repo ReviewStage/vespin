@@ -118,7 +118,7 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- tapOn: "Invite"
+- tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite as member"
 - takeScreenshot: settings-workspace-invite
