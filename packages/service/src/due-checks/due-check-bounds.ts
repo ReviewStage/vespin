@@ -8,4 +8,5 @@ export const DUE_CHECK = {
   RETAINED_PAST_DUE: Duration.hours(1),
   FAILED_AGAIN: Duration.minutes(1),
   PUBLISH_WAIT: Duration.seconds(5),
+  REPUBLISH_CONCURRENCY: 10,
 } as const;

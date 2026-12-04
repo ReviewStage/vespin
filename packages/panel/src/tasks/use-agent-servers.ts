@@ -12,6 +12,7 @@ const NONE_OFF: readonly string[] = [];
 
 export function useAgentServers(input: {
   agent: Pick<AgentSummary, "id" | "disabledServers">;
+  workspaceId: string | undefined;
   write: ServersWriter;
   onOpenSettings: () => void;
 }): AgentServersControl {
@@ -20,6 +21,7 @@ export function useAgentServers(input: {
   latest.current = input;
 
   return {
+    workspaceId: input.workspaceId,
     disabled: agent.disabledServers ?? NONE_OFF,
     onSwitch: (next) => void latest.current.write(agent.id, next),
     onOpenSettings: () => latest.current.onOpenSettings(),

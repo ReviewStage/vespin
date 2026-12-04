@@ -1,18 +1,3 @@
-/**
- * source-sandbox.ts -- a coding agent's sandbox at Vercel's REST boundary, as `@vercel/sandbox` reads it, its shell a real one over a git checkout on disk, for the suites that copy a source agent's work.
- *
- * The double answers Vercel Sandbox's API as the scenario has it: the
- * session's sandbox under its session's name, in the status given, owning a
- * drive of its own where the scenario says so, a resume
- * that brings it up under a fresh session, a stop that stops it where it is
- * sent as JSON and is refused with 415 where not, as Vercel refuses it, a
- * firewall policy written down, and each command run in a checkout the test
- * made by a real POSIX shell with git, what it printed on stdout and stderr
- * streamed back, refused where it names any directory but the agent's
- * checkout. The checkout is the way an agent leaves one: cloned from a bare
- * remote on disk, one commit pushed, its identity set. Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -30,29 +15,23 @@ import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
-  /** The source's session, after which its sandbox is named. */
   SESSION: "wrun_source",
   RUNNING: "sbs_running",
   WOKEN: "sbs_woken",
-  /** The session a stopped sandbox last ran, which Vercel's list names as its current one. */
   STOPPED: "sbs_stopped",
 } as const;
 
-/** git as the sandbox runs it, kept from the host's own configuration. */
 function gitEnvironment(home: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 }
 
-/** A source agent's checkout and the remote it pushes to, with a command run in either. */
 export interface SourceCheckout {
   readonly root: string;
   readonly remote: string;
   readonly checkout: string;
-  /** A command run in the directory given, its stdout trimmed. */
   readonly sh: (cwd: string, command: string, ...args: string[]) => string;
 }
 
-/** A checkout in the directory given, on `main`, with two files committed and pushed to a bare remote beside it. */
 export function sourceCheckout(root: string): SourceCheckout {
   const sh = (cwd: string, command: string, ...args: string[]) =>
     execFileSync(command, args, {
@@ -80,7 +59,6 @@ export function sourceCheckout(root: string): SourceCheckout {
   return { root, remote, checkout, sh };
 }
 
-/** A request of the double as it was sent: its address, method, headers, and body as text. */
 export interface SentToSandbox {
   readonly url: string;
   readonly method: string;
@@ -88,19 +66,14 @@ export interface SentToSandbox {
   readonly body: string;
 }
 
-/** The sandbox as the double holds it, and what was asked of it. */
 export interface SourceSandbox {
   readonly state: { status: string | undefined; session: string | undefined };
-  /** The sessions it stopped, in order; a stop it refused is none of them. */
   readonly stops: string[];
   readonly policies: { readonly session: string; readonly hosts: readonly string[] }[];
-  /** The session each command ran in, in order. */
   readonly ran: string[];
-  /** Vercel's answer to a request of the sandbox API, or nothing for a request of any other host. */
   readonly answer: (sent: SentToSandbox) => Response | undefined;
 }
 
-/** The double over the checkout given, its sandbox first standing in the status given, or none for a session that never opened one, owning a drive of its own where `ownsDrive`. */
 export function sourceSandbox(
   source: SourceCheckout,
   status: string | undefined,
@@ -124,7 +97,6 @@ export function sourceSandbox(
     const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
     const drive = /^\/api\/v2\/sandboxes\/drives\/([^/]+)$/u.exec(parsed.pathname)?.[1];
 
-    // Note that `@vercel/sandbox` names a sandbox's own drive after it, so a lookup by that name alone finds one.
     if (drive !== undefined) {
       return ownsDrive && drive === `${name}-drive`
         ? Response.json(driveAnswered({ id: "drv_source", name: drive }))
@@ -161,7 +133,6 @@ export function sourceSandbox(
     }
 
     if (parsed.pathname.endsWith("/network-policy")) {
-      // An open policy carries a credential on no host.
       policies.push({ session, hosts: Object.keys(JSON.parse(body).allow ?? {}) });
 
       return Response.json(sessionAnswered({ id: session, status: "running" }));
@@ -179,7 +150,6 @@ export function sourceSandbox(
       createdAt: 0,
     };
 
-    // A lookup by any other name finds none, as for a session that never opened a sandbox.
     if (/^\/api\/v2\/sandboxes\/[^/]+$/u.test(parsed.pathname)) {
       return parsed.pathname === `/api/v2/sandboxes/${name}` && state.status !== undefined
         ? Response.json(sandboxFound(listed))

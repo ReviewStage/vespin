@@ -11,6 +11,7 @@ import {
   serversOnWords,
   switchedServers,
 } from "@repo/features/agent-servers-model";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { connectionHealth } from "@repo/features/integration-health";
 import { SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
 import {
@@ -69,12 +70,21 @@ import {
   useRef,
   useState,
 } from "react";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationGrant } from "../integration-grant.js";
 import type { IntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationTools } from "../integration-tools.js";
 import { revealWithin } from "../scroll-within.js";
+import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
+import {
+  type CustomServerSwitch,
+  customServersFound,
+  customServersOnWords,
+  useCustomServers,
+} from "./custom-servers.js";
 
 export interface AgentServersControl {
+  readonly workspaceId: string | undefined;
   readonly disabled: readonly string[];
   readonly onSwitch: (next: readonly string[]) => void;
   readonly onOpenSettings: () => void;
@@ -272,6 +282,8 @@ function ServersPopover({
   const list = useRef<HTMLDivElement>(null);
   const rowsId = useId();
   const rows = useServerRows(statuses, servers.disabled);
+  const own = useCustomServers(servers.workspaceId, servers.disabled);
+  const ownServers = own.switches;
 
   const [working, setWorking] = useState<{ server: string; act: WorkingAct } | undefined>(
     undefined,
@@ -287,7 +299,21 @@ function ServersPopover({
     .flatMap((group) => group.rows)
     .filter((row) => row.kind !== SERVER_ROW.QUIET);
 
-  const at = Math.min(highlight, Math.max(picks.length - 1, 0));
+  const custom = customServersFound(ownServers, query);
+
+  const before = groups
+    .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
+    .flatMap((group) => group.rows)
+    .filter((row) => row.kind !== SERVER_ROW.QUIET).length;
+
+  const placeOf = (pick: number) => (pick < before ? pick : pick + custom.length);
+  const total = picks.length + custom.length;
+  const at = Math.min(highlight, Math.max(total - 1, 0));
+  const ownAt = at - before;
+  const pickAt = at < before ? at : at - custom.length;
+
+  const switchCustom = (server: CustomServerSwitch) =>
+    servers.onSwitch(switchedServers(servers.disabled, server.name, !server.on));
 
   useLayoutEffect(() => {
     const row = document.getElementById(`${rowsId}-${at}`);
@@ -325,13 +351,16 @@ function ServersPopover({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setHighlight(Math.min(Math.max(at + step, 0), Math.max(picks.length - 1, 0)));
+      setHighlight(Math.min(Math.max(at + step, 0), Math.max(total - 1, 0)));
     } else if (event.key === "Enter") {
-      const row = picks[at];
+      const own = ownAt >= 0 ? custom[ownAt] : undefined;
+      const row = own === undefined ? picks[pickAt] : undefined;
 
-      if (row === undefined) return;
+      if (row === undefined && own === undefined) return;
       event.preventDefault();
-      press(row)?.();
+
+      if (row !== undefined) press(row)?.();
+      else if (own !== undefined) switchCustom(own);
     }
   };
 
@@ -402,7 +431,8 @@ function ServersPopover({
   };
 
   const serverRow = (row: ServerRow) => {
-    const index = picks.indexOf(row);
+    const pick = picks.indexOf(row);
+    const index = pick < 0 ? pick : placeOf(pick);
 
     return (
       <RowHighlight
@@ -423,6 +453,59 @@ function ServersPopover({
       </RowHighlight>
     );
   };
+
+  const customRow = (server: CustomServerSwitch, place: number) => {
+    const index = before + place;
+
+    return (
+      <RowHighlight key={server.name} value={index === at ? undefined : () => setHighlight(index)}>
+        <ListRow
+          id={`${rowsId}-${index}`}
+          leading={<EntityGlyph kind={ENTITY_KIND.SERVER} />}
+          title={
+            <span className="flex min-w-0 flex-auto items-center gap-icon-gap">
+              <ReplayMask>
+                <ServerName name={server.name} />
+              </ReplayMask>
+            </span>
+          }
+          actions={
+            <Switch
+              checked={server.on}
+              label={`${server.name} for this agent`}
+              onMouseDown={keepFieldFocus}
+              onChange={(_on, event) => {
+                event.stopPropagation();
+                switchCustom(server);
+              }}
+            />
+          }
+          current={index === at ? LIST_ROW_CURRENT.ITEM : undefined}
+          keepFocus
+          tabbable={false}
+          onPress={() => switchCustom(server)}
+          hint={{ Hint: PointerHighlight, label: server.name }}
+        />
+      </RowHighlight>
+    );
+  };
+
+  const groupList = (group: (typeof groups)[number]) =>
+    group.heading === undefined ? (
+      <List key="unread" label={SERVERS_LABEL} density={LIST_DENSITY.COMPACT}>
+        {group.rows.map(serverRow)}
+      </List>
+    ) : (
+      <MenuSection
+        key={group.heading}
+        heading={group.heading}
+        count={group.heading === SERVER_SECTION.CONNECTED ? serversOnWords(group.rows) : undefined}
+      >
+        <List label={group.heading} density={LIST_DENSITY.COMPACT}>
+          {group.rows.map(serverRow)}
+        </List>
+      </MenuSection>
+    );
 
   return (
     <PopoverPanel
@@ -451,31 +534,40 @@ function ServersPopover({
           <div className={SERVERS_SCROLL_CLASS}>
             <ScrollArea ref={list} size={SCROLL_SIZE.CONTENT}>
               <div className="agent-servers-list p-menu-inset">
-                {rows.length === 0 ? <ServersNote words={SERVERS_NONE} /> : null}
-                {rows.length > 0 && groups.length === 0 ? (
+                {rows.length === 0 && ownServers.length === 0 ? (
+                  <ServersNote words={SERVERS_NONE} />
+                ) : null}
+                {rows.length + ownServers.length > 0 && total === 0 ? (
                   <ServersNote words={SEARCH.NONE} />
                 ) : null}
-                {groups.map((group) =>
-                  group.heading === undefined ? (
-                    <List key="unread" label={SERVERS_LABEL} density={LIST_DENSITY.COMPACT}>
-                      {group.rows.map(serverRow)}
+                {groups
+                  .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
+                  .map(groupList)}
+                {own.failed && query === "" ? (
+                  <MenuSection heading={CUSTOM_MCP_WORDS.SECTION}>
+                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                      <ListRow
+                        title={<ServerName name={CUSTOM_MCP_WORDS.READ_FAILED} />}
+                        actions={rowButton(SERVER_ACTION.RETRY, own.retry)}
+                        keepFocus
+                        tabbable={false}
+                      />
                     </List>
-                  ) : (
-                    <MenuSection
-                      key={group.heading}
-                      heading={group.heading}
-                      count={
-                        group.heading === SERVER_SECTION.CONNECTED
-                          ? serversOnWords(group.rows)
-                          : undefined
-                      }
-                    >
-                      <List label={group.heading} density={LIST_DENSITY.COMPACT}>
-                        {group.rows.map(serverRow)}
-                      </List>
-                    </MenuSection>
-                  ),
+                  </MenuSection>
+                ) : null}
+                {custom.length === 0 ? null : (
+                  <MenuSection
+                    heading={CUSTOM_MCP_WORDS.SECTION}
+                    count={customServersOnWords(custom)}
+                  >
+                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                      {custom.map(customRow)}
+                    </List>
+                  </MenuSection>
                 )}
+                {groups
+                  .filter((group) => group.heading === SERVER_SECTION.NOT_CONNECTED)
+                  .map(groupList)}
               </div>
             </ScrollArea>
           </div>

@@ -1,7 +1,3 @@
-/**
- * apns-fake.ts -- the APNs transport and the sender as a test stands them: each records what it was handed and answers what the test scripted.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { Effect, Layer, Predicate } from "effect";
 import {
@@ -13,16 +9,9 @@ import {
 
 export interface RecordingApnsSender {
   readonly layer: Layer.Layer<ApnsSender>;
-  /** Every notification handed to the sender, in order. */
   readonly sent: ApnsNotification[];
 }
 
-/**
- * A sender that records each notification and answers it as `delivery` says,
- * one answer for every one or one by the notification, for a test of what
- * decides to push; an answer by the notification may be an effect, for a
- * test of what else happens while a push is in flight.
- */
 export function recordingApnsSender(
   delivery:
     | ApnsDelivery

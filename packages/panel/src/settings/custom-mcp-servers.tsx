@@ -47,14 +47,13 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, failureShown, refusedShown } from "../failure-report.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -142,18 +141,6 @@ interface Refusal {
   readonly field: CustomMcpField;
   readonly words: string;
   readonly error: ShownError;
-}
-
-/** The member's servers as the service lists them, read as the section shows, never tried again on its own. */
-function customMcpServersQuery(accountId: string | undefined) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.CUSTOM_MCP_SERVERS, accountId],
-    queryFn: () => askAct(ACT_KIND.CUSTOM_MCP_SERVERS_READ),
-    enabled: accountId !== undefined,
-    retry: false,
-    // Note that it reads again on regained focus, which is how the member comes back from an OAuth server's sign-in in the browser.
-    refetchOnWindowFocus: true,
-  });
 }
 
 /** A line the form says as a whole, above its foot, announced as it lands. */

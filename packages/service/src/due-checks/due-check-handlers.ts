@@ -1,7 +1,9 @@
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
 import { heldPushDueCheck } from "../push/inbox-pushes.js";
 import type { DueCheckHandlers } from "./due-check-handler.js";
 
 export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
+  [DUE_CHECK_KIND.WAITED_TURN]: WAITED_TURN_DUE_CHECK,
   [DUE_CHECK_KIND.HELD_PUSH]: heldPushDueCheck,
 };
