@@ -76,6 +76,11 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  heldThreadRootOf,
+  rootOfThreadRead,
+  threadRootOf,
+} from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -89,13 +94,20 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
+  readFailedWords,
+  readingWords,
   SELECTION_WORDS,
   selectedWords,
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, standingHolds } from "@repo/host/held-read";
+import {
+  INBOX_FEED,
+  type InboxFeed,
+  selectManagerChat,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -162,7 +174,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { useManagerChatThread, useReadsThreadsApart, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -198,7 +210,7 @@ import {
 } from "../inbox/use-inbox.js";
 import { useInboxFeed } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
-import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
   useThreadAnswer,
@@ -254,6 +266,10 @@ import { useRemind } from "./inbox-remind.js";
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
+
+const READING_THREAD = readingWords("the thread");
+
+const notHeld = (): undefined => undefined;
 
 const LIST_WORDS = {
   INBOX: {
@@ -1719,6 +1735,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   );
 }
 
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
+
 const FEED_LIST_WORDS = {
   LABEL: "Show",
   [FEED_LIST.NEEDS_YOU]: "Needs you",
@@ -1822,6 +1840,21 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
+  if (screen.shown.retryThreads !== undefined) {
+    return (
+      <EmptyState
+        title={THREADS_NOT_READ}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: screen.shown.retryThreads,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
   if (screen.shown.retryOlder !== undefined) {
     return (
       <EmptyState
@@ -1874,6 +1907,7 @@ function feedView(
   onOpenItem: (id: string) => void,
 ) {
   const { shown } = screen;
+  const listing = shown.entries.length > 0;
 
   return (
     <InboxFeedList
@@ -1886,7 +1920,12 @@ function feedView(
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
-      empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      failure={
+        listing && shown.retryThreads !== undefined
+          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+          : undefined
+      }
+      empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={shown.onAtEnd}
     />
   );
@@ -2097,16 +2136,48 @@ type ChatAskPlace = {
   readonly agentId: string;
   readonly message: string;
   readonly root: string | undefined;
+  readonly placed: boolean;
 };
 
 function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
+  const apart = useReadsThreadsApart();
+  const agentId = item?.agentId ?? "";
+
+  const chatSelect = useMemo(
+    () => (apart ? selectManagerChat(agentId) : notHeld),
+    [apart, agentId],
+  );
+
+  const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
+
+  const listed =
+    message === undefined
+      ? undefined
+      : (threadRootOf(page?.threads, agentId, message) ??
+        (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
+          ? message
+          : undefined) ??
+        (apart ? heldThreadRootOf(chatHeld, message) : undefined));
+
+  const seeking = apart && message !== undefined && listed === undefined;
+  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
+  const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
 
-  return { agentId: item.agentId, message, root: threadRootOf(page, item.agentId, message) };
+  return {
+    agentId: item.agentId,
+    message,
+    root: listed ?? soughtRoot,
+    placed:
+      !seeking ||
+      soughtRoot !== undefined ||
+      sought.standing === HELD_STANDING.LIVE ||
+      sought.standing === HELD_STANDING.NEVER_FAILED,
+  };
 }
 
 export function InboxThreadScreen() {
@@ -2121,17 +2192,26 @@ export function InboxThreadScreen() {
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
+  const chatPlaced = chat?.placed === true;
+  const focused = useIsFocused();
   const steppedAside = useRef(false);
 
   useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || steppedAside.current) return;
+    if (
+      chatAgent === undefined ||
+      chatMessage === undefined ||
+      !chatPlaced ||
+      !focused ||
+      steppedAside.current
+    )
+      return;
     steppedAside.current = true;
 
     router.replace({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot]);
+  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused]);
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
@@ -2145,14 +2225,18 @@ export function InboxThreadScreen() {
 
   return (
     <>
-      {listed !== undefined ? (
+      {listed !== undefined && (chat === undefined || chat.placed) ? (
         <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
           {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
-            <ThreadNotDrawn feed={feed} onRetry={retry} />
+            {chat === undefined || chat.placed ? (
+              <ThreadNotDrawn feed={feed} onRetry={retry} />
+            ) : (
+              <EmptyState title={READING_THREAD} symbol={GLYPH.THREAD} loading />
+            )}
           </Screen>
         </>
       )}

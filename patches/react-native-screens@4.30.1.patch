@@ -278,7 +278,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c68a0897b6 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d846009a7 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -41,6 +41,16 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -315,7 +315,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
  
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
    if (@available(iOS 26.0, *)) {
-@@ -159,7 +172,146 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -159,7 +172,193 @@ static const NSInteger maxNumberOfInspectors = 1;
  
    /** The assumption is that it should come in a single batch and it won't cause any delays in rendering the content. */
    [navigationController setNavigationBarHidden:YES animated:NO];
@@ -358,12 +358,14 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
 +// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And the page under
 +// an overlay is out of reach of VoiceOver and the accessibility tree while the overlay stands, as a sheet's
 +// presenter is, under the list alone or the sidebar and the list, which stand beside each other over it, so the list
-+// stays in reach beside the sidebar.
++// stays in reach beside the sidebar. A list standing aside at no width, as the Inbox feed's, covers nothing, so the
++// page stays in reach under it.
 +- (void)vespinUpdateColumnNavBarsForDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  BOOL hidden = [self vespinHidesColumnNavBarsInDisplayMode:displayMode];
 +  BOOL expandedTriple = self.style == UISplitViewControllerStyleTripleColumn && !self.isCollapsed;
-+  BOOL pageUnder = expandedTriple && (displayMode == UISplitViewControllerDisplayModeOneOverSecondary ||
++  BOOL pageUnder = expandedTriple && ((displayMode == UISplitViewControllerDisplayModeOneOverSecondary &&
++                                       ![self vespinListAside]) ||
 +                                      displayMode == UISplitViewControllerDisplayModeTwoOverSecondary);
 +
 +  const UISplitViewControllerColumn columns[] = {UISplitViewControllerColumnSupplementary,
@@ -380,6 +382,51 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
 +    [navigationController.topViewController.view setNeedsLayout];
 +    navigationController.view.accessibilityElementsHidden = column == UISplitViewControllerColumnSecondary && pageUnder;
 +  }
++}
++
++// Vespin: whether JavaScript stands the list aside at no width, as it does for a place that is a page alone, such as
++// the Inbox feed, rather than UIKit's automatic width or a list's own.
++- (BOOL)vespinListAside
++{
++  CGFloat most = self.maximumSupplementaryColumnWidth;
++  return most >= 0 && most < 1;
++}
++
++// Vespin: the page's reach and a list standing aside are read again as JavaScript changes the list's widest, since a
++// place picked without a change of display mode, such as the Inbox from a shortcut while a list stands over the page,
++// stands its list aside with the split view still in its overlay.
++- (void)setMaximumSupplementaryColumnWidth:(CGFloat)maximumSupplementaryColumnWidth
++{
++  BOOL changed = self.maximumSupplementaryColumnWidth != maximumSupplementaryColumnWidth;
++  [super setMaximumSupplementaryColumnWidth:maximumSupplementaryColumnWidth];
++  if (!changed) {
++    return;
++  }
++
++  [self vespinUpdateColumnNavBarsForDisplayMode:self.displayMode];
++  [self vespinPutAsideListAwayInDisplayMode:self.displayMode];
++}
++
++// Vespin: a list standing aside at no width is put away as UIKit leaves it standing alone over the page, because the
++// system's Hide Sidebar, over a page whose list stands aside, hides the sidebar alone and leaves the list over the
++// page, where it covers nothing but holds the split view in an overlay, so the page stands alone again.
++- (void)vespinPutAsideListAwayInDisplayMode:(UISplitViewControllerDisplayMode)displayMode
++{
++  if (displayMode != UISplitViewControllerDisplayModeOneOverSecondary ||
++      self.style != UISplitViewControllerStyleTripleColumn || self.isCollapsed || ![self vespinListAside]) {
++    return;
++  }
++
++  __weak auto weakSelf = self;
++  dispatch_async(dispatch_get_main_queue(), ^{
++    auto strongSelf = weakSelf;
++    if (strongSelf == nil || strongSelf.displayMode != UISplitViewControllerDisplayModeOneOverSecondary ||
++        strongSelf.isCollapsed || ![strongSelf vespinListAside]) {
++      return;
++    }
++
++    [strongSelf hideColumn:UISplitViewControllerColumnSupplementary];
++  });
 +}
 +
 +// Vespin: the split view and each column are laid out again for the display mode and size now standing, and each
@@ -463,7 +510,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
  }
  
  #pragma mark - Helpers
-@@ -230,6 +382,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -230,6 +429,16 @@ static const NSInteger maxNumberOfInspectors = 1;
      return;
    }
  
@@ -480,7 +527,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
    [self showColumn:(UISplitViewControllerColumn)column.integerValue];
  }
  
-@@ -417,12 +579,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -417,12 +626,38 @@ static const NSInteger maxNumberOfInspectors = 1;
      if (inspector != nil) {
        RNSSplitNavigationController *inspectorViewController =
            [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
@@ -519,7 +566,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
  /**
   * @brief Shows the inspector column when available.
   * @remarks Inspector columns is available only on iOS 26 or higher.
-@@ -469,11 +657,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -469,11 +704,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -533,7 +580,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -505,9 +695,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -505,9 +742,11 @@ static const NSInteger maxNumberOfInspectors = 1;
      // In this scenario, the modal inspector might receive an invalid state and will deviate from the JS value.
      // Therefore, for event emissions, we need to ensure that the view was detached from the view hierarchy, by checking
      // its window.
@@ -546,16 +593,17 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d9162e0f05498559999cd3b5e74b22c6
          [[self reactEventEmitter] emitOnHideInspector];
        }
      }
-@@ -524,6 +716,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -524,6 +763,9 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
 +  [self vespinUpdateColumnNavBarsForDisplayMode:displayMode];
++  [self vespinPutAsideListAwayInDisplayMode:displayMode];
 +
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
-@@ -540,10 +734,20 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -540,10 +782,20 @@ static const NSInteger maxNumberOfInspectors = 1;
    if (coordinator != nil) {
      [coordinator animateAlongsideTransition:nil
                                   completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {

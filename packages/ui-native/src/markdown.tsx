@@ -6,7 +6,6 @@ import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
-import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
@@ -40,12 +39,13 @@ import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
+import { chipStanding, type StandingLook } from "./chip-standing-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
-import { ALERT_GLYPH, GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
@@ -55,7 +55,6 @@ import {
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
-import { ISSUE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import {
@@ -244,44 +243,8 @@ interface Drawing {
   readonly openMarked: ((id: string) => void) | undefined;
 }
 
-type StandingLook = {
-  readonly glyph: Glyph;
-  readonly tone: StatusTone;
-  readonly name: string;
-  readonly heard: string;
-};
-
-function standingHeard(chip: MarkdownChip, name: string, state: string | undefined): string {
-  const word = entityWordHeard(chip.entity, name);
-  const named = word === undefined ? name : `${word} ${name}`;
-
-  return state === undefined ? named : `${named}, ${state}`;
-}
-
 function standingLook(chip: MarkdownChip, drawing: Drawing): StandingLook | undefined {
-  const standing = chip.github === undefined ? undefined : drawing.linkStanding(chip.github);
-
-  if (standing?.pullRequest !== undefined) {
-    const look = PULL_REQUEST_LOOK[pullRequestMarkState(standing.pullRequest)];
-    const name = `#${standing.pullRequest.number}`;
-
-    return {
-      ...look,
-      glyph: look.symbol,
-      name,
-      heard: standingHeard(chip, name, standing.state),
-    };
-  }
-
-  if (standing?.issue !== undefined) {
-    const look = ISSUE_LOOK[standing.issue.state];
-    const name = `#${standing.issue.number} ${standing.title}`;
-    const heard = standingHeard(chip, name, standing.state);
-
-    return { ...look, glyph: look.symbol, name, heard };
-  }
-
-  return undefined;
+  return chipStanding(chip, drawing.linkStanding);
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {

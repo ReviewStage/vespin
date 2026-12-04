@@ -675,6 +675,7 @@ interface TranscriptReading {
 interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
   readonly chatGaps?: readonly ChatGap[] | undefined;
   readonly greeting?: string | undefined;
+  readonly heads?: Set<string> | undefined;
   readonly sending?: readonly ManagerChatSending[] | undefined;
   readonly managerName?: string | undefined;
   readonly readerName?: string | undefined;
@@ -696,6 +697,12 @@ interface ReaderThreadsReading {
     readonly replies: readonly { readonly id: string }[];
     readonly askedEarlier: readonly { readonly id: string }[];
   })[];
+  readonly open?:
+    | {
+        readonly root: string;
+        readonly summary: Pick<ManagerChatThreadSummary, "count" | "lastAt" | "asked">;
+      }
+    | undefined;
 }
 
 interface TodosReading {
@@ -2623,6 +2630,7 @@ function freshSummaries(
                   reader === undefined
                     ? undefined
                     : newestReaderThread(reader.threads, reader.agentId, id),
+                open: readerThreads?.open?.root === id ? readerThreads.open.summary : undefined,
               }),
             ] as const,
           ],
@@ -2947,6 +2955,7 @@ export function managerThreadItems(
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
   const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, read, undefined);
   const reason = reading.threadReasons?.get(root);
+  const gaps = chatGapsOver(replies, reading.chatGaps);
 
   const byId = new Map(replies.map((line) => [line.message.id, line] as const));
 
@@ -2976,6 +2985,7 @@ export function managerThreadItems(
     if (reply === undefined) return [];
 
     return [
+      ...(gaps.over.get(reply.message.id) ?? []),
       ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
       ...chatLineItems(reply, view, read, undefined),
     ];
@@ -2983,16 +2993,27 @@ export function managerThreadItems(
 
   const runs = new Map<string, ChatRunPlace>([
     [root, CHAT_RUN_ALONE],
-    ...replies.map(
-      (line) =>
+    ...replies.map((line) => {
+      const id = line.message.id;
+
+      const opens =
+        line.place.opens ||
+        opened.has(id) ||
+        id === reading.newLine ||
+        gaps.over.has(id) ||
+        reading.heads?.has(id) === true;
+
+      if (opens) reading.heads?.add(id);
+
+      return [id, opens === line.place.opens ? line.place : { ...line.place, opens }] as const;
+    }),
+    ...sending.map(
+      ({ item, place }, index) =>
         [
-          line.message.id,
-          opened.has(line.message.id) || line.message.id === reading.newLine
-            ? { ...line.place, opens: true }
-            : line.place,
+          item.place.message,
+          index === 0 && gaps.after.length > 0 ? { ...place, opens: true } : place,
         ] as const,
     ),
-    ...sending.map(({ item, place }) => [item.place.message, place] as const),
   ]);
 
   const count = laid.length;
@@ -3011,7 +3032,11 @@ export function managerThreadItems(
         ];
 
   return inCallGroups(
-    inRuns([...head, ...rule, ...lines, ...sending.map(({ item }) => item)], reading.now, runs),
+    inRuns(
+      [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
+      reading.now,
+      runs,
+    ),
     reading.waitingCalls,
   );
 }

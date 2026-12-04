@@ -29,7 +29,7 @@ import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { afterResponse } from "../http/after-response.js";
-import { heldUntil } from "../http/held-read.js";
+import { heldOrStanding } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -172,21 +172,14 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   look: Duration.Duration,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
-  const woken = yield* heldUntil(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD);
+  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD);
 
-  if (Option.isSome(woken)) {
-    const answer = yield* read;
+  if (!held.moved) return held.read;
+  const answer = yield* read;
 
-    if (onWoken !== undefined && Option.isSome(woken.value.heardAt)) {
-      yield* onWoken(woken.value.heardAt.value);
-    }
+  if (onWoken !== undefined && Option.isSome(held.heardAt)) yield* onWoken(held.heardAt.value);
 
-    return { ...answer, queries: wokenBy(answer.queries, woken.value.txids) };
-  }
-
-  const standing = yield* Effect.withTracerEnabled(looked, false);
-
-  return moved(standing) ? yield* read : standing;
+  return { ...answer, queries: wokenBy(answer.queries, held.txids) };
 });
 
 function standingDigest<Part extends string>(
@@ -598,14 +591,16 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const moved = ({ standing, narrowed }: DeltaLook<PartOf<Read>>) =>
     standing.whole || Option.exists(narrowed, carriesAny);
 
-  const held =
+  const { standing, narrowed } =
     past === undefined
-      ? Option.none()
-      : yield* heldUntil(look, moved, topics, LIVE_POLL_HOLD.WATCHED_LOOK, LIVE_POLL_HOLD.HOLD);
-
-  const { standing, narrowed } = Option.isSome(held)
-    ? held.value.read
-    : yield* past === undefined ? look : Effect.withTracerEnabled(look, false);
+      ? yield* look
+      : (yield* heldOrStanding(
+          look,
+          moved,
+          topics,
+          LIVE_POLL_HOLD.WATCHED_LOOK,
+          LIVE_POLL_HOLD.HOLD,
+        )).read;
 
   if (standing.because !== undefined) {
     yield* Effect.annotateCurrentSpan({

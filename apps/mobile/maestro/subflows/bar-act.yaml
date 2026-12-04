@@ -7,3 +7,9 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible: "${ACT}"
+    commands:
+      - tapOn: "More"

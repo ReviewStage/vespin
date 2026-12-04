@@ -275,6 +275,14 @@ export function useQuickLook(kept: Kept | undefined): (() => void) | undefined {
   return () => keeping.open(kept);
 }
 
+export function useKeptOpen(): ((kept: Kept) => void) | undefined {
+  const keeping = useContext(KeepingDoor);
+
+  if (keeping === undefined) return undefined;
+
+  return (kept) => keeping.open(kept);
+}
+
 const MESSAGE_ACT_WORDS = {
   COPY_LINK: "Copy link",
   SELECT_TEXT: "Select text",
