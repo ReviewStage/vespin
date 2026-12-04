@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -11,7 +11,7 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { agentTab } from "@repo/ui/tab-strip-model";
+import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
@@ -309,4 +309,37 @@ test("a task opened from a list in a wide room lands on its details, not on an a
   await settle();
 
   assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
+});
+
+test("a link to a Manager's page opened from elsewhere opens the page beside the Manager's chat", async () => {
+  const manager = { ...AGENT, id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32", taskId: null };
+  const pageId = "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a";
+  handState({}, { tasks: LISTED });
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_PAGE]: () =>
+      Promise.resolve({
+        agent: {
+          ...manager,
+          automationId: null,
+          workspaceId: PERSONAL.id,
+          repository: null,
+          kind: AGENT_KIND.MANAGER,
+        },
+      }),
+  });
+
+  const tab = mountTab();
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId },
+    }),
+  );
+  await settle();
+
+  assert.equal(tab.control().sidePanel.open, true);
+  assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });

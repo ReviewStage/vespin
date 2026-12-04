@@ -913,7 +913,17 @@ const AGENT_INBOXES = {
       agentSaid(
         610,
         20 * MINUTE,
-        "The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it?",
+        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+          FIXTURE_MANAGER_PAGE.title,
+          linkOf(
+            {
+              kind: LINK_DESTINATION.PAGE,
+              agentId: AGENT.MANAGER,
+              pageId: FIXTURE_MANAGER_PAGE.id,
+            },
+            FIXTURE_WORKSPACE_SLUG,
+          ),
+        )} has both paths.`,
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
