@@ -325,7 +325,13 @@ export function useAgentComposer(
 
   const pills = useComposerPills(
     { words, onWords: setWords, pictures },
-    { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
+    {
+      workspaceId: agent?.workspaceId,
+      taskId,
+      agentId,
+      repository: agent?.repository,
+      apps: true,
+    },
     taskId === undefined ? undefined : { taskId },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
     commands,

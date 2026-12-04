@@ -77,3 +77,31 @@ describe("mentionPickOf", () => {
     });
   });
 });
+
+describe("placeMentionSources' apps", () => {
+  it("offers the apps a member's machines allow, named as each machine posted it", () => {
+    const sources = placeMentionSources(shared, {
+      taskId: undefined,
+      agentId: undefined,
+      typed: true,
+      found: [],
+      followerIds: new Set(),
+      pages: [],
+      pullRequests: [],
+      files: mentionPaths([]),
+      allowedApps: [
+        {
+          deviceId: "0d6f1c2e-5b7a-4c39-9e1d-2f8a4b6c7d10",
+          name: "Ada's MacBook Pro",
+          apps: ["com.figma.Desktop"],
+          looks: [{ app: "com.figma.Desktop", name: "Figma" }],
+        },
+      ],
+      pending: new Set(),
+    });
+
+    const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "fig");
+
+    expect(offered.groups.flatMap((group) => group.rows.map((row) => row.name))).toContain("Figma");
+  });
+});

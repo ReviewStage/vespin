@@ -1,5 +1,7 @@
+import type { MachineAllowedAppsAnswer } from "@repo/features/host-wire";
 import { MENTION_SIGIL } from "@repo/features/link-grammar";
 import {
+  appCandidates,
   isKindChoice,
   MENTION_OFFER_KIND,
   type MentionCandidate,
@@ -49,8 +51,11 @@ export interface MentionPlaceRows {
   readonly pullRequests: readonly MentionCandidate[];
   readonly files: MentionPaths;
   readonly skills?: readonly MentionCandidate[] | undefined;
+  readonly allowedApps?: MachineAllowedAppsAnswer["machines"] | undefined;
   readonly pending: ReadonlySet<MentionOfferFrom>;
 }
+
+const NO_COMPUTER_APPS = { byCall: new Map(), bySpelling: new Map(), byMachine: new Map() };
 
 export const MENTION_PICK = {
   REWRITE: "rewrite",
@@ -98,6 +103,20 @@ export function placeMentionSources(
       { readerId: shared.readerId, followerIds: place.followerIds },
       { workspace: shared.step, repository: null },
     ),
+    apps:
+      place.allowedApps === undefined
+        ? undefined
+        : appCandidates(
+            {
+              onMac: [],
+              allowed: place.allowedApps,
+              kept: NO_COMPUTER_APPS,
+              thisDevice: undefined,
+              thisMac: undefined,
+              ownNameOf: (deviceId) => shared.machines.find((each) => each.id === deviceId)?.name,
+            },
+            { workspace: shared.step, repository: null },
+          ),
     pending: new Set([...shared.pending, ...place.pending]),
   };
 }
