@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
   getSessionMessages,
   type Options,
@@ -8,6 +10,34 @@ import {
   startup,
 } from "@anthropic-ai/claude-agent-sdk";
 import { Context, Layer } from "effect";
+
+const MCP_ON_STDIN_FIRST_VERSION = [2, 1, 326] as const;
+
+const VERSION_PROBE_TIMEOUT_MS = 10_000;
+
+const execFileAsync = promisify(execFile);
+
+function isBefore(version: readonly number[], first: readonly number[]): boolean {
+  const at = version.findIndex((part, index) => part !== first[index]);
+
+  return at !== -1 && (version[at] ?? 0) < (first[at] ?? 0);
+}
+
+async function mcpServersDeliveryOf(
+  executable: string | undefined,
+): Promise<Options["mcpServersDelivery"]> {
+  if (executable === undefined) return undefined;
+
+  const probed = await execFileAsync(executable, ["--version"], {
+    timeout: VERSION_PROBE_TIMEOUT_MS,
+  }).catch(() => undefined);
+
+  const match = probed?.stdout.match(/^(\d+)\.(\d+)\.(\d+)/);
+
+  if (match === null || match === undefined) return undefined;
+
+  return isBefore(match.slice(1).map(Number), MCP_ON_STDIN_FIRST_VERSION) ? "argv" : undefined;
+}
 
 export type ClaudeCodeSession = AsyncIterable<SDKMessage> &
   Pick<Query, "interrupt" | "setModel" | "applyFlagSettings" | "close">;
@@ -30,7 +60,13 @@ export class ClaudeCode extends Context.Service<ClaudeCode, ClaudeCodeService>()
 ) {}
 
 export const claudeCodeLive: Layer.Layer<ClaudeCode> = Layer.succeed(ClaudeCode, {
-  startup: (options) => startup({ options }),
+  startup: async (options) => {
+    const mcpServersDelivery = await mcpServersDeliveryOf(options.pathToClaudeCodeExecutable);
+
+    return startup({
+      options: mcpServersDelivery === undefined ? options : { ...options, mcpServersDelivery },
+    });
+  },
   sessionChain: async (sessionId, cwd, store) =>
     (
       await getSessionMessages(sessionId, {
