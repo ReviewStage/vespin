@@ -85,6 +85,15 @@ env:
 - waitForAnimationToEnd
 - runFlow:
     when:
+      true: ${FLOATING_TABS == 'true' && TAB == 'Inbox'}
+      visible: "Hide Sidebar"
+      notVisible: "Needs you.*"
+    commands:
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
       true: ${FLOATING_TABS != 'true' && TAB == 'Automations'}
     commands:
       - extendedWaitUntil:
