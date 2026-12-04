@@ -2,8 +2,14 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_CHIEF_ASK } from "@repo/features/ios-chief-ask-link";
 import type { Action } from "expo-quick-actions";
-import { useIsFocused, usePathname, useRouter } from "expo-router";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import {
+  type NativeStackNavigationProp,
+  useIsFocused,
+  useNavigation,
+  usePathname,
+  useRouter,
+} from "expo-router";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
@@ -145,19 +151,51 @@ export function useChiefAsks(): void {
   }, [asked, chief, none]);
 }
 
+const SETTLE_WAITS_MS = 700;
+
+type StackNavigation = NativeStackNavigationProp<Record<string, undefined>>;
+
 export function useChiefAskLaid(
   agentId: string,
   hears: boolean,
   lay: (ask: ChiefAsk) => void,
+  focus: () => void,
 ): void {
   useSyncExternalStore(hearAsks, toldNow, toldNow);
   const focused = useIsFocused();
+  const navigation = useNavigation<StackNavigation>();
   const ask = laid.get(agentId);
   const lays = useEffectEvent(lay);
+  const focuses = useEffectEvent(focus);
+  const [owedFocus, setOwedFocus] = useState(0);
 
   useEffect(() => {
     if (!hears || !focused || ask === undefined) return;
     laid.delete(agentId);
     lays(ask);
+    focuses();
+    setOwedFocus((count) => count + 1);
   }, [agentId, ask, focused, hears]);
+
+  useEffect(() => {
+    if (owedFocus === 0) return undefined;
+    let done = false;
+
+    const settle = () => {
+      if (done) return;
+      done = true;
+      focuses();
+    };
+
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (!event.data.closing) settle();
+    });
+
+    const waited = setTimeout(settle, SETTLE_WAITS_MS);
+
+    return () => {
+      stop();
+      clearTimeout(waited);
+    };
+  }, [owedFocus, navigation]);
 }

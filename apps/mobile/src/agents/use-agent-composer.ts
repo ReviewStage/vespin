@@ -263,14 +263,18 @@ export function useAgentComposer(
 
   const ownDraftShown = editing === undefined && rewriting === undefined;
 
-  useChiefAskLaid(agentId, thread === undefined && ownDraftShown, (ask) => {
-    const asked = ask.words;
+  useChiefAskLaid(
+    agentId,
+    thread === undefined && ownDraftShown,
+    (ask) => {
+      const asked = ask.words;
 
-    if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
+      if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
 
-    if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
-    setFocusAsk((count) => count + 1);
-  });
+      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+    },
+    () => setFocusAsk((count) => count + 1),
+  );
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);
