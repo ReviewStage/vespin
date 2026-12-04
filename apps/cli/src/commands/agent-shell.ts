@@ -7,6 +7,8 @@ import { askService, session } from "../session.js";
 
 const FOLLOW_EVERY = Duration.seconds(1);
 
+const EXIT_READS = 3;
+
 function written(bytes: Uint8Array) {
   return Effect.callback<void>((resume) => {
     if (process.stdout.write(bytes)) return resume(Effect.void);
@@ -19,6 +21,7 @@ function followed(agentId: string, actionId: string) {
     const { hosted } = yield* session;
     let at: number | undefined;
     let run: string | undefined;
+    let unrecorded = 0;
 
     for (;;) {
       const read = yield* askService(hosted.agents.runActionOutput, {
@@ -40,7 +43,11 @@ function followed(agentId: string, actionId: string) {
 
       if (read.more) continue;
 
-      if (!read.running) return read.exited;
+      if (!read.running && (read.exited !== undefined || unrecorded >= EXIT_READS)) {
+        return read.exited;
+      }
+
+      if (!read.running) unrecorded += 1;
       yield* Effect.sleep(FOLLOW_EVERY);
     }
   });

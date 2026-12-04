@@ -261,6 +261,17 @@ function agentSandboxOver(
       return true;
     });
 
+  const tmuxRunsEnded = (running: SandboxRunning, actionId: string) =>
+    Effect.gen(function* () {
+      const listed = terminalsOf(yield* api.run(running, listTerminals())) ?? [];
+      const runs = listed.filter((each) => each.runAction === actionId);
+      yield* Effect.forEach(runs, (each) => api.run(running, killTerminal(each.id)), {
+        discard: true,
+      });
+
+      return runs.length > 0;
+    });
+
   const shellsIn = (running: SandboxRunning) =>
     Effect.gen(function* () {
       const [listed, runs] = yield* Effect.all(
@@ -375,20 +386,36 @@ function agentSandboxOver(
     run: (sessionId, run) =>
       inRunning(sessionId, (running) =>
         Effect.gen(function* () {
-          const standing = yield* runIn(running, run.actionId);
-
-          if (standing?.running === true) return Result.succeed(standing);
+          yield* tmuxRunsEnded(running, run.actionId);
           const prepared = yield* api.run(running, preparedRun(run));
 
+          if (prepared.exitCode === RUN_LOG_EXIT.CLAIMED) {
+            const standing = yield* runIn(running, run.actionId);
+
+            if (standing === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
+
+            return Result.succeed(standing);
+          }
+
           if (prepared.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
+          const forgotten = Effect.ignore(api.run(running, forgottenRun(run.actionId)));
 
           const commandId = yield* api
             .start(running, runProcess(run))
-            .pipe(
-              Effect.tapError(() => Effect.ignore(api.run(running, forgottenRun(run.actionId)))),
-            );
+            .pipe(Effect.tapError(() => forgotten));
 
-          yield* api.run(running, recordedCommand(run.actionId, commandId));
+          const abandoned = Effect.andThen(Effect.ignore(api.kill(running, commandId)), forgotten);
+
+          const recorded = yield* api
+            .run(running, recordedCommand(run.actionId, commandId))
+            .pipe(Effect.tapError(() => abandoned));
+
+          if (recorded.exitCode !== 0) {
+            yield* abandoned;
+
+            return yield* Effect.fail(new SandboxUnavailable({}));
+          }
+
           const shell = yield* runIn(running, run.actionId);
 
           return shell === undefined
@@ -401,7 +428,11 @@ function agentSandboxOver(
         Effect.gen(function* () {
           const shell = yield* runIn(running, actionId);
 
-          if (shell === undefined) return Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          if (shell === undefined) {
+            return (yield* tmuxRunsEnded(running, actionId))
+              ? Result.succeed(undefined)
+              : Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          }
 
           if (!shell.running) return Result.succeed(undefined);
 

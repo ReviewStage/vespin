@@ -85,6 +85,7 @@ interface Connection {
   at: number | undefined;
   afterReturn: boolean;
   told: TerminalConnection | undefined;
+  toldCode: number | undefined;
 }
 
 function backoff(first: Duration.Duration, longest: Duration.Duration, asked: number) {
@@ -153,7 +154,7 @@ function composed(
 
   const tell = (connection: Connection, state: TerminalConnection, code?: number) =>
     Effect.sync(() => {
-      connection.told = state;
+      Object.assign(connection, { told: state, toldCode: code });
       kernel.emit(
         GATEWAY_EVENT.TERMINAL_STATE,
         carried({
@@ -177,7 +178,13 @@ function composed(
     Effect.gen(function* () {
       if (connection.run !== undefined && answer.run !== connection.run) {
         yield* shown(connection, SCREEN_RESET);
-        Object.assign(connection, { run: answer.run, at: undefined, afterReturn: false });
+        Object.assign(connection, {
+          run: answer.run,
+          at: undefined,
+          afterReturn: false,
+          told: undefined,
+          toldCode: undefined,
+        });
 
         return Duration.zero;
       }
@@ -196,8 +203,13 @@ function composed(
         yield* tell(connection, TERMINAL_CONNECTION.ATTACHED);
       }
 
-      if (!answer.running && connection.told !== TERMINAL_CONNECTION.EXITED) {
-        yield* tell(connection, TERMINAL_CONNECTION.EXITED, exitCodeOf(answer));
+      const code = exitCodeOf(answer);
+
+      if (
+        !answer.running &&
+        (connection.told !== TERMINAL_CONNECTION.EXITED || connection.toldCode !== code)
+      ) {
+        yield* tell(connection, TERMINAL_CONNECTION.EXITED, code);
       }
 
       if (answer.more) return Duration.zero;
@@ -325,6 +337,7 @@ function composed(
           at: undefined,
           afterReturn: false,
           told: undefined,
+          toldCode: undefined,
         };
 
         connections.set(ask.connectionId, connection);
