@@ -587,7 +587,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   let onOpenLink = EventDispatcher()
   let onOpenMedia = EventDispatcher()
 
-  private let textView = UITextView(usingTextLayoutManager: true)
+  private let textView = DocumentTextView(usingTextLayoutManager: true)
   private let media = MediaShelf()
   private let tables = NSHashTable<UIView>.weakObjects()
   private let pills = NSHashTable<UIView>.weakObjects()
@@ -841,6 +841,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     textView.delegate = self
+    textView.aroundCopy = { [weak self] copy in self?.copyUnmarked(copy) ?? copy() }
     textView.addGestureRecognizer(restTap)
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
@@ -1512,7 +1513,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func layMarks() {
     let storage = textView.textStorage
     let length = storage.length
-    let shown = tapsToEdit && !typing
+    let shown = tapsToEdit && !typing && !copying
       ? marked.map(\.range).filter { NSMaxRange($0) <= length && $0.length > 0 }
       : []
     let was = underlined.filter { NSMaxRange($0) <= length && $0.length > 0 }
@@ -1542,6 +1543,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   private var underlined: [NSRange] = []
+
+  private var copying = false
+
+  private func copyUnmarked(_ copy: () -> Void) {
+    copying = true
+    layMarks()
+    copy()
+    copying = false
+    layMarks()
+  }
 
   private var underlinedInk: UIColor?
 
@@ -2718,6 +2729,15 @@ func pillAddress(_ markdown: String) -> String? {
   guard let open = markdown.range(of: "](", options: .backwards), markdown.hasSuffix(")") else { return nil }
   let address = markdown[open.upperBound..<markdown.index(before: markdown.endIndex)]
   return address.isEmpty ? nil : String(address)
+}
+
+final class DocumentTextView: UITextView {
+  var aroundCopy: ((() -> Void) -> Void)?
+
+  override func copy(_ sender: Any?) {
+    guard let aroundCopy else { return super.copy(sender) }
+    aroundCopy { super.copy(sender) }
+  }
 }
 
 final class RestParagraph: UIAccessibilityElement {
