@@ -19,8 +19,10 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: activity-decide
 - tapOn: "Cut it now"
+- tapOn: "Send"
 - extendedWaitUntil:
-    notVisible: "Cut it now"
+    visible: "Answered"
     timeout: 10000
+- assertNotVisible: "Add a note"
 - waitForAnimationToEnd
 - takeScreenshot: activity-answered
