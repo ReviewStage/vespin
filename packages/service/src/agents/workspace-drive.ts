@@ -23,7 +23,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 
-export const WORKSPACE_DRIVE = {
+const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
   FAILED_LATELY: Duration.hours(24),
 } as const;
