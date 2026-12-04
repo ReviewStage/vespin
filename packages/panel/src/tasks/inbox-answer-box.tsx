@@ -209,9 +209,7 @@ function AnswerCard({
 
   const unarchived = (then: () => void) => {
     if (!archived) return then();
-    void shared.unarchive().then((took) => {
-      if (took) then();
-    });
+    shared.unarchiveThen(then);
   };
 
   const words = noted ?? refusal;

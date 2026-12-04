@@ -50,10 +50,7 @@ function unarchivingSend(
   return {
     ...composer,
     sending: composer.sending || shared.unarchiving,
-    send: () =>
-      void shared.unarchive().then((took) => {
-        if (took) composer.send();
-      }),
+    send: () => shared.unarchiveThen(composer.send),
   };
 }
 

@@ -20,11 +20,13 @@ export type ArchivedDockPlace = (typeof ARCHIVED_DOCK_PLACE)[keyof typeof ARCHIV
 
 export interface SharedUnarchive {
   readonly unarchive: () => Promise<boolean>;
+  readonly unarchiveThen: (then: () => void) => void;
   readonly unarchiving: boolean;
 }
 
 export function useSharedUnarchive(run: (() => Promise<boolean>) | undefined): SharedUnarchive {
   const pending = useRef<Promise<boolean> | undefined>(undefined);
+  const sendWaits = useRef(false);
   const [unarchiving, setUnarchiving] = useState(false);
 
   const unarchive = () => {
@@ -45,7 +47,19 @@ export function useSharedUnarchive(run: (() => Promise<boolean>) | undefined): S
     return going;
   };
 
-  return { unarchive, unarchiving };
+  const unarchiveThen = (then: () => void) => {
+    if (sendWaits.current) return;
+    sendWaits.current = true;
+    void unarchive()
+      .then((took) => {
+        if (took) then();
+      })
+      .finally(() => {
+        sendWaits.current = false;
+      });
+  };
+
+  return { unarchive, unarchiveThen, unarchiving };
 }
 
 export function ArchivedDock({
