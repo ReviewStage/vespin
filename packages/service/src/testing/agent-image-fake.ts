@@ -9,5 +9,6 @@ export function fixtureAgentImage(runner: readonly ImageFile[] = []): AgentImage
     provision: Effect.succeed({ hash: "fixture", files: [] }),
     base: () => Effect.succeed({ snapshotId: FIXTURE_BASE_SNAPSHOT, holdsUser: true }),
     baseGone: () => Effect.void,
+    fromBase: () => (create) => create({ snapshotId: FIXTURE_BASE_SNAPSHOT, holdsUser: true }),
   };
 }

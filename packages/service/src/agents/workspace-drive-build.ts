@@ -139,15 +139,19 @@ const builderOpened = (workspaceId: string) =>
       ),
     );
 
-    const created = yield* api.create({
-      name,
-      from: { snapshotId: (yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS)).snapshotId },
-      drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
-      tags: { [ORGANIZATION_TAG]: workspaceId },
-      vcpus: SANDBOX_SIZE.VCPUS,
-      env: {},
-      user: { name: AGENT_USER, homeFolders: [] },
-    });
+    const image = yield* AgentImage;
+
+    const created = yield* image.fromBase(SANDBOX_SIZE.VCPUS)(({ snapshotId, holdsUser }) =>
+      api.create({
+        name,
+        from: { snapshotId },
+        drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
+        tags: { [ORGANIZATION_TAG]: workspaceId },
+        vcpus: SANDBOX_SIZE.VCPUS,
+        env: {},
+        ...(holdsUser ? undefined : { user: { name: AGENT_USER, homeFolders: [] } }),
+      }),
+    );
 
     const place = { name, running: created.running } satisfies SandboxRunning;
     const handed = yield* api.run(place, WORKSPACE_TO_AGENT);

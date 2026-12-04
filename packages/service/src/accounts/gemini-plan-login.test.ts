@@ -138,7 +138,7 @@ const openAccounts = (writesLogin = true) =>
         Effect.succeed(
           Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
         ),
-      agentBase: Effect.succeed(BASE),
+      agentBase: (create) => create(BASE),
     });
 
     const ask = (userId: string, path: string, body?: WireBoundaryInput, method = "POST") =>
