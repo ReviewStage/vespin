@@ -734,13 +734,6 @@ const keptPick = (
         ),
       );
 
-/**
- * Who a Start runs as: a Start that names another member's Mac runs as that
- * Mac's owner, on their login and GitHub, since a Mac's host runs only its
- * owner's agents. The Mac takes it while its commands are not Never and its
- * owner can see where the agent lands; one away or paused is refused as the
- * owner's own start there would be.
- */
 const startedAsOf = Effect.fnUntraced(function* (
   userId: string,
   ask: StartAsk,
@@ -753,7 +746,6 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (device === undefined || device.userId === userId) return userId;
   const owner = device.userId;
-  // Note that a retry of a Start already made there answers with its agent, whatever the Mac says now.
   const made = yield* hostedStoreOrUnavailable(readAgentByKey(owner, ask.idempotencyKey));
 
   if (Option.isSome(made)) return owner;
@@ -816,7 +808,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const startedAs = yield* startedAsOf(userId, ask);
 
   if (startedAs !== userId) {
-    // Note that the asker's repository reach is left out, so the owner's own is read.
     const { reached: _reached, ...asOwner } = ask;
 
     return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
