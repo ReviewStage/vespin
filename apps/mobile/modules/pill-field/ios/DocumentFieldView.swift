@@ -1051,8 +1051,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       let words = heardWords(in: paragraph)
       guard !words.isEmpty else { continue }
       guard let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
-        let end = content.location(start, offsetBy: paragraph.length),
-        let laidRange = NSTextRange(location: start, end: end)
+        let paragraphEnd = content.location(start, offsetBy: paragraph.length),
+        let laidRange = NSTextRange(location: start, end: paragraphEnd)
       else {
         laidEvery = false
         continue
