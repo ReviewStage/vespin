@@ -61,7 +61,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
-  ArchivedBar,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -445,6 +444,7 @@ function AgentComposerBar({
   pullRequest,
   onOpenPullRequest,
   apps,
+  onUnarchive,
 }: {
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
@@ -460,6 +460,7 @@ function AgentComposerBar({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
@@ -477,6 +478,7 @@ function AgentComposerBar({
       onOpenPullRequest,
       apps,
       ports,
+      onUnarchive,
     },
     picking,
   );
@@ -506,7 +508,10 @@ function AgentComposerBar({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
-    onSend: composer.send,
+    onSend:
+      onUnarchive === undefined
+        ? composer.send
+        : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
     addMenu,
     trailing,
     dictation,
@@ -514,7 +519,7 @@ function AgentComposerBar({
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
     stopping: composer.stopping,
-    call,
+    call: onUnarchive === undefined ? call : undefined,
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
@@ -548,6 +553,7 @@ function AgentComposerArea({
   pullRequest,
   onOpenPullRequest,
   apps,
+  onUnarchive,
 }: {
   readonly id: string;
   readonly agent: Parameters<typeof useAgentComposer>[1];
@@ -569,6 +575,7 @@ function AgentComposerArea({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
@@ -598,6 +605,7 @@ function AgentComposerArea({
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
         threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        onUnarchive={onUnarchive}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -1386,8 +1394,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const composerBar = !composerStands ? (
     <LatestFoot />
-  ) : archived ? (
-    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
       id={id}
@@ -1415,6 +1421,7 @@ const AgentConversation = memo(function AgentConversation({
       otherCall={otherCall}
       trailing={box.trailing}
       ports={box.ports}
+      onUnarchive={archived ? actions.unarchive : undefined}
     />
   );
 

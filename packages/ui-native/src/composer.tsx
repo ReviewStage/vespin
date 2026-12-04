@@ -46,7 +46,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
-import { type ComposerSend, pressSend } from "./composer-press.js";
+import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
@@ -226,7 +226,7 @@ type ComposerProps = {
   readonly words?: string | undefined;
   readonly onWords?: ((words: string) => void) | undefined;
   readonly sendable?: boolean | undefined;
-  readonly onSend?: ComposerSend | undefined;
+  readonly onSend?: ComposerSendLater | undefined;
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
   readonly onAdd?: (() => void) | undefined;
@@ -718,7 +718,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         ? FIELD_LINES.LARGE
         : FIELD_LINES.REGULAR;
 
-  const takeFor = (act: ComposerSend) => {
+  const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
 
     if (field === null) return;
@@ -743,8 +743,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     onSend === undefined
       ? undefined
       : () =>
-          takeFor((words) => {
-            const went = onSend(words);
+          takeFor(async (words) => {
+            const went = await onSend(words);
 
             if (went) saySent?.();
 

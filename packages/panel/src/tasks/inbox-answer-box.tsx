@@ -22,10 +22,11 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
+import { ARCHIVED_DOCK_PLACE, ArchivedDock } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
-import { inboxNoteReading } from "./inbox-model.js";
+import { inboxNoteWords } from "./inbox-model.js";
 import { ReplyToSelection } from "./reply-to-selection.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -106,7 +107,6 @@ interface AnswerBoxProps {
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
   newThread?: AnswerNewThread | undefined;
-  threadReply?: boolean | undefined;
 }
 
 export interface InstantStartIn {
@@ -142,7 +142,6 @@ function AnswerCard({
   onQuoted,
   onUnarchiveAgent,
   newThread,
-  threadReply,
 }: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
@@ -181,25 +180,47 @@ function AnswerCard({
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
   const kept = control.notes.get(item.id);
-  const noted = kept === undefined ? undefined : inboxNoteReading(kept, agent, connected);
+  const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
+  const archived = agent?.archivedAt !== undefined;
+  const unarchiving = useRef(false);
 
   const unarchive = () =>
-    void onUnarchiveAgent().then((result) => {
-      if (result.status !== ACTION_RESULT_STATUS.ACCEPTED) {
-        toast({
-          replayUnmasked: true,
-          words: result.reason,
-          tone: STATUS_TONE.DANGER,
-          failure: {
-            surface: FAILURE_SURFACE.AGENT_ARCHIVE,
-            cause: result,
-            about: { inboxItemId: item.id, agentId: item.agentId },
-          },
-        });
-      } else if (kept !== undefined) control.onDropNote(item.id, kept);
+    onUnarchiveAgent().then((result) => {
+      if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
+        if (kept !== undefined) control.onDropNote(item.id, kept);
+
+        return true;
+      }
+
+      toast({
+        replayUnmasked: true,
+        words: result.reason,
+        tone: STATUS_TONE.DANGER,
+        failure: {
+          surface: FAILURE_SURFACE.AGENT_ARCHIVE,
+          cause: result,
+          about: { inboxItemId: item.id, agentId: item.agentId },
+        },
+      });
+
+      return false;
     });
 
-  const words = noted?.words ?? refusal;
+  const unarchived = (then: () => void) => {
+    if (!archived) return then();
+
+    if (unarchiving.current) return;
+    unarchiving.current = true;
+    void unarchive()
+      .then((took) => {
+        if (took) then();
+      })
+      .finally(() => {
+        unarchiving.current = false;
+      });
+  };
+
+  const words = noted ?? refusal;
 
   const note: ComposerNote | undefined =
     words === undefined
@@ -212,10 +233,6 @@ function AnswerCard({
             about: { inboxItemId: item.id },
             refused: true,
           }),
-          remedy:
-            noted?.unarchive === true
-              ? { label: ARCHIVED_AGENT_WORDS.UNARCHIVE, onClick: unarchive }
-              : undefined,
         };
 
   const message = () => {
@@ -253,10 +270,10 @@ function AnswerCard({
     note: undefined,
     closed: undefined,
     send: () => {
-      if (starts) start(newThread);
+      if (starts) unarchived(() => start(newThread));
       else if (nod) acknowledge();
       else if (missing !== undefined) refuse(missing);
-      else message();
+      else unarchived(message);
     },
     retry: noRetry,
     sent: [],
@@ -297,18 +314,18 @@ function AnswerCard({
           label: placeholder,
           send: nod
             ? INBOX_BOX_WORDS.GOT_IT
-            : starts
-              ? INBOX_BOX_WORDS.START_THREAD
-              : INBOX_BOX_WORDS.SEND,
+            : archived
+              ? ARCHIVED_AGENT_WORDS.SEND
+              : starts
+                ? INBOX_BOX_WORDS.START_THREAD
+                : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
-        onUnarchive={
-          threadReply === true && agent?.archivedAt !== undefined && noted?.unarchive !== true
-            ? unarchive
-            : undefined
-        }
         answer={{
+          over: archived ? (
+            <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} onUnarchive={unarchive} />
+          ) : undefined,
           question: asks ? controls : undefined,
           under:
             newThread === undefined ? undefined : (

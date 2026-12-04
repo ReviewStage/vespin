@@ -773,7 +773,7 @@ export function useTasksTab(input: {
     agents.agentIds !== undefined &&
     mainTabs.tab === undefined;
 
-  const opensDraft = input.room !== SHELL_ROOM.NARROW && agents.onUnarchive === undefined;
+  const opensDraft = input.room !== SHELL_ROOM.NARROW;
 
   const fillColumn = useSteadyDoor(() => {
     if (opensDraft) agents.onNewDraft();

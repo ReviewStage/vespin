@@ -2849,7 +2849,7 @@ function AgentTabView({
   delegationStarts: ReadonlyMap<string, number> | undefined;
   onStop: () => Promise<boolean>;
   onRetry: () => Promise<boolean>;
-  onUnarchive?: (() => void | Promise<void>) | undefined;
+  onUnarchive?: (() => Promise<boolean>) | undefined;
   onOpenSubagent?: DelegationDoors["onOpen"];
   onOpenTarget?: DelegationDoors["onOpenTarget"];
   cards?: TranscriptCards | undefined;
@@ -3070,7 +3070,7 @@ function AgentTabView({
   const wholeParts = useWholePartDoor(agent.id);
   const { members, former } = useMemberDirectory();
   const { door: replyDoor, reply: replyThroughBox } = useBoxReplyDoor();
-  const replies = boxOpen && !composer.sending;
+  const replies = continuedNote === undefined && composer.closed === undefined && !composer.sending;
 
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, readerId, former), sameFields);
   const callRoute = useCallRoute(agent.id);
