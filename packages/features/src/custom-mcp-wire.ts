@@ -39,6 +39,14 @@ export const CUSTOM_MCP_BOUNDS = {
   MAX_CLIENT_CHARS: 2048,
 } as const;
 
+/**
+ * The `HOSTED_API_VERSION` from which a client keeps a member's own server's
+ * name in an agent's switched-off servers. A switch list written by an older
+ * client, which drops every name no built-in integration goes by, is kept
+ * whole by the service only together with the custom names it already held.
+ */
+export const CUSTOM_MCP_SWITCHES_API_VERSION = 14;
+
 /** How the service signs in to a member's server. */
 export const CUSTOM_MCP_AUTH = {
   /** No credential: the server is open. */
