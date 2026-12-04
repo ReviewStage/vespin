@@ -2,10 +2,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
-  SETUP_AUDIENCE,
   type SetupPlace,
   type SetupStep,
+  setupAtOf,
   setupPlaceFrom,
+  setupPlaceOf,
   setupPlaceStored,
   setupSteps,
 } from "@repo/settings";
@@ -24,9 +25,6 @@ import {
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
-
-const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
-const INVITED_START: SetupPlace = { audience: SETUP_AUDIENCE.INVITED, at: 0 };
 
 export const SETUP_STEP_ROUTE = "/setup/[step]";
 
@@ -71,12 +69,12 @@ export function useSetupPlace(): SetupPlaceRead {
   if (refs === undefined) throw new Error("A setup step stood outside setup's stack.");
   const { written, movedHere } = refs;
 
-  const invited = workspaces.some((workspace) => workspace.personal !== true);
   const own = movedHere.current ? written.current : undefined;
-  const place = own ?? setupPlaceFrom(stored) ?? (invited ? INVITED_START : SETUP_START);
+  const place = setupPlaceOf(own ?? setupPlaceFrom(stored), workspaces);
+  const latest = () => setupPlaceOf(written.current ?? place, workspaces);
 
   const move = (change: Partial<SetupPlace>) => {
-    const next = { ...(written.current ?? place), ...change };
+    const next = { ...latest(), ...change };
     written.current = next;
     movedHere.current = true;
     void write(
@@ -94,11 +92,11 @@ export function useSetupPlace(): SetupPlaceRead {
   return {
     place,
     steps,
-    at: Math.min(Math.max(place.at, 0), steps.length - 1),
-    latestSteps: () => setupSteps((written.current ?? place).audience),
+    at: setupAtOf(place),
+    latestSteps: () => setupSteps(latest().audience),
     move,
     keepAt: (at) => {
-      if ((written.current ?? place).at !== at) move({ at });
+      if (latest().at !== at) move({ at });
     },
   };
 }

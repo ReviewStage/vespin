@@ -53,6 +53,7 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
 import { namedReviewOptions } from "../github/github-people.js";
@@ -562,9 +563,17 @@ export function agentsProcedures(
       }
 
       if ("disabledServers" in body) {
-        const { disabledServers } = body;
+        // Note that an older client's list keeps the agent's own servers' switches it could not hold.
+        const disabledServers = switchedOffServers(
+          context.request,
+          agent.disabledServers,
+          body.disabledServers,
+        );
 
         if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
+        if (disabledServers === undefined)
+          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         return yield* committedAgent(
           userId,

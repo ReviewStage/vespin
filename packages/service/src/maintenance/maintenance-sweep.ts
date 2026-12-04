@@ -26,7 +26,7 @@ interface MaintenanceSweeps {
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
   pruneMachineAsks: (now: number) => SweepRead<number>;
   releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
-  purgeAttachmentBlobs: (now: number) => SweepRead<number>;
+  purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
 }
 
 interface SweepMonitor {
@@ -143,8 +143,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
       sweeps.releaseSandboxes(now),
     ),
-    attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.NONE, () =>
-      sweeps.purgeAttachmentBlobs(now),
+    attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
+      sweeps.purgeAttachmentBlobs(now, late),
     ),
   };
 });

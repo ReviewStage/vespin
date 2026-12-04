@@ -19,7 +19,6 @@ import { republishOverdueDueChecks } from "../due-checks/due-checks.js";
 import type { HostedEnvironment } from "../environment.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
-import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { MAINTENANCE_RECONCILE, MAINTENANCE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 
@@ -85,7 +84,6 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
     caught: (now) => Effect.map(releaseUnusedSandboxes(now), (swept) => swept.published),
   },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
-  { name: "purgeAttachmentBlobs", caught: () => purgeAttachmentBlobs() },
 ];
 
 // Note that the function's time less a margin is split evenly among the steps, so however slow a queue is, every step gets its turn and the closing check-in is sent; a step cut off at its share is counted failed.
