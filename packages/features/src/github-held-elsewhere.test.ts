@@ -1,6 +1,6 @@
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { expect, it } from "vitest";
 import { githubHeldElsewhere } from "./github-held-elsewhere.js";
+import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
 function workspace(
   id: string,

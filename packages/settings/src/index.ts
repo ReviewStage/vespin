@@ -225,6 +225,8 @@ export {
   setupPlaceStored,
 } from "./setup-place.js";
 
+export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
+
 export {
   isSoundWhen,
   SOUND_WHEN,
