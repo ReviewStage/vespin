@@ -26,6 +26,7 @@ import {
   ComposerInCard,
   composerHead,
   DockChips,
+  GAP_STANDING,
   type GapReads,
   GLYPH,
   GlassDock,
@@ -375,6 +376,10 @@ export function ManagerThread({
         ? threadGaps
         : {
             ...threadGaps,
+            standing: (before) =>
+              before === anchorGap && threadRead === undefined
+                ? GAP_STANDING.READING
+                : threadGaps.standing(before),
             onRead: (before) => {
               if (before !== anchorGap) threadGaps.onRead(before);
               else if (threadRead !== undefined) setReleased(true);

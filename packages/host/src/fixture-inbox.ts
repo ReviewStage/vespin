@@ -3174,6 +3174,7 @@ export function managerThreadGapAppState(state: AppStateSnapshot, read: number):
 const TOP_LANDING = {
   CHIEF_OF_STAFF: "chief-of-staff",
   LONG_THREAD: "long-thread",
+  LONG_THREAD_WHOLE: "long-thread-whole",
 } as const;
 
 export type TopLanding = (typeof TOP_LANDING)[keyof typeof TOP_LANDING];
@@ -3189,6 +3190,17 @@ export function topLandingFollowed(
 
   return read.agentId === AGENT.MANAGER && read.root === TOP_RELEASE_MANAGER.landing.root
     ? TOP_LANDING.LONG_THREAD
+    : undefined;
+}
+
+export function topThreadGapLanding(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string },
+): TopLanding | undefined {
+  return profile === RUN_PROFILE.INBOX_MANAGER_TOP &&
+    params.agentId === AGENT.MANAGER &&
+    params.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD_WHOLE
     : undefined;
 }
 
@@ -3208,9 +3220,11 @@ export function managerChatThreadsAppState(
   const top =
     state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
       ? undefined
-      : landed.has(TOP_LANDING.LONG_THREAD)
-        ? { ...kept, [landing.root]: landing.read }
-        : kept;
+      : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
+        ? { ...kept, [landing.root]: landing.whole }
+        : landed.has(TOP_LANDING.LONG_THREAD)
+          ? { ...kept, [landing.root]: landing.read }
+          : kept;
 
   return {
     ...state,
@@ -3237,8 +3251,8 @@ export function topChiefOfStaffAppState(
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
-        ? { rows: TOP_CHIEF_OF_STAFF_CHAT }
-        : { rows: TOP_CHIEF_OF_STAFF_CHAT, kept: true },
+        ? { rows: TOP_CHIEF_OF_STAFF_CHAT.live }
+        : { rows: TOP_CHIEF_OF_STAFF_CHAT.kept, kept: true },
     },
   };
 }

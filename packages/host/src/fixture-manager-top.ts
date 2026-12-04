@@ -30,7 +30,11 @@ type ChatThreadReads = Readonly<Record<string, AppHostRead<AppManagerChatThread>
 export interface TopReleaseManager {
   readonly chat: AppManagerChat;
   readonly kept: ChatThreadReads;
-  readonly landing: { readonly root: string; readonly read: AppHostRead<AppManagerChatThread> };
+  readonly landing: {
+    readonly root: string;
+    readonly read: AppHostRead<AppManagerChatThread>;
+    readonly whole: AppHostRead<AppManagerChatThread>;
+  };
 }
 
 interface Person {
@@ -190,7 +194,11 @@ export function fixtureTopReleaseManager(
       ...Object.fromEntries(answeredReplies.map(({ id }) => [id, answeredRead])),
       [OLD_THREAD.ID]: oldThread(answered, reader),
     },
-    landing: { root: long.id, read: longRead },
+    landing: {
+      root: long.id,
+      read: longRead,
+      whole: { rows: { messages: replies, root: bare(long) } },
+    },
   };
 }
 
@@ -198,7 +206,7 @@ export function fixtureTopChiefOfStaff(
   startedAt: number,
   turnId: string,
   teammate: Person,
-): AppManagerChat {
+): { readonly kept: AppManagerChat; readonly live: AppManagerChat } {
   const messages = CHIEF_THREAD_REPLIES.map((count, at): ManagerChatLiveMessage => {
     const seq = CHIEF_THREAD_REPLIES.length - at;
     const id = `fixture-chief-top-${String(seq)}`;
@@ -234,7 +242,25 @@ export function fixtureTopChiefOfStaff(
     };
   });
 
-  return { messages };
+  const [, freshened] = messages;
+
+  const live =
+    freshened?.thread === undefined
+      ? messages
+      : messages.map((message) =>
+          message === freshened && freshened.thread !== undefined
+            ? {
+                ...freshened,
+                thread: {
+                  ...freshened.thread,
+                  count: freshened.thread.count + 1,
+                  lastAt: (freshened.thread.lastAt ?? freshened.createdAt) + MINUTE,
+                },
+              }
+            : message,
+        );
+
+  return { kept: { messages }, live: { messages: live } };
 }
 
 export function fixtureChatThreads(chat: AppManagerChat): ChatThreadReads {

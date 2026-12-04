@@ -103,6 +103,7 @@ import {
   threadResolveOf,
   topChiefOfStaffAppState,
   topLandingFollowed,
+  topThreadGapLanding,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -1397,6 +1398,18 @@ function threadGapRead(
   act: PortActCall,
 ): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
   if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const top = topThreadGapLanding(profile, act.payload);
+
+  if (top !== undefined) {
+    return new Promise((landed) => {
+      setTimeout(() => {
+        TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
+        stageFixture(state);
+        landed({ landed: true });
+      }, THREAD_GAP_LANDS_AFTER);
+    });
+  }
+
   const read = THREAD_GAPS_READ.get(state) ?? 0;
   const answer = managerThreadGapAnswer(profile, act.payload, read);
 

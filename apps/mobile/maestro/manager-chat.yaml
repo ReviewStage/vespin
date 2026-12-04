@@ -45,7 +45,7 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Earlier messages"
+      ELEMENT: "(Reading e|E)arlier messages"
       DIRECTION: UP
 - assertVisible: "Left before it ships.*"
 - takeScreenshot: manager-thread-ask-gap
@@ -72,12 +72,12 @@ env:
     timeout: 30000
 - assertVisible: "37 replies.*"
 - assertVisible: "9 replies.*"
+- assertNotVisible: "38 replies.*"
 - takeScreenshot: chief-of-staff-kept
 - extendedWaitUntil:
-    notVisible: "Check-in 30: .*"
-    timeout: 12000
-    optional: true
+    visible: "38 replies.*"
+    timeout: 20000
 - assertVisible: "Check-in 30: .*"
-- assertVisible: "37 replies.*"
 - assertVisible: "9 replies.*"
+- assertNotVisible: "37 replies.*"
 - takeScreenshot: chief-of-staff-live
