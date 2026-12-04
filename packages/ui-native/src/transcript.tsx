@@ -2762,8 +2762,16 @@ export function AgentTranscript({
   }, [items]);
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
+  const endsAt = useRef(Number.POSITIVE_INFINITY);
   const anchored = useRef(reveal === undefined);
-  const [followsEnd, setFollowsEnd] = useState(true);
+  const [followsEnd, setFollowing] = useState(true);
+  const followsNow = useRef(true);
+
+  const setFollowsEnd = useCallback((follows: boolean) => {
+    followsNow.current = follows;
+    setFollowing(follows);
+  }, []);
+
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
   const [width, setWidth] = useState(0);
@@ -2846,6 +2854,10 @@ export function AgentTranscript({
   const keyboard = useDockKeyboard();
   const dock = useDockRoom();
   const foot = Math.max(0, bottom - keyboard) + dock;
+  const footNow = useRef(foot);
+  useEffect(() => {
+    footNow.current = foot;
+  }, [foot]);
 
   useOwnSend(items, sending, () => {
     opened.current = undefined;
@@ -2928,7 +2940,8 @@ export function AgentTranscript({
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrolledTo.current = event.nativeEvent.contentOffset.y;
-    setAway(fromEnd(event.nativeEvent) > LATEST_REACH);
+    endsAt.current = fromEnd(event.nativeEvent);
+    setAway(endsAt.current > LATEST_REACH);
     const pages = olderNow.current;
 
     if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
@@ -2937,6 +2950,7 @@ export function AgentTranscript({
   }, []);
 
   const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!followsNow.current) return;
     anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
   }, []);
 
@@ -2975,27 +2989,50 @@ export function AgentTranscript({
     if (row === undefined) return;
     opened.current = { key: itemKey(row), revealed: true };
     anchored.current = false;
+    const top = rowTop(itemKey(row));
+    const layout = list.current?.getLayout(index);
+    const height = layout?.isHeightMeasured === true ? layout.height : undefined;
+    const newest = itemsNow.current.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+
+    const from = list.current?.getAbsoluteLastScrollOffset();
+    const view = list.current?.getWindowSize().height;
+
+    const wholeAtEnd =
+      endsAt.current < ANCHOR_REACH &&
+      top !== undefined &&
+      height !== undefined &&
+      from !== undefined &&
+      view !== undefined &&
+      top >= from &&
+      top + height <= from + view - footNow.current;
+
+    if (wholeAtEnd) {
+      anchored.current = true;
+      setFollowsEnd(true);
+    } else if (index < newest) setFollowsEnd(false);
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
       settled.current = false;
     } else setLanded({ key: itemKey(row), serial: reveal.serial });
 
-    const frame = requestAnimationFrame(() => {
-      void list.current?.scrollToIndex({
-        index,
-        viewPosition: REVEAL_POSITION,
-        animated: !reduceMotion,
-      });
-    });
+    const frame = wholeAtEnd
+      ? undefined
+      : requestAnimationFrame(() => {
+          void list.current?.scrollToIndex({
+            index,
+            viewPosition: REVEAL_POSITION,
+            animated: !reduceMotion,
+          });
+        });
 
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
 
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setFollowsEnd]);
 
   useEffect(() => {
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });

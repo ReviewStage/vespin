@@ -281,3 +281,93 @@ export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
 
   return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
 }
+
+const APART_THREAD = { REPLIES: 40, PAGE: 12, LINKED: 5 } as const;
+
+const THREAD_WORDS = [
+  "Is the rebuild still on track for tonight's cut?",
+  "Yes. The queue moved again, and the picture timing run finished in the last hour.",
+  "Can you post the numbers from the simulator queue here?",
+  "Posted. Cold opens are under the last build's on every device in the run.",
+] as const;
+
+export interface ApartManagerThread {
+  readonly chat: AppManagerChat;
+  readonly root: ManagerChatLiveMessage;
+  readonly pages: readonly AppManagerChat[];
+  readonly linked: string;
+}
+
+export function fixtureApartManagerThread(
+  chat: AppManagerChat,
+  reader: { readonly userId: string; readonly name: string },
+): ApartManagerThread | undefined {
+  const [first, ...rest] = chat.messages;
+
+  if (first === undefined) return undefined;
+
+  const replies = Array.from({ length: APART_THREAD.REPLIES }, (_, at): ManagerChatLiveMessage => {
+    const person = at % 2 === 0;
+    const id = `fixture-apart-reply-${String(at + 1)}`;
+
+    return {
+      ...first,
+      id,
+      clientKey: id,
+      seq: first.seq + 1 + at,
+      authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: person ? reader.userId : null,
+      authorName: person ? reader.name : first.authorName,
+      text: `Reply ${String(at + 1)}: ${THREAD_WORDS[at % THREAD_WORDS.length] ?? ""}`,
+      threadRoot: first.id,
+      turnId: null,
+      lineId: null,
+      createdAt: first.createdAt + (at + 1) * MINUTE,
+    };
+  }).toReversed();
+
+  const pages = Array.from(
+    { length: Math.ceil(APART_THREAD.REPLIES / APART_THREAD.PAGE) },
+    (_, read): AppManagerChat => {
+      const held = replies.slice(0, APART_THREAD.PAGE * (read + 1));
+      const oldest = held.at(-1);
+
+      return held.length < replies.length && oldest !== undefined
+        ? { messages: held, before: oldest.seq }
+        : { messages: held };
+    },
+  );
+
+  const lastAt = replies[0]?.createdAt ?? null;
+
+  const root: ManagerChatLiveMessage = {
+    ...first,
+    thread: {
+      count: replies.length,
+      lastAt,
+      repliers: [
+        {
+          kind: MANAGER_CHAT_AUTHOR.PERSON,
+          userId: reader.userId,
+          name: reader.name,
+          firstAt: first.createdAt + MINUTE,
+        },
+        {
+          kind: MANAGER_CHAT_AUTHOR.AGENT,
+          name: first.authorName,
+          firstAt: first.createdAt + 2 * MINUTE,
+        },
+      ],
+      asked: [],
+    },
+  };
+
+  const { thread: _summary, ...bare } = root;
+
+  return {
+    chat: { ...chat, messages: [root, ...rest] },
+    root: bare,
+    pages,
+    linked: `fixture-apart-reply-${String(APART_THREAD.LINKED)}`,
+  };
+}

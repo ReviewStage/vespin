@@ -283,16 +283,26 @@ export function managerChatView(
   options: {
     readonly running: string | undefined;
     readonly sending?: readonly ChatSendingMark[];
+    readonly workAt?: Map<string, string> | undefined;
   },
 ): ManagerChatView {
   const { work, live } = turnWork(transcript, options.running);
   const ordered = rows.toReversed();
   const firstOfTurn = new Map<string, ManagerChatLiveMessage>();
+  const held = options.workAt;
+  const byId = held === undefined ? undefined : new Map(rows.map((row) => [row.id, row] as const));
 
   for (const message of ordered) {
     if (message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT || message.turnId === null) continue;
 
-    if (!firstOfTurn.has(message.turnId)) firstOfTurn.set(message.turnId, message);
+    if (!firstOfTurn.has(message.turnId)) {
+      const drawn = byId?.get(held?.get(message.turnId) ?? "");
+      firstOfTurn.set(message.turnId, drawn ?? message);
+    }
+  }
+
+  for (const [turn, message] of work.size === 0 ? [] : firstOfTurn) {
+    if (work.has(turn) && held?.has(turn) === false) held.set(turn, message.id);
   }
 
   const going = options.sending ?? [];
