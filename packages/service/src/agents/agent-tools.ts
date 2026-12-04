@@ -712,7 +712,7 @@ const START_CHOICE_FIELDS = {
     permissionMode: Schema.optionalKey(
       describeWire(
         agentPermissionModeSchema,
-        `${START_MODE_WORDS}Leave it out to run on your own permission mode, with from too.`,
+        START_MODE_WORDS + "Leave it out to run on your own permission mode, with from too.",
       ),
     ),
     runsOn: Schema.optionalKey(
@@ -741,7 +741,7 @@ const START_CHOICE_FIELDS = {
     ),
     permissionMode: describeWire(
       agentPermissionModeSchema,
-      `${START_MODE_WORDS}Every start names it, one with from included.`,
+      START_MODE_WORDS + "Every start names it, one with from included.",
     ),
     runsOn: Schema.optionalKey(
       describeWire(
