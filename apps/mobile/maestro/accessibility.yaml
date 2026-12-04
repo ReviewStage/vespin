@@ -13,7 +13,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -96,7 +96,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -162,7 +162,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -187,7 +187,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -214,7 +214,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -240,7 +240,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

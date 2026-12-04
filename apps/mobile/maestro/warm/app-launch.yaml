@@ -12,7 +12,7 @@ env:
 - runFlow:
     file: ../subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     when:
       notVisible: "Search tasks"

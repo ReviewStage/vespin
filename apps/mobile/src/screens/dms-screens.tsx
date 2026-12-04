@@ -395,7 +395,7 @@ function DmsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
 
-  useListOverEmptyPage(true);
+  useListOverEmptyPage(iosRouteAgent(usePathname()) === undefined);
 
   return (
     <TabColumns

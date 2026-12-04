@@ -95,7 +95,7 @@ const LANDED_CHAT_MESSAGES = 4;
 
 const LANDED_ROWS_EVERY = "5 seconds";
 
-const LANDED_ROWS = 40;
+const LANDED_ROWS = 80;
 
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
