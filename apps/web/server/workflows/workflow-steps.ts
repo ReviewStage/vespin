@@ -1,8 +1,15 @@
 import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
 import type { DriveBuilder, DriveRound } from "@repo/service/agents/workspace-drive-build";
+import type {
+  DriveBaseMissing,
+  DriveWaitingForBase,
+} from "@repo/service/agents/workspace-drive-build-vocabulary";
 
 export interface WorkflowSteps {
-  readonly driveBuildOpened: (workspaceId: string) => Promise<DriveBuilder | null>;
+  readonly driveBuildOpened: (
+    workspaceId: string,
+    whenBaseMissing: DriveBaseMissing,
+  ) => Promise<DriveBuilder | DriveWaitingForBase | null>;
   readonly driveRoundStarted: (builder: DriveBuilder, round: number) => Promise<DriveRound | null>;
   readonly driveRoundPolled: (builder: DriveBuilder, round: DriveRound) => Promise<DriveRound>;
   readonly driveBuildClosed: (workspaceId: string) => Promise<void>;

@@ -8,6 +8,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, OPEN_INTERNET, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Layer, Redacted } from "effect";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
@@ -16,10 +17,7 @@ import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
 
-const FIXTURE_IMAGE = {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-};
+const FIXTURE_IMAGE = fixtureAgentImage();
 
 const SANDBOX = agentSandboxName(SESSION);
 const RUNNING_SESSION = "sbs_running";

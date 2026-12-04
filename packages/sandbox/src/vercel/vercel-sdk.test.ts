@@ -3,8 +3,13 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Sandbox } from "../sandbox.js";
-import type { SandboxError } from "../vocabulary.js";
-import { fixtureToken, sandboxFetchOver, sandboxFound } from "./testing/vercel-sandbox-fake.js";
+import { type SandboxError, SNAPSHOTS_KEPT } from "../vocabulary.js";
+import {
+  fixtureToken,
+  sandboxDeleted,
+  sandboxFetchOver,
+  sandboxFound,
+} from "./testing/vercel-sandbox-fake.js";
 import { vercelSandboxLayer } from "./vercel-sdk.js";
 
 const SESSION = "sbs_fixture";
@@ -110,5 +115,33 @@ it.effect("a deployment's prefix never pushes a drive name past Vercel's limit",
 
     yield* api.delete(prefixed);
     assert.ok(asked.some((drive) => drive.length > 0));
+  }),
+);
+
+it.effect("a delete that keeps snapshots leaves the snapshots taken of the sandbox", () =>
+  Effect.gen(function* () {
+    const deletes: URL[] = [];
+
+    const api = yield* apiOver((url, init) => {
+      const asked = new URL(url);
+
+      if (init.method === "DELETE") {
+        deletes.push(asked);
+
+        return Response.json(sandboxDeleted(RUNNING_SANDBOX));
+      }
+
+      return asked.pathname.endsWith(`/sandboxes/${NAME}`)
+        ? Response.json(sandboxFound(RUNNING_SANDBOX))
+        : Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
+    });
+
+    yield* api.delete(NAME, SNAPSHOTS_KEPT);
+    yield* api.delete(NAME);
+
+    assert.deepEqual(
+      deletes.map((each) => each.searchParams.get("deleteOrphanSnapshots")),
+      [null, "true"],
+    );
   }),
 );

@@ -27,6 +27,7 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import { writtenLine } from "../../testing/runner-rig.js";
 import {
@@ -89,8 +90,7 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
-      reference: Effect.succeed("agent-image:fixture"),
-      runner: Effect.succeed([]),
+      ...fixtureAgentImage(),
     }),
   );
 }

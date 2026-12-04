@@ -1,0 +1,406 @@
+import { createHash } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  type BaseSnapshotKey,
+  baseSnapshotBuildFailed,
+  baseSnapshotBuilt,
+  baseSnapshotExpired,
+  claimBaseSnapshotBuild,
+  readyBaseSnapshotFor,
+} from "@repo/database/models/base-snapshots";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { causeKind, failureKind } from "@repo/runtime/effect";
+import {
+  ImageNotReady,
+  Sandbox,
+  type SandboxRunning,
+  SandboxUnavailable,
+  SNAPSHOTS_KEPT,
+  touchedWhileOpen,
+} from "@repo/sandbox";
+import { send } from "@vercel/queue";
+import {
+  Cause,
+  Clock,
+  Config,
+  ConfigProvider,
+  Context,
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/queue-consumer.js";
+import { BASE_SNAPSHOT_BUILD } from "./base-snapshot-build-bounds.js";
+import {
+  AGENT_RUNNER_FOLDER,
+  AgentImage,
+  type AgentImageFiles,
+  type AgentImageService,
+  type AgentSnapshotSource,
+  agentImageFilesAt,
+  type ImageFile,
+  PROVISION_FILE,
+  type Provision,
+} from "./coder-host/agent-image.js";
+
+type BaseSnapshotBuildServices = DatabaseServices | Sandbox | AgentImage;
+
+const BUILD_SANDBOX = { PREFIX: "base-snapshot-", DIGEST: 32 } as const;
+
+const BUILD_TAG = { PURPOSE: "purpose", BASE_SNAPSHOT: "base-snapshot" } as const;
+
+const PROVISION_DIRECTORY = "/tmp/agent-provision";
+
+const PROVISION_FILE_MODE = 0o644;
+
+const STDERR_TAIL = 2000;
+
+const BASE_GONE_TRIES = 8;
+
+const IMAGE_MISSING = "the agents' image could not be read";
+
+const BASE_UNREAD = "the base snapshot could not be read";
+
+const buildMessageSchema = Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number });
+
+type BaseSnapshotMessage = typeof buildMessageSchema.Type;
+
+const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
+
+class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
+  readonly exitCode: number;
+  readonly stderrTail: string;
+}> {}
+
+interface BaseSnapshotBuildsService {
+  readonly publish: (
+    message: BaseSnapshotMessage,
+  ) => Effect.Effect<void, never, BaseSnapshotBuildServices>;
+}
+
+function buildSandboxName(key: BaseSnapshotKey, claimedAt: Date): string {
+  const digest = createHash("sha256")
+    .update(key.provider)
+    .update("\0")
+    .update(key.provisionHash)
+    .update("\0")
+    .update(String(key.vcpus))
+    .update("\0")
+    .update(String(claimedAt.getTime()))
+    .digest("hex");
+
+  return `${BUILD_SANDBOX.PREFIX}${digest.slice(0, BUILD_SANDBOX.DIGEST)}`;
+}
+
+const keyFor = (provision: Provision, vcpus: number | undefined) =>
+  Effect.map(
+    Sandbox,
+    (sandbox): BaseSnapshotKey => ({
+      provider: sandbox.provider,
+      provisionHash: provision.hash,
+      vcpus: vcpus ?? SANDBOX_SIZE.VCPUS,
+    }),
+  );
+
+const staleBefore = (now: Date) =>
+  new Date(now.getTime() - Duration.toMillis(BASE_SNAPSHOT_BUILD.STALE_AFTER));
+
+const filesUnder = (folder: string, files: readonly ImageFile[]) =>
+  files.map((file) => ({
+    path: `${folder}/${file.name}`,
+    contents: file.contents,
+    mode: PROVISION_FILE_MODE,
+  }));
+
+const provisioned = (running: SandboxRunning, provision: Provision, runner: readonly ImageFile[]) =>
+  Effect.gen(function* () {
+    const api = yield* Sandbox;
+    yield* touchedWhileOpen(api.touch(running.name));
+    yield* api.writeFiles(running, [
+      ...filesUnder(PROVISION_DIRECTORY, provision.files),
+      ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),
+    ]);
+
+    const ran = yield* api
+      .run(running, {
+        command: "sudo",
+        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
+        cwd: "/",
+      })
+      .pipe(
+        Effect.timeoutOrElse({
+          duration: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
+          orElse: () =>
+            Effect.fail(new SandboxUnavailable({ detail: "provisioning outlasted its bound" })),
+        }),
+      );
+
+    if (ran.exitCode !== 0) {
+      return yield* new BaseSnapshotUnprovisioned({
+        exitCode: ran.exitCode,
+        stderrTail: ran.stderr.slice(-STDERR_TAIL),
+      });
+    }
+
+    return yield* api.snapshot(running, BASE_SNAPSHOT_BUILD.EXPIRES_AFTER);
+  }).pipe(Effect.scoped);
+
+const builtSnapshot = (
+  key: BaseSnapshotKey,
+  claimedAt: Date,
+  files: AgentImageFiles,
+  provision: Provision,
+) =>
+  Effect.gen(function* () {
+    const api = yield* Sandbox;
+    const name = buildSandboxName(key, claimedAt);
+    const runner = yield* files.runner;
+
+    const created = yield* api.create({
+      name,
+      from: { blank: true },
+      tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
+      vcpus: key.vcpus,
+      env: {},
+    });
+
+    return yield* provisioned({ name, running: created.running }, provision, runner).pipe(
+      Effect.ensuring(Effect.ignore(api.delete(name, SNAPSHOTS_KEPT))),
+    );
+  }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
+
+const consumeBaseSnapshotBuild = (
+  message: BaseSnapshotMessage,
+): Effect.Effect<QueueAnswer, unknown, BaseSnapshotBuildServices> =>
+  Effect.gen(function* () {
+    const image = yield* AgentImage;
+    const provision = yield* image.provision;
+
+    if (provision.hash !== message.provisionHash) {
+      yield* Effect.logInfo("a base snapshot build named another deployment's provisioning");
+
+      return QUEUE_ACKNOWLEDGED;
+    }
+
+    const key = yield* keyFor(provision, message.vcpus);
+    const claimedAt = yield* DateTime.nowAsDate;
+
+    if (!(yield* claimBaseSnapshotBuild(key, claimedAt, staleBefore(claimedAt)))) {
+      return QUEUE_ACKNOWLEDGED;
+    }
+
+    const built = yield* Effect.result(builtSnapshot(key, claimedAt, image, provision));
+    const settledAt = yield* DateTime.nowAsDate;
+
+    if (Result.isFailure(built)) {
+      yield* Effect.logWarning(
+        Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")
+          ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
+          : `a base snapshot build failed: ${failureKind(built.failure)}`,
+      );
+      yield* baseSnapshotBuildFailed(key, claimedAt, settledAt);
+
+      return QUEUE_ACKNOWLEDGED;
+    }
+
+    const recorded = yield* baseSnapshotBuilt(key, claimedAt, settledAt, built.success);
+
+    yield* recorded
+      ? Effect.logInfo("a base snapshot was built")
+      : Effect.logWarning(
+          "a base snapshot was built after its claim went stale; it is left to expire",
+        );
+
+    return QUEUE_ACKNOWLEDGED;
+  }).pipe(
+    Effect.withSpan("web/consumeBaseSnapshotBuild"),
+    Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
+  );
+
+const vercelPublish = (message: BaseSnapshotMessage) =>
+  Effect.tryPromise(() =>
+    send(BASE_SNAPSHOT_BUILD.TOPIC, message, {
+      retentionSeconds: Math.ceil(Duration.toSeconds(BASE_SNAPSHOT_BUILD.RETENTION)),
+    }),
+  ).pipe(
+    Effect.timeoutOption(BASE_SNAPSHOT_BUILD.PUBLISH_WAIT),
+    Effect.flatMap((sent) =>
+      Option.isSome(sent)
+        ? Effect.void
+        : Effect.logWarning("a base snapshot build's publish outlasted its bound"),
+    ),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a base snapshot build was not published: ${failureKind(failure)}`),
+    ),
+  );
+
+const deliveredInProcess = (message: BaseSnapshotMessage) =>
+  consumeBaseSnapshotBuild(message).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.failCause(cause)
+        : Effect.logWarning(`a base snapshot build failed in process: ${causeKind(cause)}`),
+    ),
+  );
+
+const inProcessPublish = (
+  message: BaseSnapshotMessage,
+): Effect.Effect<void, never, BaseSnapshotBuildServices> =>
+  Effect.gen(function* () {
+    const services = yield* Effect.context<BaseSnapshotBuildServices>();
+    yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
+  });
+
+const BaseSnapshotBuilds = Context.Reference<BaseSnapshotBuildsService>(
+  "@repo/service/BaseSnapshotBuilds",
+  { defaultValue: () => ({ publish: inProcessPublish }) },
+);
+
+export const baseSnapshotBuildsFromEnvironment = Layer.effect(
+  BaseSnapshotBuilds,
+  Effect.map(
+    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+    (deployment): BaseSnapshotBuildsService => ({
+      publish: Option.exists(
+        deployment,
+        (named) =>
+          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
+      )
+        ? vercelPublish
+        : inProcessPublish,
+    }),
+  ).pipe(
+    Effect.provideServiceEffect(
+      ConfigProvider.ConfigProvider,
+      Effect.sync(() => ConfigProvider.fromEnv()),
+    ),
+  ),
+);
+
+const chosenBase = (provision: Provision, vcpus: number | undefined) =>
+  Effect.gen(function* () {
+    const key = yield* keyFor(provision, vcpus);
+
+    const chosen = yield* readyBaseSnapshotFor(key).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
+    );
+
+    const exact = Option.exists(
+      chosen,
+      (each) => each.provisionHash === key.provisionHash && each.vcpus === key.vcpus,
+    );
+
+    if (!exact) {
+      yield* Effect.flatMap(BaseSnapshotBuilds, (builds) =>
+        builds.publish({ provisionHash: key.provisionHash, vcpus: key.vcpus }),
+      );
+    }
+
+    if (Option.isNone(chosen)) return yield* new ImageNotReady({});
+
+    return { snapshotId: chosen.value.snapshotId, holdsUser: true } satisfies AgentSnapshotSource;
+  });
+
+const expiredRebuilt = (provision: Provision, snapshotId: string) =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    const now = new Date(yield* Clock.currentTimeMillis);
+    const expired = yield* baseSnapshotExpired(sandbox.provider, snapshotId, now);
+    const builds = yield* BaseSnapshotBuilds;
+
+    yield* Effect.forEach(
+      expired,
+      (key) => builds.publish({ provisionHash: provision.hash, vcpus: key.vcpus }),
+      { discard: true },
+    );
+
+    if (expired.length > 0) yield* Effect.logWarning("a base snapshot expired; it is built again");
+  });
+
+export function agentImageFromDirectory(
+  directory: string,
+): Layer.Layer<AgentImage, never, DatabaseServices | Sandbox> {
+  return Layer.effect(
+    AgentImage,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<DatabaseServices | Sandbox>();
+      const builds = yield* BaseSnapshotBuilds;
+      const files = agentImageFilesAt(directory);
+
+      const image: AgentImageService = {
+        ...files,
+        base: (vcpus) =>
+          Effect.flatMap(
+            Effect.mapError(
+              files.provision,
+              () => new SandboxUnavailable({ detail: IMAGE_MISSING }),
+            ),
+            (provision) => chosenBase(provision, vcpus),
+          ).pipe(within),
+        baseGone: (snapshotId) =>
+          Effect.flatMap(files.provision, (provision) =>
+            expiredRebuilt(provision, snapshotId),
+          ).pipe(
+            Effect.catch((failure) =>
+              Effect.logWarning(`an expired base snapshot was not marked: ${failureKind(failure)}`),
+            ),
+            within,
+          ),
+        fromBase: (vcpus) => (create) =>
+          Effect.flatMap(image.base(vcpus), (base) =>
+            create(base).pipe(
+              Effect.tapError((failure) =>
+                Predicate.isTagged(failure, "SnapshotGone")
+                  ? image.baseGone(base.snapshotId)
+                  : Effect.void,
+              ),
+            ),
+          ).pipe(
+            Effect.retry({
+              times: BASE_GONE_TRIES,
+              while: (failure) => Predicate.isTagged(failure, "SnapshotGone"),
+            }),
+          ),
+      };
+
+      function within<A, E>(effect: Effect.Effect<A, E, BaseSnapshotBuildServices>) {
+        return effect.pipe(
+          Effect.provideService(BaseSnapshotBuilds, builds),
+          Effect.provideService(AgentImage, image),
+          Effect.provideContext(context),
+        );
+      }
+
+      return image;
+    }),
+  );
+}
+
+export function baseSnapshotBuildsHandler(
+  services: Context.Context<DatabaseServices | Sandbox>,
+  image: Layer.Layer<AgentImage, never, DatabaseServices | Sandbox>,
+): (request: Request) => Promise<Response> {
+  return queueConsumer(
+    services,
+    (message) =>
+      Effect.gen(function* () {
+        const decoded = yield* Effect.option(decodeBuildMessage(message));
+
+        if (Option.isNone(decoded)) {
+          yield* Effect.logError("a base-snapshot-builds message did not decode; it is dropped");
+
+          return QUEUE_ACKNOWLEDGED;
+        }
+
+        return yield* consumeBaseSnapshotBuild(decoded.value).pipe(Effect.provide(image));
+      }),
+    BASE_SNAPSHOT_BUILD.FAILED_AGAIN,
+  );
+}

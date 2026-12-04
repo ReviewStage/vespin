@@ -6,9 +6,9 @@ import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
-  AGENT_IMAGE_FILE,
-  AGENT_IMAGE_REPOSITORY,
   AGENT_RUNNER_FOLDER,
+  PROVISION_FILES,
+  PROVISION_FOLDER,
 } from "@repo/service/agents/coder-host/agent-image";
 
 const WEB = join(import.meta.dirname, "..");
@@ -70,21 +70,21 @@ function agentImageTag(context: readonly ContextFile[]): string {
   return digest.digest("hex").slice(0, TAG_DIGITS);
 }
 
+function contextFile(context: readonly ContextFile[], name: string): ContextFile {
+  const file = context.find((each) => each.name === name);
+
+  if (file === undefined) throw new Error(`the image's context holds no ${name}`);
+
+  return file;
+}
+
 export function shippedBesideFunctions(context: readonly ContextFile[]): readonly ContextFile[] {
-  const runner = RUNNER_FILES.map(({ inContext }) => {
-    const file = context.find((each) => each.name === inContext);
-
-    if (file === undefined) throw new Error(`the image's context holds no ${inContext}`);
-
-    return file;
-  });
-
   return [
-    {
-      name: AGENT_IMAGE_FILE,
-      contents: Buffer.from(`${AGENT_IMAGE_REPOSITORY}:${agentImageTag(context)}\n`, "utf8"),
-    },
-    ...runner,
+    ...PROVISION_FILES.map((name) => ({
+      name: posix.join(PROVISION_FOLDER, name),
+      contents: contextFile(context, name).contents,
+    })),
+    ...RUNNER_FILES.map(({ inContext }) => contextFile(context, inContext)),
   ];
 }
 
