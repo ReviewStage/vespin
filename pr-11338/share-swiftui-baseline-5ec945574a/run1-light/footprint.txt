@@ -1,0 +1,38 @@
+======================================================================
+ShareExtension [96473]: 64-bit    Footprint: 35 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+  15 MB        0 B      9408 KB          7    Malloc Small
+  12 MB      32 KB          0 B       1132    __DATA
+1682 KB        0 B          0 B          1    page table
+1604 KB        0 B          0 B       1141    __DATA_CONST
+1232 KB        0 B          0 B         12    Dyld Private Memory
+ 592 KB        0 B       256 KB         25    CoreAnimation
+ 592 KB        0 B        48 KB         10    Malloc Metadata
+ 544 KB        0 B          0 B          3    Untagged
+ 474 KB        0 B          0 B       1078    unused dyld shared cache area
+ 432 KB        0 B        80 KB         16    Stack
+ 416 KB        0 B          0 B         15    CG Raster Data
+ 192 KB        0 B          0 B          1    Malloc Tiny
+ 139 KB        0 B          0 B         14    __DATA_DIRTY
+ 128 KB        0 B          0 B          1    Accelerate Framework
+ 116 KB        0 B          0 B          4    __TPRO_CONST
+  32 KB        0 B          0 B          1    __AUTH_CONST
+  32 KB        0 B          0 B          1    Malloc Nano
+  32 KB        0 B          0 B          1    Activity Tracing
+  16 KB        0 B          0 B          1    Foundation
+  16 KB        0 B          0 B          1    ColorSync
+  16 KB        0 B          0 B          1    OS Alloc Once
+    0 B      11 MB          0 B         11    mapped file
+    0 B    3376 KB          0 B       1173    __TEXT
+    0 B    1024 KB          0 B         59    __LINKEDIT
+    0 B        0 B          0 B          1    __FONT_DATA
+    ---        ---          ---        ---    ---
+  35 MB      16 MB      9792 KB       4712    TOTAL
+
+Auxiliary data:
+    phys_footprint: 35 MB
+    phys_footprint_peak: 77 MB
+
