@@ -1,10 +1,8 @@
-import { createHash } from "node:crypto";
 import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
 import {
   APIError,
-  Drive,
   Sandbox as SdkSandbox,
   type Session,
   Snapshot,
@@ -45,7 +43,6 @@ import {
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCreate,
-  type SandboxDrive,
   SandboxEnding,
   type SandboxError,
   SandboxGone,
@@ -82,15 +79,6 @@ const SESSION_ENDING = {
 } as const;
 
 const IMAGE_NOT_READY_CODE = "image_not_ready";
-
-const DRIVE_CODE = {
-  ATTACHED: "drive_attached",
-  NOT_INITIALIZED: "drive_not_initialized",
-} as const;
-
-const OWN_DRIVE_SUFFIX = "-drive";
-
-const DRIVE_NAME = { MOST: 64, DIGEST: 16 } as const;
 
 const AGAIN_STATUS = { TOO_MANY_REQUESTS: 429, SERVER_ERROR: 500 } as const;
 
@@ -140,7 +128,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
   [SANDBOX_CALL.TAGS]: "web/sandboxUpdateTags",
   [SANDBOX_CALL.GET]: "web/sandboxGet",
-  [SANDBOX_CALL.DRIVE]: "web/sandboxDrive",
   [SANDBOX_CALL.LIST]: "web/sandboxList",
   [SANDBOX_CALL.SESSIONS]: "web/sandboxSessions",
   [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
@@ -170,11 +157,9 @@ function refusalDetail(refusal: Refused): string | undefined {
 function neutralOf(refusal: Refused): SandboxError {
   const { call, status, code } = refusal;
 
-  if (status === NOT_FOUND_STATUS || code === DRIVE_CODE.NOT_INITIALIZED) {
-    return new SandboxGone({ call });
-  }
+  if (status === NOT_FOUND_STATUS) return new SandboxGone({ call });
 
-  if (status === NAME_TAKEN_STATUS && code !== DRIVE_CODE.ATTACHED) {
+  if (status === NAME_TAKEN_STATUS) {
     return new SandboxNameTaken({ call });
   }
 
@@ -429,17 +414,6 @@ async function madeUser(
   if (closed.exitCode !== 0) throw new Error(`${user.homeDir} could not be closed`);
 }
 
-function driveNameOf(name: string): string {
-  if (name.length <= DRIVE_NAME.MOST) return name;
-  const digest = createHash("sha256").update(name).digest("hex").slice(0, DRIVE_NAME.DIGEST);
-
-  return `${name.slice(0, DRIVE_NAME.MOST - DRIVE_NAME.DIGEST - 1)}-${digest}`;
-}
-
-function ownDriveName(sandboxName: string): string {
-  return driveNameOf(`${sandboxName}${OWN_DRIVE_SUFFIX}`);
-}
-
 interface Under {
   readonly token: string;
   readonly projectId: string;
@@ -447,79 +421,9 @@ interface Under {
   readonly fetch: typeof globalThis.fetch;
 }
 
-interface MountedDrive {
-  readonly drive: Drive;
-  readonly at: string;
-  readonly made: boolean;
-  readonly kept: boolean;
-}
-
 function absentIfNotFound(cause: unknown): undefined {
   if (cause instanceof APIError && cause.response.status === NOT_FOUND_STATUS) return undefined;
   throw cause;
-}
-
-async function driveFor(
-  name: string,
-  asked: SandboxDrive,
-  under: Under,
-  signal: AbortSignal,
-): Promise<MountedDrive | undefined> {
-  if ("fill" in asked) {
-    const drive = await Drive.getOrCreate({ ...under, name: driveNameOf(asked.fill), signal });
-
-    return { drive, at: asked.at, made: false, kept: false };
-  }
-
-  const own = ownDriveName(name);
-  const standing = await Drive.get({ ...under, name: own, signal }).catch(absentIfNotFound);
-
-  if (standing !== undefined) return { drive: standing, at: asked.at, made: false, kept: true };
-
-  if ("own" in asked) return undefined;
-
-  const origin = await Drive.get({
-    ...under,
-    name: "base" in asked.fork ? driveNameOf(asked.fork.base) : ownDriveName(asked.fork.ownedBy),
-    signal,
-  });
-
-  return {
-    drive: await origin.fork({ name: own, signal }),
-    at: asked.at,
-    made: true,
-    kept: false,
-  };
-}
-
-async function openedWithDrive(
-  ask: SandboxCreate,
-  under: Under,
-  signal: AbortSignal,
-  open: (mounted: MountedDrive | undefined, stands: () => void) => Promise<SdkSandbox>,
-): Promise<SdkSandbox> {
-  const mounted =
-    ask.drive === undefined ? undefined : await driveFor(ask.name, ask.drive, under, signal);
-
-  let stood = false;
-
-  try {
-    return await open(mounted, () => {
-      stood = true;
-    });
-  } catch (failure) {
-    if (mounted?.made === true && !stood) {
-      await mounted.drive.delete({ signal }).catch(() => undefined);
-    }
-
-    throw failure;
-  }
-}
-
-function noneToResume(cause: unknown): boolean {
-  if (!(cause instanceof APIError)) return false;
-
-  return cause.response.status === NOT_FOUND_STATUS || snapshotGoneFailure(cause);
 }
 
 async function clearedStale(
@@ -539,27 +443,6 @@ async function clearedStale(
   return true;
 }
 
-async function replacedOnOwnDrive(
-  name: string,
-  under: Under,
-  signal: AbortSignal,
-  captures: DeleteCapture[],
-): Promise<boolean> {
-  const [standing, own, read] = await Promise.all([
-    SdkSandbox.get({ ...under, name, resume: false, signal }).catch(absentIfNotFound),
-    Drive.get({ ...under, name: ownDriveName(name), signal }).catch(absentIfNotFound),
-    sessionsRead(name, under, signal),
-  ]);
-
-  if (standing === undefined || own === undefined) return false;
-
-  if (STATUS_OF_VERCEL.get(standing.status) !== SANDBOX_STATUS.STOPPED) return false;
-  captures.push(unsettled(read) ? await captured(name, under, signal) : endedOf(read));
-  await standing.delete({ deleteOrphanSnapshots: true, signal }).catch(absentIfNotFound);
-
-  return true;
-}
-
 function sourceParams(from: SandboxSource) {
   if ("blank" in from) return undefined;
 
@@ -568,12 +451,9 @@ function sourceParams(from: SandboxSource) {
     : { source: { type: "snapshot" as const, snapshotId: from.snapshotId } };
 }
 
-function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
+function createParams(ask: SandboxCreate) {
   return {
     ...sourceParams(ask.from),
-    ...(mounted === undefined
-      ? undefined
-      : { mounts: { [mounted.at]: mounted.drive }, region: mounted.drive.region }),
     name: ask.name,
     persistent: false,
     tags: { ...ask.tags },
@@ -760,10 +640,6 @@ function sessionsRead(name: string, under: Under, signal: AbortSignal): Promise<
     (sessions) => ({ name, sessions }),
     (cause: unknown) => ({ name, unread: sdkFailure(SANDBOX_CALL.SESSIONS, cause) }),
   );
-}
-
-function unsettled(read: DeleteCapture): boolean {
-  return "sessions" in read && read.sessions.some((each) => each.ended === undefined);
 }
 
 function endedOf(read: DeleteCapture): DeleteCapture {
@@ -957,24 +833,6 @@ function vercelSandbox(
           Effect.catchIf(isGone, () => Effect.succeed(undefined)),
         ),
       ),
-    driveStands: (name) =>
-      said(
-        asked(SANDBOX_CALL.DRIVE, (signal, under) =>
-          Drive.get({ ...under, name: driveNameOf(name), signal }),
-        ).pipe(
-          Effect.as(true),
-          Effect.catchIf(isGone, () => Effect.succeed(false)),
-        ),
-      ),
-    ownDriveStands: (sandboxName) =>
-      said(
-        asked(SANDBOX_CALL.DRIVE, (signal, under) =>
-          Drive.get({ ...under, name: ownDriveName(sandboxName), signal }),
-        ).pipe(
-          Effect.as(true),
-          Effect.catchIf(isGone, () => Effect.succeed(false)),
-        ),
-      ),
     resume: (name) =>
       said(
         Effect.map(
@@ -996,19 +854,13 @@ function vercelSandbox(
     create: (ask) =>
       said(
         Effect.map(
-          asked(SANDBOX_CALL.CREATE, (signal, under) =>
-            openedWithDrive(ask, under, signal, async (mounted) => {
-              const created = await SdkSandbox.create({
-                ...under,
-                ...createParams(ask, mounted),
-                signal,
-              });
+          asked(SANDBOX_CALL.CREATE, async (signal, under) => {
+            const created = await SdkSandbox.create({ ...under, ...createParams(ask), signal });
 
-              if (ask.user !== undefined) await madeUser(created, ask.user, signal);
+            if (ask.user !== undefined) await madeUser(created, ask.user, signal);
 
-              return created;
-            }),
-          ),
+            return created;
+          }),
           openedOf,
         ),
       ),
@@ -1020,77 +872,50 @@ function vercelSandbox(
           Effect.andThen(
             resizedWhileStopped(ask),
             asked(SANDBOX_CALL.GET_OR_CREATE, async (signal, under) => {
-              const replaced =
-                ask.drive !== undefined &&
-                "own" in ask.drive &&
-                (await replacedOnOwnDrive(ask.name, under, signal, captures));
+              const setUp = async (created: SdkSandbox) => {
+                if (ask.user !== undefined) await madeUser(created, ask.user, signal);
+                await onCreate?.(openedOf(created));
+              };
 
-              if (ask.drive !== undefined && !replaced) {
-                const standing = await SdkSandbox.get({
+              const gotOrCreated = () =>
+                SdkSandbox.getOrCreate({
+                  ...under,
+                  ...createParams(ask),
+                  resume: true,
+                  signal,
+                  onCreate: setUp,
+                  onResume: portsClosedOnResume(signal),
+                });
+
+              try {
+                const opened = await gotOrCreated().catch(async (cause: unknown) => {
+                  if (!snapshotGoneFailure(cause)) throw cause;
+
+                  if (!(await clearedStale(ask.name, under, signal, captures))) throw cause;
+
+                  return await gotOrCreated();
+                });
+
+                return await idleTimed(opened, signal);
+              } catch (failure) {
+                if (
+                  !(failure instanceof APIError) ||
+                  failure.response.status !== NAME_TAKEN_STATUS
+                ) {
+                  throw failure;
+                }
+
+                const joined = await SdkSandbox.get({
                   ...under,
                   name: ask.name,
                   resume: true,
                   signal,
-                  onResume: portsClosedOnResume(signal),
-                }).catch((cause: unknown) => {
-                  if (noneToResume(cause)) return undefined;
-                  throw cause;
                 });
 
-                if (standing !== undefined) return await idleTimed(standing, signal);
+                await setUp(joined);
+
+                return await idleTimed(joined, signal);
               }
-
-              return await openedWithDrive(ask, under, signal, async (mounted, stands) => {
-                const setUp = async (created: SdkSandbox) => {
-                  stands();
-
-                  if (ask.user !== undefined) await madeUser(created, ask.user, signal);
-                  await onCreate?.({ ...openedOf(created), driveKept: mounted?.kept === true });
-                };
-
-                const gotOrCreated = () =>
-                  SdkSandbox.getOrCreate({
-                    ...under,
-                    ...createParams(ask, mounted),
-                    resume: true,
-                    signal,
-                    onCreate: setUp,
-                    onResume: portsClosedOnResume(signal),
-                  });
-
-                try {
-                  const opened = await gotOrCreated().catch(async (cause: unknown) => {
-                    if (!snapshotGoneFailure(cause)) throw cause;
-
-                    if (!(await clearedStale(ask.name, under, signal, captures))) throw cause;
-
-                    return await gotOrCreated();
-                  });
-
-                  stands();
-
-                  return await idleTimed(opened, signal);
-                } catch (failure) {
-                  if (
-                    !(failure instanceof APIError) ||
-                    failure.response.status !== NAME_TAKEN_STATUS ||
-                    errorCode(failure.text ?? "") === DRIVE_CODE.ATTACHED
-                  ) {
-                    throw failure;
-                  }
-
-                  const joined = await SdkSandbox.get({
-                    ...under,
-                    name: ask.name,
-                    resume: true,
-                    signal,
-                  });
-
-                  await setUp(joined);
-
-                  return await idleTimed(joined, signal);
-                }
-              });
             }),
           ),
           openedOf,
@@ -1102,32 +927,13 @@ function vercelSandbox(
         Effect.andThen(
           Effect.flatMap(endedBeforeDelete(name), (capture) => handedOn([capture])),
           asked(SANDBOX_CALL.DELETE, async (signal, under) => {
-            const [sandbox, own] = await Promise.all([
-              SdkSandbox.get({ ...under, name, resume: false, signal }).catch(absentIfNotFound),
-              Drive.get({ ...under, name: ownDriveName(name), signal }).catch(absentIfNotFound),
-            ]);
-
-            if (own !== undefined) {
-              const session = sandbox?.currentSession();
-
-              if (session !== undefined && UP_STATUSES.has(STATUS_OF_VERCEL.get(session.status))) {
-                await session.stop({ signal });
-              }
-
-              await own.delete({ signal });
-            }
+            const sandbox = await SdkSandbox.get({ ...under, name, resume: false, signal }).catch(
+              absentIfNotFound,
+            );
 
             await sandbox?.delete({ deleteOrphanSnapshots: keeping === undefined, signal });
           }),
         ).pipe(Effect.catchIf(isGone, () => Effect.void)),
-      ),
-    deleteDrive: (name) =>
-      said(
-        asked(SANDBOX_CALL.DRIVE, async (signal, under) => {
-          const fitted = driveNameOf(name);
-          const drive = await Drive.get({ ...under, name: fitted, signal }).catch(absentIfNotFound);
-          await drive?.delete({ signal });
-        }).pipe(Effect.catchIf(isGone, () => Effect.void)),
       ),
     stop: (target) =>
       said(

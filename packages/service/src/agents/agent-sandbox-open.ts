@@ -11,23 +11,21 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import {
-  type CreatedSandbox,
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_STATUS,
   Sandbox,
-  type SandboxDrive,
   SandboxEnding,
   type SandboxError,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
   SNAPSHOTS_KEPT,
+  UP_STATUSES,
 } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -42,11 +40,6 @@ const AGENT_TAG_BEFORE_RENAME = "lukeAgent";
 export function agentTag(tags: Readonly<Record<string, string>> | undefined): string | undefined {
   return tags?.[AGENT_TAG] ?? tags?.[AGENT_TAG_BEFORE_RENAME];
 }
-
-export const AGENT_OWN_DRIVE = {
-  own: true,
-  at: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-} as const satisfies SandboxDrive;
 
 export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } as const;
 
@@ -240,6 +233,18 @@ export const isRecordedSandbox = (
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices> =>
   Effect.map(recordedSandboxName(sessionId), (recorded) => recorded === sandbox.name);
 
+export const putAwaySnapshotOf = (
+  sessionId: string,
+): Effect.Effect<string | undefined, SandboxError, Sandbox | DatabaseServices> =>
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandbox(sessionId);
+
+    if (recorded?.savedAs === undefined) return undefined;
+    const standing = yield* (yield* Sandbox).get(recorded.name);
+
+    return UP_STATUSES.has(standing?.status) ? undefined : recorded.savedAs;
+  });
+
 export const isPutAway = (
   sessionId: string,
   sandbox: ListedSandbox,
@@ -265,7 +270,6 @@ export function reopenedOf(
         name: standing.name,
         tags: { ...standing.tags },
         vcpus: standing.vcpus,
-        drive: AGENT_OWN_DRIVE,
         ...(recorded.savedAs === undefined
           ? undefined
           : {
@@ -303,30 +307,26 @@ export interface AgentSandboxOf {
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus: number | undefined;
   readonly snapshot?: AgentSnapshotSource;
-  readonly drive?: SandboxDrive;
   readonly savedAs?: string;
 }
 
 interface OpenedAgentSandbox {
   readonly sandbox: OpenedSandbox;
   readonly created: boolean;
-  readonly driveKept: boolean;
 }
 
 const createdFrom = (
   of: AgentSandboxOf,
   from: AgentSnapshotSource,
-  onCreate?: (created: CreatedSandbox) => Promise<void>,
+  onCreate?: (created: OpenedSandbox) => Promise<void>,
 ) =>
   Effect.gen(function* () {
     let created = false;
-    let driveKept = false;
 
     const sandbox = yield* (yield* Sandbox).getOrCreate(
       {
         name: of.name,
         from: { snapshotId: from.snapshotId },
-        ...(of.drive === undefined ? undefined : { drive: of.drive }),
         tags: of.tags,
         ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
         env: SANDBOX_ENV,
@@ -336,12 +336,11 @@ const createdFrom = (
       },
       async (opened) => {
         created = true;
-        driveKept = opened.driveKept;
         await onCreate?.(opened);
       },
     );
 
-    return { sandbox, created, driveKept };
+    return { sandbox, created };
   });
 
 const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
@@ -400,7 +399,7 @@ const openedFromSaved = (
   of: AgentSandboxOf,
   snapshot: AgentSnapshotSource,
   savedAs: string,
-  onCreate?: (created: CreatedSandbox) => Promise<void>,
+  onCreate?: (created: OpenedSandbox) => Promise<void>,
 ) =>
   Effect.flatMap(savedLatest(of, savedAs), (latest) =>
     createdFrom(of, { ...snapshot, snapshotId: latest }, onCreate).pipe(
@@ -426,7 +425,7 @@ export const savedSandboxRunning = (
 
 const openedOnce = (
   of: AgentSandboxOf,
-  onCreate?: (created: CreatedSandbox) => Promise<void>,
+  onCreate?: (created: OpenedSandbox) => Promise<void>,
 ): Effect.Effect<OpenedAgentSandbox, SandboxError, AgentImage | Sandbox | DatabaseServices> => {
   const { snapshot, savedAs } = of;
 
@@ -443,7 +442,7 @@ const openedOnce = (
 
 export const openAgentSandbox = (
   of: AgentSandboxOf,
-  onCreate?: (created: CreatedSandbox) => Promise<void>,
+  onCreate?: (created: OpenedSandbox) => Promise<void>,
 ) =>
   openedOnce(of, onCreate).pipe(
     Effect.retry({
@@ -469,7 +468,7 @@ export const putAwaySandbox = (
   Effect.gen(function* () {
     const recorded = yield* recordedSandbox(place.session);
 
-    if (recorded?.name !== place.name || (yield* api.ownDriveStands(place.name))) {
+    if (recorded?.name !== place.name) {
       return yield* api.stop(place);
     }
 

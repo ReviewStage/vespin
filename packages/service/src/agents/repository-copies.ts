@@ -1,5 +1,5 @@
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
-import type { SandboxService, SandboxTarget } from "@repo/sandbox";
+import { type SandboxService, type SandboxTarget, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Redacted } from "effect";
 import {
   cloneConfigFile,
@@ -127,6 +127,8 @@ const PROGRESS_SCRIPT = [
   `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
+const CLEARED_SCRIPT = `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`;
+
 function runFolder(run: string): string {
   return `${REPOSITORY_COPY.RUNS}/${run}`;
 }
@@ -237,4 +239,15 @@ export const copyProgress = Effect.fn("web/copyProgress")(function* (
   });
 
   return progressOf(read.stdout);
+});
+
+export const copiesCleared = Effect.fn("web/copiesCleared")(function* (
+  api: SandboxService,
+  target: SandboxTarget,
+) {
+  const ran = yield* api.run(target, { command: "bash", args: ["-c", CLEARED_SCRIPT] });
+
+  if (ran.exitCode !== 0) {
+    return yield* new SandboxUnavailable({ detail: "the copies' credentials were not cleared" });
+  }
 });

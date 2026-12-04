@@ -7,23 +7,26 @@ import {
   recordWorkspaceDriveRepositories,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   Sandbox,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  SNAPSHOTS_KEPT,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
-import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { ACTIVE_SANDBOX_PROVIDER, ORGANIZATION_TAG } from "./agent-sandbox-open.js";
+import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
   type CopyOutcome,
+  copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
   copyProgress,
@@ -35,9 +38,12 @@ import {
   credentialsOf,
   DRIVE_BROKEN,
   reportedBroken,
-  WORKSPACE_DRIVE,
-  workspaceDriveName,
+  type SeedStanding,
+  seedGoneForgotten,
+  seedStanding,
+  WORKSPACE_SEED,
   workspaceFolderOf,
+  workspaceSeedBuilderName,
 } from "./workspace-drive.js";
 import {
   DRIVE_BASE_MISSING,
@@ -58,17 +64,28 @@ const DRIVE_FAILURE = {
 
 const BUILDER_STOPPED = "the build's sandbox stopped while it copied";
 
+const SEED_UNSEALED = "the build's seed was not snapshotted";
+
 export interface DriveBuilder {
   readonly workspaceId: string;
   readonly ownerId: string;
   readonly name: string;
   readonly running: string;
   readonly mark: string;
+  readonly baseSnapshotId: string;
+  readonly openedFrom: string | undefined;
+  readonly held: readonly string[];
+  readonly pruned: readonly string[];
 }
 
 interface DriveCopyRepository extends RepositoryCopy {
   readonly fullName: string;
   readonly member: string | undefined;
+}
+
+export interface DriveBuilt {
+  readonly builder: DriveBuilder;
+  readonly landed: readonly string[];
 }
 
 export interface DriveRound {
@@ -77,6 +94,7 @@ export interface DriveRound {
   readonly startedAt: number;
   readonly credentialsAt: number;
   readonly recorded: readonly string[];
+  readonly landed: readonly string[];
   readonly done: boolean;
   readonly builderGone: boolean;
 }
@@ -90,26 +108,30 @@ const runningOf = (builder: DriveBuilder): SandboxRunning => ({
   running: builder.running,
 });
 
-const driveAsItStands = (workspaceId: string, ownerId: string) =>
-  Effect.all(
-    [
-      connectedRepositories({ workspaceId, userId: ownerId }),
-      workspaceDriveRepositories(workspaceId),
-    ],
-    { concurrency: "unbounded" },
-  );
+const seedHeld = (workspaceId: string, standing: SeedStanding) =>
+  standing.fresh ? workspaceDriveRepositories(workspaceId) : Effect.succeed([]);
 
-const builderOpened = (workspaceId: string) =>
+const builderCreated = (
+  api: SandboxService,
+  name: string,
+  workspaceId: string,
+  from: AgentSnapshotSource,
+) =>
+  api.create({
+    name,
+    from: { snapshotId: from.snapshotId },
+    tags: { [ORGANIZATION_TAG]: workspaceId },
+    vcpus: SANDBOX_SIZE.VCPUS,
+    env: {},
+  });
+
+const builderOpened = (workspaceId: string, standing: SeedStanding) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const name = workspaceDriveName(workspaceId);
-    const standing = yield* api.get(name);
+    const name = workspaceSeedBuilderName(workspaceId);
+    const left = yield* api.get(name);
 
-    if (standing !== undefined && UP_STATUSES.has(standing.status) && standing.running) {
-      return { name, running: standing.running } satisfies SandboxRunning;
-    }
-
-    if (standing !== undefined) yield* api.delete(name);
+    if (left !== undefined) yield* api.delete(name);
 
     yield* recordSandboxOwner({
       sandboxName: name,
@@ -124,20 +146,34 @@ const builderOpened = (workspaceId: string) =>
       ),
     );
 
+    const { seed } = standing;
+
+    if (standing.fresh && seed !== undefined) {
+      const created = yield* builderCreated(api, name, workspaceId, {
+        snapshotId: seed.snapshotId,
+        holdsUser: true,
+      }).pipe(
+        Effect.tapErrorTag("SnapshotGone", () => seedGoneForgotten(workspaceId, seed.snapshotId)),
+      );
+
+      return {
+        name,
+        running: created.running,
+        baseSnapshotId: seed.baseSnapshotId,
+        openedFrom: seed.snapshotId,
+      };
+    }
+
     const image = yield* AgentImage;
 
-    const created = yield* image.fromBase(SANDBOX_SIZE.VCPUS)(({ snapshotId }) =>
-      api.create({
+    return yield* image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
+      Effect.map(builderCreated(api, name, workspaceId, base), (created) => ({
         name,
-        from: { snapshotId },
-        drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
-        tags: { [ORGANIZATION_TAG]: workspaceId },
-        vcpus: SANDBOX_SIZE.VCPUS,
-        env: {},
-      }),
+        running: created.running,
+        baseSnapshotId: base.snapshotId,
+        openedFrom: undefined,
+      })),
     );
-
-    return { name, running: created.running } satisfies SandboxRunning;
   });
 
 const PRUNE_SCRIPT = [
@@ -145,12 +181,7 @@ const PRUNE_SCRIPT = [
   'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
 ].join("\n");
 
-const pruned = (
-  api: SandboxService,
-  place: SandboxRunning,
-  workspaceId: string,
-  folders: readonly string[],
-) =>
+const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly string[]) =>
   Effect.gen(function* () {
     if (folders.length === 0) return;
 
@@ -162,11 +193,9 @@ const pruned = (
 
     if (ran.exitCode !== 0) {
       return yield* new SandboxUnavailable({
-        detail: "the drive's pruned folders were not removed",
+        detail: "the seed's pruned folders were not removed",
       });
     }
-
-    yield* forgetWorkspaceDriveRepositories(workspaceId, folders);
   });
 
 const baseReady = Effect.flatMap(AgentImage, (image) => image.base(SANDBOX_SIZE.VCPUS)).pipe(
@@ -181,7 +210,16 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
   const owner = yield* workspaceDriveOwner(workspaceId);
 
   if (Option.isNone(owner)) return null;
-  const [wanted, held] = yield* driveAsItStands(workspaceId, owner.value.userId);
+  const standing = yield* seedStanding(workspaceId);
+
+  const [wanted, held] = yield* Effect.all(
+    [
+      connectedRepositories({ workspaceId, userId: owner.value.userId }),
+      seedHeld(workspaceId, standing),
+    ],
+    { concurrency: "unbounded" },
+  );
+
   const wantedFolders = new Set(wanted.map((each) => workspaceFolderOf(each.fullName)));
   const prune = held.filter((folder) => !wantedFolders.has(folder));
   const missing = [...wantedFolders].filter((folder) => !held.includes(folder));
@@ -192,11 +230,11 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     return { waitingForBase: true } satisfies DriveWaitingForBase;
   }
 
-  const place = yield* builderOpened(workspaceId);
-  yield* pruned(yield* Sandbox, place, workspaceId, prune);
+  const place = yield* builderOpened(workspaceId, standing);
+  yield* pruned(yield* Sandbox, place, prune);
 
   yield* Effect.logInfo(
-    `a workspace's drive build opened: ${missing.length} repositories to copy, ${prune.length} pruned`,
+    `a workspace's seed build opened: ${missing.length} repositories to copy, ${prune.length} pruned`,
   );
 
   return {
@@ -205,6 +243,10 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     name: place.name,
     running: place.running,
     mark: randomUUID(),
+    baseSnapshotId: place.baseSnapshotId,
+    openedFrom: place.openedFrom,
+    held: held.filter((folder) => wantedFolders.has(folder)),
+    pruned: prune,
   } satisfies DriveBuilder;
 });
 
@@ -239,9 +281,15 @@ const failuresRecorded = (
 export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   builder: DriveBuilder,
   round: number,
+  landed: readonly string[],
 ) {
-  const [wanted, held] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
-  const missing = wanted.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
+  const wanted = yield* connectedRepositories({
+    workspaceId: builder.workspaceId,
+    userId: builder.ownerId,
+  });
+
+  const held = new Set([...builder.held, ...landed]);
+  const missing = wanted.filter((each) => !held.has(workspaceFolderOf(each.fullName)));
 
   if (missing.length === 0) return null;
   const { reached, unreached } = yield* credentialsOf(builder.workspaceId, missing);
@@ -273,28 +321,21 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
     startedAt: now,
     credentialsAt: now,
     recorded: [],
+    landed: [],
     done: false,
     builderGone: false,
   } satisfies DriveRound;
 });
 
-const outcomesRecorded = (workspaceId: string, outcomes: readonly CopyOutcome[]) =>
-  Effect.gen(function* () {
-    const landed = outcomes.filter((each) => each.outcome === COPY_OUTCOME.LANDED);
-    yield* recordWorkspaceDriveRepositories(
-      workspaceId,
-      landed.map((each) => each.folder),
-      yield* DateTime.nowAsDate,
-    );
-    yield* failuresRecorded(
-      workspaceId,
-      outcomes.flatMap((each) =>
-        each.outcome === COPY_OUTCOME.FAILED
-          ? [{ folder: each.folder, reason: each.reason ?? DRIVE_FAILURE.UNSAID }]
-          : [],
-      ),
-    );
-  });
+const outcomesFailed = (workspaceId: string, outcomes: readonly CopyOutcome[]) =>
+  failuresRecorded(
+    workspaceId,
+    outcomes.flatMap((each) =>
+      each.outcome === COPY_OUTCOME.FAILED
+        ? [{ folder: each.folder, reason: each.reason ?? DRIVE_FAILURE.UNSAID }]
+        : [],
+    ),
+  );
 
 export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   builder: DriveBuilder,
@@ -330,7 +371,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     (each) => copying.has(each.folder) && !recorded.has(each.folder),
   );
 
-  yield* outcomesRecorded(builder.workspaceId, fresh);
+  yield* outcomesFailed(builder.workspaceId, fresh);
   const settled = new Set([...round.recorded, ...fresh.map((each) => each.folder)]);
   const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD.ROUND_LIMIT);
   const ended = progress.state !== COPY_STATE.RUNNING || overran;
@@ -350,21 +391,94 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     ...round,
     credentialsAt: renewed ? now : round.credentialsAt,
     recorded: [...settled],
+    landed: [
+      ...round.landed,
+      ...fresh.flatMap((each) => (each.outcome === COPY_OUTCOME.LANDED ? [each.folder] : [])),
+    ],
     done: ended,
   } satisfies DriveRound;
 });
 
-export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (workspaceId: string) {
+const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly string[]) =>
+  Effect.gen(function* () {
+    const place = runningOf(builder);
+    const held = [...new Set([...builder.held, ...landed])];
+
+    yield* copiesCleared(api, place);
+    const snapshotId = yield* api.snapshot(place, WORKSPACE_SEED.KEPT_FOR);
+    const now = yield* DateTime.nowAsDate;
+
+    const [kept, earlier] = yield* Effect.all(
+      [workspaceDriveRepositories(builder.workspaceId), workspaceSeedOf(builder.workspaceId)],
+      { concurrency: "unbounded" },
+    );
+
+    yield* forgetWorkspaceDriveRepositories(
+      builder.workspaceId,
+      kept.filter((folder) => !held.includes(folder)),
+    );
+    yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
+    yield* recordWorkspaceSeed(builder.workspaceId, {
+      provider: ACTIVE_SANDBOX_PROVIDER,
+      baseSnapshotId: builder.baseSnapshotId,
+      snapshotId,
+      builtAt: now,
+    });
+
+    if (Option.isSome(earlier) && earlier.value.snapshotId !== snapshotId) {
+      yield* api
+        .deleteSnapshot(earlier.value.snapshotId)
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a workspace's earlier seed was not deleted: ${failure.message}`),
+          ),
+        );
+    }
+
+    yield* Effect.logInfo(`a workspace's seed was sealed: ${held.length} repositories`);
+
+    return true;
+  });
+
+function changed(builder: DriveBuilder, landed: readonly string[]): boolean {
+  return landed.length > 0 || (builder.openedFrom !== undefined && builder.pruned.length > 0);
+}
+
+export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
+  workspaceId: string,
+  built: DriveBuilt | null,
+) {
   const api = yield* Sandbox;
-  const name = workspaceDriveName(workspaceId);
+  const name = workspaceSeedBuilderName(workspaceId);
   const standing = yield* api.get(name);
 
   if (standing === undefined) return;
 
-  if (UP_STATUSES.has(standing.status) && standing.running !== undefined) {
+  const sealable =
+    built !== null &&
+    changed(built.builder, built.landed) &&
+    UP_STATUSES.has(standing.status) &&
+    standing.running === built.builder.running;
+
+  const seeded = sealable
+    ? yield* sealed(api, built.builder, built.landed).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            reportedBroken(
+              workspaceId,
+              DRIVE_BROKEN.BUILD_FAILED,
+              `${SEED_UNSEALED}: ${failure._tag}`,
+            ),
+            false,
+          ),
+        ),
+      )
+    : false;
+
+  if (!seeded && UP_STATUSES.has(standing.status) && standing.running !== undefined) {
     yield* api.stop({ name, running: standing.running });
   }
 
-  yield* api.delete(name);
-  yield* Effect.logInfo("a workspace's drive build closed");
+  yield* seeded ? api.delete(name, SNAPSHOTS_KEPT) : api.delete(name);
+  yield* Effect.logInfo("a workspace's seed build closed");
 });

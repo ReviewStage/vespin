@@ -4,7 +4,6 @@ import {
   type CommandAsk,
   type CommandExit,
   type CommandRun,
-  type CreatedSandbox,
   type DetachedCommandAsk,
   type InteractiveShell,
   type ListedSandbox,
@@ -19,7 +18,6 @@ import {
   type SandboxSession,
   type SandboxTarget,
   type SnapshotsKept,
-  UP_STATUSES,
 } from "./vocabulary.js";
 
 export interface SandboxService {
@@ -30,16 +28,13 @@ export interface SandboxService {
   ) => Effect.Effect<readonly ListedSandbox[], SandboxError>;
   readonly sessionsOf: (name: string) => Effect.Effect<readonly SandboxSession[], SandboxError>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
-  readonly driveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
-  readonly ownDriveStands: (sandboxName: string) => Effect.Effect<boolean, SandboxError>;
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
-    onCreate?: (created: CreatedSandbox) => Promise<void>,
+    onCreate?: (created: OpenedSandbox) => Promise<void>,
   ) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly delete: (name: string, keeping?: SnapshotsKept) => Effect.Effect<void, SandboxError>;
-  readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
   readonly stop: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly updateTags: (
     name: string,
@@ -144,19 +139,6 @@ export const touchedWhileOpen = (
       Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
     ),
   );
-
-export const deletedFilledDrive = (fill: { readonly name: string; readonly drive: string }) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const found = yield* sandbox.get(fill.name);
-
-    if (found?.running !== undefined && UP_STATUSES.has(found.status)) {
-      yield* sandbox.stop({ name: fill.name, running: found.running });
-    }
-
-    yield* sandbox.delete(fill.name);
-    yield* sandbox.deleteDrive(fill.drive);
-  }).pipe(Effect.withSpan("web/deleteFilledDrive"));
 
 export const resumedRunning = (name: string) =>
   Effect.gen(function* () {
