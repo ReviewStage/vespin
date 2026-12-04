@@ -507,7 +507,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         title="Connect your tools"
         description={TOOLS_PURPOSE}
-        foot={foot(!leftUnread, finishLabel)}
+        foot={foot(!last || !leftUnread, finishLabel)}
         exit={exit}
       >
         <ToolRows />

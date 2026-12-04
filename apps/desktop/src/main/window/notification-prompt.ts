@@ -9,6 +9,7 @@ const ANSWER_AWAITED_MS = 60_000;
 const BANNER_GONE_MS = 1500;
 const BANNER_RING_GAP = 6;
 const SHOWN_RING_MS = 3000;
+const BASELINE_AWAITED_MS = 400;
 
 const FIRST_NOTICE = {
   title: PRODUCT_NAME,
@@ -45,9 +46,11 @@ export class NotificationPrompt {
   readonly #options: NotificationPromptOptions;
   #unwatch: (() => void) | undefined;
   #ending: ReturnType<typeof setTimeout> | undefined;
+  #posting: ReturnType<typeof setTimeout> | undefined;
+  #baselined = false;
+  #baseline: ScreenRect | undefined;
   #bannerSeen = false;
-  #standingBanner: ScreenRect | undefined;
-  #firstLine = true;
+  #bannerUp = false;
   #notice: Notification | undefined;
 
   constructor(options: NotificationPromptOptions) {
@@ -56,13 +59,33 @@ export class NotificationPrompt {
 
   ask(): void {
     if (this.#unwatch !== undefined || !Notification.isSupported()) return;
+    this.#baselined = false;
+    this.#baseline = undefined;
     this.#bannerSeen = false;
-    this.#standingBanner = undefined;
-    this.#firstLine = true;
+    this.#bannerUp = false;
     this.#options.onCoach({ dim: true }, screen.getPrimaryDisplay().bounds);
     this.#unwatch = this.#options.helper.watch((watched) => this.#bannerMoved(watched.banner));
     this.#endAfter(ANSWER_AWAITED_MS);
+    this.#posting = setTimeout(() => this.#post(), BASELINE_AWAITED_MS);
+  }
 
+  end(): void {
+    if (this.#unwatch === undefined) return;
+    clearTimeout(this.#ending);
+    clearTimeout(this.#posting);
+    this.#ending = undefined;
+    this.#posting = undefined;
+    this.#unwatch();
+    this.#unwatch = undefined;
+    this.#notice = undefined;
+    this.#options.onCoach(null, undefined);
+  }
+
+  #post(): void {
+    clearTimeout(this.#posting);
+    this.#posting = undefined;
+
+    if (this.#unwatch === undefined || this.#notice !== undefined) return;
     const notice = new Notification({ ...FIRST_NOTICE, silent: true });
     this.#notice = notice;
     notice.on("show", () => this.#shown(notice));
@@ -70,20 +93,11 @@ export class NotificationPrompt {
     notice.show();
   }
 
-  end(): void {
-    if (this.#unwatch === undefined) return;
-    clearTimeout(this.#ending);
-    this.#ending = undefined;
-    this.#unwatch();
-    this.#unwatch = undefined;
-    this.#notice = undefined;
-    this.#options.onCoach(null, undefined);
-  }
-
   #shown(notice: Notification): void {
     if (notice !== this.#notice) return;
     this.#options.onAnswered(NOTIFICATIONS_STATUS.ON);
-    this.#endAfter(this.#bannerSeen ? ANSWER_AWAITED_MS : SHOWN_RING_MS);
+
+    if (!this.#bannerSeen) this.#endAfter(SHOWN_RING_MS);
   }
 
   #failed(notice: Notification, error: string): void {
@@ -99,20 +113,30 @@ export class NotificationPrompt {
   }
 
   #bannerMoved(banner: ScreenRect | null): void {
-    const first = this.#firstLine;
-    this.#firstLine = false;
-
-    if (first && banner !== null) this.#standingBanner = banner;
-
-    if (banner === null || sameRect(this.#standingBanner, banner)) {
-      if (this.#bannerSeen) this.#endAfter(BANNER_GONE_MS);
+    if (!this.#baselined) {
+      this.#baselined = true;
+      this.#baseline = banner ?? undefined;
+      this.#post();
 
       return;
     }
 
+    if (banner === null) {
+      this.#baseline = undefined;
+
+      if (this.#bannerUp) {
+        this.#bannerUp = false;
+        this.#endAfter(BANNER_GONE_MS);
+      }
+
+      return;
+    }
+
+    if (sameRect(this.#baseline, banner)) return;
+    this.#baseline = undefined;
     this.#bannerSeen = true;
-    clearTimeout(this.#ending);
-    this.#ending = setTimeout(() => this.end(), ANSWER_AWAITED_MS);
+    this.#bannerUp = true;
+    this.#endAfter(ANSWER_AWAITED_MS);
     const display = screen.getDisplayMatching(banner).bounds;
     this.#options.onCoach({ dim: true, spotlight: rectWithin(ringed(banner), display) }, display);
   }
