@@ -11,6 +11,7 @@ import { readManagerChatReactions } from "@repo/database/models/manager-chat-rea
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks } from "@repo/database/models/thread-reads";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
@@ -50,6 +51,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -334,6 +336,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         // The starter keeps no OpenAI key, while the teammate reading the agent does.
         yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+        yield* setWorkspaceExperiment({
+          organizationId: task.workspaceId,
+          experiment: EXPERIMENT.HARNESS_SWITCH,
+          on: true,
+          by: owner,
+        });
 
         const read = readAnswer(
           agentMessagesAnswerSchema,
