@@ -1,0 +1,289 @@
+import { createHash } from "node:crypto";
+import {
+  type CommandAsk,
+  type CommandRun,
+  SANDBOX_CALL,
+  type SandboxError,
+  type SandboxRoute,
+  type SandboxRunning,
+  type SandboxService,
+  SandboxUnavailable,
+} from "@repo/sandbox";
+import { Data, Duration, Effect, Redacted, type Scope } from "effect";
+import { WebSocket } from "ws";
+import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
+
+export const PORT_PROXY = {
+  PORT: 9400,
+  TARGET_HEADER: "x-vespin-port",
+  MARK_HEADER: "x-vespin-port-proxy",
+  AUTH_HEADER: "x-vespin-proxy-auth",
+  STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
+  WAIT_TENTHS: 50,
+  BEARER_BYTES: 32,
+  OPEN_TIMEOUT: Duration.seconds(10),
+} as const;
+
+const PORT_PROXY_START_EXIT = { NOT_STARTED: 6 } as const;
+
+const MINTED_BEARER = /^[A-Za-z0-9_-]{43}$/u;
+
+export const PORT_PROXY_SOURCE = `"use strict";
+const http = require("node:http");
+const net = require("node:net");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const [listen, bearerFile, mark] = process.argv.slice(-3).map(String);
+const own = Number(listen);
+const digest = (text) => crypto.createHash("sha256").update(text).digest();
+const held = digest(fs.readFileSync(bearerFile, "utf8").trim());
+const admitted = (headers) => {
+  const offered = headers["${PORT_PROXY.AUTH_HEADER}"];
+  return typeof offered === "string" && crypto.timingSafeEqual(digest(offered), held);
+};
+const targetOf = (headers) => {
+  const port = Number(headers["${PORT_PROXY.TARGET_HEADER}"]);
+  return Number.isInteger(port) && port > 0 && port < 65536 && port !== own ? port : undefined;
+};
+const forwarded = (headers, port) => {
+  const out = { ...headers, host: "127.0.0.1:" + port };
+  delete out["${PORT_PROXY.AUTH_HEADER}"];
+  delete out["${PORT_PROXY.TARGET_HEADER}"];
+  return out;
+};
+const MARKED = { "${PORT_PROXY.MARK_HEADER}": mark };
+const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${PORT_PROXY.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
+const server = http.createServer((request, response) => {
+  const port = targetOf(request.headers);
+  if (!admitted(request.headers)) return void response.writeHead(401, MARKED).end();
+  if (port === undefined) return void response.writeHead(400, MARKED).end();
+  const upstream = http.request(
+    { host: "127.0.0.1", port, method: request.method, path: request.url, headers: forwarded(request.headers, port) },
+    (answer) => {
+      response.writeHead(answer.statusCode || 502, answer.headers);
+      answer.pipe(response);
+    },
+  );
+  upstream.on("error", () => {
+    if (!response.headersSent) response.writeHead(502);
+    response.end();
+  });
+  request.pipe(upstream);
+});
+server.on("clientError", (_failure, socket) => socket.destroy());
+server.on("upgrade", (request, socket, head) => {
+  socket.on("error", () => socket.destroy());
+  const port = targetOf(request.headers);
+  if (!admitted(request.headers)) return void socket.end(said(401));
+  if (port === undefined) return void socket.end(said(400));
+  const upstream = net.connect(port, "127.0.0.1");
+  const drop = () => {
+    upstream.destroy();
+    socket.destroy();
+  };
+  upstream.on("error", drop);
+  socket.on("error", drop);
+  upstream.on("close", drop);
+  socket.on("close", drop);
+  upstream.on("connect", () => {
+    const lines = [request.method + " " + request.url + " HTTP/1.1"];
+    for (const [name, value] of Object.entries(forwarded(request.headers, port))) {
+      for (const one of Array.isArray(value) ? value : [value]) lines.push(name + ": " + one);
+    }
+    upstream.write(lines.join("\\r\\n") + "\\r\\n\\r\\n");
+    if (head.length > 0) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+});
+server.on("error", () => process.exit(1));
+server.listen(own, "0.0.0.0");
+`;
+
+const SOURCE_HASH = createHash("sha256").update(PORT_PROXY_SOURCE).digest("hex").slice(0, 12);
+
+const START_SCRIPT = [
+  "set -u",
+  'source="$1" hash="$2" port="$3" dir="$HOME/$4" bytes="$5"',
+  `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
+  'mkdir -p "$dir" && chmod 700 "$dir"',
+  'exec 9>"$dir/start.lock"',
+  "flock -w 30 9 || exit",
+  'bearer="$dir/bearer"',
+  'if [ ! -s "$bearer" ]; then',
+  `  (umask 077 && head -c "$bytes" /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\\n' >"$bearer.new" && mv "$bearer.new" "$bearer")`,
+  "fi",
+  'script="$dir/port-proxy-$hash.cjs"',
+  'pid=$(cat "$dir/pid" 2>/dev/null)',
+  `cmdline=$(tr '\\0' '\\n' <"/proc/$pid/cmdline" 2>/dev/null)`,
+  `if ! printf '%s\\n' "$cmdline" | grep -qxF "$script"; then`,
+  `  if printf '%s\\n' "$cmdline" | grep -q '/port-proxy-[0-9a-f]*\\.cjs$' && kill "$pid" 2>/dev/null; then`,
+  "    tries=0",
+  '    while kill -0 "$pid" 2>/dev/null && [ "$tries" -le 20 ]; do tries=$((tries + 1)); sleep 0.1; done',
+  "  fi",
+  '  rm -f "$dir"/port-proxy-*.cjs',
+  `  printf '%s' "$source" >"$script"`,
+  '  setsid node "$script" "$port" "$bearer" "$hash" >"$dir/proxy.log" 2>&1 </dev/null 9>&- &',
+  '  pid="$!"',
+  '  echo "$pid" >"$dir/pid"',
+  "  tries=0",
+  `  until kill -0 "$pid" 2>/dev/null && curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | tr -d '\\r' | grep -qixF "${PORT_PROXY.MARK_HEADER}: $hash"; do`,
+  `    tries=$((tries + 1)); [ "$tries" -le ${PORT_PROXY.WAIT_TENTHS} ] || { echo 'the port proxy did not start' >&2; tail -n 20 "$dir/proxy.log" >&2; exit ${PORT_PROXY_START_EXIT.NOT_STARTED}; }`,
+  "    sleep 0.1",
+  "  done",
+  "fi",
+  'cat "$bearer"',
+].join("\n");
+
+export class PortProxyRefused extends Data.TaggedError("PortProxyRefused")<{
+  readonly status?: number;
+  readonly detail: string;
+}> {
+  override get message(): string {
+    return this.status === undefined
+      ? `the sandbox's port proxy refused: ${this.detail}`
+      : `the sandbox's port proxy refused with ${this.status}: ${this.detail}`;
+  }
+}
+
+export interface PortProxy {
+  readonly url: string;
+  readonly bearer: Redacted.Redacted<string>;
+}
+
+function startPortProxy(): CommandAsk {
+  return {
+    command: "bash",
+    args: [
+      "-c",
+      START_SCRIPT,
+      "port-proxy",
+      PORT_PROXY_SOURCE,
+      SOURCE_HASH,
+      String(PORT_PROXY.PORT),
+      PORT_PROXY.STATE_DIRECTORY,
+      String(PORT_PROXY.BEARER_BYTES),
+    ],
+  };
+}
+
+function portProxyBearerOf(run: CommandRun): Redacted.Redacted<string> | undefined {
+  if (run.exitCode !== 0) return undefined;
+  const bearer = run.stdout.trim().split("\n").at(-1) ?? "";
+
+  return MINTED_BEARER.test(bearer) ? Redacted.make(bearer) : undefined;
+}
+
+export function isProxyRoute(route: SandboxRoute): boolean {
+  return route.port === PORT_PROXY.PORT;
+}
+
+export function routedBeside(ports: readonly number[]): readonly number[] {
+  return [...ports.filter((port) => port !== PORT_PROXY.PORT), PORT_PROXY.PORT];
+}
+
+const proxyRouteOf = (api: SandboxService, name: string) =>
+  Effect.gen(function* () {
+    const routes = (yield* api.get(name))?.routes ?? [];
+    const standing = routes.find(isProxyRoute);
+
+    if (standing !== undefined) return standing.url;
+    const opened = yield* api.updatePorts(name, routedBeside(routes.map((route) => route.port)));
+    const route = opened.find(isProxyRoute);
+
+    if (route === undefined) {
+      return yield* new SandboxUnavailable({ call: SANDBOX_CALL.PORTS, detail: "no route" });
+    }
+
+    return route.url;
+  });
+
+export function openPortProxy(
+  api: SandboxService,
+  running: SandboxRunning,
+): Effect.Effect<PortProxy, SandboxError | PortProxyRefused> {
+  return Effect.gen(function* () {
+    const bearer = portProxyBearerOf(yield* api.run(running, startPortProxy()));
+
+    if (bearer === undefined) {
+      return yield* new PortProxyRefused({ detail: "the proxy did not start" });
+    }
+
+    return { url: yield* proxyRouteOf(api, running.name), bearer };
+  });
+}
+
+function proxyHeaders(proxy: PortProxy, port: number) {
+  return {
+    [PORT_PROXY.AUTH_HEADER]: Redacted.value(proxy.bearer),
+    [PORT_PROXY.TARGET_HEADER]: String(port),
+  };
+}
+
+function proxyAddress(proxy: PortProxy, path: string, scheme: "http" | "ws"): URL {
+  const address = new URL(path, proxy.url);
+
+  if (scheme === "ws") address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+
+  return address;
+}
+
+export function proxyFetch(
+  proxy: PortProxy,
+  port: number,
+  path: string,
+): Effect.Effect<Response, PortProxyRefused> {
+  return Effect.tryPromise({
+    try: (signal) =>
+      fetch(proxyAddress(proxy, path, "http"), {
+        headers: proxyHeaders(proxy, port),
+        redirect: "manual",
+        signal,
+      }),
+    catch: () => new PortProxyRefused({ detail: "the request failed" }),
+  });
+}
+
+function openedSocket(
+  proxy: PortProxy,
+  port: number,
+  path: string,
+): Effect.Effect<WebSocket, PortProxyRefused> {
+  return Effect.callback<WebSocket, PortProxyRefused>((resume) => {
+    const socket = new WebSocket(proxyAddress(proxy, path, "ws"), {
+      headers: proxyHeaders(proxy, port),
+      handshakeTimeout: Duration.toMillis(PORT_PROXY.OPEN_TIMEOUT),
+    });
+
+    socket.once("open", () => {
+      socket.pause();
+      resume(Effect.succeed(socket));
+    });
+    socket.once("unexpected-response", (_request, response) => {
+      socket.terminate();
+      resume(
+        Effect.fail(
+          new PortProxyRefused({
+            ...(response.statusCode === undefined ? undefined : { status: response.statusCode }),
+            detail: "the upgrade was refused",
+          }),
+        ),
+      );
+    });
+    socket.once("error", () =>
+      resume(Effect.fail(new PortProxyRefused({ detail: "the socket failed" }))),
+    );
+
+    return Effect.sync(() => socket.terminate());
+  });
+}
+
+export function proxySocket(
+  proxy: PortProxy,
+  port: number,
+  path: string,
+): Effect.Effect<WebSocket, PortProxyRefused, Scope.Scope> {
+  return Effect.acquireRelease(openedSocket(proxy, port, path), (open) =>
+    Effect.sync(() => open.close()),
+  );
+}

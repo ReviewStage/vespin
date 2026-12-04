@@ -13,6 +13,7 @@ import {
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
+  type SandboxRoute,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -30,6 +31,7 @@ import {
   type RepositoryCredential,
   sandboxFirewall,
 } from "../sandbox-firewall.js";
+import { isProxyRoute, routedBeside } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
@@ -163,6 +165,10 @@ function recordedPortOf(record: string): number | undefined {
   return Option.isSome(read) ? read.value.port : undefined;
 }
 
+function sharedRouteOf(sandbox: ListedSandbox | undefined): SandboxRoute | undefined {
+  return sandbox?.routes?.find((route) => !isProxyRoute(route));
+}
+
 function agentSandboxOver(
   api: SandboxService,
   context: Context.Context<DatabaseServices>,
@@ -253,7 +259,7 @@ function agentSandboxOver(
 
         if (served !== port) yield* api.start(running, recordingRelay(port));
 
-        const route = (yield* api.updatePorts(sandbox.name, [served])).find(
+        const route = (yield* api.updatePorts(sandbox.name, routedBeside([served]))).find(
           (each) => each.port === served,
         );
 
@@ -272,7 +278,7 @@ function agentSandboxOver(
           yield* api.run(running, FORGET_RECORD);
         }
 
-        if (sandbox !== undefined) yield* api.updatePorts(sandbox.name, []);
+        if (sandbox !== undefined) yield* api.updatePorts(sandbox.name, routedBeside([]));
       }),
     preview: (sessionId) =>
       Effect.gen(function* () {
@@ -281,7 +287,7 @@ function agentSandboxOver(
         if (sandbox === undefined) return { kind: PREVIEW_STANDING.NONE };
 
         if (running === undefined) return { kind: PREVIEW_STANDING.WAKING, state };
-        const route = (yield* api.get(sandbox.name))?.routes?.[0];
+        const route = sharedRouteOf(yield* api.get(sandbox.name));
 
         if (route !== undefined) {
           return { kind: PREVIEW_STANDING.READY, url: route.url, name: sandbox.name };
@@ -291,7 +297,7 @@ function agentSandboxOver(
 
         if (port === undefined || !relayable(port)) return { kind: PREVIEW_STANDING.NONE };
         yield* api.start(running, restoringRelay());
-        yield* api.updatePorts(sandbox.name, [relayPortOf(port)]);
+        yield* api.updatePorts(sandbox.name, routedBeside([relayPortOf(port)]));
 
         return { kind: PREVIEW_STANDING.WAKING, state };
       }),
@@ -300,7 +306,7 @@ function agentSandboxOver(
         const { sandbox, running } = yield* standing(sessionId);
 
         if (sandbox === undefined || running === undefined) return null;
-        const route = (yield* api.get(sandbox.name))?.routes?.[0];
+        const route = sharedRouteOf(yield* api.get(sandbox.name));
 
         return route === undefined ? null : { port: sharedPortOf(route.port), url: route.url };
       }),
