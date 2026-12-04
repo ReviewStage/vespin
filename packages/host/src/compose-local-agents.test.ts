@@ -28,11 +28,17 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, ConfigProvider, Deferred, Duration, Effect, Layer, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { systemError } from "effect/PlatformError";
+import { type SystemErrorTag, systemError } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { composeLocalAgents, type LocalAgentsUpdate } from "./compose-local-agents.js";
 import { hostUpdate } from "./daemon/host-update.js";
-import { Environment, type LocalAgentClis, LocalAgentPlatform, Reporter } from "./effect/seams.js";
+import {
+  Environment,
+  type LocalAgentClis,
+  LocalAgentPlatform,
+  type ReportAttributes,
+  Reporter,
+} from "./effect/seams.js";
 import { fakeClis } from "./testing/fake-clis.js";
 import { memoryFileSystem } from "./testing/memory-file-system.js";
 import { type Script, scriptedSpawner } from "./testing/scripted-spawner.js";
@@ -117,6 +123,7 @@ const followingDevice = (
     readonly runsUntilSignaled?: boolean;
     readonly worktreeTakes?: Duration.Input;
     readonly worktreeFails?: boolean;
+    readonly removeFails?: SystemErrorTag;
     readonly clock?: Clock.Clock;
     readonly update?: LocalAgentsUpdate;
     readonly writingTakes?: Duration.Input;
@@ -129,8 +136,25 @@ const followingDevice = (
 ) =>
   Effect.gen(function* () {
     const links = new Map<string, string>();
+    const removed: string[] = [];
 
     const disk = memoryFileSystem({
+      remove: (path) =>
+        Effect.suspend(() => {
+          removed.push(path);
+
+          return options.removeFails !== undefined && path.startsWith(LAYOUT.folder)
+            ? Effect.fail(
+                systemError({
+                  // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- Effect's systemError takes its tag as data
+                  _tag: options.removeFails,
+                  module: "FileSystem",
+                  method: "remove",
+                  pathOrDescriptor: path,
+                }),
+              )
+            : Effect.void;
+        }),
       exists: (path) =>
         Effect.succeed(options.worktreeStands === true && path === `${LAYOUT.checkoutPath}/.git`),
       makeDirectory: (path) =>
@@ -207,7 +231,7 @@ const followingDevice = (
     const registered: DeviceAgentDevice[] = [];
     const beats: number[] = [];
     const said: (DeviceAgentUpdate | undefined)[] = [];
-    const reported: string[] = [];
+    const reported: { line: string; attributes: ReportAttributes | undefined }[] = [];
     const settled: { id: string; exitCode?: number; unstarted?: string }[] = [];
 
     const service: Service = {
@@ -292,7 +316,9 @@ const followingDevice = (
         Environment,
         ConfigProvider.fromEnvRecord({ HOME, SHELL: "/bin/bash", SSH_AUTH_SOCK: SSH_AGENT }),
       ),
-      Layer.succeed(Reporter, { report: (line) => reported.push(line) }),
+      Layer.succeed(Reporter, {
+        report: (line, attributes) => reported.push({ line, attributes }),
+      }),
       Layer.succeed(LocalAgentPlatform, {
         launch: ({ node, env }) => ({ command: node, args: [], env }),
         tools: {
@@ -345,6 +371,7 @@ const followingDevice = (
       service,
       files,
       reported,
+      removed,
       worktreeBranches,
     };
   });
@@ -582,6 +609,51 @@ it.effect(
 
         assert.deepEqual(inside, [{ id: LINE_ID, exitCode: 0 }]);
         assert.deepEqual(outside, [{ id: GONE_LINE_ID, exitCode: 1 }]);
+      }).pipe(Effect.provide(NODE)),
+    ),
+);
+
+it.effect(
+  "a discard whose folder cannot be removed is reported with the cause's kind, and one whose folder is already gone is forgotten without a report",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const discard: DeviceAgentLine = {
+          id: LINE_ID,
+          agentId: AGENT_ID,
+          seq: 1,
+          kind: DEVICE_AGENT_LINE_KIND.DISCARD,
+          payload: {},
+        };
+
+        const discardedWith = (removeFails: "Busy" | "NotFound") =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const device = yield* followingDevice(() => Effect.void, {
+                lines: [discard],
+                claim: () => Effect.succeed({ line: discard }),
+                removeFails,
+              });
+
+              yield* until(() => device.settled.length > 0);
+
+              return device;
+            }),
+          );
+
+        const busy = yield* discardedWith("Busy");
+        const gone = yield* discardedWith("NotFound");
+
+        assert.deepEqual(busy.reported, [
+          {
+            line: `a local agent's folder could not be removed: ${AGENT_ID}`,
+            attributes: { reason: "Busy" },
+          },
+        ]);
+        assert.deepEqual(gone.reported, []);
+        const owned = `${STATE_ROOT}/owned-agents/${AGENT_ID}`;
+        assert.ok(gone.removed.includes(owned));
+        assert.ok(!busy.removed.includes(owned));
       }).pipe(Effect.provide(NODE)),
     ),
 );
