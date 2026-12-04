@@ -32,6 +32,7 @@ function PromptField({
   rows,
   invalid,
   skills,
+  workspaceId,
   disabledServers,
   onChange,
   onSave,
@@ -41,6 +42,7 @@ function PromptField({
   rows: number;
   invalid: boolean;
   skills: SkillSource | undefined;
+  workspaceId: string | undefined;
   disabledServers: readonly string[];
   onChange: (text: string) => void;
   onSave: () => void;
@@ -58,7 +60,11 @@ function PromptField({
     takesFiles: false,
     takesFocus: false,
     skills,
-    servers: { statuses, place: { disabled: disabledServers, handed: SERVER_HANDED.OPENS } },
+    servers: {
+      statuses,
+      workspaceId,
+      place: { disabled: disabledServers, handed: SERVER_HANDED.OPENS },
+    },
     side: MENTION_MENU_SIDE.BELOW,
     escapeClimbs: true,
     aria: { "aria-invalid": invalid ? "true" : undefined },
@@ -152,6 +158,7 @@ export function AutomationPrompt({
           rows={rows}
           invalid={invalid}
           skills={skills}
+          workspaceId={workspaceId}
           disabledServers={disabledServers}
           onChange={onChange}
           onSave={onSave}

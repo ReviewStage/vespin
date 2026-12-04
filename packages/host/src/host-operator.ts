@@ -75,7 +75,6 @@ export interface HostBootstrap {
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
-  /** Whether the host reads a Manager chat's threads on their own (`ReadsThreadsApart`); none from a host built before it said. */
   readsThreadsApart?: boolean;
 }
 

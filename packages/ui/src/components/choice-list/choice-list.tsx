@@ -32,7 +32,6 @@ export const CHOICE_LOOK = {
 
 export type ChoiceLook = (typeof CHOICE_LOOK)[keyof typeof CHOICE_LOOK];
 
-/** How tall a settings-row list's rows stand: a settings card's own, or one line each at a list's height, what stands under the label set after it instead. */
 export const CHOICE_DENSITY = {
   REGULAR: "regular",
   COMPACT: "compact",
@@ -93,7 +92,6 @@ const CARD = "ui-choice-card flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
 
-/** A compact settings row: a list's block inset rather than a settings card's, so each option stands one line tall. */
 const ROWS_ROW_COMPACT = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-row-inset";
 
 const ROWS_BODY_INSET = "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]";
@@ -146,7 +144,6 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   busy?: boolean | undefined;
   readOnly?: boolean | undefined;
   look?: ChoiceLook | undefined;
-  /** How tall a settings-row list's rows stand; a settings card's own where none is named. */
   density?: ChoiceDensity | undefined;
   numbered?: boolean | undefined;
   flow?: ChoiceFlow | undefined;
@@ -208,7 +205,6 @@ function ChoiceWords({
 }: {
   option: ChoiceOption<string>;
   look?: ChoiceLook | undefined;
-  /** Whether its state stands after the label on its line rather than under it. */
   compact?: boolean;
   after?: ReactNode;
   number?: number | undefined;
@@ -228,7 +224,6 @@ function ChoiceWords({
           <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
           {!compact || option.state === undefined || option.state === null ? null : (
             <>
-              {/* Note that the margin spaces the words only visually, so a hidden space keeps the label and its state apart in the accessible name. */}
               <span className="sr-only">{"\u00a0"}</span>
               <span className="ui-choice-state ms-icon-gap text-caption text-muted-foreground">
                 {option.state}
@@ -368,7 +363,6 @@ function ChoiceRow({
   readOnly: boolean;
   dims: boolean;
   look: ChoiceLook;
-  /** Whether a settings row stands one line tall (`CHOICE_DENSITY.COMPACT`). */
   compact?: boolean;
   across: boolean;
   number: number | undefined;

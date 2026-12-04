@@ -184,7 +184,6 @@ const INBOX_OFF = new WeakSet<object>();
 
 const LONG_LISTS = new WeakSet<object>();
 
-/** The stores whose launch stages the pull requests' chips message and #128's standing (`-pullRequestChips true`). */
 const PULL_REQUEST_CHIPS = new WeakSet<object>();
 
 const LONG_LIST_AUTOMATIONS = [
@@ -485,7 +484,6 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 
   DIAGRAMMED.set(tasks, diagrammed);
   DIAGRAMMED.set(diagrammed, diagrammed);
-  // Note that a slice laid before holds the diagram already, so its body is read from it rather than laid again.
   const laid = diagrammed[FIXTURE_IDS.TASK]?.rows;
   const anchoredIn = laid !== undefined && "task" in laid ? laid.task.description.body : body;
 
@@ -500,20 +498,17 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
   };
 }
 
-/** The follow-up pull request Teammate invitations' description links, which `-descriptionDiagram true` stands merged, so its chip draws and is heard by its state. */
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
   url: "https://github.com/ada/relay/pull/131",
 } as const;
 
-/** Each held standings slice with the follow-up laid on it, merged, one object for each. */
 const MERGED = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
   AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS]
 >();
 
-/** The standings the workspace reads its links through, the follow-up's answered merged as GitHub would answer it. */
 function withMergedFollowUp(
   standings: AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
 ): AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS] {
@@ -536,7 +531,6 @@ function withMergedFollowUp(
   return merged;
 }
 
-/** Teammate invitations' threads with the diagram's open thread after them, anchored in `body`. */
 function withDiagramThread(
   comments: AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
   body: string,
@@ -548,7 +542,6 @@ function withDiagramThread(
   const rows = description[FIXTURE_IDS.TASK]?.rows ?? [];
   const thread = diagramThread(body);
 
-  // Note that a slice a write laid anew, such as a reply's or a resolve's, already holds the thread as that write left it, so it is never laid again over it.
   if (rows.some((row) => row.id === thread.id)) return comments;
 
   const threaded = {
@@ -941,11 +934,6 @@ export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "u
   stageFixture(state);
 }
 
-/**
- * Home's first read of its tasks held (`holdTasksRead`): while `reading`, the
- * list the window is handed holds the Managers alone, its tasks kept here
- * (`lists`) until the read lands, and the view says it reads.
- */
 interface TasksReadHold {
   readonly reading: boolean;
   readonly lists?: TaskListParts;
@@ -953,14 +941,12 @@ interface TasksReadHold {
 
 const TASKS_READ_HELD = new WeakMap<object, TasksReadHold>();
 
-/** How many unread Managers the held read stands in Unread, a screenful more than the list's top, so a reader scrolls them while the tasks read. */
 const HELD_READ_MANAGERS = 14;
 
 const HELD_READ_MANAGER = 3;
 
 const MINUTE = 60_000;
 
-/** The tasks view while the held read reads, with nothing answered yet, and once it lands. */
 function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksView {
   if (hold === undefined) return view;
 
@@ -970,7 +956,6 @@ function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksV
   return { ...reading, listStatus: TASKS_READ.READING };
 }
 
-/** The list with `HELD_READ_MANAGERS` unread Managers beside the workspace's own, copied from its Release manager, wherever a read is held. */
 function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined): TaskListParts {
   const agents = lists.taskAgents;
 
@@ -1002,7 +987,6 @@ function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined)
   return { ...lists, taskAgents: [...agents, ...added] };
 }
 
-/** The list the window is handed: its Managers alone while the read is held, its tasks kept for the landing. */
 function heldTasksList(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   lists: TaskListParts,
@@ -1020,14 +1004,12 @@ function heldTasksList(
   return { tasks: [], taskAgents: managers };
 }
 
-/** Holds Home's first read of its tasks from the launch on, until `landTasksRead`. */
 export function holdTasksRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
 ): void {
   TASKS_READ_HELD.set(state, { reading: true });
 }
 
-/** Lands the held read: the tasks kept while it read, and the view read. */
 export function landTasksRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
 ): void {

@@ -80,46 +80,8 @@ import { MenuRow } from "./menu-row.js";
 import { Picker } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/**
- * custom-mcp-servers.tsx -- Settings › Integrations' Custom servers: the remote MCP servers the member added as integrations of their own, and the Add MCP server dialog.
- *
- * The section stands only while the Custom MCP servers experiment is on in
- * any of the member's workspaces, since the servers are the member's own,
- * whichever workspace Settings shows (`integrations-page.tsx` gates it). It
- * lists each server by its name, its address, and how many tools it last
- * listed, read from the service as the page shows and again whenever the
- * window is focused (`CUSTOM_MCP_SERVERS_READ`), each with Remove under its
- * ⋯, which asks first, since the credential it holds goes with it. An OAuth
- * server waiting on its first sign-in, or one whose sign-in expired, says so
- * in place of its tools and offers Sign in, which the host opens in the
- * browser (`CUSTOM_MCP_SERVERS_SIGN_IN`); coming back to the window reads
- * the list again. A server an agent drafted for the member, by its name
- * and address alone, says so and offers Set up, which opens the dialog on
- * them, and Save adds it in the draft's place. Its head's Add MCP server
- * opens the dialog empty.
- *
- * The dialog asks, top to bottom, for the server's name, its URL, and how it
- * signs in: OAuth, whose Advanced client identity folds open a client ID
- * and secret for a server that registers no client on its own; Header,
- * which asks for the header's name (Authorization unless changed) and its
- * value, masked as a password is; or None. The name and the URL are checked
- * by the wire's own rules as they are typed (`custom-mcp-form.ts`), and
- * Save, or ⌘↵ anywhere in the dialog, waits for every field to pass. Save
- * connects to the server once before anything is kept
- * (`CUSTOM_MCP_SERVERS_ADD`), saying Connecting… while it does; a server the
- * service would not keep says why beside the field it is about, and one it
- * kept closes the dialog and stands in the list, an OAuth one's sign-in
- * opened in the browser by the host, which never hands the window its
- * address. A credential travels once, in the add, and is never read back.
- *
- * Every word of the app's own shows in a screen recording; a server's name
- * and address, and a refusal that may quote them, stay masked.
- */
-
-/** Save's chord, ⌘↵, which presses it from anywhere in the dialog. */
 const SAVE_CHORD: ShortcutChord = { key: SHORTCUT_KEY.ENTER };
 
-/** The section as it stands while its servers are read: one server's row, led by its mark and ending in its ⋯. */
 const SECTION_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
@@ -136,14 +98,12 @@ const SECTION_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
 
 type CustomMcpServer = CustomMcpServersAnswer["servers"][number];
 
-/** An add the dialog was refused: the field it is said beside, its words, and its report. */
 interface Refusal {
   readonly field: CustomMcpField;
   readonly words: string;
   readonly error: ShownError;
 }
 
-/** A line the form says as a whole, above its foot, announced as it lands. */
 function FormRefusal({ words }: { words: string }): React.JSX.Element {
   useAnnounceShown(ANNOUNCE.ALERT, words);
 
@@ -154,7 +114,6 @@ function FormRefusal({ words }: { words: string }): React.JSX.Element {
   );
 }
 
-/** What the dialog says beside a field: the service's refusal where it is about this field, else the field's own problem as typed. */
 function fieldError(
   field: CustomMcpField,
   refusal: Refusal | undefined,
@@ -165,7 +124,6 @@ function fieldError(
   return inputProblem(problem);
 }
 
-/** The Add MCP server dialog, empty as it opens; a server it keeps is handed to `onAdded` as the list then stands. */
 function AddMcpServerDialog({
   open,
   drafted,
@@ -175,10 +133,8 @@ function AddMcpServerDialog({
   onExited,
 }: {
   open: boolean;
-  /** The server an agent drafted, whose name and address the form opens on, where Set up opened it; none opens it empty. */
   drafted: CustomMcpServer | undefined;
   onAdded: (servers: CustomMcpServersAnswer) => void;
-  /** Hears that an OAuth server was kept but its sign-in could not be opened in the browser, as the dialog closes. */
   onUnopened: () => void;
   onClose: () => void;
   onExited: () => void;
@@ -195,7 +151,6 @@ function AddMcpServerDialog({
   const request = customMcpAddRequest(form);
   const busy = adding.isPending;
 
-  // Note that a change lets the last refusal go, since it may no longer hold.
   const change = (next: Partial<CustomMcpForm>) => {
     setForm({ ...form, ...next });
     setRefusal(undefined);
@@ -213,7 +168,6 @@ function AddMcpServerDialog({
   };
 
   const save = () => {
-    // Note that a press is let through only while no add is out, held in a ref since two presses in one frame both read the state the last draw left.
     if (request === undefined || busy || sending.current) return;
     sending.current = true;
     setRefusal(undefined);
@@ -223,7 +177,6 @@ function AddMcpServerDialog({
     });
 
     sent.then((answer) => {
-      // Note that an OAuth server not opened in the browser was kept all the same, waiting on its sign-in, so the dialog goes and its row offers Sign in.
       if ("failure" in answer && answer.failure === CUSTOM_MCP_CALL_FAILURE.NOT_OPENED) {
         onUnopened();
         onClose();
@@ -257,7 +210,6 @@ function AddMcpServerDialog({
     <Dialog
       open={open}
       title={CUSTOM_MCP_WORDS.ADD}
-      // Note that its own words show in a screen recording, but a server's name, its address, and a refusal stay masked.
       replayUnmasked
       busy={busy}
       holding={formHeld(form, opened)}
@@ -417,7 +369,6 @@ function AddMcpServerDialog({
   );
 }
 
-/** What a server's line says after its address: its tool count, or the sign-in it waits on. */
 function serverState(server: CustomMcpServer): string {
   switch (server.status) {
     case CUSTOM_MCP_STATUS.CONNECTED:
@@ -431,16 +382,11 @@ function serverState(server: CustomMcpServer): string {
   }
 }
 
-/** A server's Sign in as its row stands it: the button, and why the last one could not begin. */
 interface SignIn {
   readonly control: React.ReactNode;
   readonly error: ShownError | undefined;
 }
 
-/**
- * A server's Sign in, where it waits on one: the host opens its sign-in in
- * the browser, and why one could not begin is said under the row.
- */
 function useSignIn(server: CustomMcpServer): SignIn {
   const signing = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN));
   const [error, setError] = useState<ShownError | undefined>(undefined);
@@ -491,7 +437,6 @@ function useSignIn(server: CustomMcpServer): SignIn {
   };
 }
 
-/** What a row offers before its ⋯: Set up for a server an agent drafted, Sign in for one waiting on its sign-in, and nothing for one connected. */
 function rowControl(
   server: CustomMcpServer,
   signIn: SignIn,
@@ -515,14 +460,12 @@ function rowControl(
   }
 }
 
-/** One server on the list: its mark, its name, its address and tool count or what it waits on with the press that answers it, and Remove under its ⋯, which asks first. */
 function ServerRow({
   server,
   onSetUp,
   onRemoved,
 }: {
   server: CustomMcpServer;
-  /** Opens the Add MCP server dialog on the server an agent drafted. */
   onSetUp: (server: CustomMcpServer) => void;
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
@@ -587,7 +530,6 @@ function ServerRow({
   );
 }
 
-/** Settings › Integrations' Custom servers, for the member signed in: their servers, and Add MCP server at its head. */
 export function CustomMcpServersSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const query = customMcpServersQuery(accountId);
@@ -605,8 +547,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
 
   const toast = useToast();
 
-  // Note that a write answers the servers as they then stand, which is laid over the read rather than read again.
-  // Note that a read still out is called off first, so one asked before the write never lands over its answer.
   const stand = (servers: CustomMcpServersAnswer) => {
     void client
       .cancelQueries({ queryKey: query.queryKey })
@@ -654,7 +594,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
       )}
       {drawn ? (
         <AddMcpServerDialog
-          // Note that each opening is a dialog of its own, so a draft set up fills the form it opens on.
           key={drafted?.name ?? ""}
           open={adding}
           drafted={drafted}

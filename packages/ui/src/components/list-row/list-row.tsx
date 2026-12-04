@@ -112,10 +112,8 @@ export interface ListRowFold {
   readonly label: string;
 }
 
-/** A key that opens the row from anywhere in the app: its chord drawn beside the row's ⋯ while the row is pointed at or focused, as a place's row draws one, and its keys said to a reader on the press. */
 export interface ListRowShortcut {
   readonly chord: ReactNode;
-  /** The keys as `aria-keyshortcuts` names them (`commandKeyshortcuts`). */
   readonly keys: string;
 }
 
@@ -205,13 +203,6 @@ const MAIN_APART_CLASS =
 const END_PARTS_CLASS =
   "ui-list-row-end col-[end] flex min-w-0 items-center justify-self-end gap-icon-gap";
 
-/*
- * Note that an end pressed apart from the row's press holds the gap before it
- * as its own start padding, not a margin, because the press before it stops at
- * the words' track with no padding of its own (`list-row.css`): the title then
- * runs, and fades, up to one icon gap short of the metadata, as it does where
- * the end stands inside the press, and the gap still presses the row.
- */
 const END_APART_CLASS = `${END_PARTS_CLASS} ps-icon-gap row-1 cursor-press`;
 
 const METADATA_CONTROL = "a, button, [role='button'], [role='link']";
@@ -793,7 +784,6 @@ export function ListRow({
     </>
   );
 
-  // Note that the chord is hidden from a reader, who hears the keys on the press instead.
   const chord =
     shortcut === undefined || onPress === undefined ? null : (
       <span className="ui-list-row-shortcut inline-flex items-center" aria-hidden="true">
@@ -924,7 +914,6 @@ export function ListRow({
     [opens, ref, placeRef],
   );
 
-  // Note that a shortcut's chord shows only while the row is pointed at or focused, as a place's row shows its own.
   const actsOnHover =
     actionsAt === LIST_ROW_ACTIONS.HOVER || chord !== null || (moreDrawn && !said(actions));
 

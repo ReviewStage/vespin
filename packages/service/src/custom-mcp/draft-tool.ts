@@ -1,19 +1,3 @@
-/**
- * draft-tool.ts -- `draft_mcp_server`: an agent drafts a remote MCP server for its member, by a name and an address alone, which the member sets up and adds themselves.
- *
- * A draft is a row that holds no credential and is handed to no agent
- * (`custom-mcp-server-store.ts`'s `CUSTOM_MCP_STATUS.DRAFT`): the member
- * finds it in Settings › Integrations, chooses how it signs in, and adds
- * it, which connects to it and lists its tools as any add does, replacing
- * the draft. So an OAuth sign-in is always the member's own, in their own
- * browser, and no header or API key ever passes through an agent. The
- * address is checked as an add checks it before the draft is kept, an
- * https host that is public, and the tool is offered only while the Custom
- * MCP servers experiment is on in the agent's workspace. Drafts count apart
- * from a member's servers, a few at most, so an agent's drafts never take
- * the slots of the servers the member adds.
- */
-
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -63,7 +47,6 @@ export const DRAFT_REFUSAL = {
   TOO_MANY: `Not drafted: ${CUSTOM_MCP_BOUNDS.MAX_DRAFTS} drafts already wait for the developer; ask them to set those up or remove them first.`,
 } as const;
 
-/** `draft_mcp_server` as a coding agent is offered it. */
 export const DRAFT_MCP_SERVER_TOOL = {
   name: AGENT_TOOL.DRAFT_MCP_SERVER,
   description:
@@ -79,7 +62,6 @@ export const DRAFT_MCP_SERVER_TOOL = {
   inputSchema: DRAFT_INPUT,
 } as const;
 
-/** The draft kept for the member the call works for, or why it was not. */
 export function runDraftMcpServer(
   call: AgentReadCall,
   input: UnparsedWireValue,

@@ -61,7 +61,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
-import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
@@ -616,6 +616,7 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
+      mark={item.slackMirrored === true ? <SlackThreadMark /> : undefined}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
@@ -2948,7 +2949,6 @@ export function AgentTranscript({
     if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
   }, []);
 
-  // Note that a scroll settling sets the anchor only while the list follows its end, as it does once the reader moves it (`onScrollBegin`), since on Fabric every scroll the list makes itself ends in a momentum's end too (`_handleFinishedScrolling`): a reveal's, a held row's, and FlashList's own scroll to the end, queued as a page landed while it followed, which would anchor a list a reveal or an opened row let go at its end, and scroll it there as the next row is measured.
   const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!followsNow.current) return;
     anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
@@ -2994,7 +2994,6 @@ export function AgentTranscript({
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
     const newest = itemsNow.current.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 
-    // Note that a row standing whole in view at the list's end, as a waiting call's, needs no scroll, so the list stays at its end and keeps following it; a row not yet measured is taken as out of view. Where the list stands is read from FlashList itself, since the list's own scroll events pause for a moment after FlashList moves it to keep the rows in view as a page lands over them, as a thread's earlier replies do.
     const from = list.current?.getAbsoluteLastScrollOffset();
     const view = list.current?.getWindowSize().height;
 
@@ -3007,7 +3006,6 @@ export function AgentTranscript({
       top >= from &&
       top + height <= from + view - footNow.current;
 
-    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end and following it, as a scroll settling there would.
     if (wholeAtEnd) {
       anchored.current = true;
       setFollowsEnd(true);

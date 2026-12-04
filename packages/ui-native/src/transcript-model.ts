@@ -473,6 +473,7 @@ export type TranscriptItem = {
       readonly chat?: boolean | undefined;
       readonly channel?: ChatSender | undefined;
       readonly thread?: ChatThreadMark | undefined;
+      readonly slackMirrored?: boolean | undefined;
       readonly inbox?: ChatInboxReply | undefined;
       readonly edited?: boolean | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
@@ -696,7 +697,6 @@ interface ReaderThreadsReading {
     readonly replies: readonly { readonly id: string }[];
     readonly askedEarlier: readonly { readonly id: string }[];
   })[];
-  /** The thread standing open beside the chat, as an iPad's inspector stands one, by its root, with the summary its own read answered live this session carries of its root (`ThreadFollowing.open`); none while none stands open. */
   readonly open?:
     | {
         readonly root: string;
@@ -2696,6 +2696,7 @@ function chatLineItems(
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
+    slackMirrored: message.slackMirrored,
     edited: message.editedAt !== null,
     reactions: message.reactions ?? [],
   } as const;
@@ -2995,7 +2996,6 @@ export function managerThreadItems(
     ...replies.map((line) => {
       const id = line.message.id;
 
-      // Note that the reply under New, or under a gap, opens a run of its own, under its sender's name, as the panel's thread heads it, and one drawn opening a run keeps its head as earlier replies land under it, so no row drawn changes.
       const opens =
         line.place.opens ||
         opened.has(id) ||

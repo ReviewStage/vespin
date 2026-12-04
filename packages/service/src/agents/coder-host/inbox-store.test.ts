@@ -89,22 +89,6 @@ import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { accountInboxPast } from "./inbox-page.js";
 
-/**
- * The developer's inbox as the store keeps it, through its public functions
- * against a real dialect: a post under a key is one item, a post under the
- * same key writes it again and opens it, a close takes it back, an answer
- * is taken only at the revision it names while the item is open and can be
- * withdrawn under its key, a read keeps every open item however many others
- * changed, every member of the task's workspace reads and answers the items
- * of an agent any of them started, a member writes
- * on an item's thread whatever its status, which moves the item's last
- * change and nothing else of it, and nothing of a workspace the account is
- * not in is read or written. Over the sync hub, a task's, an agent's, and the account's held reads
- * each answer an agent's post within a coalesce window.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -113,7 +97,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An account with one task and one agent started on it, and the workspace the task is in. */
 const openAgentIn = Effect.gen(function* () {
   const userId = yield* openUser;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -137,13 +120,10 @@ const openAgentIn = Effect.gen(function* () {
 
 const openAgent = Effect.map(openAgentIn, ({ agent }) => agent);
 
-/** An instant two items are both last touched at, to tie them. */
 const TIED_AT = Date.parse("2026-10-15T09:00:00.123Z");
 
-/** A post as the agent's tool hands one to the store. */
 type InboxThreadPost = Parameters<typeof postInboxThread>[1];
 
-/** A post that asks the developer to do something by hand, and waits on no word back. */
 const SETTINGS = {
   key: "branch-protection",
   title: "Require a review on main",
@@ -152,19 +132,12 @@ const SETTINGS = {
   needsReply: false,
 } as const satisfies InboxThreadPost;
 
-/** The agent's post written, the item it stands as. */
 const post = (agent: InboxAgent, write: InboxThreadPost = SETTINGS) =>
   Effect.map(postInboxThread(agent, write), Result.getOrThrow);
 
-/** The message whose ask the item holds open, by id; none where it holds none open. */
 const openAskOf = (item: Pick<InboxItem, "thread">) =>
   item.thread?.find((message) => message.ask?.status === INBOX_ASK_STATUS.OPEN)?.id ?? "";
 
-/**
- * A member's Done on the ask the item, as it was last shown to them, holds
- * open, under the key given: the item as the answer leaves it, with the
- * transaction it was taken in; nothing where the answer was not taken.
- */
 const answerDone = (
   userId: string,
   item: Pick<InboxItem, "id" | "thread">,
@@ -185,11 +158,9 @@ const answerDone = (
     ),
   );
 
-/** The member's message on an item's thread that carries an answer. */
 const answeringOf = (item: Pick<InboxItem, "thread">) =>
   item.thread?.find((message) => message.answers !== undefined);
 
-/** A file as an answer carries it: its name, its type, and its bytes in base64. */
 const attached = (
   name: string,
   mediaType: AgentAttachment["mediaType"],
@@ -199,7 +170,6 @@ const attached = (
 const TRACE = new TextEncoder().encode("TypeError: invite is undefined\n");
 const SHOT = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
-/** A workspace automation of the account's on a task of the workspace, which its runs start agents beside. */
 const openAutomation = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, { name: "Flaky tests" });
@@ -220,7 +190,6 @@ const openAutomation = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(made).id;
   });
 
-/** An account's workspace with one agent started in it on a task of its own, as an automation's run starts one, by an automation of the account's where asked. */
 const openRunAgentOf = (byAutomation: boolean) =>
   Effect.gen(function* () {
     const userId = yield* openUser;
@@ -252,7 +221,6 @@ const openRunAgentOf = (byAutomation: boolean) =>
 
 const openRunAgent = openRunAgentOf(false);
 
-/** A live statement run as Realtime runs it, its SQL and its values as they are, and its rows read back under the schema the desktop decodes them with. */
 const runLive = <Row, Encoded>(statement: LiveStatement, schema: Schema.Codec<Row, Encoded>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -261,7 +229,6 @@ const runLive = <Row, Encoded>(statement: LiveStatement, schema: Schema.Codec<Ro
     return yield* Schema.decodeUnknownEffect(Schema.Array(schema))(rows);
   });
 
-/** What waits across the account as the desktop builds it from the live rows, at the instant the held read was read. */
 const liveAnswerOf = (userId: string, readAt: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
@@ -289,7 +256,6 @@ const liveAnswerOf = (userId: string, readAt: number) =>
     );
   });
 
-/** The ids the account's items read carries as the desktop decodes its rows: those it stamps, and those it carries whole, read since the instants given. */
 const accountItemIdsOf = (userId: string, since: number, settledSince: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
@@ -322,7 +288,6 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
     };
   });
 
-/** A root of the agent's chat and a reply in its thread, as a Manager's chat keeps them, under the ids given. */
 const openChatThread = (agentId: string, rootId: string, replyId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -342,7 +307,6 @@ const openChatThread = (agentId: string, rootId: string, replyId: string) =>
     yield* db.insert(managerChatMessage).values(message(replyId, rootId));
   });
 
-/** The agent's item under the key, with the status of each ask its thread holds. */
 const askStatusesOf = (agent: InboxAgent, key: string) =>
   Effect.map(agentInboxItemOfKey(agent, key), (found) => {
     const item = Option.getOrThrow(found);
@@ -351,7 +315,6 @@ const askStatusesOf = (agent: InboxAgent, key: string) =>
     return { status: item.status, asks };
   });
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
@@ -423,7 +386,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           items: [posted.id],
         });
 
-        // Note that what waits across the account, which the Dock and the tab's title count, waits on its starter as a task's thread does.
         const waiting = yield* liveAnswerOf(userId, 0);
 
         assert.deepEqual(
@@ -495,7 +457,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           ),
         );
         assert.ok(Option.isSome(yield* closeInboxItem(agent, "closed", "Not needed after all")));
-        // The teammate's message on the open item, with a file, leaves it read for them and unread for its starter.
         yield* TestClock.adjust(Duration.seconds(1));
         assert.ok(
           Option.isSome(
@@ -575,16 +536,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const first = yield* post(onTask.agent);
         const second = yield* post(onTask.agent, { ...SETTINGS, key: "second" });
         yield* post(ofRun);
-        // Two items touched in one millisecond, as the store writes every instant, so the held read's SQL order and the live read's own break the tie by id alike.
         yield* Database.use((db) =>
           db
             .update(inboxItem)
             .set({ updatedAt: new Date(TIED_AT) })
             .where(inArray(inboxItem.id, [first.id, second.id])),
         );
-        // Read by the agent's starter and not by the teammate, so the two read it apart.
         assert.ok(yield* markInboxItemRead(onTask.agent.userId, first.id));
-        // A second task of the starter's, settled, whose agent asks on it after, which the Inbox lists like any other.
         const shelved = yield* startTask(onTask.agent.userId, { name: "Billing export" });
 
         const shelvedAgent = yield* createAgent(onTask.agent.userId, {
@@ -611,7 +569,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         for (const reader of [owner, ofRun.userId, teammate, outsider]) {
           const held = yield* accountInboxPast(reader, INBOX_CURSOR_START);
           const live = yield* liveAnswerOf(reader, held.readAt);
-          // Each read keeps a cursor of its own, which the other never reads.
           assert.deepEqual({ ...live, cursor: held.cursor }, held);
         }
 
@@ -635,13 +592,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
       }),
   );
 
-  // Note that the waiting count is one rule written twice: the service's SQL
-  // a push's badge and a Live Activity count by (`inboxWaitingCount`), and
-  // the reader's own, which the desktop's Dock and the Inbox count by
-  // (`waitsOnReaderNow`). The same items run through both, so a change to
-  // one alone (a reminder still ahead read as due, an ask addressed to
-  // someone else counted, a closed one counted) fails here, rather than as
-  // a badge that disagrees with the Inbox it opens.
   it.effect("count what waits on the reader alike in SQL and as the reader counts it", () =>
     Effect.gen(function* () {
       const { agent, workspaceId } = yield* openAgentIn;
@@ -664,7 +614,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         waitsOnReaderNow(item, reader, now),
       ).length;
 
-      // The ask addressed to no one, and the one whose reminder came due.
       assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
       assert.equal(counted, 2, "the reader's count");
     }),
@@ -778,7 +727,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         );
 
         const posted2 = yield* post(agent, { ...SETTINGS, key: "still-open" });
-        // The first item stands open again since its answer was withdrawn.
         assert.deepEqual(
           (yield* accountWaitingItems(teammate)).map((each) => each.id).sort(),
           [id, posted2.id].sort(),
@@ -816,7 +764,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         yield* joinWorkspace(task.workspaceId, teammate);
 
-        // The App reaches the agent for every member, so only its task's visibility keeps it from the teammate.
         const started = yield* createAgent(teammate, {
           taskId: task.id,
           idempotencyKey: randomUUID(),
@@ -829,7 +776,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
         });
 
-        // The task moves onto its owner's own token, which the teammate keeps none to read through.
         yield* Database.use((db) =>
           db
             .update(taskTable)
@@ -853,7 +799,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           Result.fail(INBOX_POST_REFUSAL.ADDRESSEE_CANNOT_SEE),
           "an ask is addressed to no one who cannot see its thread",
         );
-        // Addressed to nobody on a task assigned to nobody, the ask waits on its starter all the same.
         const posted = yield* post(agent);
         assert.deepEqual(
           (yield* agentInboxItems(agent)).map((each) => each.id),
@@ -900,7 +845,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const reader = { userId: agent.userId, name: "Test User" };
         const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
 
-        // A notice as the member reads it, then a moment later the write and its drawing, each as their status, standing, and place in the Inbox.
         const drawnAndWritten = <E, R>(
           key: string,
           draw: (item: InboxItem, now: number) => InboxItem,

@@ -48,26 +48,8 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentBrowserTabsProcedures } from "./agent-browser-tabs-procedures.js";
 import { AgentBrowser, agentBrowserOver } from "./browser/agent-browser.js";
 
-/**
- * A task's Browser tabs, answered by the hosted oRPC router the way the web
- * route answers them, over a real dialect: a member who reaches the task
- * lists every tab they see, each naming the coding agent whose browser holds
- * it; a takeover makes them the driver for the hold, a
- * second member's answers the first as driver until that hold lapses, and a
- * hand-back gives the tab back; a member who does not control a coding agent
- * on its starter's own token may see its tab but not drive it; and a task or
- * tab the bearer does not reach is not found. A member who controls a coding
- * agent opens a tab at an http or https address in its browser, a fake
- * Chromium in a fake sandbox, kept with them as its opener and taken over
- * for them; one who does not, an address of another scheme, an agent with no
- * sandbox yet, and a sandbox Vercel does not answer for are each refused.
- *
- * Synthetic accounts, bearers, workspaces, agents, and pages throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** The repository a coding agent on its starter's token works in, which a reader's token reads. */
 const TOKEN_REPOSITORY = "octo-member/side";
 
 interface Answer {
@@ -84,7 +66,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A member whose verified token GitHub last answered reading the token agent's repository. */
 const keepReadingToken = (userId: string) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -103,11 +84,6 @@ const keepReadingToken = (userId: string) =>
     );
   });
 
-/**
- * A starter's task, shared with a teammate and a reader, with two tabs: one
- * in a coding agent's browser, and one in a coding agent's on the starter's
- * own token, which the reader sees and the teammate does not.
- */
 const openTask = Effect.gen(function* () {
   const [starter, teammate, reader, outsider] = [
     yield* openAccount,
@@ -184,7 +160,6 @@ const openTask = Effect.gen(function* () {
   };
 });
 
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 const answer = (
@@ -226,10 +201,8 @@ const tabsPath = (taskId: string) => `/api/tasks/${taskId}/browser-tabs`;
 
 const agentTabsPath = (agentId: string) => `/api/agents/${agentId}/browser-tabs`;
 
-/** The session a coding agent's sandbox is tagged with once it first ran. */
 const SESSION = "wrun_open_tab_fixture";
 
-/** A member's open of a tab at the address in the agent's browser. */
 function openRequest(userId: string, taskId: string, agentId: string, address: string) {
   return new Request(new URL(tabsPath(taskId), ORIGIN), {
     method: "POST",
@@ -238,7 +211,6 @@ function openRequest(userId: string, taskId: string, agentId: string, address: s
   });
 }
 
-/** A member's open of a tab at the address in the browser of the agent the path names. */
 function agentOpenRequest(userId: string, agentId: string, address: string) {
   return new Request(new URL(agentTabsPath(agentId), ORIGIN), {
     method: "POST",
@@ -247,7 +219,6 @@ function agentOpenRequest(userId: string, agentId: string, address: string) {
   });
 }
 
-/** The agent's conversation recorded as running in the session, as its first turn records it. */
 const runAgent = (agent: { readonly userId: string; readonly conversationId: string }) =>
   Effect.flatMap(DateTime.nowAsDate, (now) =>
     claimRuntimeSession(
@@ -257,13 +228,11 @@ const runAgent = (agent: { readonly userId: string; readonly conversationId: str
     ),
   );
 
-/** The addresses of the pages the fake Chromium holds, past the blank page it starts with. */
 const openedAddresses = (peer: FakeCdpPeer) =>
   Effect.map(peer.pages, (pages) =>
     pages.map((page) => page.url).filter((url) => url !== "about:blank"),
   );
 
-/** The agent's browser over a running sandbox tagged with the session, a fake Chromium behind its bridge. */
 const runningBrowser = Effect.map(fakeCdpPeer(), (peer) => ({
   peer,
   layer: Layer.succeed(
@@ -276,11 +245,9 @@ const runningBrowser = Effect.map(fakeCdpPeer(), (peer) => ({
   ),
 }));
 
-/** The statement run as Realtime runs it. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** The task's or the agent's tabs as Realtime would deliver them to `reader`, read as a window reads them now, and when they would next be read again for a lapse. */
 const liveTabsOf = (reader: string, place: BrowserTabsPlace) =>
   Effect.gen(function* () {
     const { tabs } = Option.getOrThrow(

@@ -13,14 +13,6 @@ import { jwt, lastLoginMethod } from "better-auth/plugins";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { localSignIn, MEMBER_PARAMETER } from "../server/local-sign-in";
 
-/**
- * The demo's sign-in on one Better Auth configured as `auth.ts` configures
- * the desktop's authorization, over an in-memory database holding the seeded
- * member: an authorization the provider did not sign, a member the database
- * does not hold, and a Vercel deployment each mint no session.
- * Synthetic accounts throughout.
- */
-
 const SERVICE_URL = "http://127.0.0.1:5173";
 const LOOPBACK = "http://127.0.0.1:54698/callback";
 const LOOPBACK_DATABASE = "postgres://app:app@127.0.0.1:54329/app";
@@ -33,7 +25,6 @@ const SEEDED = {
   email: "seeded@example.test",
 } as const;
 
-/** RFC 7636's example pair, standing in for a verifier the Mac drew. */
 const PKCE = {
   verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
   challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -58,7 +49,6 @@ function serviceAuth() {
       oauthResource: [],
     }),
     disabledPaths: [...DISABLED_AUTH_PATHS],
-    // The plugins `auth.ts` installs that the desktop's authorization reaches, in its order.
     plugins: [
       jwt(JWT_KEY_STORAGE),
       lastLoginMethod({ storeInDatabase: true }),
@@ -90,14 +80,12 @@ function navigate(auth: Auth, url: URL, cookie?: string): Promise<Response> {
   );
 }
 
-/** Where the desktop's authorize sends a browser that holds no session: the login page, on the query the provider signed. */
 async function loginPageOfDesktopAuthorize(auth: Auth): Promise<URL> {
   const query = new URLSearchParams({
     response_type: "code",
     client_id: DESKTOP_OAUTH_CLIENT.id,
     redirect_uri: LOOPBACK,
     scope: "openid profile email offline_access",
-    // The desktop names the provider its card chose ahead of the state's entropy.
     state: "google.oauth-state",
     code_challenge: PKCE.challenge,
     code_challenge_method: "S256",

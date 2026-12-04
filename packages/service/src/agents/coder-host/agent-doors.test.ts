@@ -46,25 +46,10 @@ import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
 import { postToInbox } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 
-/**
- * agent-doors.test.ts -- the doors a coding agent's description, picture, comment, and pull request tools run through, as its harness's MCP server calls them.
- *
- * Each call runs as the agent's conversation, admitted as the MCP door
- * admits a runner's bearer, over the real migrations on PGlite: notes are
- * taken into the description of a task of the agent's workspace together or not at
- * all, named by its id, and refused for no task or one of another
- * workspace; a picture of another workspace's description is not looked at; a
- * comment is written under the agent on a task of its workspace, and
- * refused elsewhere; and an agent in no repository opens no pull request.
- * Synthetic accounts, tasks, and words throughout.
- */
-
-/** A sandbox door no call of notes alone opens: one that fails if it is. */
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
-/** The agent's conversation as the MCP door admits it: the agent's starter, on its own conversation. */
 function admittedOf(agent: Agent): AdmittedConversation {
   return {
     caller: agent.userId,
@@ -74,7 +59,6 @@ function admittedOf(agent: Agent): AdmittedConversation {
   };
 }
 
-/** What every agent here starts on: Claude Code, on its starter's Claude plan. */
 const ON_CLAUDE_CODE = {
   model: "anthropic/claude-opus-5.5",
   effort: "high",
@@ -82,11 +66,9 @@ const ON_CLAUDE_CODE = {
   payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
 } as const;
 
-/** An agent started as the member. */
 const describingAgent = (userId: string, started: NewAgent) =>
   Effect.map(createAgent(userId, started), (created) => Option.getOrThrow(created).agent);
 
-/** An agent of the member's on the task named, with the brief given. */
 const agentOn = (
   userId: string,
   taskId: string,
@@ -100,7 +82,6 @@ const agentOn = (
     idempotencyKey: randomUUID(),
   });
 
-/** An account with one agent on a task of its workspace, with the brief given. */
 const openAgent = (brief?: AgentBriefText) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser();
@@ -115,7 +96,6 @@ const openAgent = (brief?: AgentBriefText) =>
     return { userId, agent, admitted: admittedOf(agent) };
   });
 
-/** A thread the member started on the task's description, over words of its own. */
 const openThread = (userId: string, taskId: string) =>
   Effect.gen(function* () {
     yield* saveDescriptionText(userId, taskId, DESCRIPTION_TEXT);
@@ -140,7 +120,6 @@ const openThread = (userId: string, taskId: string) =>
     return started.answer.thread.id;
   });
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (it) => {

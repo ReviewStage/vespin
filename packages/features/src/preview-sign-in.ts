@@ -5,7 +5,6 @@ export const PREVIEW_SIGN_IN = {
   RETURN_PARAM: "return",
 } as const;
 
-/** The steps the sign-in page returns to: a shared preview's, and a member's own MCP server's OAuth sign-in's. */
 const SIGN_IN_STEPS = [
   PREVIEW_SIGN_IN.PATH,
   HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN,

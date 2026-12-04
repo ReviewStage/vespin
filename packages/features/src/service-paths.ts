@@ -39,25 +39,10 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_SETTLE: "/api/account/integrations/settle",
   ACCOUNT_INTEGRATIONS_GITHUB: "/api/account/integrations/github",
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
-  /** The member's own MCP servers: listed (GET), or one added once it answered with its tools (POST). `custom-mcp-wire.ts` declares both. */
   ACCOUNT_CUSTOM_MCP_SERVERS: "/api/account/custom-mcp-servers",
-  /** One of the member's own MCP servers removed, by its name (POST), answering the servers as they then stand. */
   ACCOUNT_CUSTOM_MCP_SERVERS_DELETE: "/api/account/custom-mcp-servers/delete",
-  /** An OAuth sign-in to one of the member's own MCP servers begun again, by its name (POST), answering the address it opens in the browser. */
   ACCOUNT_CUSTOM_MCP_SERVERS_SIGN_IN: "/api/account/custom-mcp-servers/sign-in",
-  /**
-   * Where a member's browser begins an OAuth sign-in to one of their own MCP
-   * servers (GET), by the sign-in's state: signed in to us as that member, it
-   * goes on to the server's authorization server; signed in to none, it is
-   * sent through the sign-in page first and back.
-   */
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
-  /**
-   * Where a member's own MCP server's authorization server returns the
-   * browser from its OAuth sign-in (GET), with the code and the sign-in's
-   * own state: the route settles it and sends the browser on to the landing
-   * page `integration-wire.ts` names.
-   */
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
   INBOX_READ: "/api/inbox/read",

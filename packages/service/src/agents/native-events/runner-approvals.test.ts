@@ -9,12 +9,6 @@ import { Clock, Effect, Layer } from "effect";
 import { fakeAgentSessions, messagedAgent } from "../../testing/agents-app-support.js";
 import { landApprovalEvent } from "./runner-approvals.js";
 
-/**
- * An approval's input is cut to `APPROVAL_INPUT.TEXT_MAX` by the runner and
- * again by the service; both keep an emoji whole, so the two agree.
- * Synthetic accounts and calls; the store is PGlite.
- */
-
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("an approval's over-long input", (it) => {
@@ -24,7 +18,6 @@ it.layer(SUITE)("an approval's over-long input", (it) => {
       Effect.gen(function* () {
         const started = yield* messagedAgent(fakeAgentSessions(), undefined);
         const filler = "x".repeat(APPROVAL_INPUT.TEXT_MAX - 2);
-        // The emoji's two UTF-16 units straddle the cut, which falls after TEXT_MAX - 1 units.
         const command = `${filler}😀${"y".repeat(50)}`;
         const requestId = "req-emoji";
 

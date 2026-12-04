@@ -39,11 +39,9 @@ const STARTED: AgentSummary = {
 interface Standing {
   taskId: string | undefined;
   repository: string | null;
-  /** The agents the task list carries, on any task; none where it does not carry the open task. */
   listedAgents?: readonly AgentSummary[];
 }
 
-/** The task list as it stands for a test: the open task and the agents it carries, or neither where it carries none. */
 function standingView({ taskId, repository, listedAgents }: Standing): ListedTasksView {
   const carried = taskId !== undefined && listedAgents !== undefined;
 
@@ -66,16 +64,13 @@ function standingView({ taskId, repository, listedAgents }: Standing): ListedTas
   };
 }
 
-/** Any kind the hook asks. */
 type AnyKind = PortActKind;
 
-/** One act as the hook asked it. */
 interface Asked {
   kind: AnyKind;
   payload: unknown;
 }
 
-/** The kinds the hook sends on mutations or reads through Query rather than its `act`. */
 const SENT_ON_MUTATIONS: readonly AnyKind[] = [
   ACT_KIND.AGENTS_START,
   ACT_KIND.AGENTS_STOP,
@@ -90,7 +85,6 @@ const SENT_ON_MUTATIONS: readonly AnyKind[] = [
   ACT_KIND.AGENTS_INBOX_ANSWER,
   ACT_KIND.AGENTS_INBOX_MESSAGE,
   ACT_KIND.AGENTS_INBOX_START,
-  // The reads asked through fetchQuery reach the act port too.
   ACT_KIND.TASKS_SKILLS,
   ACT_KIND.AGENTS_PAGE,
   ACT_KIND.AGENTS_MESSAGES,
@@ -112,24 +106,16 @@ async function settle(): Promise<void> {
   await settleFrames();
 }
 
-/** No one signed in to the window, whose drafts it reads, as the window's root holds them. */
 function NoOneSignedIn(): null {
   useDraftsOwner(undefined);
 
   return null;
 }
 
-/**
- * Mounts the hook over a service the test scripts act by act: each kind
- * answers from its own queue of answers, and every ask is written down. The
- * window's toast and its drafts owner stand beside it, so an unmount closes
- * the window, files and all.
- */
 function mount(initial: Standing, keyPrefix = "key") {
   const asked: Asked[] = [];
   const started: string[] = [];
 
-  /** An answer as a test queues it: at once, or a promise it settles when it chooses. */
   type Queued = WireBoundaryInput | Promise<WireBoundaryInput>;
 
   const answers = new Map<AnyKind, Queued[]>();
@@ -138,7 +124,6 @@ function mount(initial: Standing, keyPrefix = "key") {
   let modelsRead: ModelsRead | undefined;
   let restand: ((next: Standing) => void) | undefined;
 
-  /** One ask answered from its kind's queue, and written down. */
   const scripted = <Payload>(kind: AnyKind, payload: Payload): Promise<WireBoundaryInput> => {
     asked.push({ kind, payload });
     const next = answers.get(kind)?.shift();
@@ -148,7 +133,6 @@ function mount(initial: Standing, keyPrefix = "key") {
     return Promise.resolve(next);
   };
 
-  // Note that the writes the hook sends on its mutations reach the act port, which answers them from the same script.
   fakeActPort({
     ...fakeActPortCalls(),
     // SAFETY: the test scripts each kind's answer in that kind's own shape.
@@ -160,7 +144,6 @@ function mount(initial: Standing, keyPrefix = "key") {
     ) as Partial<FakeActPort>),
   });
 
-  // The task list's collections, fed as the window's follow feeds them, a version a standing.
   const following = taskListFollowing();
   let version = 0;
 
@@ -203,7 +186,6 @@ function mount(initial: Standing, keyPrefix = "key") {
   return {
     asked,
     started,
-    /** Queues the answers one kind gives, in order. */
     answer: (kind: AnyKind, ...queued: Queued[]) => {
       answers.set(kind, [...(answers.get(kind) ?? []), ...queued]);
     },
@@ -227,7 +209,6 @@ function mount(initial: Standing, keyPrefix = "key") {
 
       return control;
     },
-    /** Where the newest read of the models stands, as the hook hands it beside the control. */
     modelsRead: () => {
       assert.ok(modelsRead);
 
@@ -243,7 +224,6 @@ function mount(initial: Standing, keyPrefix = "key") {
   };
 }
 
-/** The Starts the hook asked, each with the payload its kind takes. */
 function startPayloads(
   asked: readonly Asked[],
 ): readonly PortActPayload<typeof ACT_KIND.AGENTS_START>[] {
@@ -275,7 +255,6 @@ test("a draft asks nothing of the service, one per plan, until its first message
   assert.equal(again, draft, "the plan's one draft is answered again");
   assert.deepEqual(startPayloads(tab.asked), [], "a draft starts nothing");
 
-  // The words, the choice, and the servers off are the draft's, held while another task opens a draft of its own.
   const prompt = "Rename the invite email's subject.";
   const choice = { model: "openai/gpt-6.1-sol", effort: "xhigh" };
   const disabledServers = [INTEGRATION_PROVIDER.LINEAR];
@@ -300,14 +279,12 @@ test("a draft asks nothing of the service, one per plan, until its first message
 
   let failed: Failure | undefined;
   await act(async () => {
-    // Every server switched back on is still sent, so the account's choice for new agents does not stand in for it.
     failed = await tab.control().startPrompt(draft, prompt, choice, [], []);
   });
   assert.equal(failed?.text, "The agent could not be started.");
   assert.equal(tab.control().draft?.id, draft, "a send that did not start keeps the draft");
   assert.deepEqual(tab.started, []);
 
-  // The files attached to the words are the draft's too, and go with the prompt.
   const notes = { name: "notes.md", mediaType: "text/plain", data: "IyBOb3Rlcw==" } as const;
   act(() =>
     tab.control().onDraftHeld((now) => ({ ...now, attachments: [...now.attachments, notes] })),
@@ -353,7 +330,6 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
   assert.deepEqual(tab.control().agentIds, ["key-1"]);
   assert.deepEqual(tab.started, ["key-1"], "its tab is chosen on the press");
 
-  // The host answers the Start once the list carries its agent.
   await tab.stand({ listedAgents: [STARTED] });
   await act(async () => land({ agent: STARTED }));
   await settle();
@@ -392,7 +368,6 @@ test("continuing an agent starts on the task from its whole transcript under the
   });
   assert.equal(failed?.text, "The agent could not be started.");
   assert.deepEqual(tab.started, []);
-  // The host answers the Start once the list carries the agent it made.
   await tab.stand({ listedAgents: [continued] });
   await act(async () => {
     failed = await continueAgent(SOURCE);

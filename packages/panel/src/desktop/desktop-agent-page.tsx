@@ -81,7 +81,11 @@ import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
-import { ChatPlaceProvider, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
+import {
+  ChatPlaceProvider,
+  ThreadDoorsProvider,
+  ThreadSlackMark,
+} from "../tasks/manager-chat-threads.js";
 import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
@@ -582,8 +586,6 @@ function OwnAgentPage({
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
 
-  // Note that the Inbox and Overview panels are each their own find subject,
-  // because the bar closes when the tab changes, as the Messages pane's does.
   const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
     active: tasks.shown && !sideFocused,
     subject: { page, at: agent.id },
@@ -779,6 +781,7 @@ function OwnAgentPage({
           }
           title={TAB_WORDS.THREAD}
           titleReplayUnmasked
+          detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
           end={
             <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
               <IconButton
@@ -1005,13 +1008,6 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-/**
- * The workspace's root: the reader's Chief of Staff, opened as soon as the
- * window holds it. Note that until then it draws the Manager page's
- * skeleton, never an empty state, because a Chief of Staff the loaded list
- * holds none of is one still being made (setup's Finish lets the app in
- * before the service makes it), and none can be archived.
- */
 export function ChiefOfStaffHome({
   tasks,
   away,

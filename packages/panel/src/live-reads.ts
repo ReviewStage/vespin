@@ -792,8 +792,6 @@ export const installedSkillContentQuery = (
 
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
-export const inboxOlderQuery = () => liveReadQuery(LIVE_READ.INBOX_OLDER, []);
-
 export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
   liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);
 

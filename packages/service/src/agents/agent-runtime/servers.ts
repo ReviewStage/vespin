@@ -41,7 +41,6 @@ export interface HandedConnection {
   readonly accountNote?: string;
 }
 
-/** A member's own MCP server an agent is handed, by its name (`custom-mcp-door.ts`). */
 export interface HandedCustomServer {
   readonly connectionName: string;
   readonly url: string;
@@ -185,7 +184,6 @@ export function turnServers(
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    // Note that a member's own servers follow the experiment in the agent's own workspace, never another of the member's.
     const custom = (yield* experimentOnIn(organizationId, EXPERIMENT.CUSTOM_MCP_SERVERS))
       ? yield* listConnectedCustomMcpServers(caller)
       : [];

@@ -66,7 +66,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     resumeWaitedTurns,
     releaseHeldPushes,
-    refreshLiveActivities: () => refreshLiveActivities(),
+    refreshLiveActivities: (_now, late) => refreshLiveActivities(late),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
         Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
@@ -77,7 +77,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
-    purgeAttachmentBlobs: () => Effect.provideService(purgeAttachmentBlobs(), BlobStore, blobs),
+    purgeAttachmentBlobs: (_now, late) =>
+      Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
   });
 });
 

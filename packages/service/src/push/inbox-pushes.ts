@@ -2,10 +2,17 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import {
+  armDueCheck,
+  DUE_CHECK_KIND,
+  transactionArmingDueChecks,
+} from "@repo/database/models/due-checks";
+import {
   holdThreadPush,
   holdTurnPush,
+  readOverdueHolders,
   type TakenHold,
   takeAbsentHolds,
+  takeAbsentHoldsOf,
 } from "@repo/database/models/held-push-store";
 import { latestTurnsOf, readMessageByClientId } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
@@ -36,6 +43,12 @@ import { Clock, Effect, Option } from "effect";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { TURN_FAILURE } from "../core.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../due-checks/due-check-handler.js";
 import {
   inboxItemWaitsOn,
   inboxWaitingCount,
@@ -160,19 +173,27 @@ function sendToDevices(
   });
 }
 
-function memberPresent(userId: string, now: number) {
+function presentUntil(userId: string, now: number) {
   return Effect.map(readLastActive(userId), (last) =>
-    Option.match(last, {
-      onNone: () => false,
-      onSome: (at) => now - at.getTime() < PRESENCE.WINDOW_MS,
-    }),
+    Option.filter(
+      Option.map(last, (at) => at.getTime() + PRESENCE.WINDOW_MS),
+      (until) => now < until,
+    ),
   );
 }
 
-function holdFor(userId: string, subject: HoldSubject) {
-  return "itemId" in subject
-    ? holdThreadPush(userId, subject.itemId)
-    : holdTurnPush(userId, subject.agentId, subject.turnId);
+function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
+  const held =
+    "itemId" in subject
+      ? holdThreadPush(userId, subject.itemId)
+      : holdTurnPush(userId, subject.agentId, subject.turnId);
+
+  return transactionArmingDueChecks(
+    Effect.andThen(
+      held,
+      armDueCheck({ kind: DUE_CHECK_KIND.HELD_PUSH, id: userId, dueAt: presentUntil }),
+    ),
+  );
 }
 
 function pushToMember(
@@ -191,12 +212,17 @@ function pushToMember(
 
     if (devices.length === 0) return;
 
-    if (hold === undefined || !(yield* memberPresent(userId, yield* Clock.currentTimeMillis))) {
+    const present =
+      hold === undefined
+        ? Option.none<number>()
+        : yield* presentUntil(userId, yield* Clock.currentTimeMillis);
+
+    if (hold === undefined || Option.isNone(present)) {
       return yield* sendToDevices(userId, devices, compose);
     }
 
     if (devices.some((device) => device.notify === PUSH_NOTIFY.AWAY)) {
-      yield* holdFor(userId, hold);
+      yield* holdFor(userId, hold, present.value);
     }
 
     yield* sendToDevices(
@@ -456,6 +482,45 @@ function releaseHold(hold: TakenHold): Effect.Effect<void, StoreFailure, Databas
   });
 }
 
+function releaseEach(taken: readonly TakenHold[]) {
+  return Effect.forEach(
+    taken,
+    (hold) =>
+      releaseHold(hold).pipe(
+        Effect.catch((failure) => Effect.logWarning("a held push was not sent", failure)),
+      ),
+    { concurrency: HELD_PUSH_SWEEP.CONCURRENCY, discard: true },
+  );
+}
+
+export const heldPushDueCheck: DueCheckHandler = {
+  handle: (userId) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+
+      const taken = yield* takeAbsentHoldsOf(
+        userId,
+        new Date(now - PRESENCE.WINDOW_MS),
+        HELD_PUSH_SWEEP.BATCH,
+      );
+
+      if (taken.length === 0) {
+        return Option.match(yield* presentUntil(userId, now), {
+          onNone: () => DUE_CHECK_SETTLED,
+          onSome: dueCheckMoved,
+        });
+      }
+
+      yield* releaseEach(taken);
+
+      return taken.length === HELD_PUSH_SWEEP.BATCH ? dueCheckMoved(now + 1000) : DUE_CHECK_ACTED;
+    }),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(readOverdueHolders(new Date(now - graceMs), PRESENCE.WINDOW_MS, limit), (holders) =>
+      holders.map(({ userId, dueAt }) => ({ id: userId, dueAt: dueAt.getTime() })),
+    ),
+};
+
 export function releaseHeldPushes(
   now: number,
   late?: LateCatches,
@@ -474,14 +539,7 @@ export function releaseHeldPushes(
         yield* Clock.currentTimeMillis,
       ),
     );
-    yield* Effect.forEach(
-      taken,
-      (hold) =>
-        releaseHold(hold).pipe(
-          Effect.catch((failure) => Effect.logWarning("a held push was not sent", failure)),
-        ),
-      { concurrency: HELD_PUSH_SWEEP.CONCURRENCY, discard: true },
-    );
+    yield* releaseEach(taken);
 
     return taken.length;
   });

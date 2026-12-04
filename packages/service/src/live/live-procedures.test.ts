@@ -63,6 +63,7 @@ import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
+  acceptInvitation,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -151,6 +152,7 @@ import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
+  workspacesOfLiveRows,
 } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
@@ -522,7 +524,6 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
         });
 
-        // The Chief of Staff serves Dana alone, so no list names it to Eli, but its page reads to every member.
         const polled = yield* askTask({ bearer: eli, taskId: chief.id, path });
         assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(polled.body));
         const rows = Schema.decodeUnknownSync(AGENT_PAGES_READ.answer)(polled.body);
@@ -1255,6 +1256,41 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
           status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
           body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
         });
+      }),
+  );
+  it.effect(
+    "a workspace names who invited the reader to them alone, and no one once the inviter has left",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, grace, alan] = [yield* openUser, yield* openUser, yield* openUser];
+        yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
+        const acme = yield* openWorkspace(ada);
+        yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
+        yield* joinWorkspace(acme, alan);
+        const left = yield* openWorkspace(ada);
+        yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
+        yield* leaveWorkspace(left, ada);
+
+        const invited = (bearer: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({ bearer, path: "/api/live/workspaces" });
+            const { queries } = Schema.decodeUnknownSync(WORKSPACES_READ.answer)(polled.body);
+
+            const rows = Schema.decodeUnknownSync(WORKSPACES_READ.rows)({
+              workspaces: queries.workspaces.rows,
+              installations: queries.installations.rows,
+              experiments: queries.experiments.rows,
+            });
+
+            return workspacesOfLiveRows(rows).flatMap(({ id, invitedBy }) =>
+              invitedBy === undefined ? [] : [{ id, invitedBy }],
+            );
+          });
+
+        assert.deepEqual(yield* invited(grace), [{ id: acme, invitedBy: { name: "Ada" } }]);
+        assert.deepEqual(yield* invited(alan), []);
+        assert.deepEqual(yield* invited(ada), []);
       }),
   );
 });

@@ -1595,7 +1595,6 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** What GitHub answers of the invitations pull request's page, its branches and who opened it among it, as the workspace's GitHub App would, so a chip naming it says all of it. */
 const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   pullRequest: {
     ...INVITES_PULL_REQUEST,
@@ -2031,6 +2030,7 @@ const TEAM_WORKSPACE: Workspace = {
   github: { login: "relay-dev", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
+  invitedBy: { name: "Grace Hopper" },
 };
 
 const INVITES_TASK: TaskSummary = {
@@ -3101,7 +3101,6 @@ export function managerGapAnswer(
   return gap?.above === params.before ? { landed: true } : undefined;
 }
 
-/** The long Manager's thread as its own read holds it in the threads-apart fixture, after `read` of its gap's pages landed, under its root and under the reply a link names, since a link's read is named by the reply. */
 function apartThreads(read: number): AppManagerChatThreads[string] {
   const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
 
@@ -3486,6 +3485,15 @@ export function inboxAppState(
       [TEAM_WORKSPACE.id]: { rows: TEAM_PHOTO },
     },
     [LIVE_READ.WORKSPACE_INVITATIONS]: { [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
+    },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SETUP },
+    },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
@@ -3518,13 +3526,6 @@ function feedItemsChanged(
   };
 }
 
-/**
- * The invite recording thread's message each of whose lines leads with a
- * pull request's chip: one the thread's agent opened, whose checks its
- * task's row holds and whose lines, opener and branches GitHub's answer
- * (`INVITES_LINK_STANDING`) holds, and one the app holds nothing of, whose
- * title its link was written with.
- */
 const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   118,
   23 * MINUTE + MINUTE / 2,
@@ -3535,15 +3536,8 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   ].join("\n"),
 );
 
-/** The invite recording thread's message the pull requests' chips message stands before. */
 const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
 
-/**
- * The pull requests' chips message laid into the invite recording thread
- * before its last message, and GitHub's answer for #128, where `on`, as a
- * launch with `-pullRequestChips true` asks for `pull-request-chip.yaml`,
- * so no other flow's thread, feed card, or description holds either.
- */
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 

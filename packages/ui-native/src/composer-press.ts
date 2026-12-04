@@ -1,5 +1,7 @@
 export type ComposerSend = (words: string) => boolean;
 
+export type ComposerSendLater = (words: string) => boolean | Promise<boolean>;
+
 export interface TakenWords {
   readonly words: string;
   readonly giveBack: () => void;
@@ -12,12 +14,12 @@ export interface TakingField {
 export async function pressSend(
   field: TakingField,
   drawnWords: string,
-  act: ComposerSend,
+  act: ComposerSendLater,
 ): Promise<void> {
   const pressedOverWords = drawnWords.trim() !== "";
   const taken = await field.take();
 
   if (taken.words === "" && pressedOverWords) return;
 
-  if (!act(taken.words)) taken.giveBack();
+  if (!(await act(taken.words))) taken.giveBack();
 }

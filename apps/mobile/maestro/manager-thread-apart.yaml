@@ -1,16 +1,5 @@
-# manager-thread-apart.yaml -- a Manager chat's thread read on its own, as the host reads it once it pages the chat by its own messages (`ReadsThreadsApart`): a long thread opens at once on its root over its newest replies with "Earlier messages" between them, which reads the replies before them a page at a time as the reader reaches it, and a link to one of those replies reads its pages until it stands and lands on it, where it stays.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the long release Manager's chat read by its own messages
-# (`RUN_PROFILE.INBOX_MANAGER_APART`), opened on its page by `-agent <id>`:
-# its newest message stands on a thread of 40 replies, whose own read holds
-# the 12 newest, the 28 before them a gap read 12 at a time, each page
-# landing twenty seconds after its read, so even a loaded runner sees it
-# read (`fixture-host.ts`'s `THREAD_GAP_LANDS_AFTER`); nothing reaches a
-# server.
 - launchApp:
     clearState: true
     arguments:
@@ -23,8 +12,6 @@ appId: dev.vespin.ios
     file: subflows/open-link.yaml
     env:
       LINK: "vespin:///(inbox)/tasks/agent/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8/thread/fixture-long-manager-said-49"
-# The thread stands at once from its own read: its newest reply, and over
-# them the root and the gap where the earlier replies were not read.
 - extendedWaitUntil:
     visible: "Reply 40: .*"
     timeout: 60000
@@ -32,9 +19,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-apart
-# The reader reaches the gap: their own drag reads it as it nears the
-# screen, and where it already stood on screen as the thread opened, as an
-# iPad's tall column stands it, they press it.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -49,8 +33,6 @@ appId: dev.vespin.ios
       - extendedWaitUntil:
           notVisible: "Reading earlier messages"
           timeout: 60000
-# Its pages land inside it, each read as the gap still stands on screen,
-# and the gap goes, the earlier replies standing where it stood.
 - extendedWaitUntil:
     notVisible: "(Reading e|E)arlier messages"
     timeout: 150000
@@ -60,10 +42,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-apart-filled
-# A link to a reply the chat never holds, older than the thread's newest
-# replies, is read for through the thread it stands in, which opens and
-# reads its earlier replies a page at a time until the reply stands, two
-# pages down with one still over it, and lands on it.
 - launchApp:
     clearState: true
     arguments:
@@ -82,9 +60,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-apart-link
-# The reply stays where the link brought it once its page has landed and
-# the list has settled: the list no longer follows its end, so neither the
-# rows over the reply measured as they land nor any later row takes it away.
 - waitForAnimationToEnd:
     timeout: 10000
 - assertVisible: "Reply 5: .*"

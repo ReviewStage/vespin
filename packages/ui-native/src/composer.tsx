@@ -46,7 +46,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
-import { type ComposerSend, pressSend } from "./composer-press.js";
+import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
@@ -226,9 +226,10 @@ type ComposerProps = {
   readonly words?: string | undefined;
   readonly onWords?: ((words: string) => void) | undefined;
   readonly sendable?: boolean | undefined;
-  readonly onSend?: ComposerSend | undefined;
+  readonly onSend?: ComposerSendLater | undefined;
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
+  readonly sendLabel?: string | undefined;
   readonly onAdd?: (() => void) | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly call?: ComposerCall | undefined;
@@ -508,6 +509,7 @@ function SendButton({
   held,
   onSend,
   sendAs,
+  sendLabel,
   onStop,
   stopping,
   onTalk,
@@ -517,6 +519,7 @@ function SendButton({
   readonly held: boolean;
   readonly onSend: (() => void) | undefined;
   readonly sendAs: ComposerSendAs | undefined;
+  readonly sendLabel: string | undefined;
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
@@ -560,7 +563,10 @@ function SendButton({
   return (
     <Button
       onPress={onSend}
-      modifiers={[...roundModifiers(colors, round), accessibilityLabel(act?.label ?? "Send")]}
+      modifiers={[
+        ...roundModifiers(colors, round),
+        accessibilityLabel(act?.label ?? sendLabel ?? "Send"),
+      ]}
     >
       <Image
         {...glyphImage(act?.symbol ?? GLYPH.SEND)}
@@ -718,7 +724,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         ? FIELD_LINES.LARGE
         : FIELD_LINES.REGULAR;
 
-  const takeFor = (act: ComposerSend) => {
+  const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
 
     if (field === null) return;
@@ -743,8 +749,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     onSend === undefined
       ? undefined
       : () =>
-          takeFor((words) => {
-            const went = onSend(words);
+          takeFor(async (words) => {
+            const went = await onSend(words);
 
             if (went) saySent?.();
 
@@ -818,6 +824,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           held={props.sendHeld === true}
           onSend={send}
           sendAs={sendAs}
+          sendLabel={props.sendLabel}
           onStop={onStop}
           stopping={stopping}
           onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}

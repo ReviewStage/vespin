@@ -22,7 +22,6 @@ function said(createdAt: number): InboxMessage {
   };
 }
 
-/** The run start the first page is read below. */
 const START = said(51).id;
 
 it.effect(
@@ -33,7 +32,6 @@ it.effect(
       const page = { messages: [said(5), said(6)], older: true };
       const key = new InboxThreadOlderKey({ workspaceId: ON, itemId: ITEM });
 
-      // Note that each launch's holds are let go with it, which keeps what each read last.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
@@ -103,7 +101,6 @@ it.effect(
           threads.paged(key, (rows) =>
             withThreadPage(rows, { before: START }, { messages: [said(5), said(6)], older: true }),
           );
-          // Note that a reply slides the run past 51 while the second page is read.
           threads.paged(key, (rows) =>
             inboxThreadOlderSlidOn(rows, { from: START, top: said(52).id, messages: [said(51)] }),
           );

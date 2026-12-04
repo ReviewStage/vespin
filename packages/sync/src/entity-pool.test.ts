@@ -17,12 +17,6 @@ import {
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 
-/**
- * The pool: a write stands over the rows without holding back what the reads
- * answer meanwhile, is kept until the service takes it, and lands once, in
- * order on its keys, as the account that asked it. Synthetic rows.
- */
-
 interface Row {
   readonly id: string;
   readonly name: string;
@@ -33,7 +27,6 @@ const ROW = fieldKind((row: Row) => row.id);
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 20 });
 
-/** A read stood on the pool in a scope of its own, which the test closes to let it go, counting how often the pool draws it again; one that `adopts` shows every row a write makes. */
 function standing(pool: EntityPool, adopts = false) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -55,7 +48,6 @@ function standing(pool: EntityPool, adopts = false) {
   });
 }
 
-/** A write that makes `row` and stands until the service answers, which it never does. */
 const MAKES: WriteDeclaration<Row, FieldChange<Row>, Row, void> = {
   kind: ROW,
   keys: (row) => [row.id],
@@ -63,7 +55,6 @@ const MAKES: WriteDeclaration<Row, FieldChange<Row>, Row, void> = {
   send: () => Effect.never,
 };
 
-/** What a read that adopts shows of `row`'s key while a write making it stands: the pool's own row where it still holds one, else the one made. */
 function shownOver(pool: EntityPool, row: Row) {
   return Effect.gen(function* () {
     const probe = yield* standing(pool, true);
@@ -139,7 +130,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-/** A read whose wait for a write's transaction never settles, as one whose follow can never show it. */
 function waitingForever(pool: EntityPool, adopts = false) {
   return pool.stand(ROW, {
     redraw: () => Effect.void,
@@ -149,7 +139,6 @@ function waitingForever(pool: EntityPool, adopts = false) {
   });
 }
 
-/** A rename the service takes at once, in transaction 7. */
 const RENAMES: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
   kind: ROW,
   keys: (row) => [row.id],
@@ -275,7 +264,6 @@ it.effect(
 
       const pool = yield* entityPool({ mintKey: () => "key-new", replayRefused: Effect.void });
 
-      // Note that a store may hold more than the bound, since a write is kept before it is first sent and a quit leaves one in flight kept.
       const kept = Array.from({ length: QUEUE_BOUND + 1 }, (_, at) => ({
         name: "rename",
         key: `key-${at}`,
@@ -284,7 +272,6 @@ it.effect(
 
       yield* pool.requeue(kept, [anyWrite(rename)]);
       const sentLayingBack = [...sent];
-      // A newer rename of the same row, asked past the bound, waits behind them, so the oldest is sent again first rather than the newest ahead of it.
       const answered = yield* pool.write(rename, "Triage newest");
       yield* settled;
 
@@ -354,11 +341,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-/**
- * A pool whose store holds `load` for every kept read and records each kept
- * answer, after `before` runs on it, and a kept read stood on it in a scope
- * the test closes.
- */
 function keptStanding(
   kept: KeptRead<Row>,
   load?: KeptLoad,
@@ -403,7 +385,6 @@ it.effect(
       const deploy = { id: "2", name: "Deploy", runs: 0 };
       yield* rows.answer([triage, deploy], { cursor: { syncId: 1 } });
 
-      // Note that a write standing over a row never reaches the store; only the service's next answer does.
       const rename = yield* Effect.forkChild(
         pool.write({ ...MAKES, change: () => () => ({ name: "Renamed" }) }, deploy),
       );
@@ -413,7 +394,6 @@ it.effect(
       yield* rows.answer([{ ...deploy, runs: 1 }, ship], { cursor: { syncId: 2 } });
       yield* Fiber.interrupt(rename);
 
-      // Past a sync id, Deploy goes and Launch comes; then another read answers Ship moved, which the kept read's next answer hands on though it names no row.
       const launch = { id: "4", name: "Launch", runs: 0 };
 
       yield* rows.answer([{ ...ship, runs: 1 }, launch], {
@@ -513,7 +493,6 @@ it.effect(
     }),
 );
 
-/** How the service answers each send in turn, and what the pool is asked after the first. */
 const OUTBOX_CASES = [
   { stands: "settles as the service takes it at once", answers: ["took"], after: "nothing" },
   { stands: "settles once sent again", answers: ["silent", "took"], after: "resend" },
@@ -607,7 +586,6 @@ it.effect(
 
       const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
 
-      // The first write on row 1 is sent and held in flight, the second waits on it to be sent; one on row 2 then waits, so the third on row 1 is laid behind it and sent again from there.
       const inFlight = yield* Effect.forkChild(
         pool.write(rename, { id: "1", name: "Triage unread", runs: 0 }),
       );
@@ -663,7 +641,6 @@ it.effect(
         },
       };
 
-      // As an Undo of an Inbox Resolve is: sent at once, never kept to wait.
       const takeBack: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
         kind: ROW,
         keys: (row) => [row.id],

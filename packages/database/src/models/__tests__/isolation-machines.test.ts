@@ -1,13 +1,3 @@
-/**
- * isolation-machines.test.ts -- one account's machines, which no other account reads or drives.
- *
- * Over a real dialect, an account's Macs, hosts, and the commands and asks they run reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -277,7 +267,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           });
 
           const notes = { app: "com.apple.Notes", name: "Notes", iconPng: "iVBORw0KGgo=" };
-          // Note that a look of an app the machine no longer allows is kept as posted but never read.
           const gone = { app: "com.apple.Safari", name: "Safari" };
           const savedByOther = yield* saveDeviceAppLooks(other, studio, [gone]);
           const saved = yield* saveDeviceAppLooks(owner, studio, [notes, gone]);
@@ -308,7 +297,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       bytes: new TextEncoder().encode("line one\n"),
     };
 
-    /** An agent of the account's on a task of its own, pinned to the Mac given, or running in a sandbox where none is; its id. */
     const startAgent = (userId: string, deviceId?: string) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -337,7 +325,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return agentId;
       });
 
-    /** A Mac registered under the account; its id. */
     const registerMac = (userId: string) =>
       Effect.gen(function* () {
         const deviceId = randomUUID();
@@ -346,7 +333,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return deviceId;
       });
 
-    /** An account holding a Mac and an agent pinned to it, or running in a sandbox where asked. */
     const openAccount = (onMac = true) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -498,7 +484,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   });
 
   describe("the host store", () => {
-    /** A host the account's session enrolled under a fresh id, named, on the machine given where its host said one, a Mac unless another platform is given; its id, its secret's hash, and the agents its enroll's fold moved. */
     const enrolledHost = (
       userId: string,
       host: {
@@ -597,7 +582,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           });
 
           const listed = yield* hostsOf(owner);
-          // Start offers and launches only on what this read answers the starter.
           const layoutForOther = yield* deviceLayout(other, id);
 
           const rotated = yield* enrollOwnDevice(owner, {
@@ -650,7 +634,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   });
 
   describe("a box's pairings", () => {
-    /** A pending pairing opened under a fresh code and poll secret hash: that code and hash. */
     const opened = Effect.gen(function* () {
       const userCode = randomUUID();
       const pollSecretHash = `poll-${randomUUID()}`;
@@ -709,7 +692,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   });
 
   describe("the Mac command store and a conversation's writers", () => {
-    /** The instant the clock reads now, which every command these tests queue is at or after. */
     const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis));
 
     const RESULT: MachineCommandResult = {
@@ -727,7 +709,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       timeoutSeconds,
     });
 
-    /** Registers a Mac of the account; its id. */
     const openDevice = (userId: string, name: string) =>
       Effect.gen(function* () {
         const id = randomUUID();
@@ -736,10 +717,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return id;
       });
 
-    /** What every Mac's read names: shell alone. */
     const SHELL_ONLY = [MACHINE_COMMAND_KIND.SHELL];
 
-    /** A coding agent's conversation under the account, with the agent itself in the workspace given, started on the prompt given or blank, answering both ids. */
     const openAgent = (userId: string, organizationId: string, prompt: string | null = null) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -764,12 +743,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return { id, conversationId };
       });
 
-    /**
-     * One line sent into the conversation, as the writer keeps a developer's or
-     * an agent's line to a coding agent, with the metadata given; with no
-     * sender, as a line was kept before senders were, or as the model's own
-     * reply is.
-     */
     const sendLine = (
       owner: string,
       conversationId: string,
@@ -971,7 +944,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   describe("the machine ask store", () => {
     const SHELL: MachineAskSubject = { command: "git push" };
 
-    /** A Mac of the account whose app joined under Ask every time; its id. */
     const openDevice = (userId: string) =>
       Effect.gen(function* () {
         const id = randomUUID();
@@ -988,7 +960,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return id;
       });
 
-    /** A command of the agent's, where one is named, queued for the device and claimed by it; its id. */
     const claimedOn = (userId: string, deviceId: string, agentId?: string) =>
       Effect.gen(function* () {
         const since = new Date(yield* Clock.currentTimeMillis);
@@ -1012,7 +983,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         return queued.id;
       });
 
-    /** An ask on the device for a command it claimed, the agent's where one is named: its id, and what its post found. */
     const asked = (
       userId: string,
       deviceId: string,
@@ -1101,7 +1071,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
     const AT = new Date("2026-11-04T12:00:00Z");
     const LATER = new Date("2026-11-04T12:05:00Z");
 
-    /** An account of its own, its agent, and a sandbox session of that agent's. */
     const openOwner = Effect.gen(function* () {
       const userId = `user-${randomUUID()}`;
       yield* Effect.flatMap(Database, (db) =>
@@ -1112,7 +1081,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       return { userId, sandboxSessionId: `sbx_${randomUUID()}`, agentId };
     });
 
-    /** A launch of the agent's under a fresh id, its seal standing in as text. */
     const launchOf = (agentId: string, sealedEntries: string) => ({
       version: randomUUID(),
       agentId,

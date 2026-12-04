@@ -1,4 +1,3 @@
-// expo-sqlite-driver.test.ts -- the account's local database opened through the iPhone's driver and file system, over stand-ins for `expo-sqlite` and `expo-file-system` that answer their calls on `node:sqlite` and `node:fs`: a row written, the database closed, and the row read back on the next open.
 import {
   existsSync,
   mkdirSync,
@@ -25,14 +24,12 @@ import { nodeOpenDatabase, nodeValues } from "./node-sqlite-stand-in.js";
 
 const ACCOUNT = "account-1";
 
-/** The values a statement binds in order, as TanStack's persistence hands them, each boolean as the integer `expo-sqlite`'s native side binds it. */
 function listed(params: SQLiteBindParams): readonly SQLiteBindValue[] {
   const values = Array.isArray(params) ? params : Object.values(params);
 
   return values.map((value) => (Predicate.isBoolean(value) ? Number(value) : value));
 }
 
-/** One `node:sqlite` connection as `expo-sqlite`'s async API answers it: each call settled after it ran. */
 function nodeAsyncConnection(file: string) {
   const database = new DatabaseSync(file);
 
@@ -52,7 +49,6 @@ function nodeAsyncConnection(file: string) {
   };
 }
 
-/** `expo-sqlite`'s `openDatabaseAsync` as its native side answers it: the file `name` in `directory`, an exclusive transaction on a connection of its own, as `expo-sqlite` opens one. */
 const nodeOpenDatabaseAsync: Parameters<typeof expoSqliteDriver>[1] = async (
   name,
   _options,
@@ -79,7 +75,6 @@ const nodeOpenDatabaseAsync: Parameters<typeof expoSqliteDriver>[1] = async (
   };
 };
 
-/** `expo-file-system`'s `Directory` as its native side answers it, on `node:fs`. */
 class NodeDirectory {
   private readonly path: string;
 
@@ -105,7 +100,6 @@ class NodeDirectory {
   }
 }
 
-/** `expo-file-system`'s `File` as its native side answers it, on `node:fs`. */
 class NodeFile {
   private readonly path: string;
 
@@ -146,7 +140,6 @@ const device = Layer.mergeAll(
 
 it.effect("keeps a row written through the driver for the next open", () =>
   Effect.gen(function* () {
-    // Note that the folder is made on Node's own file system, since the device's makes no temporary folders.
     const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
 
     yield* Effect.scoped(

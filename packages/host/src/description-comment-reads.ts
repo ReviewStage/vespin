@@ -49,7 +49,6 @@ function drawnThread({ taskId: _taskId, ...thread }: CommentThreadRow): Descript
 
 export interface DescriptionCommentReadsDependencies {
   readonly pool: EntityPool;
-  /** The subject's comments with their rows inline, held past `after`, or, where `sync` is named, read by sync id past it, whole where it is empty. */
   readonly seal: (
     subject: TasksCommentsFollow,
     userId: string,
@@ -63,12 +62,10 @@ export interface DescriptionCommentReadsDependencies {
   readonly held?: HeldKeptStore | undefined;
 }
 
-/** The comments read's parts. */
 type CommentPart = keyof typeof TASK_COMMENTS_READ.parts;
 
 type CommentLiveRows = typeof TASK_COMMENTS_READ.rows.Type;
 
-/** Each part's rows a follow by sync id holds, by the key its part declares. */
 interface HeldCommentRows {
   readonly threads: Map<string, CommentLiveRows["threads"][number]>;
   readonly entries: Map<string, CommentLiveRows["entries"][number]>;
@@ -83,13 +80,6 @@ function heldCommentRows(rows: CommentLiveRows): HeldCommentRows {
   };
 }
 
-/**
- * The rows held with what moved past them laid over: each part's gone rows
- * left out, then its rows answered taken over those of their key. Note that
- * the files of an entry that moved or is gone are left out before the
- * answer's are taken, since the service answers every file of an entry
- * that moved and names no file gone.
- */
 function joinedCommentRows(
   held: HeldCommentRows,
   moved: CommentLiveRows,
@@ -230,9 +220,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
             : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 
         const attempt = Effect.gen(function* () {
-          // Note that a follow by sync id starts whole each time, so it keeps no sync id past the rows it holds, and its rows are held only while it stands.
           let held: HeldCommentRows | undefined;
-          /** Whether the last answer stood by sync id; one that did not, as a service from before the read answered by sync id does, is polled past its digest. */
           let synced = false;
           const first = yield* seal(false, undefined, "");
 
@@ -243,7 +231,6 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
             return first.gone !== true;
           }
 
-          /** The rows an answer leaves standing: those it carries where it is whole, or, past the reader's sync id, those it carries laid over the rows held. */
           const standingRows = (
             rows: CommentLiveRows,
             standing: SyncStanding | undefined,
@@ -261,7 +248,6 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
 
           yield* followTakingRows(
             {
-              // Note that a poll past an answer that stood by sync id names no digest, since a delta's digests are of what moved alone, and one past any other names it, so a service that answers no sync id holds it as before.
               poll: (after, _cursor, sync) => seal(true, synced ? undefined : after, sync),
               onTxWait: (handed) => {
                 wait = handed;

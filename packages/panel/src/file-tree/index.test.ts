@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * index.test.ts -- the file tree mounted beside a File tab: a root listed again as a refusal takes the tree down to its words, and a root listed after it draws the tree again.
- */
-
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { TREE_STANDING, type TreeStanding } from "./contract.js";

@@ -1,4 +1,3 @@
-// status.test.ts -- the failure word's TS rule and its SQL fragment read one table alike.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
@@ -14,14 +13,12 @@ import { agentFailureOf, failureWordOf, hostAwayDetail } from "./status.js";
 
 type Turn = Pick<AgentLatestTurn, "status" | "failure" | "failureDetail">;
 
-/** A failed turn the model's failure settled, carrying the detail given. */
 const modelFailed = (failureDetail: string | null): Turn => ({
   status: TURN_STATUS.FAILED,
   failure: TURN_FAILURE.MODEL,
   failureDetail,
 });
 
-/** Each newest turn, none where no turn stands, and the word the wire says for it, worked out by hand from `FAILURE_WORDS` and `SETTLED_FAILURES`. */
 const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefined])[] = [
   ["no turn", undefined, AGENT_FAILURE.NOT_STARTED],
   [
@@ -53,7 +50,6 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
   ],
 ];
 
-/** The word `failureWordOf` selects for the turn given, its columns bound as text. */
 const sqlWordOf = (turn: Turn | undefined) =>
   Effect.gen(function* () {
     const db = yield* Database;

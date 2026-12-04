@@ -1,7 +1,3 @@
-/**
- * workspace-token-usage.test.ts -- a workspace's month of tokens over a real dialect: its agents' turns and their workers' summed by starter and model, a step's model taken from its turn's breakdown, and no other workspace's, month's, or member's turns. Synthetic accounts, workspaces, agents, and counts throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -28,12 +24,10 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** Counts of input and output alone, the rest none. */
 function counts(inputTokens: number, outputTokens: number) {
   return { inputTokens, outputTokens, cachedInputTokens: 0, reasoningTokens: 0 };
 }
 
-/** A settled turn of the member's in the conversation, on the model, with the usage, settled at the instant. */
 const settledTurn = (
   userId: string,
   conversationId: string,
@@ -100,7 +94,6 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
 
         const totals = yield* workspaceMonthTokenTotals(acme, NOVEMBER, null);
 
-        // Each member's models, and each model's turns, input, and output.
         const byMember = new Map<string, Map<string | null, readonly number[]>>();
 
         for (const row of totals) {

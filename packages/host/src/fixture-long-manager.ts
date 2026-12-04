@@ -282,10 +282,8 @@ export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
   return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
 }
 
-/** How many replied in the long thread, how many replies its read holds as it opens and each read of its gap lays, and which reply a link names, in the gap's second page with a page still over it, in the threads-apart fixture (`fixtureApartManagerThread`). */
 const APART_THREAD = { REPLIES: 40, PAGE: 12, LINKED: 5 } as const;
 
-/** What the reader and the Manager say in the long thread, in turn. */
 const THREAD_WORDS = [
   "Is the rebuild still on track for tonight's cut?",
   "Yes. The queue moved again, and the picture timing run finished in the last hour.",
@@ -293,24 +291,13 @@ const THREAD_WORDS = [
   "Posted. Cold opens are under the last build's on every device in the run.",
 ] as const;
 
-/** The threads-apart fixture's chat and its long thread (`fixtureApartManagerThread`). */
 export interface ApartManagerThread {
   readonly chat: AppManagerChat;
   readonly root: ManagerChatLiveMessage;
-  /** The thread's read after each read of its gap, from none: its newest replies, the replies under them as each page lands, and the whole thread once the last one does. */
   readonly pages: readonly AppManagerChat[];
   readonly linked: string;
 }
 
-/**
- * The long Manager's chat read by its own messages, its threads apart
- * (`RUN_PROFILE.INBOX_MANAGER_APART`): its newest message stands on a long
- * thread, whose summary its row carries, and the thread's read holds its
- * root apart and its newest replies, the earlier ones a gap read a page at a
- * time (`pages`). `linked` is a reply inside that gap, which a link to it
- * lands on once the page holding it is read, a page still standing over it.
- * None for a chat with no message.
- */
 export function fixtureApartManagerThread(
   chat: AppManagerChat,
   reader: { readonly userId: string; readonly name: string },
