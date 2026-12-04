@@ -34,6 +34,7 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
+import { WorkspaceDriveFills } from "../workspace-drive.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -93,7 +94,12 @@ const catalog = modelCatalogOf([
   },
 ]);
 
-const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
+const DRIVE_FILLS = Layer.succeed(WorkspaceDriveFills, {
+  run: (effect) => Effect.runPromise(effect),
+  image: Effect.succeed("agent-image:fixture"),
+});
+
+const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, DRIVE_FILLS, catalog);
 
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();

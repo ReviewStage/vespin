@@ -1,6 +1,4 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { buildingAgentBootsOf } from "@repo/database/models/agent-boot-store";
-import { readAgent } from "@repo/database/models/agent-store";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
 import {
   unusedWorkspaceDriveRepositories,
@@ -23,11 +21,9 @@ import {
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import type { GitHubApp } from "../github/github-app.js";
+import { GitHubApp } from "../github/github-app.js";
+import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/queue-consumer.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { builtBootResumed } from "./coder-host/boot.js";
-import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
   brokenDetail,
   cutOffWithProgress,
@@ -37,7 +33,6 @@ import {
   reportedBroken,
   WorkspaceDriveFills,
   workspaceDriveWanted,
-  workspaceFolderOf,
 } from "./workspace-drive.js";
 import { WORKSPACE_DRIVE_BUILD } from "./workspace-drive-build-bounds.js";
 
@@ -99,63 +94,38 @@ const fillContinued = (workspaceId: string) =>
     Effect.logInfo(
       "a workspace's drive fill was cut off with progress; another round fills the rest",
     ),
-    workspaceDriveBuildPublished(workspaceId, { everyRepository: true }),
+    workspaceDriveBuildPublished(workspaceId),
   );
 
-const consumeWorkspaceDriveBuild = (
+const consumeWorkspaceDriveFill = (
   workspaceId: string,
-  everyRepository: boolean,
-  sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
   Effect.gen(function* () {
-    const boots = yield* buildingAgentBootsOf(workspaceId);
-
-    if (boots.length === 0 && !everyRepository) return QUEUE_ACKNOWLEDGED;
     const held = new Set(yield* workspaceDriveRepositories(workspaceId));
 
-    const wanted = everyRepository
-      ? yield* workspaceDriveWanted(workspaceId).pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.failCause(cause)
-              : Effect.as(
-                  Effect.logWarning(
-                    `a workspace's repositories were not read for its drive: ${causeKind(cause)}`,
-                  ),
-                  [],
-                ),
-          ),
-        )
-      : [];
+    const wanted = yield* workspaceDriveWanted(workspaceId).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause)
+          : Effect.as(
+              Effect.logWarning(
+                `a workspace's repositories were not read for its drive: ${causeKind(cause)}`,
+              ),
+              [],
+            ),
+      ),
+    );
 
-    const missing = [
-      ...new Set([
-        ...boots.flatMap(({ repository }) =>
-          repository === null ? [] : [workspaceFolderOf(repository)],
-        ),
-        ...wanted,
-      ]),
-    ].filter((repository) => !held.has(repository));
+    const missing = wanted.filter((repository) => !held.has(repository));
 
     if (missing.length > 0 && (yield* filledWith(workspaceId, missing)) === BUILD.BUSY) {
       return { acknowledged: false, again: WORKSPACE_DRIVE_BUILD.FILLING_AGAIN };
     }
 
-    yield* Effect.forEach(
-      boots,
-      ({ agentId, userId, attempt }) =>
-        Effect.flatMap(readAgent(userId, agentId), (agent) =>
-          Option.isNone(agent) ? Effect.void : builtBootResumed(agent.value, attempt, sessionsFor),
-        ),
-      { discard: true },
-    );
-
-    yield* Effect.logInfo(
-      `a workspace's drive build booted ${boots.length} agents, ${missing.length} repositories missing`,
-    );
+    yield* Effect.logInfo(`a workspace's drive fill found ${missing.length} repositories missing`);
 
     return QUEUE_ACKNOWLEDGED;
-  }).pipe(Effect.withSpan("web/consumeWorkspaceDriveBuild"), Effect.annotateLogs({ workspaceId }));
+  }).pipe(Effect.withSpan("web/consumeWorkspaceDriveFill"), Effect.annotateLogs({ workspaceId }));
 
 const UNUSED_AFTER = Duration.days(30);
 
@@ -193,10 +163,7 @@ const consumeWorkspaceDriveCleanup = (
 const consumeWorkspaceDriveMessage = (message: WorkspaceDriveMessage) =>
   message.kind === WORKSPACE_DRIVE_MESSAGE.CLEANUP
     ? consumeWorkspaceDriveCleanup(message.workspaceId)
-    : consumeWorkspaceDriveBuild(
-        message.workspaceId,
-        message.kind === WORKSPACE_DRIVE_MESSAGE.FILL,
-      );
+    : consumeWorkspaceDriveFill(message.workspaceId);
 
 const vercelPublish = (message: WorkspaceDriveMessage) =>
   Effect.tryPromise(() =>
@@ -276,15 +243,37 @@ export const workspaceDriveBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-export const workspaceDriveBuildPublished = (
-  workspaceId: string,
-  { everyRepository }: { readonly everyRepository: boolean } = { everyRepository: false },
-) =>
+const workspaceDriveBuildPublished = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
-    builds.publish(
-      everyRepository ? { workspaceId, kind: WORKSPACE_DRIVE_MESSAGE.FILL } : { workspaceId },
+    builds.publish({ workspaceId, kind: WORKSPACE_DRIVE_MESSAGE.FILL }),
+  );
+
+const driveMissesAny = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const held = yield* workspaceDriveRepositories(workspaceId);
+    const wanted = yield* workspaceDriveWanted(workspaceId);
+
+    return wanted.some((folder) => !held.includes(folder));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`a workspace's drive was not compared: ${failure._tag}`), false),
     ),
   );
+
+export const launchDriveFilled = Effect.fn("web/launchDriveFilled")(function* (
+  workspaceId: string,
+) {
+  const fills = yield* Effect.serviceOption(WorkspaceDriveFills);
+  const app = yield* Effect.serviceOption(GitHubApp);
+
+  if (Option.isNone(fills) || Option.isNone(app)) return;
+  yield* afterResponse(
+    "a launch's workspace drive fill",
+    Effect.gen(function* () {
+      if (yield* driveMissesAny(workspaceId)) yield* workspaceDriveBuildPublished(workspaceId);
+    }).pipe(Effect.provideService(GitHubApp, app.value)),
+  );
+});
 
 export const workspaceDriveCleanupPublished = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>

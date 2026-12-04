@@ -83,7 +83,6 @@ import {
   writeAgentCredential,
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
-import { ManagerDriveFill } from "../coder-host/manager-drive-fill.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
@@ -118,6 +117,7 @@ import {
   workspaceDriveName,
   workspaceFolderOf,
 } from "../workspace-drive.js";
+import { launchDriveFilled } from "../workspace-drive-builds.js";
 import {
   AgentMachine,
   type AgentMachineService,
@@ -1007,8 +1007,12 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
       }
 
-      if (!Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)) {
-        yield* Effect.provideService((yield* ManagerDriveFill).filled(agent), Sandbox, api);
+      if (
+        workspaceId !== undefined &&
+        source === undefined &&
+        !Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)
+      ) {
+        yield* Effect.provideService(launchDriveFilled(workspaceId), Sandbox, api);
       }
 
       const attempts: readonly CreateAttempt[] = [
