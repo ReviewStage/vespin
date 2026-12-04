@@ -53,13 +53,13 @@ command -v maestro >/dev/null 2>&1 || {
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 
-SIMCTL_SECONDS=120
-SIMCTL_SLOW_SECONDS=600
+WAIT_SECONDS=600
 
 # Note that a call to CoreSimulator, applesimutils or Maestro can wedge and
 # print nothing until GitHub's step limit hours later, so each one the script
 # waits on runs under a limit, past which it is killed, its children with it,
-# and fails, naming itself.
+# and fails, naming itself. The limit is one for every call, since even a
+# device list ran past two minutes on a runner busy booting.
 bounded() {
     local seconds=$1 pid watchdog sleeper status=0
     shift
@@ -83,10 +83,7 @@ bounded() {
 }
 
 simctl() {
-    case "$1" in
-    bootstatus | erase | install | push) bounded "$SIMCTL_SLOW_SECONDS" xcrun simctl "$@" ;;
-    *) bounded "$SIMCTL_SECONDS" xcrun simctl "$@" ;;
-    esac
+    bounded "$WAIT_SECONDS" xcrun simctl "$@"
 }
 
 simulator_udid() {
@@ -295,12 +292,12 @@ set_appearance() {
 
 set_notifications() {
     local applesimutils="$HOME/.maestro/deps/applesimutils"
-    [[ -x "$applesimutils" ]] || bounded "$SIMCTL_SLOW_SECONDS" maestro --version >/dev/null
+    [[ -x "$applesimutils" ]] || bounded "$WAIT_SECONDS" maestro --version >/dev/null
     [[ -x "$applesimutils" ]] || applesimutils=$(command -v applesimutils) || {
         echo "error: no applesimutils to set the app's notifications; Maestro's install keeps one under ~/.maestro/deps" >&2
         return 1
     }
-    bounded "$SIMCTL_SLOW_SECONDS" "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
+    bounded "$WAIT_SECONDS" "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
 }
 
 allow_notifications() {

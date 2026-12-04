@@ -169,11 +169,10 @@ rebooted, and the flow it hung in run once more with every flow it never
 reached, under `<light|dark>/after-hang/`; a second hang fails. Each rerun is
 counted in the job's summary. Every other wait is bounded too, so a wedged
 simulator fails in minutes, naming what it waited on, rather than at the
-step's limit hours later: each `xcrun simctl` call but the log stream stops
-after two minutes (ten for a boot, an erase, an install or a push), the
-applesimutils call after ten, and the warm-ups and the notification flow are
-watched as the suite is, a Maestro that never writes its log counting as
-quiet. The notification flow, whose push Maestro cannot
+step's limit hours later: each `xcrun simctl` call but the log stream, and
+the applesimutils call, stops after ten minutes, and the warm-ups and the
+notification flow are watched as the suite is, a Maestro that never writes
+its log counting as quiet. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
