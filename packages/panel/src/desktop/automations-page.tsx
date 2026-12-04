@@ -1,5 +1,8 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
+import {
+  CREATE_WITH_AGENT_WORDS,
+  chiefAskedForAutomation,
+} from "@repo/features/automation-agent-brief";
 import {
   AUTOMATIONS_ORDER,
   AUTOMATIONS_ORDER_WORDS,
@@ -38,7 +41,6 @@ import {
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { readingWords } from "@repo/features/words";
@@ -142,8 +144,6 @@ const AUTOMATIONS = "Automations";
 
 const NEW_AUTOMATION = "New automation";
 const CREATE_WITH_AGENT = CREATE_WITH_AGENT_WORDS.TITLE;
-
-const ASK_CHIEF_FOR_AUTOMATION = "Make me an automation that ";
 
 const UNREAD_LINE = "The automations could not be read.";
 
@@ -343,11 +343,11 @@ function AutomationsHead({
     chief === undefined
       ? undefined
       : () => {
-          drafts.update({ kind: DRAFT_PLACE.AGENT, taskId: null, agentId: chief.id }, (was) =>
-            was.text.trimEnd().endsWith(ASK_CHIEF_FOR_AUTOMATION.trimEnd())
-              ? was
-              : { ...was, text: suggestedWords(was.text, ASK_CHIEF_FOR_AUTOMATION) },
-          );
+          drafts.update({ kind: DRAFT_PLACE.AGENT, taskId: null, agentId: chief.id }, (was) => {
+            const text = chiefAskedForAutomation(was.text);
+
+            return text === was.text ? was : { ...was, text };
+          });
           tasks.placeLeave.arrive(() => tasks.agentView.onOpen(chief.id), askChiefComposer);
         };
 

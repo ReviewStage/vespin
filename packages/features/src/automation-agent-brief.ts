@@ -1,5 +1,6 @@
 import { LINK_ORIGIN } from "./link-home.js";
 import { fencedBlock } from "./markdown-fence.js";
+import { suggestedWords } from "./suggestion-model.js";
 
 const BRIEF = `# Create an automation
 
@@ -13,6 +14,8 @@ A member asked on the Automations page for an automation that does what their re
 
 const REQUEST_LEAD = "Their request, in their own words:";
 
+const ASK_CHIEF_FOR_AUTOMATION = "Make me an automation that ";
+
 export const CREATE_WITH_AGENT_WORDS = {
   TITLE: "Create with an agent",
   PLACEHOLDER: "Describe what to automate",
@@ -22,4 +25,10 @@ export const CREATE_WITH_AGENT_WORDS = {
 
 export function automationAgentBrief(request: string): string {
   return `${BRIEF}\n\n${REQUEST_LEAD}\n\n${fencedBlock(request.trim(), "text")}`;
+}
+
+export function chiefAskedForAutomation(written: string): string {
+  return written.trimEnd().endsWith(ASK_CHIEF_FOR_AUTOMATION.trimEnd())
+    ? written
+    : suggestedWords(written, ASK_CHIEF_FOR_AUTOMATION);
 }

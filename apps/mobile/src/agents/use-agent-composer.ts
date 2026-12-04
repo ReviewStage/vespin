@@ -61,14 +61,20 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import {
+  keepDraft,
+  keepThreadPictures,
+  keptDraft,
+  keptThreadPictures,
+  useLaidDraft,
+} from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
@@ -221,6 +227,17 @@ export function useAgentComposer(
       ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
     );
   }, [agentId, draftAs, ownWords, laidFor]);
+
+  const takeLaid = useCallback((laid: string) => {
+    setWords(laid);
+    setFocusAsk((count) => count + 1);
+  }, []);
+
+  useLaidDraft(
+    agentId,
+    draftAs === undefined && editing === undefined && rewriting === undefined,
+    takeLaid,
+  );
 
   if (offered !== undefined && offered.key !== laidFor) {
     setLaidFor(offered.key);

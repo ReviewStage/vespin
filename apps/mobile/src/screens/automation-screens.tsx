@@ -84,7 +84,7 @@ import {
 } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
-import { automationRoute, CREATE_WITH_AGENT_ROUTE } from "../automations/automation-routes.js";
+import { automationRoute } from "../automations/automation-routes.js";
 import {
   AUTOMATION_SUGGESTIONS,
   type AutomationSuggestion,
@@ -102,6 +102,7 @@ import {
   useWorkspaceIntegrations,
   useWorkspaceRuns,
 } from "../automations/use-automations.js";
+import { useCreateWithAgent } from "../automations/use-create-with-agent.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -550,6 +551,7 @@ function SuggestedAutomations({
   readonly listed: readonly AutomationSummary[];
   readonly workspace: Workspace;
 }) {
+  const createWithAgent = useCreateWithAgent();
   const router = useRouter();
   const offered = useOfferedSuggestions(listed, workspace.id);
   const { sentry } = useWorkspaceIntegrations(workspace.id);
@@ -591,7 +593,7 @@ function SuggestedAutomations({
         line={CREATE_WITH_AGENT_WORDS.PLACEHOLDER}
         standing={AUTOMATION_RUN_STANDING.REST}
         symbol={GLYPH.AGENT}
-        onPress={() => router.push(CREATE_WITH_AGENT_ROUTE)}
+        onPress={createWithAgent}
       />
       {rows}
     </ListSection>

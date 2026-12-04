@@ -53,3 +53,51 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: start-work-chief-chat
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      noChiefOfStaff: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- scrollUntilVisible:
+    element: "Create with an agent"
+    direction: DOWN
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Create with an agent"
+- extendedWaitUntil:
+    visible:
+      id: "new-task-words"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-automation-sheet
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- scrollUntilVisible:
+    element: "Create with an agent"
+    direction: DOWN
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Create with an agent"
+- extendedWaitUntil:
+    visible:
+      text: "Make me an automation that.*"
+      childOf:
+        id: "composer-field"
+    timeout: 10000
+- assertVisible: "Chief of Staff"
+- assertNotVisible:
+    id: "new-task-words"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-automation-chief

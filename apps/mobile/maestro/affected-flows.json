@@ -684,7 +684,7 @@
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"
       ],
-      "flows": ["automations", "automation-editor"]
+      "flows": ["automations", "automation-editor", "start-work"]
     },
     {
       "paths": [

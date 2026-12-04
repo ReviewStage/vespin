@@ -41,7 +41,6 @@ import {
   type GoTo,
   goToCommandLabel,
   goToShown,
-  startTaskLabel,
 } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -161,8 +160,6 @@ const GO_TO_GLYPH = {
   [GO_TO.AUTOMATIONS]: GLYPH.AUTOMATION,
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
-
-const NEW_TASK_ROUTE = "/start-task";
 
 function taskRoute(task: TaskSummary): string | undefined {
   return iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id });
@@ -363,26 +360,6 @@ function GoToSection({
           onPress={() => onGo(place)}
         />
       ))}
-    </ListSection>
-  );
-}
-
-function StartTaskSection({ query }: { readonly query: string }) {
-  const router = useRouter();
-  const label = startTaskLabel(query);
-
-  if (label === undefined) return null;
-
-  return (
-    <ListSection>
-      <LinkRow
-        symbol={GLYPH.ADD}
-        label={label}
-        onPress={() => {
-          lowerKeyboard();
-          router.push({ pathname: NEW_TASK_ROUTE, params: { prompt: query.trim() } });
-        }}
-      />
     </ListSection>
   );
 }
@@ -820,12 +797,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
       remindMenu={remind.itemMenu}
       asking={asking}
       picked={opens.beside}
-      after={
-        <>
-          <GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />
-          <StartTaskSection query={query} />
-        </>
-      }
+      after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
       empty={
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
