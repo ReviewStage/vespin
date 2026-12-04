@@ -104,6 +104,7 @@ import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
+import { NotificationAsk, useNotificationAskShown } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
@@ -1322,6 +1323,8 @@ export function InboxFeedList({
     ],
   );
 
+  const askShown = useNotificationAskShown();
+
   return (
     <FeedList
       entries={entries}
@@ -1332,6 +1335,8 @@ export function InboxFeedList({
       empty={empty}
       narrowing={narrowing}
       scopes={scopes}
+      lead={<NotificationAsk />}
+      leadShown={askShown}
       onAtEnd={onAtEnd}
     />
   );

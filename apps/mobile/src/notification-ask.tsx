@@ -47,15 +47,30 @@ function dismiss(standing: string): void {
   dismissals.tell();
 }
 
-export function NotificationAsk() {
+function useAsked() {
   const fixture = useFixtureRun();
   const { standing, allow } = useNotificationPermission();
   const dismissed = useSyncExternalStore(watchDismissal, keptDismissal);
 
-  if (fixture || standing === undefined || standing === NOTIFICATION_STANDING.ALLOWED) return null;
+  if (fixture || standing === undefined || standing === NOTIFICATION_STANDING.ALLOWED) {
+    return undefined;
+  }
 
-  if (dismissed === standing) return null;
+  if (dismissed === standing) return undefined;
 
+  return { standing, allow };
+}
+
+export function useNotificationAskShown(): boolean {
+  return useAsked() !== undefined;
+}
+
+export function NotificationAsk() {
+  const asked = useAsked();
+
+  if (asked === undefined) return null;
+
+  const { standing, allow } = asked;
   const words = ASK_WORDS[standing];
 
   return (
