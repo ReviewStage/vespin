@@ -1042,16 +1042,20 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return [] }
     let string = textView.textStorage.string as NSString
     var elements: [UIAccessibilityElement] = []
+    var laidEvery = true
     var location = 0
 
     while location < string.length {
       let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
       location = NSMaxRange(paragraph)
       let words = heardWords(in: paragraph)
-      guard !words.isEmpty,
-        let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
+      guard !words.isEmpty else { continue }
+      guard let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
         let fragment = layout.textLayoutFragment(for: start)
-      else { continue }
+      else {
+        laidEvery = false
+        continue
+      }
       let laid = fragment.layoutFragmentFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
       let element = RestParagraph(accessibilityContainer: self)
       element.accessibilityLabel = words
@@ -1077,7 +1081,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       elements.append(element)
     }
 
-    restKept = elements
+    if laidEvery { restKept = elements }
     return elements
   }
 
@@ -1544,6 +1548,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     storage.endEditing()
     quiet = wasQuiet
     undo?.enableUndoRegistration()
+    forgetRestParagraphs()
     underlined = shown
     underlinedInk = markedInk
   }
