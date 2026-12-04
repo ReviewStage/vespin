@@ -1,0 +1,22 @@
+#12819 Mini proof (fixture only), Dean's Mac Mini, Xcode 27.2, iPhone 18 Pro iOS 27.2 simulator
+MAIN 34bce59f162c8859761dcaf3a85049356bb28ae5
+HEAD 699323d9478d8dd37dbb8b7043f2c2a48a4a7d61 (PR build = MAIN + HEAD merge e613dfe11a, tree 83a096c4eb)
+Builds (Release, iphonesimulator, native): PR 418 s (+13 s pnpm install), beside #12818's native build, load avg up to ~750; main 290 s (+12 s install)
+iOS 26 audit (LC_ALL=C ios26-audit.sh Vpr12819.app): exit 0, no strong SwiftUI/SwiftUICore/UIKit import missing; AgentsLiveActivity weak missing 0
+
+Size: AgentsLiveActivity.appex
+  PR   19M  du -k 19552  files 20004679 B
+  main 3.7M du -k 3780   files 3856167 B     delta +16148512 B (+15.4 MiB, 5.2x)
+Size: AgentsLiveActivity.appex/Assets.car
+  PR   17M  du -k 17568  17986728 B
+  main 1.8M du -k 1820   1863224 B           delta +16123504 B (+15.4 MiB, 9.7x)
+Extension binary: PR 2008736 B, main 1983728 B
+
+Memory: AgentsLiveActivity extension processes (two per simulator), vmmap "Physical footprint (peak)" = lifetime peak,
+read after the Lock Screen (Notification Center) and expanded Island draws in light and dark; footprint -f bytes sampled every 0.5 s.
+  PR   pid A peak 16.9M steady 16.9M (17697024 B) | pid B peak 18.4M steady 18.3M (19237144 B)
+  main pid A peak 15.9M steady 15.0M             | pid B peak 17.1M steady 15.7M
+  PR - main on peaks: +1.0M / +1.3M
+  The PR sampler started ~90 s after its launch, so its 0.5 s samples are flat; vmmap's lifetime peak covers the launch.
+  The simulator enforces no widget memory limit. Apple documents none for Live Activity extensions; the figure commonly
+  reported for WidgetKit extensions on device is about 30 MB.
