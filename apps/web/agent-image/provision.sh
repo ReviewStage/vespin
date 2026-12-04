@@ -120,7 +120,11 @@ provision_harnesses() {
 provision_gh() {
   cat > /usr/local/bin/gh << 'EOF'
 #!/usr/bin/env bash
-export GH_TOKEN="${GH_TOKEN:-"ghp_"000000000000000000000000000000000000}"
+token_file="${HOME:-}/.config/vespin/github-token"
+if [ -z "${GH_TOKEN:-}" ] && [ -r "$token_file" ]; then
+  GH_TOKEN="$(cat "$token_file")"
+  export GH_TOKEN
+fi
 if [ "${1:-}" = stack ]; then shift; exec /usr/local/lib/gh-stack/gh-stack "$@"; fi
 exec /usr/bin/gh "$@"
 EOF
@@ -133,6 +137,10 @@ EOF
   install -D -m 0755 "$work/gh-stack" /usr/local/lib/gh-stack/gh-stack
   rm -rf "$work"
   runuser -u nobody -- env HOME=/tmp GH_STACK_NO_UPDATE_NOTIFIER=1 gh stack --help > /dev/null
+}
+
+provision_git_credential() {
+  git config --system include.path '~/.config/vespin/github.gitconfig'
 }
 
 provision_docker_wrapper() {
@@ -191,6 +199,7 @@ provision_packages
 provision_playwright
 provision_harnesses
 provision_gh
+provision_git_credential
 provision_docker_wrapper
 provision_agent_sudo
 provision_runner

@@ -2,14 +2,7 @@ import { createHash } from "node:crypto";
 import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
-import {
-  APIError,
-  Drive,
-  type NetworkPolicy as SdkNetworkPolicy,
-  Sandbox as SdkSandbox,
-  type Session,
-  StreamError,
-} from "@vercel/sandbox";
+import { APIError, Drive, Sandbox as SdkSandbox, type Session, StreamError } from "@vercel/sandbox";
 import {
   Clock,
   Context,
@@ -38,8 +31,6 @@ import {
   type CommandExit,
   ImageNotReady,
   type ListedSandbox,
-  type NetworkPolicy,
-  OPEN_INTERNET,
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_STATUS,
@@ -145,7 +136,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.STOP]: "web/sandboxStop",
   [SANDBOX_CALL.RUN]: "web/sandboxSession",
   [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
-  [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
   [SANDBOX_CALL.INTERACTIVE]: "web/sandboxInteractive",
   [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
   [SANDBOX_CALL.PORTS]: "web/sandboxUpdatePorts",
@@ -410,41 +400,6 @@ function sessionGone(refusal: Refused): boolean {
   );
 }
 
-function sdkPolicyOf(policy: NetworkPolicy): SdkNetworkPolicy {
-  const hosts = Object.entries(policy.hosts);
-
-  if (hosts.length === 0) return "allow-all";
-
-  return {
-    allow: Object.fromEntries([
-      ["*", []],
-      ...hosts.map(([host, rules]) => [
-        host,
-        rules.map((rule) => {
-          const headers = Object.entries(rule.headers ?? {}).map(([key, value]) => ({
-            key: { exact: key },
-            value: { exact: value },
-          }));
-
-          const matched = rule.path !== undefined || headers.length > 0;
-
-          return {
-            ...(matched
-              ? {
-                  match: {
-                    ...(rule.path === undefined ? undefined : { path: rule.path }),
-                    ...(headers.length === 0 ? undefined : { headers }),
-                  },
-                }
-              : undefined),
-            transform: [{ headers: { ...rule.set } }],
-          };
-        }),
-      ]),
-    ]),
-  };
-}
-
 async function madeUser(
   sandbox: SdkSandbox,
   made: SandboxUser,
@@ -618,7 +573,6 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
     timeout: Duration.toMillis(SANDBOX_IDLE),
     ...(ask.vcpus === undefined ? undefined : { resources: { vcpus: ask.vcpus } }),
     env: { ...ask.env },
-    networkPolicy: sdkPolicyOf(OPEN_INTERNET),
   };
 }
 
@@ -1289,12 +1243,6 @@ function vercelSandbox(
         }),
       ),
     connectPty: (shell) => openPtySocket(shell, client),
-    updateNetworkPolicy: (target, policy) =>
-      said(
-        on(SANDBOX_CALL.NETWORK_POLICY, target, (session, signal) =>
-          session.update({ networkPolicy: sdkPolicyOf(policy) }, { signal }),
-        ),
-      ),
     snapshot: (target, expiresAfter) =>
       said(
         on(SANDBOX_CALL.SNAPSHOT, target, async (session, signal) => {

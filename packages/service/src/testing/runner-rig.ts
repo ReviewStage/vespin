@@ -30,11 +30,9 @@ import {
   launchConfig,
   pulledInputLines,
   readRunnerConfig,
-  type runnerSandboxApi,
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
-const RIG_SERVICE_HOST = "app.test";
 
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -96,14 +94,10 @@ const sandboxLines = (userId: string, command: FakeCommand) =>
     return pulledInputLines(read.map((row) => row.text));
   });
 
-export const sandboxLaunch = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  userId: string,
-  command: FakeCommand,
-) =>
+export const sandboxLaunch = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const config = yield* launchConfig(command, readRunnerConfig);
-    const bearer = launchBearer(api, command, RIG_SERVICE_HOST);
+    const bearer = launchBearer(command);
     assert.ok(bearer !== undefined);
     const lines = yield* sandboxLines(userId, command);
 

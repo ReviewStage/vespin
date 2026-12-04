@@ -196,7 +196,7 @@ const harnessesOf = (userId: string) =>
               : Option.none(),
     });
 
-    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
     return { api, sequence, claude, codex, reached, launches };
   });
