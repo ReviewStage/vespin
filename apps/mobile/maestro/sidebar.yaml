@@ -12,6 +12,10 @@ onFlowComplete:
           clearState: true
           arguments:
             fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
       - extendedWaitUntil:
           visible: "Release manager"
           timeout: 30000

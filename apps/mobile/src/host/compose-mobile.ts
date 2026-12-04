@@ -87,7 +87,7 @@ import { onLandTasksRead } from "./land-tasks-read-link.js";
 
 const LANDED_THREAD_EVERY = "8 seconds";
 
-const LANDED_THREADS = 6;
+const LANDED_THREADS = 12;
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
