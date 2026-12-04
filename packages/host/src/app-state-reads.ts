@@ -205,6 +205,7 @@ export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionRep
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
+export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];

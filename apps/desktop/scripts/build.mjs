@@ -182,6 +182,10 @@ const WINDOW_ENTRIES = {
     source: "src/renderer/permission-guide/index.tsx",
     document: "permission-guide.html",
   },
+  "permission-coach": {
+    source: "src/renderer/permission-coach/index.tsx",
+    document: "permission-coach.html",
+  },
 };
 
 const SIDE_BUNDLE_ENTRIES = {

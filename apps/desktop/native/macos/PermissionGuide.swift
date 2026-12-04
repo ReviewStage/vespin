@@ -9,6 +9,7 @@ private let SYMBOL_INK = NSColor(white: 0.6, alpha: 1)
 private struct SettingsWindow: Equatable {
     let frame: CGRect
     let front: Bool
+    let pressed: Bool
 }
 
 private func write(_ line: [String: Any]) {
@@ -34,7 +35,7 @@ private func settingsWindow() -> SettingsWindow? {
     }
     guard let frame = frames.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == settings.processIdentifier
-    return SettingsWindow(frame: frame, front: front)
+    return SettingsWindow(frame: frame, front: front, pressed: NSEvent.pressedMouseButtons & 1 != 0)
 }
 
 private func settingsLine(_ window: SettingsWindow?) -> [String: Any] {
@@ -44,6 +45,7 @@ private func settingsLine(_ window: SettingsWindow?) -> [String: Any] {
         "window": [
             "x": window.frame.minX, "y": window.frame.minY,
             "width": window.frame.width, "height": window.frame.height, "front": window.front,
+            "pressed": window.pressed,
         ],
     ]
 }
@@ -120,18 +122,33 @@ private func answer(_ line: String, watch: Watch) {
     }
 }
 
+private final class CommandBuffer: @unchecked Sendable {
+    private var pending = ""
+    private let lock = NSLock()
+
+    func lines(adding data: Data) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        pending += String(decoding: data, as: UTF8.self)
+        var complete = pending.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        pending = complete.removeLast()
+        return complete.filter { !$0.isEmpty }
+    }
+}
+
 @main
 @MainActor
 private struct PermissionGuideCommand {
     static func main() {
         let watch = Watch()
+        let buffer = CommandBuffer()
         FileHandle.standardInput.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty else {
                 DispatchQueue.main.async { exit(0) }
                 return
             }
-            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+            let lines = buffer.lines(adding: data)
             DispatchQueue.main.async { MainActor.assumeIsolated { lines.forEach { answer($0, watch: watch) } } }
         }
         NSApplication.shared.setActivationPolicy(.prohibited)

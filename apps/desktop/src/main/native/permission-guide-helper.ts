@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { lineWatcher } from "./line-watcher";
+import { type LineWatcher, lineWatcher } from "./line-watcher";
 
 const HELPER_LINE_KIND = {
   SETTINGS: "settings",
@@ -12,6 +12,7 @@ const SETTINGS_WINDOW = Schema.Struct({
   width: Schema.Finite,
   height: Schema.Finite,
   front: Schema.Boolean,
+  pressed: Schema.Boolean,
 });
 
 export type SettingsWindow = typeof SETTINGS_WINDOW.Type;
@@ -41,6 +42,8 @@ export interface PermissionGuideHelper {
 export function permissionGuideHelper(): PermissionGuideHelper {
   let watching: ((window: SettingsWindow | null) => void) | undefined;
   const awaitingSymbols: ((symbols: Readonly<Record<string, string>>) => void)[] = [];
+  let running: LineWatcher | undefined;
+  let stopped = false;
 
   const heard = (line: HelperLine): void => {
     if (line.kind === HELPER_LINE_KIND.SETTINGS) {
@@ -52,49 +55,56 @@ export function permissionGuideHelper(): PermissionGuideHelper {
     awaitingSymbols.shift()?.(line.symbols);
   };
 
-  const helper = lineWatcher<HelperLine>({
-    binary: "mac-permission-guide",
-    input: "pipe",
-    parse: (line) => Option.getOrUndefined(decodeLine(line)),
-    onState: heard,
-    onUnavailable: () => {
-      for (const resolve of awaitingSymbols.splice(0)) resolve({});
-      watching?.(null);
-    },
-  });
+  const ended = (): void => {
+    running = undefined;
 
-  let started = false;
+    for (const resolve of awaitingSymbols.splice(0)) resolve({});
+    watching?.(null);
+  };
 
-  const send = (line: string): boolean => {
-    if (!started) {
-      started = true;
-      helper.start();
+  const started = (): LineWatcher | undefined => {
+    if (stopped) return undefined;
+
+    if (running === undefined) {
+      const helper = lineWatcher<HelperLine>({
+        binary: "mac-permission-guide",
+        input: "pipe",
+        parse: (line) => Option.getOrUndefined(decodeLine(line)),
+        onState: heard,
+        onUnavailable: ended,
+      });
+
+      running = helper;
+
+      if (!helper.start()) return undefined;
     }
 
-    return helper.send(line);
+    return running;
   };
 
   return {
     watch(onSettings) {
       watching = onSettings;
-      send("watch");
+      started()?.send("watch");
     },
     unwatch() {
       watching = undefined;
-      send("unwatch");
+      running?.send("unwatch");
     },
     symbols(edge, names) {
       return new Promise((resolve) => {
         awaitingSymbols.push(resolve);
 
-        if (!send(`symbols ${edge} ${names.join(" ")}`)) {
-          awaitingSymbols.pop();
+        if (started()?.send(`symbols ${edge} ${names.join(" ")}`) !== true) {
+          awaitingSymbols.splice(awaitingSymbols.indexOf(resolve), 1);
           resolve({});
         }
       });
     },
     stop() {
-      helper.stop();
+      stopped = true;
+      running?.stop();
+      running = undefined;
     },
   };
 }
