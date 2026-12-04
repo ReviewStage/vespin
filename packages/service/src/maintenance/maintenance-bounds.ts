@@ -23,7 +23,8 @@ export const MAINTENANCE_RECONCILE = {
   TIMER_GRACE: Duration.minutes(2),
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),
-  SYNC_LOG_BUDGET: Duration.minutes(2),
+  RUN_MARGIN: Duration.seconds(30),
+  SYNC_LOG_BUDGET: Duration.seconds(30),
 } as const;
 
 export const LATE_CATCH = {

@@ -88,11 +88,19 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   { name: "purgeAttachmentBlobs", caught: () => purgeAttachmentBlobs() },
 ];
 
+// Note that the function's time less a margin is split evenly among the steps, so however slow a queue is, every step gets its turn and the closing check-in is sent; a step cut off at its share is counted failed.
+const STEP_BUDGET = Duration.seconds(
+  (MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS -
+    Duration.toSeconds(MAINTENANCE_RECONCILE.RUN_MARGIN)) /
+    RECONCILE_STEPS.length,
+);
+
 const stepRan = (
   step: ReconcileStep,
   now: number,
 ): Effect.Effect<StepAnswer, unknown, ReconcileServices> =>
   step.caught(now).pipe(
+    Effect.timeout(STEP_BUDGET),
     Effect.tap((caught) =>
       Effect.logInfo("a maintenance reconcile step ran").pipe(Effect.annotateLogs({ caught })),
     ),
