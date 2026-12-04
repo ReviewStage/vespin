@@ -30,5 +30,6 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var character: String
     var color: String
     var emoji: String?
+    var glyph: String?
   }
 }
