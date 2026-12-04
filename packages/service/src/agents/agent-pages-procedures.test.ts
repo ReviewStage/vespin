@@ -22,17 +22,6 @@ import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentPagesProcedures } from "./agent-pages-procedures.js";
 
-/**
- * The pages an agent showed on no task, which stand on it, answered by the
- * hosted oRPC router the way the web route answers them, over a real
- * dialect: a member of the agent's workspace lists them and reads a version,
- * an outsider reads none, a page the agent showed on its task stands on the
- * task rather than the agent, and a path that names no UUID, or a version
- * that is no whole number, is refused.
- *
- * Synthetic accounts, bearers, workspaces, agents, and pages throughout.
- */
-
 const ORIGIN = "https://app.test";
 
 interface Answer {

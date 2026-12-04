@@ -446,7 +446,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
 
-        // Note that the two runs either side of the page's cut fired at the same instant, so only their ids place them.
         const runId = (at: number) => `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
         const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, at === 4 ? 5 : at));
 
@@ -501,11 +500,9 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const triage = yield* made("Triage");
         const digest = yield* made("Digest");
-        // Note that these ids stand apart from those an automation's own runs test lays in the same database.
         const runId = (at: number) => `00000000-0000-4000-9000-${String(at).padStart(12, "0")}`;
         const ofRun = (at: number) => (at % 2 === 0 ? triage : digest);
 
-        // Note that runs 104 and 105 fired at the same instant, so only their ids place them either side of the page's cut.
         const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, at === 104 ? 105 : at));
 
         yield* Database.use((db) =>
@@ -655,7 +652,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
         yield* runOnce();
-        // A later run that took the first run's agent up again, as a same-agent automation's does: that agent's status is the newest run's to say, and the first run's reads completed.
         yield* Database.use((db) =>
           db.insert(automationRunTable).values({
             automationId: ran.id,

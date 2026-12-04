@@ -1,12 +1,3 @@
-/**
- * repository-shell.test.ts -- a workspace drive's batch sync keeps each repository it cloned when the fill cuts it off.
- *
- * The sandbox is a double at the `RepositorySandbox` boundary: one
- * repository's clone lands at once, the other's never ends, as a very large
- * repository's full clone outlasts the fill's deadline, which cuts the sync
- * off. Synthetic repositories and tokens throughout.
- */
-
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Effect, Fiber, Redacted } from "effect";

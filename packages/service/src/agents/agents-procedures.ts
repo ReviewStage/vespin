@@ -563,7 +563,6 @@ export function agentsProcedures(
       }
 
       if ("disabledServers" in body) {
-        // Note that an older client's list keeps the agent's own servers' switches it could not hold.
         const disabledServers = switchedOffServers(
           context.request,
           agent.disabledServers,
