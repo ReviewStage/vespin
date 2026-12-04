@@ -267,7 +267,7 @@ overrides:
   glob@>=13.0.0 <13.0.7: 13.0.7
   '@effect/platform-node-shared>ws': 8.23.1
 
-pnpmfileChecksum: sha256-5zr6kRyJg2o93o3vk5Q2kSNgqpI4ylynD9Hmzi2Ddnc=
+pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
 patchedDependencies:
   '@better-auth/oauth-provider@1.7.7':
