@@ -24,7 +24,7 @@ import {
 import { ACTOR_KIND, actorName, githubActor, personActor } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { ActorRef } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
@@ -132,11 +132,8 @@ function ReactionPill({
   const others = reaction.count - names.length;
 
   const reactors = [
-    ...[...reader, ...actors].map((actor, at) => ({
-      face: <ActorMark actor={actor} size={ACTOR_SIZE.MARK} />,
-      name: names[at] ?? "",
-    })),
-    ...(others > 0 ? [{ name: `${others} more` }] : []),
+    ...[...reader, ...actors].map((actor, at) => <ActorRef key={at} actor={actor} chip />),
+    ...(others > 0 ? [`${others} more`] : []),
   ];
 
   return (

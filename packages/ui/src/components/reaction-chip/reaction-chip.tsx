@@ -1,6 +1,6 @@
 import { formatCount } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
@@ -9,15 +9,10 @@ import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
 
-export interface ReactionCardReactor {
-  readonly face?: ReactNode;
-  readonly name: string;
-}
-
 export interface ReactionCardWords {
   readonly who: string;
   readonly what: string;
-  readonly reactors?: readonly ReactionCardReactor[] | undefined;
+  readonly reactors?: readonly ReactNode[] | undefined;
 }
 
 export interface ReactionChipProps {
@@ -31,25 +26,12 @@ export interface ReactionChipProps {
   disabled?: boolean | undefined;
 }
 
-function ReactorWords({
-  reactors,
-}: {
-  reactors: readonly ReactionCardReactor[];
-}): React.JSX.Element {
+function ReactorWords({ reactors }: { reactors: readonly ReactNode[] }): React.JSX.Element {
   return (
     <>
-      {andListParts(reactors.length).map((part, at) => {
-        if ("words" in part) return part.words;
-        const reactor = reactors[part.item];
-
-        return (
-          <span key={at}>
-            {reactor?.face}
-            {reactor?.face === undefined ? null : "\u00a0"}
-            {reactor?.name}
-          </span>
-        );
-      })}
+      {andListParts(reactors.length).map((part, at) => (
+        <Fragment key={at}>{"words" in part ? part.words : reactors[part.item]}</Fragment>
+      ))}
     </>
   );
 }

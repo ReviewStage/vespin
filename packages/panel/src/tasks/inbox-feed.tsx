@@ -1358,7 +1358,11 @@ function ThreadMessageLine({
           <ChatReactions
             message={message}
             react={react}
-            agent={{ agentId: thread.agentId, face: thread.managerFace ?? undefined }}
+            agent={{
+              agentId: thread.agentId,
+              face: thread.managerFace ?? undefined,
+              onOpen: onOpenManager,
+            }}
           />
         </>
       }

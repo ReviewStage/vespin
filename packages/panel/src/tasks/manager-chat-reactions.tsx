@@ -34,7 +34,6 @@ import {
   IconPickerMenuPanel,
   POPOVER_WIDTH,
   PopoverIconButton,
-  type ReactionCardReactor,
   ReactionChip,
   ReactionRow,
   STATUS_TONE,
@@ -52,7 +51,7 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -359,6 +358,7 @@ export function useChatReactionMenu(
 export interface ChatReactingAgent {
   readonly agentId: string;
   readonly face: ManagerFace | undefined;
+  readonly onOpen?: (() => void) | undefined;
 }
 
 const READER_WORDS = "You";
@@ -383,33 +383,25 @@ function useReactorCard(agent: ChatReactingAgent | undefined) {
     };
   };
 
-  return (reaction: ManagerChatReactionCount): readonly ReactionCardReactor[] => {
-    const face = (actor: Actor) => <ActorMark actor={actor} size={ACTOR_SIZE.MARK} />;
-
+  return (reaction: ManagerChatReactionCount): readonly ReactNode[] => {
     const you = reaction.reacted
-      ? [
-          {
-            face: face(
-              personActor(
-                { userId: readerId ?? "", name: READER_WORDS },
-                members,
-                readerId,
-                former,
-              ),
-            ),
-            name: READER_WORDS,
-          },
-        ]
+      ? [personActor({ userId: readerId ?? "", name: READER_WORDS }, members, readerId, former)]
       : [];
 
-    const others = (reaction.by ?? []).map((name, at) => ({
-      face: face(actorOf(name, reaction.byUserIds?.[at])),
-      name,
-    }));
-
+    const others = (reaction.by ?? []).map((name, at) => actorOf(name, reaction.byUserIds?.[at]));
     const rest = chatReactionOthers(reaction);
 
-    return [...you, ...others, ...(rest === undefined ? [] : [{ name: rest }])];
+    return [
+      ...[...you, ...others].map((actor, at) => (
+        <ActorRef
+          key={at}
+          actor={actor}
+          chip
+          onOpen={actor.kind === ACTOR_KIND.AGENT ? agent?.onOpen : undefined}
+        />
+      )),
+      ...(rest === undefined ? [] : [rest]),
+    ];
   };
 }
 
