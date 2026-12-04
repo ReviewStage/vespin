@@ -50,7 +50,7 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
   supportAccess: supportAccessCalls(auth.api),
   memberMcpServerUrl: memberMcpResourceUrl(authDeployment(process.env).baseURL),
   workspaces: workspaceSeams(auth.api),
-  agentImageReference: Effect.flatMap(AgentImage, (image) => image.reference).pipe(
+  agentBase: Effect.flatMap(AgentImage, (image) => image.base(undefined)).pipe(
     Effect.provide(agentImage),
   ),
   sandbox: agentSandboxLayer.pipe(Layer.provide(agentImage)),

@@ -190,7 +190,11 @@ const DOOR_FAILED_RESULT: McpToolCallResult = {
 
 type WorkspaceMcpSandboxDoor = (admitted: AdmittedConversation) => AgentSandboxDoors;
 
-export type WorkspaceMcpBrowser = Layer.Layer<AgentBrowser, never, HttpClient.HttpClient | Sandbox>;
+export type WorkspaceMcpBrowser = Layer.Layer<
+  AgentBrowser,
+  never,
+  DatabaseServices | HttpClient.HttpClient | Sandbox
+>;
 
 export type WorkspaceMcpAgentSandbox = Layer.Layer<
   AgentSandbox,

@@ -9,11 +9,10 @@ import {
   SandboxEnding,
   type SandboxError,
   type SandboxService,
-  SandboxUnavailable,
 } from "@repo/sandbox";
 import { Duration, Effect, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
@@ -36,8 +35,6 @@ export const AGENT_OWN_DRIVE = {
 } as const satisfies SandboxDrive;
 
 export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } as const;
-
-const IMAGE_MISSING = "the agents' image could not be read";
 
 const AGENT_HOME_FOLDERS = [CODEX_PIN.HOME];
 
@@ -117,11 +114,6 @@ export function reopenedOf(
   });
 }
 
-export interface AgentSnapshotSource {
-  readonly snapshotId: string;
-  readonly holdsUser: boolean;
-}
-
 export interface AgentSandboxOf {
   readonly sessionId: string;
   readonly tags: Readonly<Record<string, string>>;
@@ -130,31 +122,24 @@ export interface AgentSandboxOf {
   readonly drive?: SandboxDrive;
 }
 
-const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
+const createdFrom = (
+  of: AgentSandboxOf,
+  from: AgentSnapshotSource,
+  onCreate?: (created: CreatedSandbox) => Promise<void>,
+) =>
   Effect.gen(function* () {
-    const from =
-      of.snapshot === undefined
-        ? {
-            image: yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.reference).pipe(
-              Effect.catchTag("AgentImageMissing", () =>
-                Effect.fail(new SandboxUnavailable({ detail: IMAGE_MISSING })),
-              ),
-            ),
-          }
-        : { snapshotId: of.snapshot.snapshotId };
-
     let created = false;
     let driveKept = false;
 
     const sandbox = yield* (yield* Sandbox).getOrCreate(
       {
         name: agentSandboxName(of.sessionId),
-        from,
+        from: { snapshotId: from.snapshotId },
         ...(of.drive === undefined ? undefined : { drive: of.drive }),
         tags: of.tags,
         ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
         env: SANDBOX_ENV,
-        ...(of.snapshot?.holdsUser === true
+        ...(from.holdsUser
           ? undefined
           : { user: { name: AGENT_USER, homeFolders: AGENT_HOME_FOLDERS } }),
       },
@@ -167,6 +152,26 @@ const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => 
 
     return { sandbox, created, driveKept };
   });
+
+const openedFromBase = (
+  of: AgentSandboxOf,
+  onCreate?: (created: CreatedSandbox) => Promise<void>,
+) =>
+  Effect.gen(function* () {
+    const image = yield* AgentImage;
+    const base = yield* image.base(of.vcpus);
+
+    return yield* createdFrom(of, base, onCreate).pipe(
+      Effect.tapErrorTag("SnapshotGone", () => image.baseGone(base.snapshotId)),
+    );
+  });
+
+const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
+  of.snapshot === undefined
+    ? openedFromBase(of, onCreate).pipe(
+        Effect.catchTag("SnapshotGone", () => openedFromBase(of, onCreate)),
+      )
+    : createdFrom(of, of.snapshot, onCreate);
 
 export const openAgentSandbox = (
   of: AgentSandboxOf,

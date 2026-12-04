@@ -1,3 +1,4 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import { accountExperimentOn } from "@repo/database/models/account-store";
 import { dropChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
 import {
@@ -38,8 +39,10 @@ import {
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import type { Sandbox } from "@repo/sandbox";
 import { EXPERIMENT } from "@repo/settings";
 import { Clock, DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
+import type { AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -87,7 +90,7 @@ const DEVICE_POLL_BRAKE = {
 
 export interface ProviderKeysProcedureSeams {
   resolveUserId: UserIdResolver;
-  agentImageReference?: Effect.Effect<string, unknown>;
+  agentBase?: Effect.Effect<AgentSnapshotSource, unknown, DatabaseServices | Sandbox>;
 }
 
 const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
@@ -503,19 +506,17 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const { userId } = context;
       yield* geminiOffered(userId);
 
-      if (seams.agentImageReference === undefined) {
+      if (seams.agentBase === undefined) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }
 
       if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
 
-      const image = yield* Effect.option(seams.agentImageReference);
+      const base = yield* Effect.option(seams.agentBase);
 
-      if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-      return yield* hostedStoreOrUnavailable(
-        startGeminiPlanLogin(userId, image.value, input ?? {}),
-      );
+      return yield* hostedStoreOrUnavailable(startGeminiPlanLogin(userId, base.value, input ?? {}));
     }),
 
     pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {

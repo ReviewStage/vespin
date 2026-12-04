@@ -33,6 +33,7 @@ import {
 import type { AgentImageService } from "../agents/coder-host/agent-image.js";
 import { UPLOAD_URL_VARIABLE } from "../agents/machine/sandbox-upload.js";
 import { PORT_PROXY_SOURCE } from "../agents/sandbox-port-proxy.js";
+import { fixtureAgentImage } from "./agent-image-fake.js";
 import type { MemoryBlobStore } from "./blob-store-fake.js";
 
 const CHROME_ERROR = { NO_METHOD: -32601, INVALID_PARAMS: -32602 } as const;
@@ -193,10 +194,7 @@ const FAKE_SANDBOX = {
   TAGS: { sessionId: "fixture", agentId: "agent-fixture" },
 } as const;
 
-export const FAKE_IMAGE: AgentImageService = {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-};
+export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
 
 const FAKE_PROXY_BEARER = "fixture-port-proxy-bearer-0123456789abcdefg";
 

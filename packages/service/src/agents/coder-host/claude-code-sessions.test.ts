@@ -62,6 +62,7 @@ import type { HttpClient } from "effect/http";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
@@ -103,8 +104,6 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-const IMAGE = "agent-image:fixture";
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
@@ -160,10 +159,7 @@ function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
   return api.runs.find((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
 }
 
-const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
-  reference: Effect.succeed(IMAGE),
-  runner: Effect.succeed(RUNNER_FILES),
-});
+const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
 function services(
   api: ReturnType<typeof runnerSandboxApi>,
@@ -426,7 +422,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const [sandbox] = api.sandboxes;
         assert.ok(sandbox !== undefined);
-        assert.equal(sandbox.image, IMAGE);
+        assert.equal(sandbox.sourceSnapshotId, FIXTURE_BASE_SNAPSHOT);
         assert.equal(sandbox.tags.sessionId, opened.sessionId);
         assert.equal(
           yield* recordedRuntimeSession({ userId, conversationId: agent.conversationId }),
@@ -436,8 +432,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.runs.some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
         );
 
-        assert.ok(api.runs.some((run) => run.args.join(" ") === "-m -s /bin/bash agent"));
-        assert.ok(api.runs.some((run) => run.args.slice(-2).join(" ") === "700 /home/agent"));
         assert.ok(
           api.runs.some(
             (run) =>
