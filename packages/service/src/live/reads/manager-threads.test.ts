@@ -145,19 +145,30 @@ const topicsOf = (reader: string) =>
 
 const decodeNotification = Schema.decodeEffect(SyncNotificationSchema);
 
-const nextChange = (listening: SyncListening) =>
+const encodeNotification = Schema.encodeEffect(SyncNotificationSchema);
+
+const changesSent = (listening: SyncListening) =>
   Effect.gen(function* () {
-    const changes = Stream.filter(
-      Stream.mapEffect(listening.payloads, (payload) => decodeNotification(payload)),
-      (notification): notification is SyncChange => "t" in notification,
+    const beat = randomUUID();
+    yield* listening.notify(yield* encodeNotification({ h: beat }));
+
+    const heard = yield* Stream.runCollect(
+      Stream.takeWhile(
+        Stream.mapEffect(listening.payloads, (payload) => decodeNotification(payload)),
+        (notification) => !("h" in notification && notification.h === beat),
+      ),
     );
 
-    return Option.getOrThrow(yield* Stream.runHead(changes));
+    return Array.from(heard).filter(
+      (notification): notification is SyncChange => "t" in notification,
+    );
   });
 
-function wakes(change: SyncChange, watched: readonly SyncTopic[]): boolean {
-  return change.t.some(([kind, id]) =>
-    watched.some(([watchedKind, watchedId]) => watchedKind === kind && watchedId === id),
+function wakes(changes: readonly SyncChange[], watched: readonly SyncTopic[]): boolean {
+  return changes.some((change) =>
+    change.t.some(([kind, id]) =>
+      watched.some(([watchedKind, watchedId]) => watchedKind === kind && watchedId === id),
+    ),
   );
 }
 
@@ -235,7 +246,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         });
 
         assert.equal(reacted.status, MANAGER_CHAT_REACTION_OUTCOME.DONE);
-        assert.ok(wakes(yield* nextChange(listening), watched), "the reaction wakes the read");
+        assert.ok(wakes(yield* changesSent(listening), watched), "the reaction wakes the read");
         const [thread] = yield* threadsOf(reader);
         assert.deepEqual(
           thread?.root.reactions?.map((reaction) => [reaction.kind, reaction.count]),
@@ -247,9 +258,40 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           .update(agentTable)
           .set({ saidAt: at(3) })
           .where(eq(agentTable.id, manager));
-        const touched = yield* nextChange(listening);
-        assert.ok(touched.t.some(([kind, id]) => kind === TOPIC.AGENT && id === manager));
+        const touched = yield* changesSent(listening);
+        assert.ok(
+          touched.some((change) =>
+            change.t.some(([kind, id]) => kind === TOPIC.AGENT && id === manager),
+          ),
+        );
         assert.ok(!wakes(touched, watched), "the Manager's own row wakes nothing");
+      }),
+  );
+
+  it.effect(
+    "a deleted Manager's thread that mentions a member, with no ask or read mark of theirs, wakes their read and leaves it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+        const root = yield* say(owner, manager, `Ready to ship? ${mention}`, 0);
+        yield* say(owner, manager, "Waiting on CI", 1, root);
+        assert.deepEqual(
+          (yield* threadsOf(reader)).map((thread) => thread.root.id),
+          [root],
+        );
+        const watched = yield* topicsOf(reader);
+        const listening = yield* (yield* SyncListener).listen;
+
+        const db = yield* Database;
+        yield* db.delete(agentTable).where(eq(agentTable.id, manager));
+
+        assert.ok(wakes(yield* changesSent(listening), watched), "the deletion wakes the read");
+        assert.deepEqual(yield* threadsOf(reader), []);
       }),
   );
 });

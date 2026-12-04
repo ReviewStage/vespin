@@ -13,11 +13,19 @@ export const LOG = {
 
 type SyncLogWrites = (typeof LOG)[keyof typeof LOG];
 
+export const TOPIC_ON = {
+  WRITE: "write",
+  DELETE: "delete",
+} as const;
+
+type TopicOn = (typeof TOPIC_ON)[keyof typeof TOPIC_ON];
+
 type ColumnOf<T extends PgTable> = T["_"]["columns"][keyof T["_"]["columns"]];
 
 interface SyncOwnTopic<T extends PgTable> {
   readonly kind: TopicKind;
   readonly column: ColumnOf<T>;
+  readonly on?: TopicOn;
 }
 
 interface SyncLookup<T extends PgTable> {
@@ -39,6 +47,7 @@ export interface SyncTableOptions<T extends PgTable> {
 export interface SyncColumnTopic {
   readonly kind: TopicKind;
   readonly column: string;
+  readonly on: TopicOn;
 }
 
 export interface SyncTableLookup {
@@ -84,7 +93,11 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
     table: getTableConfig(lookup.through).name,
     key: lookup.key.name,
     by: lookup.by.name,
-    topics: lookup.topics.map((topic) => ({ kind: topic.kind, column: topic.column.name })),
+    topics: lookup.topics.map((topic) => ({
+      kind: topic.kind,
+      column: topic.column.name,
+      on: TOPIC_ON.WRITE,
+    })),
   };
 }
 
@@ -147,7 +160,11 @@ export function defineSyncTable<T extends PgTable>(
     name: config.name,
     watched: config.columns.flatMap((column) => (ignored.has(column.name) ? [] : [column.name])),
     ignored: [...ignored],
-    topics: own.map((topic) => ({ kind: topic.kind, column: topic.column.name })),
+    topics: own.map((topic) => ({
+      kind: topic.kind,
+      column: topic.column.name,
+      on: topic.on ?? TOPIC_ON.WRITE,
+    })),
     lookups,
     log:
       log === undefined
