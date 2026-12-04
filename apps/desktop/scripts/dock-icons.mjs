@@ -57,8 +57,20 @@ export function writeDockIcons({ brandRoot, outputDirectory }) {
 
   for (const { file, rendition, flat } of DOCK_ICONS) {
     const output = path.join(outputDirectory, file);
+    const copyFlat = () => fs.copyFileSync(path.join(brandRoot, "icon", flat), output);
 
-    if (tool === undefined) fs.copyFileSync(path.join(brandRoot, "icon", flat), output);
-    else renderDockIcon(tool, bundle, rendition, output);
+    if (tool === undefined) {
+      copyFlat();
+      continue;
+    }
+
+    try {
+      renderDockIcon(tool, bundle, rendition, output);
+    } catch (error) {
+      process.stderr.write(
+        `Icon Composer could not draw the ${rendition} Dock icon, so it wears the flat icon: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      copyFlat();
+    }
   }
 }

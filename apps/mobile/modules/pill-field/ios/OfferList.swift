@@ -45,6 +45,7 @@ struct OfferRowData: Decodable, Equatable {
   let detail: String?
   let opens: Bool
   let mark: OfferMarkData
+  let leading: Bool?
 }
 
 struct OfferGroupData: Decodable, Equatable {
@@ -64,6 +65,7 @@ struct OfferInksData: Decodable, Equatable {
 }
 
 struct OfferTreeData: Decodable, Equatable {
+  let sigil: String
   let query: String
   let groups: [OfferGroupData]
   let crumb: OfferCrumbData?
@@ -73,6 +75,8 @@ struct OfferTreeData: Decodable, Equatable {
   let inks: OfferInksData
 
   var rowCount: Int { groups.reduce(0) { $0 + $1.rows.count } }
+
+  var blank: Bool { rowCount == 0 && empty == nil && crumb == nil }
 
   func place(_ flat: Int) -> (group: Int, row: Int)? {
     var left = flat
@@ -93,11 +97,51 @@ struct OfferTreeData: Decodable, Equatable {
     }
     return nil
   }
+
+  func pastFirstWord() -> OfferTreeData {
+    let kept = groups.compactMap { group -> OfferGroupData? in
+      let rows = group.rows.filter { $0.leading != true }
+      return rows.isEmpty ? nil : OfferGroupData(title: group.title, rows: rows)
+    }
+    guard kept != groups else { return self }
+    let headed = kept.count == 1 ? [OfferGroupData(title: nil, rows: kept[0].rows)] : kept
+
+    return OfferTreeData(
+      sigil: sigil, query: query, groups: headed, crumb: crumb, empty: empty,
+      chevron: chevron, back: back, inks: inks
+    )
+  }
 }
 
 func readOfferTree(_ json: String?) -> OfferTreeData? {
   guard let json, !json.isEmpty, let data = json.data(using: .utf8) else { return nil }
   return try? JSONDecoder().decode(OfferTreeData.self, from: data)
+}
+
+struct OfferBaresData: Decodable, Equatable {
+  let mention: OfferTreeData?
+  let skill: OfferTreeData?
+
+  func tree(for sigil: String) -> OfferTreeData? {
+    switch sigil {
+    case OfferSigil.mention: return mention
+    case OfferSigil.skill: return skill
+    default: return nil
+    }
+  }
+}
+
+enum OfferSigil {
+  static let mention = "@"
+  static let skill = "/"
+}
+
+func readOfferBares(_ json: String?) -> OfferBaresData? {
+  guard let json, !json.isEmpty, let data = json.data(using: .utf8),
+    let bares = try? JSONDecoder().decode(OfferBaresData.self, from: data),
+    bares.mention != nil || bares.skill != nil
+  else { return nil }
+  return bares
 }
 
 final class OfferModel: ObservableObject {

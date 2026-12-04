@@ -1,17 +1,22 @@
+import type { MachineAllowedAppsAnswer } from "@repo/features/host-wire";
 import { MENTION_SIGIL } from "@repo/features/link-grammar";
 import {
+  appCandidates,
   isKindChoice,
+  MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionOffered,
   type MentionOfferFrom,
   type MentionOfferRow,
   type MentionPaths,
+  type MentionServer,
   type MentionSources,
   machineCandidates,
   type OfferedMachine,
   offeredAgents,
   offeredTasks,
   offeredThreads,
+  serverCandidates,
 } from "@repo/features/mention-offer";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 
@@ -47,8 +52,16 @@ export interface MentionPlaceRows {
   readonly pages: readonly MentionCandidate[];
   readonly pullRequests: readonly MentionCandidate[];
   readonly files: MentionPaths;
+  readonly skills?: readonly MentionCandidate[] | undefined;
+  readonly allowedApps?: MachineAllowedAppsAnswer["machines"] | undefined;
+  readonly servers?: readonly MentionServer[] | undefined;
+  readonly toolsOf?:
+    | ((connection: string) => readonly { readonly name: string }[] | undefined)
+    | undefined;
   readonly pending: ReadonlySet<MentionOfferFrom>;
 }
+
+const NO_COMPUTER_APPS = { byCall: new Map(), bySpelling: new Map(), byMachine: new Map() };
 
 export const MENTION_PICK = {
   REWRITE: "rewrite",
@@ -61,6 +74,26 @@ export type MentionPick =
 
 export function offeredRowId(row: MentionOfferRow): string {
   return isKindChoice(row) ? row.query : row.id;
+}
+
+const NO_TOOLS = (): undefined => undefined;
+
+function serversOf(
+  place: MentionPlaceRows,
+  at: { readonly workspace: string; readonly repository: null },
+): MentionSources["servers"] {
+  const { servers } = place;
+
+  if (servers === undefined) return undefined;
+  const toolsOf = place.toolsOf ?? NO_TOOLS;
+
+  return (connection, tools) =>
+    serverCandidates(
+      connection === undefined ? servers : servers.filter((each) => each.connection === connection),
+      toolsOf,
+      tools,
+      at,
+    );
 }
 
 export function placeMentionSources(
@@ -90,11 +123,28 @@ export function placeMentionSources(
     threads,
     automations: shared.automations,
     pullRequests: place.pullRequests,
+    skills: place.skills,
     machines: machineCandidates(
       shared.machines,
       { readerId: shared.readerId, followerIds: place.followerIds },
       { workspace: shared.step, repository: null },
     ),
+    apps:
+      place.allowedApps === undefined
+        ? undefined
+        : appCandidates(
+            {
+              onMac: [],
+              allowed: place.allowedApps,
+              kept: NO_COMPUTER_APPS,
+              thisDevice: undefined,
+              thisMac: undefined,
+              ownNameOf: (deviceId) => shared.machines.find((each) => each.id === deviceId)?.name,
+            },
+            { workspace: shared.step, repository: null },
+          ),
+    servers: serversOf(place, { workspace: shared.step, repository: null }),
+    connected: place.servers,
     pending: new Set([...shared.pending, ...place.pending]),
   };
 }
@@ -115,6 +165,9 @@ export function mentionPickOf(
 
   if (row.walk !== undefined)
     return { kind: MENTION_PICK.REWRITE, words: `${MENTION_SIGIL}${row.walk}` };
+
+  if (row.kind === MENTION_OFFER_KIND.SKILL)
+    return { kind: MENTION_PICK.REWRITE, words: `${row.target} ` };
 
   return { kind: MENTION_PICK.PILL, pill: mentionPill(row.written ?? row.name, row.target) };
 }

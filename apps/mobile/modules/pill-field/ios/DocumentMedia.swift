@@ -167,6 +167,11 @@ final class MediaShelf {
     views.allObjects
   }
 
+  func opensAtRest(_ address: String) -> Bool {
+    let media = media(address)
+    return (media.kind == .picture || media.kind == .file) && media.file != nil
+  }
+
   func height(of address: String, width: CGFloat) -> CGFloat {
     let media = media(address)
 

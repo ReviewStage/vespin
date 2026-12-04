@@ -41,13 +41,20 @@ const NO_CLOCK_EDGE: ClockEdge<unknown> = () => undefined;
 
 const NO_TXIDS: readonly string[] = [];
 
-export function heldUntil<A, E, R>(
+export interface Holding<A> extends Held<A> {
+  readonly moved: boolean;
+}
+
+const IGNORE_STANDING = () => undefined;
+
+function heldWhile<A, E, R>(
   read: Effect.Effect<A, E, R>,
   moved: (read: A) => boolean,
   topics: readonly SyncTopic[],
   poll: Duration.Duration,
   hold: Duration.Duration,
-  edge: ClockEdge<A> = NO_CLOCK_EDGE,
+  edge: ClockEdge<A>,
+  stood: (standing: A) => void,
 ): Effect.Effect<Option.Option<Held<A>>, E, R> {
   const again = Effect.withTracerEnabled(read, false);
 
@@ -57,6 +64,7 @@ export function heldUntil<A, E, R>(
       const woken = new Set<string>();
       let heardAt = Option.none<number>();
       let standing = yield* read;
+      stood(standing);
 
       while (!moved(standing)) {
         const at = edge(standing);
@@ -73,11 +81,55 @@ export function heldUntil<A, E, R>(
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
         heardAt = Option.isSome(heard) ? yield* watch.heardAt : Option.none();
         standing = yield* again;
+        stood(standing);
       }
 
       return { read: standing, txids: [...woken], heardAt };
     }),
   ).pipe(Effect.timeoutOption(hold));
+}
+
+export function heldUntil<A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  moved: (read: A) => boolean,
+  topics: readonly SyncTopic[],
+  poll: Duration.Duration,
+  hold: Duration.Duration,
+  edge: ClockEdge<A> = NO_CLOCK_EDGE,
+): Effect.Effect<Option.Option<Held<A>>, E, R> {
+  return heldWhile(read, moved, topics, poll, hold, edge, IGNORE_STANDING);
+}
+
+export function heldOrStanding<A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  moved: (read: A) => boolean,
+  topics: readonly SyncTopic[],
+  poll: Duration.Duration,
+  hold: Duration.Duration,
+): Effect.Effect<Holding<A>, E, R> {
+  return Effect.suspend(() => {
+    let last = Option.none<A>();
+
+    const standingOf = (standing: A): Holding<A> => ({
+      read: standing,
+      moved: moved(standing),
+      txids: NO_TXIDS,
+      heardAt: Option.none(),
+    });
+
+    const held = heldWhile(read, moved, topics, poll, hold, NO_CLOCK_EDGE, (standing) => {
+      last = Option.some(standing);
+    });
+
+    return Effect.flatMap(held, (woken) => {
+      if (Option.isSome(woken)) return Effect.succeed({ ...woken.value, moved: true });
+
+      return Option.match(last, {
+        onSome: (standing) => Effect.succeed(standingOf(standing)),
+        onNone: () => Effect.map(Effect.withTracerEnabled(read, false), standingOf),
+      });
+    });
+  });
 }
 
 export function heldUntilMoved<E, R>(

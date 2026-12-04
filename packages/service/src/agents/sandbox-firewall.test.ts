@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readFirewallLaunch } from "@repo/database/models/sandbox-firewall-store";
+import {
+  readFirewallClones,
+  readFirewallLaunch,
+} from "@repo/database/models/sandbox-firewall-store";
 import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openTaskAgent, openWorkspace } from "@repo/database/testing";
@@ -122,6 +125,32 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
         for (const value of [BEARER, "runner-placeholder-fixture"]) {
           assert.equal(kept.sealedEntries.includes(value), false);
         }
+      }),
+  );
+
+  it.effect(
+    "the clones an agent's copy keeps stand in every write until it keeps none, held sealed",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* ownSession;
+        const { firewall, policies } = standing(session);
+
+        const sealed = yield* Effect.gen(function* () {
+          yield* firewall.keepClones(session, session.agentId, [read]);
+          yield* firewall.write(session, { github: write });
+          const kept = yield* readFirewallClones(session);
+          yield* firewall.keepClones(session, session.agentId, []);
+          yield* firewall.write(session, { github: write });
+
+          return kept;
+        }).pipe(Effect.provide(LOCAL_AGENT_ENVIRONMENT));
+
+        assert.deepEqual(policies(), [
+          { hosts: { "github.com": [WRITE_RULE, CLONE_RULE], "api.github.com": [WRITE_RULE] } },
+          { hosts: { "github.com": [WRITE_RULE], "api.github.com": [WRITE_RULE] } },
+        ]);
+        assert.ok(sealed !== undefined);
+        assert.equal(sealed.includes(READ_TOKEN), false);
       }),
   );
 });

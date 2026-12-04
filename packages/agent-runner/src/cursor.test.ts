@@ -235,7 +235,6 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   return appended;
 }
 
-// Note that a host's launch handed a key runs on it, its machine's own sign-in standing aside for it, signed out here.
 it.effect.each([
   { place: "in a sandbox", env: ENV },
   {

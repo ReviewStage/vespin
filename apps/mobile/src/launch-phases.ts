@@ -8,6 +8,8 @@ export const LAUNCH_PHASE = {
   LOCAL: "local",
   STARTED: "started",
   SCREENS: "screens",
+  COMMITTED: "committed",
+  ROWS_DRAWN: "rowsDrawn",
   KEPT: "kept",
   KEPT_TOLD: "keptTold",
   KEPT_ROWS: "keptRows",
@@ -46,6 +48,8 @@ export function noteHostStarting(): void {
   reached.delete(LAUNCH_PHASE.ACCOUNT);
   reached.delete(LAUNCH_PHASE.LOCAL);
   reached.delete(LAUNCH_PHASE.STARTED);
+  reached.delete(LAUNCH_PHASE.COMMITTED);
+  reached.delete(LAUNCH_PHASE.ROWS_DRAWN);
   reached.delete(LAUNCH_PHASE.INBOX);
   reached.delete(LAUNCH_PHASE.KEPT);
   reached.delete(LAUNCH_PHASE.KEPT_TOLD);

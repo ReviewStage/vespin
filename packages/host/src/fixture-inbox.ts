@@ -195,6 +195,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
   OWN_TRANSCRIPT,
@@ -235,10 +236,16 @@ import {
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
 import {
+  fixtureApartManagerThread,
   fixtureGapManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
+import {
+  fixtureChatThreads,
+  fixtureTopChiefOfStaff,
+  fixtureTopReleaseManager,
+} from "./fixture-manager-top.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -311,6 +318,8 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
+  RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -913,7 +922,17 @@ const AGENT_INBOXES = {
       agentSaid(
         610,
         20 * MINUTE,
-        "The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it?",
+        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+          FIXTURE_MANAGER_PAGE.title,
+          linkOf(
+            {
+              kind: LINK_DESTINATION.PAGE,
+              agentId: AGENT.MANAGER,
+              pageId: FIXTURE_MANAGER_PAGE.id,
+            },
+            FIXTURE_WORKSPACE_SLUG,
+          ),
+        )} has both paths.`,
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
@@ -2587,9 +2606,12 @@ const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Rel
 
 const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
 
+const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
+
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
 
 const FALLBACKS_AGENT_AGO = 7 * DAY;
@@ -2759,9 +2781,29 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 3,
+          reacted: true,
+          by: [GRACE.name, "Release manager"],
+          byUserIds: [GRACE.userId, ""],
+        },
+        {
+          kind: "tada",
+          count: 1,
+          reacted: false,
+          emoji: "🎉",
+          by: ["Release manager"],
+          byUserIds: [""],
+        },
+        {
+          kind: "eyes",
+          count: 1,
+          reacted: false,
+          emoji: "👀",
+          by: [GRACE.name],
+          byUserIds: [GRACE.userId],
+        },
       ],
     },
     {
@@ -2785,6 +2827,7 @@ const MANAGER_CHAT: AppManagerChat = {
           count: 1,
           reacted: false,
           by: ["Release manager"],
+          byUserIds: [""],
         },
       ],
     },
@@ -2812,6 +2855,18 @@ const MANAGER_CHAT: AppManagerChat = {
     },
   ],
 };
+
+const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
+  MANAGER_CHAT,
+  { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
+  { reader: ADA, teammate: GRACE },
+);
+
+const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
+  LANDED - 4 * DAY,
+  CHIEF_OF_STAFF_INTRO_TURN,
+  GRACE,
+);
 
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
@@ -3093,6 +3148,127 @@ export function managerGapAnswer(
     return undefined;
 
   return gap?.above === params.before ? { landed: true } : undefined;
+}
+
+function apartThreads(read: number): AppManagerChatThreads[string] {
+  const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
+
+  if (APART_MANAGER === undefined || page === undefined) return {};
+  const rows = { ...page, root: APART_MANAGER.root };
+
+  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+}
+
+export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+      [AGENT.MANAGER]: apartThreads(read),
+    },
+  };
+}
+
+const TOP_LANDING = {
+  CHIEF_OF_STAFF: "chief-of-staff",
+  LONG_THREAD: "long-thread",
+  LONG_THREAD_WHOLE: "long-thread-whole",
+} as const;
+
+export type TopLanding = (typeof TOP_LANDING)[keyof typeof TOP_LANDING];
+
+export function topLandingFollowed(
+  profile: string,
+  read: { readonly agentId: string; readonly root?: string },
+): TopLanding | undefined {
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return undefined;
+
+  if (read.root === undefined)
+    return read.agentId === AGENT.CHIEF_OF_STAFF ? TOP_LANDING.CHIEF_OF_STAFF : undefined;
+
+  return read.agentId === AGENT.MANAGER && read.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD
+    : undefined;
+}
+
+export function topThreadGapLanding(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string },
+): TopLanding | undefined {
+  return profile === RUN_PROFILE.INBOX_MANAGER_TOP &&
+    params.agentId === AGENT.MANAGER &&
+    params.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD_WHOLE
+    : undefined;
+}
+
+export function managerChatThreadsAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (!STAGED_PROFILES.has(state.run.profile)) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT_THREAD];
+
+  const derived = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
+    read?.rows === undefined ? [] : [[agentId, fixtureChatThreads(read.rows)] as const],
+  );
+
+  const { kept, landing } = TOP_RELEASE_MANAGER;
+
+  const top =
+    state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
+      ? undefined
+      : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
+        ? { ...kept, [landing.root]: landing.whole }
+        : landed.has(TOP_LANDING.LONG_THREAD)
+          ? { ...kept, [landing.root]: landing.read }
+          : kept;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...held,
+      ...Object.fromEntries(
+        derived.map(([agentId, reads]) => [
+          agentId,
+          agentId === AGENT.MANAGER && top !== undefined ? { ...reads, ...top } : reads,
+        ]),
+      ),
+    },
+  };
+}
+
+export function topChiefOfStaffAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
+        ? { rows: TOP_CHIEF_OF_STAFF_CHAT.live }
+        : { rows: TOP_CHIEF_OF_STAFF_CHAT.kept, kept: true },
+    },
+  };
+}
+
+export function managerThreadGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string; readonly before: number },
+  read: number,
+): AgentTranscriptOlderAnswer | undefined {
+  const before = APART_MANAGER?.pages[read]?.before;
+  const named = params.root === APART_MANAGER?.root.id || params.root === APART_MANAGER?.linked;
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_APART || params.agentId !== AGENT.MANAGER || !named)
+    return undefined;
+
+  return before === params.before ? { landed: true } : undefined;
 }
 
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
@@ -3388,9 +3564,13 @@ export function inboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
             ? GAP_MANAGER_CHAT
-            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-              ? LONG_MANAGER_CHAT
-              : reactedManagerChat(),
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
+              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
+              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+                ? LONG_MANAGER_CHAT
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                  ? TOP_RELEASE_MANAGER.chat
+                  : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
@@ -3440,6 +3620,15 @@ export function inboxAppState(
       [TEAM_WORKSPACE.id]: { rows: TEAM_PHOTO },
     },
     [LIVE_READ.WORKSPACE_INVITATIONS]: { [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
+    },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SETUP },
+    },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
@@ -4408,7 +4597,10 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
+  [ACT_KIND.TASKS_RESTORE]: () => ({
+    restored: true,
+    replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
+  }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);

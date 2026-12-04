@@ -65,7 +65,6 @@ export function useLinkStandings(
   );
 }
 
-/** What GitHub holds of the pages a transcript's chips name, followed for its rows' words that name one, read in its agent's workspace, so a pull request's chip there says it and lifts it as a thread's does. */
 export function useTranscriptLinkStandings(
   items: readonly TranscriptItem[],
   repository: string | null,
@@ -73,7 +72,6 @@ export function useTranscriptLinkStandings(
 ): (page: string) => LinkStanding | undefined {
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const built = useMemo(() => transcriptGithubWords(items), [items]);
-  // Note that the words are kept while the same, so a row streaming in that names no GitHub page reads none of them again.
   const words = useKept(built, keptItems);
 
   return useLinkStandings(

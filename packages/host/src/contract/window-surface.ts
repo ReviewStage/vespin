@@ -82,6 +82,11 @@ export const windowSurfaceActsContract = {
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.FULL_DISK_ACCESS_OPEN_SETTINGS]: actProcedure(
+    "Could not open the Full Disk Access privacy settings.",
+  )
+    .input(exactInput(EffectSchema.Undefined))
+    .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: actProcedure(
     "Could not open the login items settings.",
   )

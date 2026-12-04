@@ -568,7 +568,7 @@
       "path": "/api/maintenance/reconcile",
       "requestMethod": "GET"
     },
-    "workspace-drive-cleanup": {
+    "workspace-drive-reconcile": {
       "schedule": "0 8 * * *",
       "path": "/api/maintenance/workspace-drives",
       "requestMethod": "GET"

@@ -1,6 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { DueCheckKind } from "@repo/database/models/due-checks";
+import type { Sandbox } from "@repo/sandbox";
 import type { Effect } from "effect";
+import type { HttpClient } from "effect/http";
 
 export const DUE_CHECK_OUTCOME = {
   SETTLED: "settled",
@@ -13,7 +15,7 @@ export type DueCheckAnswer =
   | { readonly outcome: typeof DUE_CHECK_OUTCOME.ACTED }
   | { readonly outcome: typeof DUE_CHECK_OUTCOME.MOVED; readonly dueAt: number };
 
-export type DueCheckServices = DatabaseServices;
+export type DueCheckServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
 
 interface OverdueItem {
   readonly id: string;

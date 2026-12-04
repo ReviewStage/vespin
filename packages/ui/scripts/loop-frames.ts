@@ -26,14 +26,12 @@ const TYPING = {
   GAP: 0.075,
   RISE: 0.075,
   PERIOD_MS: 1200,
-  FRAME_MS: 200,
+  FRAME_MS: 100,
   REST_INK: 0.35,
   LIT_INK: 1,
-  TOP: 0.3,
-  BACK: 0.6,
 } as const;
 
-const TYPING_LEADS = [360, 160, -40] as const;
+const TYPING_LEADS = [600, 400, 200] as const;
 
 function pngChunk(type: string, data: Uint8Array): Buffer {
   const head = Buffer.alloc(4);
@@ -159,29 +157,8 @@ function breathFrame(frame: number): Uint8Array {
   return alpha;
 }
 
-function easeInOut(progress: number): number {
-  const bezier = (t: number, p1: number, p2: number) =>
-    3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3;
-
-  let low = 0;
-  let high = 1;
-
-  for (let round = 0; round < 40; round++) {
-    const middle = (low + high) / 2;
-
-    if (bezier(middle, 0.42, 0.58) < progress) low = middle;
-    else high = middle;
-  }
-
-  return bezier((low + high) / 2, 0, 1);
-}
-
 function typingLift(phase: number): number {
-  if (phase >= TYPING.BACK) return 0;
-
-  if (phase <= TYPING.TOP) return easeInOut(phase / TYPING.TOP);
-
-  return 1 - easeInOut((phase - TYPING.TOP) / (TYPING.BACK - TYPING.TOP));
+  return 1 - Math.abs(1 - 2 * phase);
 }
 
 function typingSize() {

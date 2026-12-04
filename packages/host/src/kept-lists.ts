@@ -1,4 +1,4 @@
-const KEPT_KIND = {
+export const KEPT_KIND = {
   PLAN: "plan",
   AGENT: "agent",
   TASK_SECTIONS: "taskSections",

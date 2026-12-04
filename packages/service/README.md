@@ -2847,14 +2847,17 @@ a 60-second duration (`MAINTENANCE_SWEEP.MAX_DURATION_SECONDS` in
 `src/maintenance/maintenance-app.ts`, hands it the deployment's seams. A static
 schedule runs only on production unless it is enabled on a Preview branch by hand.
 
-Once a day, at 08:00 UTC, the `workspace-drive-cleanup` schedule calls
+Once a day, at 08:00 UTC, the `workspace-drive-reconcile` schedule calls
 `apps/web/server/routes/maintenance/workspace-drives.ts` under the same
-`CRON_SECRET`. It only publishes: one cleanup message on the
-`workspace-drive-builds` queue for each workspace whose drive holds a
-repository no agent of the workspace started in for 30 days
-(`src/agents/workspace-drive-cleanup.ts`). The queue's consumer
-(`src/agents/workspace-drive-builds.ts`) prunes that drive, and comes again
-shortly where a fill holds it. That daily job's endpoint is
+`CRON_SECRET`. It only asks: a build of the drive of each workspace that
+connects a repository (`src/maintenance/workspace-drive-reconcile-app.ts`),
+so a drive whose build was lost, or whose repositories failed to copy, is
+brought whole again. A build is a run of the drive's Vercel Workflow
+(`apps/web/server/workflows/workspace-drive-build.ts`), at most one a
+workspace, whose steps (`src/agents/workspace-drive-build.ts`) prune what the
+workspace no longer connects and copy what the drive misses as a detached
+command in the build's own sandbox (`src/agents/repository-copies.ts`), each
+repository recorded as it lands or fails. That daily job's endpoint is
 `src/maintenance/scheduled-call-app.ts` over its own path and job.
 
 Vercel's sandbox sessions are charged to the usage ledger (`usage_charge`)
@@ -2868,7 +2871,7 @@ sessions just before any delete of it, stopping a running one first, and
 hands them to `EndedSessionsOnDelete`, which this runtime answers by charging
 them; a read that fails is logged and the delete goes on. For the sandboxes
 never deleted, each open of one, an agent's sandbox or a workspace drive's
-fill, records its `sandbox_owner` row and books a check on the
+build, records its `sandbox_owner` row and books a check on the
 `sandbox-usage-checks` topic before the sandbox is opened, delayed past its
 idle stop; an open whose check the queue did not take is refused. The check's
 consumer reads that sandbox's sessions by name, charges those that ended with
@@ -2894,10 +2897,13 @@ logged and their charges left unsent. Each check also publishes every charge
 of its sandbox still unsent (read by the sandbox's name, which a charge's
 figures carry), so a send a delete failed to publish is published again by
 the sandbox's next check. The queues are Vercel's on production and on a
-Preview, and anywhere else each message is delivered in the process. Without `METRONOME_API_TOKEN`,
+Preview, and anywhere else each message is delivered in the process. Unless
+`METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
-(`src/billing/billing-environment.ts`) nothing is sent, and the ledger is
-written all the same. Metronome's webhook
+(`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
+ledger is written all the same: each delivery is acknowledged with its charges
+left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under
 `METRONOME_WEBHOOK_SECRET` and logs an invoice Metronome failed to hand to
@@ -2905,7 +2911,7 @@ Stripe as an error; every other event is acknowledged unread.
 
 Billing is on only where `BILLING_LIVE` is `true` (`src/billing/billing-environment.ts`),
 and `billing.status` is the one way a client learns it. While it is off,
-usage still reaches Metronome, which keeps its invoices to itself, and
+usage still reaches Metronome where `METRONOME_ENABLED` lets it, which keeps its invoices to itself, and
 nothing calls Stripe: `billing.setup` and `billing.portal`
 (`src/billing/billing.ts`) refuse, and Stripe's webhook acknowledges every
 event unread. While it is on, an owner or admin sets billing up on a Stripe

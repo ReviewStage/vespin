@@ -104,8 +104,20 @@ private func integer(_ request: [String: Any], _ key: String) -> Int? {
     return Int(exactly: value.rounded())
 }
 
+private let FULL_DISK_ACCESS_PROBE = "Library/Application Support/com.apple.TCC/TCC.db"
+
+private func fullDiskAccessHeld() -> Bool {
+    let probe = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(FULL_DISK_ACCESS_PROBE)
+    guard let handle = try? FileHandle(forReadingFrom: probe) else { return false }
+    try? handle.close()
+    return true
+}
+
 private func permissions() -> [String: Any] {
-    ["screen_recording": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted()]
+    [
+        "screen_recording": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted(),
+        "full_disk_access": fullDiskAccessHeld(),
+    ]
 }
 
 private struct Grant: Sendable {

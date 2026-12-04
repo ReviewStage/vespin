@@ -1,34 +1,3 @@
-/**
- * check.ts -- switches a throwaway Manager between harnesses on a Preview, as a client does, and checks each switch answers.
- *
- * Run it against a Vercel Preview, never production (`preview.ts` refuses
- * production's hosts and plain HTTP beyond this machine):
- *
- *   VESPIN_URL=https://<preview>.vercel.app VESPIN_E2E_TOKEN=<cli token> \
- *     pnpm --filter @repo/manager-switch-check check
- *
- * On a Mac from a checkout, with the vespin CLI signed in to the Preview
- * (`vespin login --url <preview>`), leave VESPIN_E2E_TOKEN unset: every call
- * then goes through `vespin api` on the CLI's own sign-in (`cli-transport.ts`),
- * the binary VESPIN_E2E_CLI names, `vespin` by default. VESPIN_E2E_TOKEN, a
- * CLI access token, which lives an hour, is sent directly as the bearer
- * instead, never printed, with VERCEL_AUTOMATION_BYPASS_SECRET, where set,
- * as Vercel's bypass header. E2E_ANTHROPIC_KEY, E2E_OPENAI_KEY, and
- * E2E_GEMINI_KEY are saved as the account's API keys, as
- * Settings › Providers saves one, for a provider it has no model of.
- * VESPIN_E2E_WORKSPACE names the workspace by id or slug where the account
- * has several. VESPIN_E2E_MANAGER names an existing Manager to switch instead
- * of a throwaway one, set back to its model at the end and never archived.
- *
- * It creates a Manager on Claude, then for each step (`plan.ts`) changes its
- * model (`agents.change`), sends a chat message (`messages.chatSend`), polls
- * the chat until the Manager replies with the step's nonce, three minutes at
- * most, and reads the Manager to see it on the step's model. The last step
- * sends while a cross-harness change is still under way, which must be held,
- * never refused. It prints a table and exits non-zero on any failure or a
- * Manager left unarchived, archiving the Manager it made either way.
- */
-
 import { randomUUID } from "node:crypto";
 import { NodeRuntime } from "@effect/platform-node";
 import { HostedAgentClient } from "@repo/features";
@@ -82,7 +51,6 @@ const CHAT_POLL = Duration.seconds(3);
 
 const CLI_DEADLINE_MS = 30_000;
 
-/** How long the overlapped step waits after starting the change before it sends, so the change is the service's first. */
 const OVERLAP_LEAD = Duration.millis(300);
 
 const SEND_WORDS = {
@@ -142,7 +110,6 @@ function accessOf(settings: Settings): Effect.Effect<Access, CheckFailed> {
     return Effect.succeed({ kind: ACCESS.TOKEN, secret: settings.token.value });
   }
 
-  // Note that the CLI sends no header of the check's, so a bypass secret would be dropped and its 401 read as signed out.
   if (Option.isSome(settings.bypass)) {
     return Effect.fail(
       new CheckFailed({
@@ -171,7 +138,6 @@ function sendWords(step: PlannedStep, midChange: boolean): string {
   return midChange ? SEND_WORDS.MID_CHANGE : SEND_WORDS.AFTER_CHANGE;
 }
 
-/** Whether the chat holds the Manager's reply naming `nonce`, or why it could not be read. */
 const replied = Effect.fnUntraced(function* (check: Check, nonce: string) {
   const answer = yield* askLiveRead(
     check.hosted.live,
@@ -195,7 +161,6 @@ const replied = Effect.fnUntraced(function* (check: Check, nonce: string) {
   return { found };
 });
 
-/** The milliseconds from `sentAt` until the Manager's reply names `nonce`, or why none came by the timeout. */
 const replyAfter = Effect.fnUntraced(function* (check: Check, nonce: string, sentAt: number) {
   const deadline = sentAt + Duration.toMillis(REPLY_TIMEOUT);
   let unread: string | undefined;
@@ -226,7 +191,6 @@ const timedChange = Effect.fnUntraced(function* (check: Check, choice: ModelChoi
   };
 });
 
-/** The model and runtime the Manager stands on, as its own page reads. */
 const standing = Effect.fnUntraced(function* (check: Check) {
   const answer = yield* hostedCall(check.hosted.agents.read, { id: check.agentId });
 
@@ -304,7 +268,6 @@ const workspaceId = Effect.fnUntraced(function* (
   });
 });
 
-/** The catalog's model of each provider, saving the account's API key from the environment for a provider it has none of. */
 const usableModels = Effect.fnUntraced(function* (client: HostedAgentClient, keys: Keys) {
   const read = Effect.flatMap(client.models(), (catalog) =>
     "failure" in catalog
@@ -354,7 +317,6 @@ const usableModels = Effect.fnUntraced(function* (client: HostedAgentClient, key
   });
 });
 
-/** A Manager made for the check on `choice`, archived as the check ends however it ends; a refused archive is marked in `leftOver`. */
 const throwawayManager = Effect.fnUntraced(function* (
   client: HostedAgentClient,
   workspace: string,
@@ -370,7 +332,6 @@ const throwawayManager = Effect.fnUntraced(function* (
     effort: choice.effort,
   };
 
-  // Note that a create whose answer was lost is asked once more under the same key, which answers the Manager it made, so none is left behind unarchived.
   const first = yield* client.createManager(request);
 
   const created =
@@ -401,7 +362,6 @@ const throwawayManager = Effect.fnUntraced(function* (
   return id;
 });
 
-/** The member's own Manager, set back to the model it stood on as the check ends. */
 const namedManager = Effect.fnUntraced(function* (
   client: HostedAgentClient,
   hosted: HostedClient,
@@ -436,7 +396,6 @@ const check = Effect.fnUntraced(function* (
   leftOver: Ref.Ref<boolean>,
 ) {
   const credential = callCredential(preview.access);
-  // Note that a call through the CLI also pays its start, so it is given longer than the panel's usual deadline.
   const requestTimeoutMs = preview.access.kind === ACCESS.CLI ? CLI_DEADLINE_MS : undefined;
 
   const client = new HostedAgentClient({

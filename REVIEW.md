@@ -46,10 +46,10 @@ Post at most five findings, the most severe first.
 
 ## Do not report
 
-- Style, naming, comment wording, or formatting.
+- Style, naming, or formatting.
 - Test style: call-count assertions, test structure, or a missing test.
 - The conventions in `AGENTS.md` and `docs/STYLE.md`, such as `as const`,
-  design tokens, file order, and comment length. Lint and CI hold what they
+  design tokens, and file order. Lint and CI hold what they
   can, and the rest isn't worth a review round. The rules under Always check
   are not conventions.
 - A missing edge case, unless it is reachable in normal use.

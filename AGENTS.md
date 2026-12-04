@@ -383,7 +383,7 @@ pnpm check:affected                      # what changed since origin/main, from 
   never touches the network, a live provider, real time, or personal data,
   and passes alone or in any order.
 - `[review]` A test finishes in about a second, and a file in about ten, on
-  CI. One that cannot says why in a comment.
+  CI. One that cannot says why in the PR that makes it so.
 - `[review]` Use real code first, then a fake, then a stub, and replace only
   what crosses a process boundary: provider HTTP, Apple, the model, the OS,
   the clock. An Effect service is replaced by a test `Layer` on its tag;
@@ -442,13 +442,26 @@ The model is Redis. Full rules with sources and examples in `docs/STYLE.md`.
 
 - Fight complexity by not creating it. Every dependency, layer, and
   abstraction earns its lines or is refused.
-- Order a file: header, imports, constants, private helpers, public API,
-  entry points last. Line one: `name.ts -- one line of purpose.`
+- Order a file: imports, constants, private helpers, public API, entry
+  points last.
 - Name by layer then verb. Guard early, one exit. Assert invariants.
 - A function is read in one pass. Files may be long; functions may not.
-- One-line guide comments inside functions. Why comments talk: "Note that
-  we X, because Y." Design comments sit above the function. No trivial
-  comments.
+- `[check: vespin/no-comments]` Write no comments. Say it in code (a name,
+  a type, an assertion, a test) or in the PR. Only a comment a tool reads
+  stays, as `tools/strip-comments/src/rules.ts` lists them: TypeScript and
+  triple-slash directives; lint and format directives (`oxlint-disable`,
+  `biome-ignore`, `prettier-ignore`, `shellcheck`, `swiftlint:`); test and
+  bundler annotations (`@vitest-environment`, `@__PURE__`,
+  `@__NO_SIDE_EFFECTS__`, `@vite-ignore`, `webpack…:`, `@jsx`, source
+  maps); knip's `@public` and `@internal` tags; JSDoc types in a `.js`
+  file; markers a tool reads from the file (a shebang, `# syntax=`,
+  `# yaml-language-server:`, `// swift-tools-version:`, `# turnstile:`, the
+  boot-frame markers, a pinned action's `# v1`); license notices; and
+  `// SAFETY:` above an `as` cast, which
+  `anti-slop/require-safety-comment-for-type-assertion` requires. The tool
+  strips the rest (`pnpm --filter @repo/strip-comments strip <path>`), and
+  `scripts/repository-checks.sh` runs its `--check` over CSS, shell, Swift,
+  YAML, JSON, HTML, Ruby, and Python, where oxlint cannot see.
 - UI draws with `@repo/ui` (`packages/ui/README.md`): its components, page
   patterns and `--ui-*` tokens; no raw controls where a component exists,
   no literal colors or sizes, no `className` on its controls. A missing

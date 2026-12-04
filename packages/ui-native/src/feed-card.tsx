@@ -43,7 +43,13 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { type ListScopes, ScopeControl } from "./button.js";
+import {
+  Button as ActButton,
+  BUTTON_LOOK,
+  BUTTON_SIZE,
+  type ListScopes,
+  ScopeControl,
+} from "./button.js";
 import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -54,9 +60,11 @@ import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { useServiceReached } from "./offline-read-model.js";
+import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { RunEnd } from "./row-list.js";
+import { RunEnd, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -122,8 +130,98 @@ function FeedRow({
   );
 }
 
+export interface FeedReadFailure {
+  readonly label: string;
+  readonly act: string;
+  readonly onPress: () => void;
+}
+
+function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
+  return (
+    <HStack
+      spacing={SPACE.ROW}
+      modifiers={[
+        ...PLAIN_ROW,
+        padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
+        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+      ]}
+    >
+      <ProblemLine text={failure.label} />
+      <Spacer />
+      <ActButton
+        label={failure.act}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        onPress={failure.onPress}
+      />
+    </HStack>
+  );
+}
+
+export interface FeedListSection<Entry> {
+  readonly key: string;
+  readonly title?: string | undefined;
+  readonly count?: number | undefined;
+  readonly entries: readonly Entry[];
+  readonly quiet?: string | undefined;
+}
+
+const FEED_ROW = {
+  HEAD: "head",
+  ENTRY: "entry",
+} as const;
+
+type FeedRowOf<Entry> =
+  | {
+      readonly kind: typeof FEED_ROW.HEAD;
+      readonly key: string;
+      readonly section: FeedListSection<Entry>;
+    }
+  | { readonly kind: typeof FEED_ROW.ENTRY; readonly key: string; readonly entry: Entry };
+
+function feedRowKey<Entry>(row: FeedRowOf<Entry>): string {
+  return row.key;
+}
+
+function feedRows<Entry>(
+  sections: readonly FeedListSection<Entry>[],
+  keyOf: (entry: Entry) => string,
+): readonly FeedRowOf<Entry>[] {
+  return sections.flatMap((section) => [
+    ...(section.title === undefined
+      ? []
+      : [{ kind: FEED_ROW.HEAD, key: section.key, section } as const]),
+    ...section.entries.map(
+      (entry) => ({ kind: FEED_ROW.ENTRY, key: keyOf(entry), entry }) as const,
+    ),
+  ]);
+}
+
+function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection<Entry> }) {
+  const colors = useColors();
+  const quiet = section.entries.length === 0 ? section.quiet : undefined;
+
+  return (
+    <SectionHeadRow title={section.title ?? ""} count={section.count}>
+      {quiet === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_MUTED),
+            padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
+            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+          ]}
+        >
+          {quiet}
+        </Text>
+      )}
+    </SectionHeadRow>
+  );
+}
+
 export function FeedList<Entry>({
-  entries,
+  sections,
   keyOf,
   card,
   swipesOf,
@@ -131,9 +229,15 @@ export function FeedList<Entry>({
   empty,
   narrowing,
   scopes,
+  lead,
+  leadShown,
+  failure,
   onAtEnd,
 }: {
-  readonly entries: readonly Entry[];
+  readonly sections: readonly FeedListSection<Entry>[];
+  readonly lead?: ReactNode | undefined;
+  readonly leadShown?: boolean | undefined;
+  readonly failure?: FeedReadFailure | undefined;
   readonly narrowing?: boolean | undefined;
   readonly scopes?: ListScopes | undefined;
   readonly keyOf: (entry: Entry) => string;
@@ -144,30 +248,47 @@ export function FeedList<Entry>({
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const colors = useColors();
-  const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
+  const rows = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
+
+  const keys = useMemo(
+    () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
+    [rows],
+  );
+
   const lastKey = keys.at(-1);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
   const shown = empty === undefined || empty === null;
+  const reached = useServiceReached();
+  const failed = reached ? failure : undefined;
 
   const draw = useCallback(
-    ({ item }: { readonly item: Entry }) => {
-      const key = keyOf(item);
-      const row = <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>;
+    ({ item: row }: { readonly item: FeedRowOf<Entry> }) => {
+      if (row.kind === FEED_ROW.HEAD) {
+        return (
+          <RecycledRow value={row.key}>
+            <FeedSectionHead section={row.section} />
+          </RecycledRow>
+        );
+      }
+
+      const { key, entry } = row;
+      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
         <RecycledRow value={key}>
           {onAtEnd !== undefined && key === lastKey ? (
             <RunEnd key={key} onAtEnd={onAtEnd}>
-              {row}
+              {drawn}
             </RunEnd>
           ) : (
-            row
+            drawn
           )}
         </RecycledRow>
       );
     },
-    [card, swipesOf, keyOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey],
   );
 
   return (
@@ -180,17 +301,29 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge({ inline: true }),
-            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
+            holdsPlace(
+              shown
+                ? {
+                    keys: rowKeys,
+                    lead:
+                      (scopes === undefined ? 0 : 1) +
+                      (leadShown === true ? 1 : 0) +
+                      (failed === undefined ? 0 : 1),
+                  }
+                : undefined,
+            ),
             keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
         >
+          {lead === undefined ? null : lead}
           {scopes === undefined ? null : (
             <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
               <ScopeControl {...scopes} />
             </HStack>
           )}
+          {failed === undefined ? null : <FeedFailedRow failure={failed} />}
           {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
               {onAtEnd === undefined ? (
@@ -202,7 +335,7 @@ export function FeedList<Entry>({
               )}
             </HStack>
           ) : (
-            <List.ForEach data={entries} keyExtractor={keyOf}>
+            <List.ForEach data={rows} keyExtractor={feedRowKey}>
               {draw}
             </List.ForEach>
           )}

@@ -13,14 +13,10 @@ const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
 const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].flatMap((replyButtonsOn) =>
-  [false, true].flatMap((computerUseOn) =>
-    [false, true].map((inboxOn) => ({
-      replyButtonsOn,
-      computerUseOn,
-      inboxOn,
-      customMcpServersOn: inboxOn,
-    })),
-  ),
+  [false, true].map((inboxOn) => ({
+    replyButtonsOn,
+    inboxOn,
+  })),
 );
 
 const OPEN: readonly ReadonlySet<ToolGate>[] = [

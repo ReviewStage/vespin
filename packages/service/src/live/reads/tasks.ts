@@ -335,9 +335,6 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
-        building: sql<
-          true | null
-        >`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then true else null end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
         markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
       },

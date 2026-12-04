@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -36,7 +36,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -80,61 +80,38 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
 - assertVisible: "Decline"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Approve"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Approve"
-          index: -1
+- tapOn:
+    text: "Approve"
+    rightOf:
+      id: "composer-add"
+    index: -1
 - assertVisible:
     text: "Approve(, Recommended)?"
     selected: true
+    rightOf:
+      id: "composer-add"
 - assertVisible:
     text: "Send"
     enabled: true
 - waitForAnimationToEnd
 - takeScreenshot: unpick-approval-pressed
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Approve"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Approve"
-          index: -1
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertNotVisible:
-          text: "Approve(, Recommended)?"
-          selected: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertNotVisible:
-          text: "Approve(, Recommended)?"
-          selected: true
-          rightOf:
-            id: "composer-add"
+- tapOn:
+    text: "Approve"
+    rightOf:
+      id: "composer-add"
+    index: -1
+- assertNotVisible:
+    text: "Approve(, Recommended)?"
+    selected: true
+    rightOf:
+      id: "composer-add"
 - assertNotVisible:
     text: "Send"
     enabled: true
@@ -144,7 +121,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml

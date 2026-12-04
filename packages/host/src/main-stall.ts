@@ -28,12 +28,40 @@ export interface StallFrame {
 }
 
 export interface MainStall {
+  readonly startedAt: number;
+  readonly endedAt: number;
   readonly durationMs: number;
   readonly frames: readonly StallFrame[] | undefined;
 }
 
 function filenameOf(url: string): string {
   return url.startsWith(FILE_URL) ? fileURLToPath(url) : url;
+}
+
+export function stallClockMs(): number {
+  return Number(process.hrtime.bigint() / 1_000_000n);
+}
+
+export class MainSleeps {
+  #asleep = false;
+  #suspendedAt = Number.POSITIVE_INFINITY;
+  #wokeAt = Number.NEGATIVE_INFINITY;
+
+  suspended(at: number): void {
+    this.#asleep = true;
+    this.#suspendedAt = at;
+  }
+
+  resumed(at: number): void {
+    this.#asleep = false;
+    this.#wokeAt = at;
+  }
+
+  sleptWithin(stall: Pick<MainStall, "startedAt" | "endedAt">): boolean {
+    if (this.#suspendedAt > stall.endedAt) return false;
+
+    return this.#asleep || this.#wokeAt >= stall.startedAt;
+  }
 }
 
 export function stallFrames(

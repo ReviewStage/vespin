@@ -501,7 +501,6 @@ function settingsFields(page: string | undefined, rest: readonly string[]) {
 function inboxFields(step: string | undefined, rest: readonly string[]) {
   if (step === undefined) return { kind: LINK_DESTINATION.INBOX };
 
-  // Note that an older build's link to the Inbox narrowed to a task still opens, as the plain Inbox.
   if (TASK_STEPS.has(step)) {
     const [taskId, ...more] = rest;
 

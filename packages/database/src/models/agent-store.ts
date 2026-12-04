@@ -31,7 +31,11 @@ import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
-import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
+import {
+  drawableManagerFace,
+  type ManagerFace,
+  managerFaceSchema,
+} from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import {
@@ -729,7 +733,7 @@ const updateManagerFaceRow = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ face })
+        .set({ face: drawableManagerFace(face) })
         .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
     ),

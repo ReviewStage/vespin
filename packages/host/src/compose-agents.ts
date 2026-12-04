@@ -311,7 +311,7 @@ import {
   scopeInboxes,
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
-import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
+import { AGENT } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
   followTranscript,
@@ -438,7 +438,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   drawsGaps?: boolean;
   threadsApart?: boolean;
   inboxKeeping?: InboxKeeping;
-  taskListKinds?: TaskListKinds;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -1344,7 +1343,6 @@ function composed(
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
-  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const gate = gateOf(dependencies);
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
@@ -1601,7 +1599,7 @@ function composed(
     };
 
     return {
-      kind: listKinds.agent,
+      kind: AGENT,
       keys: ({ agentId }) => [agentId],
       change,
       send: (input, { key }) =>
@@ -1729,7 +1727,7 @@ function composed(
     { readonly agentId: string },
     AgentDeleteAnswerView
   > = {
-    kind: listKinds.agent,
+    kind: AGENT,
     keys: ({ agentId }) => [agentId],
     change: () => () => ROW_GONE,
     send: ({ agentId }) =>
@@ -1834,7 +1832,7 @@ function composed(
     AgentStartParams,
     AgentAgentAnswer
   > = {
-    kind: listKinds.agent,
+    kind: AGENT,
     keys: () => [],
     change: () => () => ({}),
     send: ({ taskId, ...request }) =>

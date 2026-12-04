@@ -1,6 +1,6 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, Ref } from "react";
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { CaretLine } from "./caret-at-word.js";
 import type { NativeLook, NativePill, NativeWord } from "./pill-field-native.js";
 
@@ -148,14 +148,6 @@ export interface NativeDocumentFieldDoors {
   rewriteWord(text: string, word: NativeWord | undefined): Promise<void>;
 }
 
-export interface NativeOpening {
-  readonly nonce: number;
-  readonly start: boolean;
-  readonly line: number;
-  readonly x: number;
-  readonly y: number;
-}
-
 export interface NativeCommentAct {
   readonly title: string;
   readonly glyph: string;
@@ -180,15 +172,34 @@ interface NativeDocumentFieldProps {
   readonly placeholder?: string | undefined;
   readonly editable?: boolean | undefined;
   readonly formats?: NativeFormats | undefined;
+  readonly tapsToEdit?: boolean | undefined;
+  readonly onOpenMedia?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string; readonly alt: string }>) => void)
+    | undefined;
+  readonly onOpenLink?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
+    | undefined;
   readonly comment?: NativeCommentAct | undefined;
   readonly blockComment?: NativeCommentAct | undefined;
+  readonly marked?:
+    | {
+        readonly ink: ColorValue;
+        readonly spans: readonly {
+          readonly from: number;
+          readonly to: number;
+          readonly id: string;
+        }[];
+      }
+    | undefined;
+  readonly onOpenMarked?:
+    | ((event: NativeSyntheticEvent<{ readonly id: string }>) => void)
+    | undefined;
   readonly commentableBlocks?: readonly number[] | undefined;
   readonly onBlockComment?:
     | ((event: NativeSyntheticEvent<{ readonly block: number }>) => void)
     | undefined;
   readonly fitsWords?: boolean | undefined;
   readonly keepClear?: number | undefined;
-  readonly opening?: NativeOpening | undefined;
   readonly testID?: string | undefined;
   readonly onHeight?:
     | ((event: NativeSyntheticEvent<{ readonly height: number }>) => void)

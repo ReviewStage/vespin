@@ -9,9 +9,10 @@ import { repositoryPinSchema } from "@repo/features/task-wire";
 import { WORKSPACE_INVITATIONS_READ, WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { workspaceSchema } from "@repo/features/workspace-wire";
 import type { KeepCollection, StoredKind } from "@repo/sync";
-import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
+import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { placedInboxItemSchema } from "./inbox-collections.js";
+import { KEPT_KIND } from "./kept-lists.js";
 import {
   type KeptWords,
   type KeptWordsDatabase,
@@ -34,6 +35,7 @@ const FILE_MODE = 0o600;
 
 export const META_KEY = {
   SCHEMA_HASH: "schemaHash",
+  ROWS_GENERATION: "rowsGeneration",
 } as const;
 
 const CREATE_TABLES = `
@@ -74,6 +76,7 @@ CREATE TABLE IF NOT EXISTS held_read (
   key TEXT NOT NULL,
   version INTEGER NOT NULL,
   at INTEGER NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
   json TEXT NOT NULL,
   PRIMARY KEY (read, key)
 ) WITHOUT ROWID;
@@ -89,20 +92,80 @@ DELETE FROM held;
 DELETE FROM cursor;
 `;
 
-const keptRowsSchema = Schema.Struct({
-  taskList: TASK_LIST_READ.rows,
-  sections: Schema.Array(taskSectionSchema),
-  sectionEntries: Schema.Array(taskSectionEntrySchema),
-  agentSectionEntries: Schema.Array(agentSectionEntrySchema),
-  pins: Schema.Array(repositoryPinSchema),
-  workspaces: Schema.Array(workspaceSchema),
-  members: WORKSPACE_MEMBERS_READ.rows,
-  invitations: WORKSPACE_INVITATIONS_READ.rows,
-  automations: AUTOMATIONS_READ.rows,
-  inbox: Schema.Array(placedInboxItemSchema),
+const LISTS_READ_AGAIN_WHOLE = `
+DELETE FROM held WHERE NOT EXISTS (SELECT 1 FROM row WHERE row.kind = held.kind AND row.key = held.key);
+UPDATE cursor SET cursor = NULL;
+`;
+
+const HELD_READ_SIZED = `
+CREATE TABLE held_read_sized (
+  read TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  json TEXT NOT NULL,
+  PRIMARY KEY (read, key)
+) WITHOUT ROWID;
+`;
+
+const HELD_READ_SIZED_IN_PLACE = `
+DROP TABLE held_read;
+ALTER TABLE held_read_sized RENAME TO held_read;
+`;
+
+const keptRowSchemas = Schema.Struct({
+  [KEPT_KIND.PLAN]: TASK_LIST_READ.parts.tasks.row,
+  [KEPT_KIND.AGENT]: TASK_LIST_READ.parts.agents.row,
+  [KEPT_KIND.TASK_SECTIONS]: Schema.Struct({
+    sections: Schema.Array(taskSectionSchema),
+    entries: Schema.Array(taskSectionEntrySchema),
+    agentEntries: Schema.Array(agentSectionEntrySchema),
+    ownerId: Schema.String,
+  }),
+  [KEPT_KIND.REPOSITORY_PIN]: repositoryPinSchema,
+  [KEPT_KIND.WORKSPACE]: workspaceSchema,
+  [KEPT_KIND.WORKSPACE_MEMBER]: WORKSPACE_MEMBERS_READ.parts.members.row,
+  [KEPT_KIND.WORKSPACE_FORMER]: WORKSPACE_MEMBERS_READ.parts.former.row,
+  [KEPT_KIND.WORKSPACE_INVITATION]: Schema.Struct({
+    ...WORKSPACE_INVITATIONS_READ.parts.invitations.row.fields,
+    workspaceId: Schema.String,
+  }),
+  [KEPT_KIND.AUTOMATION]: AUTOMATIONS_READ.parts.automations.row,
+  [KEPT_KIND.INBOX_ITEM]: placedInboxItemSchema,
 });
 
-const KEPT_ROWS_GENERATION = 2;
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+
+const keptRowGuards: ReadonlyMap<string, (text: string) => boolean> = new Map(
+  Object.entries(keptRowSchemas.fields).map(([kind, schema]) => {
+    const stands = Schema.is(schema);
+
+    return [kind, (text: string) => Option.exists(decodeJson(text), stands)];
+  }),
+);
+
+const KEPT_ROWS_BREAKING_GENERATION = 2;
+
+const STORED_ROWS_GENERATION_BEFORE_KEPT = 2;
+
+const storedRowSchema = Schema.Struct({
+  kind: Schema.String,
+  key: Schema.String,
+  row: Schema.String,
+});
+
+const unsizedHeldReadSchema = Schema.Struct({
+  read: Schema.String,
+  key: Schema.String,
+  version: Schema.Number,
+  at: Schema.Number,
+  json: Schema.String,
+});
+
+const decodeUnsizedHeldReads = Schema.decodeUnknownSync(Schema.Array(unsizedHeldReadSchema));
+
+const decodeStoredRows = Schema.decodeUnknownSync(Schema.Array(storedRowSchema));
 
 export type LocalDatabaseValue = null | number | bigint | string | Uint8Array;
 
@@ -164,16 +227,25 @@ export class LocalDatabaseFailed extends Data.TaggedError("LocalDatabaseFailed")
   }
 }
 
+export function keptRowStands(kind: string, text: string): boolean {
+  const guard = keptRowGuards.get(kind);
+
+  return guard?.(text) === true;
+}
+
+export function keptRowsBroken(storedGeneration: string | undefined): boolean {
+  return (
+    Number(storedGeneration ?? STORED_ROWS_GENERATION_BEFORE_KEPT) !== KEPT_ROWS_BREAKING_GENERATION
+  );
+}
+
+export const KEPT_ROWS_GENERATION_VALUE = String(KEPT_ROWS_BREAKING_GENERATION);
+
 export const keptRowsHash: Effect.Effect<string> = Effect.map(
   Effect.promise(() =>
     crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(
-        JSON.stringify({
-          generation: KEPT_ROWS_GENERATION,
-          rows: Schema.toJsonSchemaDocument(keptRowsSchema),
-        }),
-      ),
+      new TextEncoder().encode(JSON.stringify(Schema.toJsonSchemaDocument(keptRowSchemas))),
     ),
   ),
   (digest) =>
@@ -204,26 +276,68 @@ function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
     connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
 }
 
+function unsizedHeldReadSized(connection: LocalDatabaseConnection): void {
+  const columns = connection.prepare("PRAGMA table_info(held_read)").all();
+
+  if (columns.length === 0 || columns.some((column) => column.name === "size")) return;
+  connection.exec(HELD_READ_SIZED);
+
+  const sized = connection.prepare(
+    "INSERT INTO held_read_sized (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+
+  for (const { read, key, version, at, json } of decodeUnsizedHeldReads(
+    connection.prepare("SELECT read, key, version, at, json FROM held_read").all(),
+  )) {
+    sized.run(read, key, version, at, json.length, json);
+  }
+
+  connection.exec(HELD_READ_SIZED_IN_PLACE);
+}
+
+function metaValue(connection: LocalDatabaseConnection, key: string): string | undefined {
+  const [stored] = connection.prepare("SELECT value FROM meta WHERE key = ?").all(key);
+  const value = stored?.value;
+
+  return Predicate.isString(value) ? value : undefined;
+}
+
+function keptRowsUpgraded(connection: LocalDatabaseConnection): void {
+  const gone = connection.prepare("DELETE FROM row WHERE kind = ? AND key = ?");
+
+  for (const { kind, key, row } of decodeStoredRows(
+    connection.prepare("SELECT kind, key, row FROM row").all(),
+  )) {
+    if (!keptRowStands(kind, row)) gone.run(kind, key);
+  }
+
+  connection.exec(LISTS_READ_AGAIN_WHOLE);
+}
+
+function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): void {
+  const meta = connection.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
+
+  if (keptRowsBroken(metaValue(connection, META_KEY.ROWS_GENERATION))) {
+    connection.exec(CLEAR_CACHED_LISTS);
+  } else if (metaValue(connection, META_KEY.SCHEMA_HASH) !== hash) {
+    keptRowsUpgraded(connection);
+  }
+
+  meta.run(META_KEY.SCHEMA_HASH, hash);
+  meta.run(META_KEY.ROWS_GENERATION, KEPT_ROWS_GENERATION_VALUE);
+}
+
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("BEGIN IMMEDIATE;");
 
   try {
+    unsizedHeldReadSized(connection);
     connection.exec(CREATE_TABLES);
+    connection.exec("DELETE FROM held_read WHERE size = 0;");
     outboxKeptAtAdded(connection);
-
-    const [stored] = connection
-      .prepare("SELECT value FROM meta WHERE key = ?")
-      .all(META_KEY.SCHEMA_HASH);
-
-    if (stored?.value !== hash) {
-      connection.exec(CLEAR_CACHED_LISTS);
-      connection
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
-        .run(META_KEY.SCHEMA_HASH, hash);
-    }
-
+    keptRowsReconciled(connection, hash);
     connection.exec("COMMIT;");
   } catch (cause) {
     connection.exec("ROLLBACK;");
