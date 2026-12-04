@@ -13,7 +13,7 @@ import { useMemo } from "react";
 import type { AttachedPictures } from "./use-attached-pictures.js";
 import { type MentionsState, useComposerMentions } from "./use-mention-offer.js";
 import { usePillField } from "./use-pill-field.js";
-import { type SkillsState, useSkillOffer } from "./use-skill-offer.js";
+import { type SkillCommands, type SkillsState, useSkillOffer } from "./use-skill-offer.js";
 
 function useOfferPills(
   pills: ComposerPills,
@@ -69,6 +69,7 @@ export function useComposerPills(
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
   keySurface: ProductKeySurface,
+  commands?: SkillCommands | undefined,
 ): ComposerPills {
   const pillField = usePillField(field.words, field.onWords, field.pictures);
   const mentions = useComposerMentions(place, pillField.mentions);
@@ -78,6 +79,7 @@ export function useComposerPills(
     field.onWords,
     skills,
     pillField.mentions.focused === true,
+    commands,
   );
 
   return { ...useOfferPills(pillField.pills, mentions, offered), keySurface };

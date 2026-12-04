@@ -5,7 +5,13 @@ import {
   type SkillOption,
   type SkillsRead,
 } from "@repo/features/skill-mention";
-import { isSlashCommand, type SlashCommand } from "@repo/features/slash-command";
+import {
+  type CommandReach,
+  isSlashCommand,
+  matchingCommands,
+  runsCommand,
+  type SlashCommand,
+} from "@repo/features/slash-command";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   ALIGN,
@@ -40,14 +46,7 @@ import type {
 } from "../description-editor/contract.js";
 import { SettingsPageLink } from "../open-settings.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
-import {
-  type CommandReach,
-  CommandRef,
-  chippedCommands,
-  commandOption,
-  matchingCommands,
-  runsCommand,
-} from "./command-ref.js";
+import { CommandRef, chippedCommands, commandOption } from "./command-ref.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide, wordBox } from "./mention-picker.js";
 import { opensFile, SkillRef, type SkillWithFile, skillOption } from "./skill-ref.js";
 

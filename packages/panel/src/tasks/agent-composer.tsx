@@ -16,10 +16,10 @@ import { harnessOfProvider } from "@repo/features/harness-spec";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  isSlashCommand,
-  leadingCommand,
+  commandLine,
   SLASH_COMMAND,
   type SlashCommand,
+  typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
@@ -445,13 +445,10 @@ export function AgentComposer({
   const runCommand = (name: SlashCommand, chosen: boolean) => {
     switch (name) {
       case SLASH_COMMAND.COMPACT:
-      case SLASH_COMMAND.GOAL: {
-        const after = leadingCommand(words.get())?.words ?? "";
-
-        if (chosen) editor.current?.replace(`/${name} ${after}`);
+      case SLASH_COMMAND.GOAL:
+        if (chosen) editor.current?.replace(commandLine(name, words.get()));
 
         return;
-      }
 
       case SLASH_COMMAND.MODEL:
         editor.current?.clear();
@@ -477,28 +474,8 @@ export function AgentComposer({
     }
   };
 
-  const typedCommand = (): SlashCommand | undefined => {
-    if (editingQueued) return undefined;
-    const typed = leadingCommand(words.get());
-
-    if (typed === undefined || !isSlashCommand(typed.name)) return undefined;
-
-    switch (typed.name) {
-      case SLASH_COMMAND.MODEL:
-        return reach.model ? typed.name : undefined;
-      case SLASH_COMMAND.COMPACT:
-      case SLASH_COMMAND.GOAL:
-        return undefined;
-      case SLASH_COMMAND.CLEAR:
-      case SLASH_COMMAND.NEW:
-        return reach.session && typed.words === "" ? typed.name : undefined;
-      default:
-        return absurd(typed.name);
-    }
-  };
-
   const submit = () => {
-    const command = typedCommand();
+    const command = editingQueued ? undefined : typedCommand(words.get(), reach);
 
     if (command !== undefined) return runCommand(command, false);
 

@@ -33,3 +33,64 @@ export function leadingCommand(text: string): LeadingCommand | undefined {
 export function isSlashCommand(name: string): name is SlashCommand {
   return Object.values(SLASH_COMMAND).some((command) => command === name);
 }
+
+interface CommandEntry {
+  readonly detail: string;
+  readonly alias?: SlashCommand;
+}
+
+export const COMMAND_WORDS = {
+  [SLASH_COMMAND.MODEL]: { detail: "Change the model" },
+  [SLASH_COMMAND.COMPACT]: { detail: "Summarize to free up context" },
+  [SLASH_COMMAND.CLEAR]: { detail: "Start a fresh session", alias: SLASH_COMMAND.NEW },
+  [SLASH_COMMAND.NEW]: { detail: "Start a fresh session" },
+  [SLASH_COMMAND.GOAL]: { detail: "Keep working until a condition holds" },
+} as const satisfies Record<SlashCommand, CommandEntry>;
+
+const LISTED_COMMANDS = [
+  SLASH_COMMAND.MODEL,
+  SLASH_COMMAND.COMPACT,
+  SLASH_COMMAND.CLEAR,
+  SLASH_COMMAND.GOAL,
+] as const satisfies readonly SlashCommand[];
+
+export interface CommandReach {
+  readonly model: boolean;
+  readonly session: boolean;
+  readonly goal: boolean;
+}
+
+export function runsCommand(name: SlashCommand, reach: CommandReach): boolean {
+  if (name === SLASH_COMMAND.MODEL) return reach.model;
+
+  return name === SLASH_COMMAND.GOAL ? reach.goal : reach.session;
+}
+
+export function matchingCommands(query: string, reach: CommandReach): readonly SlashCommand[] {
+  const typed = query.toLowerCase();
+
+  return LISTED_COMMANDS.filter((name) => {
+    const entry: CommandEntry = COMMAND_WORDS[name];
+    const found = name.startsWith(typed) || (entry.alias?.startsWith(typed) ?? false);
+
+    return found && runsCommand(name, reach);
+  });
+}
+
+export function typedCommand(text: string, reach: CommandReach): SlashCommand | undefined {
+  const typed = leadingCommand(text);
+
+  if (typed === undefined || !isSlashCommand(typed.name)) return undefined;
+
+  if (typed.name === SLASH_COMMAND.MODEL) return reach.model ? typed.name : undefined;
+
+  if (typed.name === SLASH_COMMAND.CLEAR || typed.name === SLASH_COMMAND.NEW) {
+    return reach.session && typed.words === "" ? typed.name : undefined;
+  }
+
+  return undefined;
+}
+
+export function commandLine(name: SlashCommand, text: string): string {
+  return `/${name} ${leadingCommand(text)?.words ?? ""}`;
+}
