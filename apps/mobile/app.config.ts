@@ -11,7 +11,7 @@ import plist, { type PlistValue } from "@expo/plist";
 import { everyLucideSymbol } from "@repo/brand/every-lucide-symbol";
 import { FILE_TYPE_ICON_ART, FILE_TYPE_ICONS_FOLDER } from "@repo/brand/file-type-icon-art";
 import { LUCIDE_SYMBOL_TEMPLATES } from "@repo/brand/lucide-symbols";
-import { BRAND_PALETTE, MANAGER_FACE_FILL } from "@repo/brand/palette";
+import { BRAND_PALETTE, FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import { PRODUCT_MARK_SYMBOL_TEMPLATE } from "@repo/brand/product-mark-symbol";
 import {
   CLAUDE_PATH,
@@ -30,6 +30,8 @@ import {
   TASK_STATUS_SYMBOL_TEMPLATES,
 } from "@repo/brand/task-status-symbols";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
+import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
+import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { Predicate } from "effect";
 import type { ConfigContext, ExpoConfig } from "expo/config";
@@ -141,6 +143,25 @@ const MANAGER_FACE_FILLS: Readonly<
   Record<ManagerFaceColor, { readonly LIGHT: string; readonly DARK: string }>
 > = MANAGER_FACE_FILL;
 
+type GlyphInk = typeof MANAGER_FACE_GLYPH_INK;
+
+const MANAGER_FACE_INK = {
+  yellow: FILE_ICON_INK.YELLOW,
+  green: FILE_ICON_INK.GREEN,
+  blue: FILE_ICON_INK.BLUE,
+  pink: FILE_ICON_INK.PINK,
+  purple: FILE_ICON_INK.PURPLE,
+  peach: FILE_ICON_INK.ORANGE,
+  red: FILE_ICON_INK.RED,
+  orange: FILE_ICON_INK.ORANGE,
+  teal: FILE_ICON_INK.TEAL,
+  gray: undefined,
+} as const satisfies {
+  readonly [Color in ManagerFaceColor]: GlyphInk[Color] extends TaskSectionIconColor
+    ? (typeof FILE_ICON_INK)[Uppercase<GlyphInk[Color]>]
+    : undefined;
+};
+
 interface XcodeBuildConfiguration {
   buildSettings?: Record<string, string>;
 }
@@ -159,6 +180,7 @@ type AppExtension = {
   readonly COLORS?: Readonly<Record<string, keyof typeof BRAND_PALETTE.LIGHT>>;
   readonly SYMBOLS?: readonly string[];
   readonly MANAGER_FACES?: boolean;
+  readonly EVERY_LUCIDE?: boolean;
   readonly IMAGES?: readonly (typeof IMAGE_SETS)[number]["NAME"][];
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
@@ -260,6 +282,7 @@ const LIVE_ACTIVITY: AppExtension = {
     "SquarePen",
   ],
   MANAGER_FACES: true,
+  EVERY_LUCIDE: true,
   IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark"],
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
@@ -515,12 +538,15 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     throw new Error(`${extension.TARGET} names symbols with no template: ${missing.join(", ")}`);
 
   const faces = extension.MANAGER_FACES === true;
+  const everyLucide = extension.EVERY_LUCIDE === true;
   const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
-  const catalogued = colors.length > 0 || symbols.length > 0 || faces || images.length > 0;
+
+  const catalogued =
+    colors.length > 0 || symbols.length > 0 || faces || everyLucide || images.length > 0;
 
   const written = withDangerousMod(config, [
     "ios",
-    (modConfig) => {
+    async (modConfig) => {
       const { projectRoot, platformProjectRoot } = modConfig.modRequest;
       const folder = join(platformProjectRoot, extension.TARGET);
       mkdirSync(folder, { recursive: true });
@@ -553,7 +579,11 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
         writeFileSync(join(set, "Contents.json"), `${JSON.stringify(colorSet(role), null, 2)}\n`);
       }
 
-      for (const { name, svg } of symbols)
+      const lucide = everyLucide
+        ? await everyLucideSymbol(new Set(symbols.map(({ name }) => name)))
+        : [];
+
+      for (const { name, svg } of [...symbols, ...lucide])
         writeSymbolSet(join(folder, extensionCatalogName(extension)), name, svg);
 
       if (faces)
@@ -724,6 +754,16 @@ const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) 
     writeFileSync(
       join(set, "Contents.json"),
       `${JSON.stringify(colorSetOf(fill.LIGHT, fill.DARK), null, 2)}\n`,
+    );
+  }
+
+  for (const [color, ink] of Object.entries(MANAGER_FACE_INK)) {
+    if (ink === undefined) continue;
+    const set = join(facesFolder, `ink-${color}.colorset`);
+    mkdirSync(set, { recursive: true });
+    writeFileSync(
+      join(set, "Contents.json"),
+      `${JSON.stringify(colorSetOf(ink.LIGHT, ink.DARK), null, 2)}\n`,
     );
   }
 };
