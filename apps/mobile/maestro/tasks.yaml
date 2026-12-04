@@ -59,15 +59,33 @@ env:
     env:
       ROW: "Launch checklist"
       SIDEBAR: "true"
-- tapOn:
-    text: "Launch"
-    childOf: "Launch, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          text: "Launch"
+          childOf: "Launch, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Launch, [0-9]+"
 - assertNotVisible: "Launch checklist"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list-folded
-- tapOn:
-    text: "Launch"
-    childOf: "Launch, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          text: "Launch"
+          childOf: "Launch, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Launch, [0-9]+"
 - extendedWaitUntil:
     visible: "Launch checklist"
     timeout: 5000

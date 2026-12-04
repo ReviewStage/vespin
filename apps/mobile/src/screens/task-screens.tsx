@@ -346,6 +346,7 @@ import {
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
+  type ChiefStartsWork,
   COMPOSE_FLOATS,
   NewTaskFloats,
   useChiefStartsWork,
@@ -3904,6 +3905,22 @@ function useSelectedInWorkspace(
   return aside ? undefined : selected;
 }
 
+function NoTasksPage({ starts }: { readonly starts: ChiefStartsWork }) {
+  if (starts.chief !== undefined) {
+    return (
+      <EmptyState
+        title={noneYetWords(TERM.TASK)}
+        symbol={GLYPH.TASK}
+        description={CHIEF_OF_STAFF_WORDS.ASK_TO_START}
+      />
+    );
+  }
+
+  if (starts.on) return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
+
+  return <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />;
+}
+
 function TasksPage({
   selected,
   select,
@@ -3924,6 +3941,7 @@ function TasksPage({
   const build = useSplitBuild();
   const status = useTasksReadStatus();
   const read = useWholeListRead() ? status : TASKS_READ.READING;
+  const starts = useChiefStartsWork();
 
   useOpenOnMostRecent(selected, recent, (id) => {
     select(id);
@@ -3932,9 +3950,7 @@ function TasksPage({
 
   const empty =
     current === undefined && recent === undefined
-      ? (notRead(read, screen.refreshTasks) ?? (
-          <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />
-        ))
+      ? (notRead(read, screen.refreshTasks) ?? <NoTasksPage starts={starts} />)
       : undefined;
 
   return (

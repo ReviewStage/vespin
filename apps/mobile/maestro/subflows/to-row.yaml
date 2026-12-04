@@ -21,7 +21,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-      notVisible: "${ROW}"
+      notVisible: "${ROW}(, [0-9]+)?"
     commands:
       - runFlow:
           when:
@@ -72,7 +72,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - extendedWaitUntil:
-          visible: "${ROW}"
+          visible: "${ROW}(, [0-9]+)?"
           timeout: 5000
 - runFlow:
     file: clear-of-tabs.yaml
