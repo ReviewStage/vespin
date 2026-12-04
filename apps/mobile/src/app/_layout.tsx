@@ -25,6 +25,7 @@ import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { useFeedStandsAlone } from "../place-standing.js";
+import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
@@ -173,6 +174,7 @@ function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
   const theme = useMemo(() => navigationTheme(colors, dark), [colors, dark]);
+  useEffect(forgetRetiredSettings, []);
 
   return (
     <ThemeProvider value={theme}>
