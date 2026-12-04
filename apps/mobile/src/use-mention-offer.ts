@@ -256,6 +256,7 @@ function useMentionState(
   },
   pills: MentionPills,
   ahead: boolean,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
@@ -344,6 +345,7 @@ function useMentionState(
 
     const unread: readonly [MentionOfferFrom, boolean][] = [
       [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
+      [MENTION_FROM.SKILLS, skills?.reading === true],
       [MENTION_FROM.FILES, readsPaths && pathsPending],
     ];
 
@@ -360,6 +362,7 @@ function useMentionState(
       pages: pageRows,
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
+      skills: skills?.rows,
       pending,
     });
 
@@ -379,6 +382,7 @@ function useMentionState(
     pathsPending,
     typed,
     found,
+    skills,
   ]);
 
   const step = shared?.rows.step;
@@ -477,6 +481,11 @@ function useMentionState(
   };
 }
 
+export interface MentionSkills {
+  readonly rows: readonly MentionCandidate[];
+  readonly reading: boolean;
+}
+
 export interface MentionsState {
   readonly offered: MentionsOffered | undefined;
   readonly bare: MentionsOffered | undefined;
@@ -493,6 +502,7 @@ export function useMentionOffer(
 export function useComposerMentions(
   place: Parameters<typeof useMentionState>[0],
   pills: MentionPills,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
-  return useMentionState(place, pills, true);
+  return useMentionState(place, pills, true, skills);
 }
