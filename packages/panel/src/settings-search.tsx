@@ -96,7 +96,6 @@ export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
   billing?: boolean | undefined;
   geminiKey?: boolean | undefined;
-  customMcpServers?: boolean | undefined;
 };
 
 export function resultPageWord(page: SettingsView): string {

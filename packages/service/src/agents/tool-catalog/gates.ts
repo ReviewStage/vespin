@@ -29,7 +29,6 @@ export const TOOL_GATE = {
   MANAGER: "manager",
   UNMANAGED: "unmanaged",
   SLACK: "slack",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export type ToolGate = (typeof TOOL_GATE)[keyof typeof TOOL_GATE];
@@ -71,10 +70,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   },
   [TOOL_GATE.INBOX]: {
     opens: (_agent, { experiments }) => experiments.inboxOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
-  },
-  [TOOL_GATE.CUSTOM_MCP_SERVERS]: {
-    opens: (_agent, { experiments }) => experiments.customMcpServersOn,
     refusal: EXPERIMENT_OFF_REFUSAL,
   },
   [TOOL_GATE.MANAGER]: {

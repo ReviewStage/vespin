@@ -282,7 +282,7 @@ function ServersPopover({
   const list = useRef<HTMLDivElement>(null);
   const rowsId = useId();
   const rows = useServerRows(statuses, servers.disabled);
-  const own = useCustomServers(servers.workspaceId, servers.disabled);
+  const own = useCustomServers(servers.disabled);
   const ownServers = own.switches;
 
   const [working, setWorking] = useState<{ server: string; act: WorkingAct } | undefined>(
