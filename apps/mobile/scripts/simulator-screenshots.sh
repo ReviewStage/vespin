@@ -55,11 +55,6 @@ executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.p
 
 WAIT_SECONDS=600
 
-# Note that a call to CoreSimulator, applesimutils or Maestro can wedge and
-# print nothing until GitHub's step limit hours later, so each one the script
-# waits on runs under a limit, past which it is killed, its children with it,
-# and fails, naming itself. The limit is one for every call, since even a
-# device list ran past two minutes on a runner busy booting.
 bounded() {
     local seconds=$1 pid watchdog sleeper status=0
     shift
@@ -315,10 +310,6 @@ warm_notifications() {
     set_notifications "$1" unset
 }
 
-# Note that each Maestro run starts on an empty log, an earlier run's set
-# aside, since the notification flows run one after another into one output
-# and the watcher reads the log's age as Maestro's silence: so a Maestro that
-# never writes it reads as quiet from its start, not as never begun.
 fresh_log() {
     mkdir -p "$1/debug"
     [[ ! -s "$1/debug/maestro.log" ]] || mv "$1/debug/maestro.log" "$1/debug/maestro.$(date +%s).log"
