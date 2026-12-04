@@ -13,9 +13,10 @@ import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
-const PORT_PROXY = {
+export const PORT_PROXY = {
   PORT: 9400,
   TARGET_HEADER: "x-vespin-port",
+  MARK_HEADER: "x-vespin-port-proxy",
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
   WAIT_TENTHS: 50,
   BEARER_BYTES: 32,
@@ -31,7 +32,7 @@ const http = require("node:http");
 const net = require("node:net");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const [listen, bearerFile] = process.argv.slice(-2).map(String);
+const [listen, bearerFile, mark] = process.argv.slice(-3).map(String);
 const own = Number(listen);
 const digest = (text) => crypto.createHash("sha256").update(text).digest();
 const held = digest(fs.readFileSync(bearerFile, "utf8").trim());
@@ -50,11 +51,12 @@ const forwarded = (headers, port) => {
   delete out["${PORT_PROXY.TARGET_HEADER}"];
   return out;
 };
-const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
+const MARKED = { "${PORT_PROXY.MARK_HEADER}": mark };
+const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${PORT_PROXY.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
 const server = http.createServer((request, response) => {
   const port = targetOf(request.headers);
-  if (!admitted(request.headers)) return void response.writeHead(401).end();
-  if (port === undefined) return void response.writeHead(400).end();
+  if (!admitted(request.headers)) return void response.writeHead(401, MARKED).end();
+  if (port === undefined) return void response.writeHead(400, MARKED).end();
   const upstream = http.request(
     { host: "127.0.0.1", port, method: request.method, path: request.url, headers: forwarded(request.headers, port) },
     (answer) => {
@@ -68,7 +70,9 @@ const server = http.createServer((request, response) => {
   });
   request.pipe(upstream);
 });
+server.on("clientError", (_failure, socket) => socket.destroy());
 server.on("upgrade", (request, socket, head) => {
+  socket.on("error", () => socket.destroy());
   const port = targetOf(request.headers);
   if (!admitted(request.headers)) return void socket.end(said(401));
   if (port === undefined) return void socket.end(said(400));
@@ -92,6 +96,7 @@ server.on("upgrade", (request, socket, head) => {
     socket.pipe(upstream);
   });
 });
+server.on("error", () => process.exit(1));
 server.listen(own, "0.0.0.0");
 `;
 
@@ -118,10 +123,11 @@ const START_SCRIPT = [
   "  fi",
   '  rm -f "$dir"/port-proxy-*.cjs',
   `  printf '%s' "$source" >"$script"`,
-  '  setsid node "$script" "$port" "$bearer" >"$dir/proxy.log" 2>&1 </dev/null 9>&- &',
-  '  echo "$!" >"$dir/pid"',
+  '  setsid node "$script" "$port" "$bearer" "$hash" >"$dir/proxy.log" 2>&1 </dev/null 9>&- &',
+  '  pid="$!"',
+  '  echo "$pid" >"$dir/pid"',
   "  tries=0",
-  '  until curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/"; do',
+  `  until kill -0 "$pid" 2>/dev/null && curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | tr -d '\\r' | grep -qixF "${PORT_PROXY.MARK_HEADER}: $hash"; do`,
   `    tries=$((tries + 1)); [ "$tries" -le ${PORT_PROXY.WAIT_TENTHS} ] || { echo 'the port proxy did not start' >&2; tail -n 20 "$dir/proxy.log" >&2; exit ${PORT_PROXY_START_EXIT.NOT_STARTED}; }`,
   "    sleep 0.1",
   "  done",

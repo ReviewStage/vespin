@@ -75,9 +75,13 @@ const runningProxy = (t: TestContext) =>
     yield* Effect.acquireRelease(
       Effect.sync(
         (): ChildProcess =>
-          spawn(process.execPath, ["-e", PORT_PROXY_SOURCE, String(port), bearerFile], {
-            stdio: "ignore",
-          }),
+          spawn(
+            process.execPath,
+            ["-e", PORT_PROXY_SOURCE, String(port), bearerFile, "fixture-mark"],
+            {
+              stdio: "ignore",
+            },
+          ),
       ),
       (child) => Effect.sync(() => child.kill()),
     );
