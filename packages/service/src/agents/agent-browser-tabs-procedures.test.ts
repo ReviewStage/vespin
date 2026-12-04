@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
@@ -225,17 +225,22 @@ const openedAddresses = (peer: FakeCdpPeer) =>
     pages.map((page) => page.url).filter((url) => url !== "about:blank"),
   );
 
-const runningBrowser = Effect.map(fakeCdpPeer(), (peer) => ({
-  peer,
-  layer: Layer.succeed(
-    AgentBrowser,
-    agentBrowserOver(
-      fakeSandboxApi({ status: "running", sessionId: SESSION }).api,
-      fakeCdpDialer(peer),
-      FAKE_IMAGE,
+const runningBrowser = Effect.gen(function* () {
+  const peer = yield* fakeCdpPeer();
+
+  return {
+    peer,
+    layer: Layer.succeed(
+      AgentBrowser,
+      agentBrowserOver(
+        fakeSandboxApi({ status: "running", sessionId: SESSION }).api,
+        fakeCdpDialer(peer),
+        FAKE_IMAGE,
+        yield* Effect.context<DatabaseServices>(),
+      ),
     ),
-  ),
-}));
+  };
+});
 
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));

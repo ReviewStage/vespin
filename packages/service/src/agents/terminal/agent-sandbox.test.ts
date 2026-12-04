@@ -14,7 +14,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { agentSandboxName, agentSandboxTags } from "../agent-sandbox-open.js";
+import { agentSandboxTags } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { TMUX_EXIT } from "./tmux.js";
@@ -23,7 +23,7 @@ const SESSION = "wrun_fixture";
 
 const FIXTURE_IMAGE = fixtureAgentImage();
 
-const SANDBOX = agentSandboxName(SESSION);
+const SANDBOX = "agent-sandbox-fixture";
 const RUNNING_SESSION = "sbs_running";
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";

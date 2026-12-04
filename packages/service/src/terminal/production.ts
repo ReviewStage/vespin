@@ -9,7 +9,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import { recordedSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { connectPty } from "../agents/sandbox-pty.js";
@@ -69,7 +69,12 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
         ),
       sandbox,
       connect: (shell) => connectPty(sandboxes, shell),
-      touch: (sessionId) => run(touchedAgentSandbox(agentSandboxName(sessionId))),
+      touch: (sessionId) =>
+        run(
+          Effect.flatMap(recordedSandboxName(sessionId), (sandboxName) =>
+            sandboxName === undefined ? Effect.void : touchedAgentSandbox(sandboxName),
+          ),
+        ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
         run(claimCredentialRenewal(conversationId, sandboxSessionId, now, renewedBefore)).pipe(
           Effect.tapError(logStoreFailure),

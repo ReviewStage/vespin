@@ -2,7 +2,7 @@ import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { launchFirewallSources } from "./coder-host/checkout.js";
 import { firewallSessionOf } from "./machine/sandbox-checkout.js";
 import {
@@ -38,6 +38,7 @@ export interface AgentCopy {
   readonly agentId: string;
   readonly userId: string;
   readonly sessionId: string;
+  readonly sandboxName: string;
   readonly running: string;
   readonly run: string;
   readonly copies: readonly AgentCopyRepository[];
@@ -48,13 +49,16 @@ export interface AgentCopy {
 }
 
 const placeOf = (copy: AgentCopy): SandboxRunning => ({
-  name: agentSandboxName(copy.sessionId),
+  name: copy.sandboxName,
   running: copy.running,
 });
 
 const runningSandbox = (sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* (yield* Sandbox).get(agentSandboxName(sessionId));
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded === undefined) return undefined;
+    const standing = yield* (yield* Sandbox).get(recorded);
 
     if (standing === undefined || !UP_STATUSES.has(standing.status) || !standing.running) {
       return undefined;
@@ -176,6 +180,7 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     agentId,
     userId,
     sessionId,
+    sandboxName: place.name,
     running: place.running,
     run,
     copies,

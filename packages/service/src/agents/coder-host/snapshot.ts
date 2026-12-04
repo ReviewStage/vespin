@@ -14,7 +14,7 @@ import {
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../../github/github-app.js";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
+import { agentSandboxOf, isRecordedSandbox } from "../agent-sandbox-open.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { type RepositoryCredential, sandboxFirewall } from "../sandbox-firewall.js";
 import { CODER } from "./bounds.js";
@@ -114,7 +114,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.NO_SANDBOX } as const;
     }
 
-    if (!UP_STATUSES.has(sandbox.status) && sandbox.name !== agentSandboxName(ask.sessionId)) {
+    if (!UP_STATUSES.has(sandbox.status) && !(yield* isRecordedSandbox(ask.sessionId, sandbox))) {
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 

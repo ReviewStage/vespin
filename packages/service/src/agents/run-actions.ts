@@ -13,7 +13,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
@@ -80,9 +80,10 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   );
 
   const sandbox = yield* AgentSandbox;
-  const sandboxName = agentSandboxName(sessionId);
 
-  yield* recordedTerminalOpened(sandboxName, action.id);
+  yield* withRecordedSandbox(sessionId, (sandboxName) =>
+    recordedTerminalOpened(sandboxName, action.id),
+  );
 
   const ran = yield* sandboxOrUpstream(
     startedWaking(
@@ -97,12 +98,16 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   );
 
   if (Result.isFailure(ran)) {
-    yield* recordedTerminalEnded(sandboxName, action.id);
+    yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      recordedTerminalEnded(sandboxName, action.id),
+    );
 
     return yield* Effect.fail(shellRefusal(ran.failure));
   }
 
-  yield* recordedTerminalOpened(sandboxName, ran.success.id);
+  yield* withRecordedSandbox(sessionId, (sandboxName) =>
+    recordedTerminalOpened(sandboxName, ran.success.id),
+  );
 
   return { terminal: ran.success };
 });

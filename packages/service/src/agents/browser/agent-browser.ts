@@ -1,3 +1,4 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
@@ -410,15 +411,20 @@ export function agentBrowserOver(
   api: SandboxService,
   dialer: CdpDialerService,
   image: AgentImageService,
+  context: Context.Context<DatabaseServices>,
 ): AgentBrowserService {
+  const sandboxOf = (sessionId: string) =>
+    Effect.provideContext(agentSandboxOf(api, sessionId), context);
+
   const reopened = (sessionId: string) =>
     Effect.gen(function* () {
-      const sandbox = yield* agentSandboxOf(api, sessionId);
+      const sandbox = yield* sandboxOf(sessionId);
 
       if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
 
-      const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
-        openAgentSandboxPromptly(of),
+      const opened = yield* Effect.flatMap(
+        Effect.provideContext(reopenedOf(sessionId, sandbox), context),
+        (of) => openAgentSandboxPromptly(of),
       ).pipe(Effect.provideService(AgentImage, image), Effect.provideService(Sandbox, api));
 
       return opened.sandbox;
@@ -426,9 +432,7 @@ export function agentBrowserOver(
 
   const runningSession = (sessionId: string): Effect.Effect<SandboxRunning, BrowserUnreachable> =>
     Effect.gen(function* () {
-      const sandbox = yield* agentSandboxOf(api, sessionId).pipe(
-        Effect.mapError(sandboxUnavailable),
-      );
+      const sandbox = yield* sandboxOf(sessionId).pipe(Effect.mapError(sandboxUnavailable));
 
       if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
 
@@ -602,12 +606,20 @@ export function agentBrowserOver(
   };
 }
 
-export const agentBrowserServices: Layer.Layer<AgentBrowser, never, Sandbox | AgentImage> =
-  Layer.effect(
-    AgentBrowser,
-    Effect.gen(function* () {
-      const sandbox = yield* Sandbox;
+export const agentBrowserServices: Layer.Layer<
+  AgentBrowser,
+  never,
+  Sandbox | AgentImage | DatabaseServices
+> = Layer.effect(
+  AgentBrowser,
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
 
-      return agentBrowserOver(sandbox, proxiedCdpDialer, yield* AgentImage);
-    }),
-  );
+    return agentBrowserOver(
+      sandbox,
+      proxiedCdpDialer,
+      yield* AgentImage,
+      yield* Effect.context<DatabaseServices>(),
+    );
+  }),
+);

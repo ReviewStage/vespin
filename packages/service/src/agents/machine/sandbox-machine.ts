@@ -19,6 +19,7 @@ import {
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
+import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
@@ -60,14 +61,17 @@ import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   AGENT_OWN_DRIVE,
-  agentSandboxName,
   agentSandboxOf,
   agentSandboxTags,
   agentTag,
+  isRecordedSandbox,
   legacySandboxOf,
   openAgentSandbox,
+  recordedSandboxName,
   reopenedOf,
   SANDBOX_ENV,
+  settledSandboxName,
+  withRecordedSandbox,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentSnapshotSource } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
@@ -597,12 +601,15 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
     );
   });
 
-export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
+export function sandboxLifecycle(
+  api: SandboxService,
+  context: Context.Context<DatabaseServices>,
+): MachineLifecycle {
   const firewall = sandboxFirewall(api);
 
   const runningSession = (sessionId: string) =>
     Effect.gen(function* () {
-      const up = yield* agentSandboxOf(api, sessionId);
+      const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
       if (up === undefined || !UP_STATUSES.has(up.status) || up.running === undefined) {
         return yield* new SandboxUnavailable({});
@@ -635,12 +642,13 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
 
     discard: (found) =>
       Effect.gen(function* () {
-        const legacy = yield* legacySandboxOf(api, found.session);
+        const legacy = yield* legacySandboxOf(api, found.session, found.name);
 
-        if (legacy !== undefined && legacy.name !== found.name) yield* api.delete(legacy.name);
+        if (legacy !== undefined) yield* api.delete(legacy.name);
         yield* api.delete(found.name);
         yield* recordedSandboxDiscarded(found.name);
         yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
+        yield* forgetSessionSandbox(found.session, found.name);
       }),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
@@ -715,7 +723,11 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
   };
 }
 
-export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMachineService {
+export function sandboxMachine(
+  api: SandboxService,
+  run: SandboxRunner,
+  context: Context.Context<DatabaseServices>,
+): AgentMachineService {
   const checkoutOver = (
     context: Context.Context<DatabaseServices>,
     sandbox: SandboxRunning,
@@ -891,15 +903,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const later = yield* Effect.serviceOption(AfterResponse);
       let refused: CheckoutRefused | undefined;
       const vcpus = yield* workspaceVcpusOf(agent);
+      const sandboxName = yield* settledSandboxName(sessionId, agent.id);
 
       yield* recordSandboxOwner({
-        sandboxName: agentSandboxName(sessionId),
+        sandboxName,
         organizationId: agent.organizationId,
         agentId: agent.id,
         userId: agent.userId,
         createdAt: yield* DateTime.nowAsDate,
       }).pipe(
-        Effect.andThen(bookSandboxUsageCheck(agentSandboxName(sessionId))),
+        Effect.andThen(bookSandboxUsageCheck(sandboxName)),
         Effect.mapError(
           () => new SandboxUnavailable({ retryable: true, detail: OWNER_NOT_RECORDED }),
         ),
@@ -908,6 +921,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const { sandbox, created, driveKept } = yield* openAgentSandbox(
         {
           sessionId,
+          name: sandboxName,
           tags: agentSandboxTags(sessionId, agent),
           vcpus,
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
@@ -933,7 +947,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         Effect.mapError((failure) => refused ?? failure),
       );
 
-      yield* recordedSandboxOpen(agent.id, agentSandboxName(sessionId), created && !driveKept);
+      yield* recordedSandboxOpen(agent.id, sandboxName, created && !driveKept);
 
       return { ...runningOf(sandbox), created, driveKept, from: attempt.from };
     });
@@ -952,7 +966,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           Result.isFailure(opened) &&
           attempt.from !== CREATED_FROM.IMAGE &&
           snapshotUnusable(opened.failure) &&
-          (yield* api.get(agentSandboxName(sessionId)).pipe(
+          (yield* recordedSandboxName(sessionId).pipe(
+            Effect.flatMap((recorded) =>
+              recorded === undefined ? Effect.succeed(undefined) : api.get(recorded),
+            ),
             Effect.map((standing) => standing === undefined),
             Effect.orElseSucceed(() => false),
           ));
@@ -1070,7 +1087,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     });
 
   return {
-    ...sandboxLifecycle(api),
+    ...sandboxLifecycle(api, context),
 
     layout: () => Effect.succeed(SANDBOX_LAYOUT),
 
@@ -1078,7 +1095,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
     open: (ask, use) =>
       Effect.gen(function* () {
-        yield* recordedSandboxBooting(ask.agent.id, agentSandboxName(ask.session));
+        const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
+        yield* recordedSandboxBooting(ask.agent.id, sandboxName);
         const agent = ask.agent;
 
         const identifying = yield* Effect.forkChild(
@@ -1127,14 +1145,18 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           },
           beside,
         );
-      }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(ask.session)))),
+      }).pipe(
+        Effect.tapError(() =>
+          withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
+        ),
+      ),
 
     resume: (found, agent) =>
       Effect.gen(function* () {
-        const legacy = found.name !== agentSandboxName(found.session);
+        const legacy = !(yield* isRecordedSandbox(found.session, found));
 
         if (legacy && found.running !== undefined) return { place: found.running, created: false };
-        yield* recordedSandboxBooting(agent.id, agentSandboxName(found.session));
+        yield* recordedSandboxBooting(agent.id, yield* settledSandboxName(found.session, agent.id));
 
         const standing = legacy
           ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
@@ -1166,7 +1188,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           created: (created && from === CREATED_FROM.IMAGE) || remade,
           setUpDue: (created && driveKept) || remade,
         };
-      }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(found.session)))),
+      }).pipe(
+        Effect.tapError(() =>
+          withRecordedSandbox(found.session, (sandboxName) =>
+            recordedSandboxBootFailed(sandboxName),
+          ),
+        ),
+      ),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
@@ -1266,9 +1294,11 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
 export function sandboxMachineLayer(
   options: SandboxMachineOptions,
-): Layer.Layer<AgentMachine, never, Sandbox> {
+): Layer.Layer<AgentMachine, never, Sandbox | DatabaseServices> {
   return Layer.effect(
     AgentMachine,
-    Effect.map(Sandbox, (api) => sandboxMachine(api, options.run)),
+    Effect.gen(function* () {
+      return sandboxMachine(yield* Sandbox, options.run, yield* Effect.context<DatabaseServices>());
+    }),
   );
 }
