@@ -67,6 +67,7 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
   type AskStep,
@@ -829,6 +830,7 @@ export function ThreadComposer({
         ? sendTyped(typed)
         : onUnarchive().then((took) => took && sendTyped(typed))),
     sendAs: nods ? GOT_IT_SEND : undefined,
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
     above:
       onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,

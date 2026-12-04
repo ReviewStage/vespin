@@ -7,7 +7,7 @@ import {
   List,
   ListRow,
 } from "@repo/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 
@@ -18,21 +18,57 @@ export const ARCHIVED_DOCK_PLACE = {
 
 export type ArchivedDockPlace = (typeof ARCHIVED_DOCK_PLACE)[keyof typeof ARCHIVED_DOCK_PLACE];
 
-export function ArchivedDock({
-  place,
-  onUnarchive,
-}: {
-  place: ArchivedDockPlace;
-  onUnarchive: () => Promise<boolean>;
-}): React.JSX.Element {
+export interface SharedUnarchive {
+  readonly unarchive: () => Promise<boolean>;
+  readonly unarchiveThen: (then: () => void) => void;
+  readonly unarchiving: boolean;
+}
+
+export function useSharedUnarchive(run: (() => Promise<boolean>) | undefined): SharedUnarchive {
+  const pending = useRef<Promise<boolean> | undefined>(undefined);
+  const sendWaits = useRef(false);
   const [unarchiving, setUnarchiving] = useState(false);
 
   const unarchive = () => {
-    if (unarchiving) return;
+    if (pending.current !== undefined) return pending.current;
+
+    if (run === undefined) return Promise.resolve(true);
     setUnarchiving(true);
-    void onUnarchive().finally(() => setUnarchiving(false));
+
+    const going = run()
+      .catch(() => false)
+      .finally(() => {
+        pending.current = undefined;
+        setUnarchiving(false);
+      });
+
+    pending.current = going;
+
+    return going;
   };
 
+  const unarchiveThen = (then: () => void) => {
+    if (sendWaits.current) return;
+    sendWaits.current = true;
+    void unarchive()
+      .then((took) => {
+        if (took) then();
+      })
+      .finally(() => {
+        sendWaits.current = false;
+      });
+  };
+
+  return { unarchive, unarchiveThen, unarchiving };
+}
+
+export function ArchivedDock({
+  place,
+  shared,
+}: {
+  place: ArchivedDockPlace;
+  shared: SharedUnarchive;
+}): React.JSX.Element {
   return (
     <div
       className={
@@ -49,9 +85,9 @@ export function ArchivedDock({
             <Button
               size={BUTTON_SIZE.COMPACT}
               variant={BUTTON_VARIANT.OUTLINE}
-              busy={unarchiving}
+              busy={shared.unarchiving}
               busyLabel={ARCHIVED_AGENT_WORDS.UNARCHIVING}
-              onClick={unarchive}
+              onClick={() => void shared.unarchive()}
             >
               {ARCHIVED_AGENT_WORDS.UNARCHIVE}
             </Button>

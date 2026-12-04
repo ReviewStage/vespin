@@ -4,7 +4,7 @@ export { AccountBarItem, AccountButton, type BarAccount } from "./account-button
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
-export { archivedChip } from "./agent-end.js";
+export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,

@@ -61,6 +61,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
+  ARCHIVED_SEND_LABEL,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -444,6 +445,7 @@ function AgentComposerBar({
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
   onUnarchive,
 }: {
   readonly composer: AgentComposer;
@@ -460,6 +462,7 @@ function AgentComposerBar({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   const { waiting } = approvals;
@@ -478,7 +481,7 @@ function AgentComposerBar({
       onOpenPullRequest,
       apps,
       ports,
-      onUnarchive,
+      onUnarchive: archived ? onUnarchive : undefined,
     },
     picking,
   );
@@ -512,6 +515,7 @@ function AgentComposerBar({
       onUnarchive === undefined
         ? composer.send
         : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     addMenu,
     trailing,
     dictation,
@@ -553,6 +557,7 @@ function AgentComposerArea({
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
   onUnarchive,
 }: {
   readonly id: string;
@@ -575,6 +580,7 @@ function AgentComposerArea({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   rigAgentDrawn("composer");
@@ -605,6 +611,7 @@ function AgentComposerArea({
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
         threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        archived={archived}
         onUnarchive={onUnarchive}
       />
       <ConfirmAsk destructive {...composer.removing} />
@@ -1421,7 +1428,8 @@ const AgentConversation = memo(function AgentConversation({
       otherCall={otherCall}
       trailing={box.trailing}
       ports={box.ports}
-      onUnarchive={archived ? actions.unarchive : undefined}
+      archived={archived}
+      onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
     />
   );
 
