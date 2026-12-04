@@ -109,15 +109,13 @@ import {
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
 import {
-  DRIVE_BROKEN,
   DRIVE_STATE,
-  readOf,
-  reportedBroken,
+  driveStateOf,
+  launchDriveBuilt,
   WORKSPACE_DRIVE,
   workspaceDriveName,
   workspaceFolderOf,
 } from "../workspace-drive.js";
-import { launchDriveFilled } from "../workspace-drive-builds.js";
 import {
   AgentMachine,
   type AgentMachineService,
@@ -993,26 +991,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
-      const driveRead =
+      const driveState =
         drive === undefined
           ? Option.none()
-          : yield* Effect.option(Effect.map(api.get(drive), readOf));
+          : yield* Effect.option(Effect.map(api.get(drive), driveStateOf));
 
-      const driveReady = Option.exists(driveRead, (each) => each.state === DRIVE_STATE.READY);
+      const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
 
-      if (
-        workspaceId !== undefined &&
-        Option.exists(driveRead, (each) => each.state === DRIVE_STATE.WANTED)
-      ) {
-        yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
-      }
-
-      if (
-        workspaceId !== undefined &&
-        source === undefined &&
-        !Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)
-      ) {
-        yield* Effect.provideService(launchDriveFilled(workspaceId), Sandbox, api);
+      if (workspaceId !== undefined && source === undefined && driveReady) {
+        yield* launchDriveBuilt(workspaceId);
       }
 
       const attempts: readonly CreateAttempt[] = [

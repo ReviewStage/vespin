@@ -7,9 +7,12 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
-import { MAINTENANCE_RECONCILE_PATH, WORKSPACE_DRIVE_CLEANUP_PATH } from "./maintenance-bounds.js";
+import {
+  MAINTENANCE_RECONCILE_PATH,
+  WORKSPACE_DRIVE_RECONCILE_PATH,
+} from "./maintenance-bounds.js";
 import { maintenanceReconcileApp } from "./maintenance-reconcile.js";
-import { workspaceDriveCleanupApp } from "./workspace-drive-cleanup-app.js";
+import { workspaceDriveReconcileApp } from "./workspace-drive-reconcile-app.js";
 
 const CRON_SECRET = "cron-secret-1";
 
@@ -30,9 +33,9 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
 
 const SCHEDULED_CALLS = [
   {
-    name: "workspace drive cleanup",
-    path: WORKSPACE_DRIVE_CLEANUP_PATH,
-    app: workspaceDriveCleanupApp,
+    name: "workspace drive reconcile",
+    path: WORKSPACE_DRIVE_RECONCILE_PATH,
+    app: workspaceDriveReconcileApp,
   },
   { name: "maintenance reconcile", path: MAINTENANCE_RECONCILE_PATH, app: maintenanceReconcileApp },
 ] as const;

@@ -9,6 +9,7 @@ import { type WebServices, type WebServicesError, webServices } from "@repo/serv
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 
 let standing: ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> | undefined;
 
@@ -21,10 +22,13 @@ const sandboxLayer = deploymentSandboxLayer(
   process.env,
 );
 
+const driveBuildsLayer =
+  process.env.VERCEL_DEPLOYMENT_ID === undefined ? Layer.empty : workspaceDriveBuildsLayer;
+
 function webLayer(): Layer.Layer<WebServices, WebServicesError> {
   return Layer.provideMerge(
     webServices,
-    Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer),
+    Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer, driveBuildsLayer),
   );
 }
 

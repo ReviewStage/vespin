@@ -30,7 +30,7 @@ import type {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { DateTime, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import { workspaceDrivePruned } from "../agents/workspace-drive.js";
+import { workspaceDriveBuildStarted } from "../agents/workspace-drive.js";
 import type { GitHubRepository } from "../core.js";
 import {
   HOSTED_REFUSAL,
@@ -302,7 +302,7 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
     ? addTokenRepository(userId, change.workspaceId, change.repository)
     : removeTokenRepository(userId, change.workspaceId, change.repository);
 
-  if (!change.added) yield* workspaceDrivePruned(change.workspaceId);
+  yield* workspaceDriveBuildStarted(change.workspaceId);
 
   return yield* workspaceTokenRepositories(userId, change.workspaceId);
 });
@@ -338,7 +338,7 @@ export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(funct
     ),
   );
 
-  if (!change.checked) yield* workspaceDrivePruned(change.workspaceId);
+  yield* workspaceDriveBuildStarted(change.workspaceId);
 
   return yield* answeredListing(userId, place, read);
 });
