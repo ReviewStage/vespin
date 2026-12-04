@@ -88,13 +88,6 @@ export type ChatLanding =
   | { readonly kind: typeof CHAT_LANDING.THREAD; readonly root: string }
   | { readonly kind: typeof CHAT_LANDING.UNREAD };
 
-/**
- * Where a message of the chat lands: on its row in the chat, in its thread
- * by the message it stands on, or nowhere read yet. Note that where the chat
- * is read by its own messages a reply is held only in its thread's read, so
- * its root is found where a row's summary names it among the replies asks
- * stand on, or where `rootOf` knows it, as the reader's threads do.
- */
 export function chatMessageLanding(
   view: ManagerChatView,
   messageId: string,

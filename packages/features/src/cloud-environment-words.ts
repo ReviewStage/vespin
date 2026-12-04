@@ -37,7 +37,6 @@ export const VARIABLE_WORDS = {
   NEXT: "Next",
   VALUE: "Value",
   NAME_SPELLING: "Use letters, digits, and _, not starting with a digit.",
-  /** Under a variable a save drew at once, until the service takes it. */
   SAVING: "Saving…",
 } as const;
 
