@@ -456,6 +456,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
+export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
 export { RemindPickSheet } from "./remind-sheet.js";
 
 export type { MessageReminded } from "./reminder-mark.js";
