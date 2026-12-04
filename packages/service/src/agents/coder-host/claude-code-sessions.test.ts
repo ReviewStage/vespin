@@ -351,7 +351,7 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
     const agent = Option.getOrThrow(started).agent;
 
     const github = githubReaching([installation], undefined, {}, (sent) =>
-      new URL(sent.url).hostname === "vercel.com"
+      new URL(sent.url).hostname === "api.vercel.com"
         ? api.respond(sent.url, {
             method: sent.method,
             headers: sent.headers,
