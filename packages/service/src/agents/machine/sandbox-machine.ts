@@ -641,7 +641,10 @@ export function sandboxLifecycle(
         yield* api.delete(found.name);
         yield* recordedSandboxDiscarded(found.name);
         yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
-        yield* forgetSessionSandbox(found.session, found.name);
+        const recorded = yield* recordedSandboxName(found.session);
+
+        if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
+        yield* forgetSessionSandbox(found.session, recorded ?? found.name);
       }),
 
     writeFiles: (place, files) => api.writeFiles(place, files),

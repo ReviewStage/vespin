@@ -2648,9 +2648,11 @@ const stoppedHolding = (
 
     if (running === undefined) return false;
     const sandboxName = found.value.name;
+    const recorded = yield* recordedSandboxName(sessionId);
+    const now = new Date(yield* Clock.currentTimeMillis);
 
-    if (yield* agentSandboxHeld(sandboxName, new Date(yield* Clock.currentTimeMillis), beats)) {
-      return false;
+    for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
+      if (yield* agentSandboxHeld(held, now, beats)) return false;
     }
 
     const place = recordOf(found.value, userId, agentId);
