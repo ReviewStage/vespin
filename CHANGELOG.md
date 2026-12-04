@@ -86,6 +86,8 @@ It's no longer an experiment, and it lays itself afresh when you come back.
 [#12755](https://github.com/ReviewStage/vespin/pull/12755),
 [#12759](https://github.com/ReviewStage/vespin/pull/12759)
 
+![acme's Inbox as one feed of cards under Needs you: the Teammate invitations agent asks who may withdraw an invite, its three choices and a note box right in the card, then the Release manager's question with Ship without it and Hold for the audit log, then the weekly digest's to-do](apps/web/public/changelog/0.51.0/the-inbox-is-now-a-feed.png)
+
 ### Screens work the same everywhere
 
 Screens and actions that Vespin had built twice now behave one way on the
@@ -231,6 +233,8 @@ each with a checkbox, so your agents reach only the ones you leave checked.
 [#12322](https://github.com/ReviewStage/vespin/pull/12322),
 [#12317](https://github.com/ReviewStage/vespin/pull/12317)
 
+![Connect GitHub on its GitHub App tab: acme's relay, web, and ledger checked, and design-system, infra, and data-warehouse left unchecked, with Open workspace below](apps/web/public/changelog/0.48.0/choose-the-repositories-your-agents-reach.png)
+
 ### Chief of Staff
 
 Every member now has a Chief of Staff, a Manager of their own that Vespin opens
@@ -244,6 +248,8 @@ it, and it starts and follows the agents for you.
 [#11944](https://github.com/ReviewStage/vespin/pull/11944),
 [#12248](https://github.com/ReviewStage/vespin/pull/12248),
 [#12135](https://github.com/ReviewStage/vespin/pull/12135)
+
+![Vespin open on Dean's Chief of Staff at the top of the sidebar: Dean asks to ship teammate invitations this week, and the Chief of Staff hands it to the Release manager, who started Build teammate invitations, then reports that #128 waits on his review](apps/web/public/changelog/0.48.0/chief-of-staff.png)
 
 ### Work organized by Manager
 
@@ -333,6 +339,8 @@ in every workspace, and one can start with no repository.
 [#11742](https://github.com/ReviewStage/vespin/pull/11742),
 [#11773](https://github.com/ReviewStage/vespin/pull/11773)
 
+![A copper square of dots over four white squares joined by dotted lines on a dark card, one of the four ringed in copper as it reports back](apps/web/public/changelog/0.47.0/managers.png)
+
 ### Memory
 
 Your agents now keep and recall your workspace's facts and conventions, so a
@@ -341,6 +349,8 @@ Settings › Memory.
 
 [#11728](https://github.com/ReviewStage/vespin/pull/11728),
 [#11736](https://github.com/ReviewStage/vespin/pull/11736)
+
+![Five columns of white dots on a dark card, one ringed copper mark carried through every column along a dotted line](apps/web/public/changelog/0.47.0/memory.png)
 
 ### Task descriptions
 
@@ -360,6 +370,8 @@ plain words.
 
 [#11737](https://github.com/ReviewStage/vespin/pull/11737),
 [#11741](https://github.com/ReviewStage/vespin/pull/11741)
+
+![A Codex agent working toward the goal the members page loads in under 200 ms with 5,000 pending invites: its /goal line, a Goal not met yet note at 420 ms, and the goal's row over the message box](apps/web/public/changelog/0.47.0/goals.png)
 
 ### Improvements
 
@@ -419,6 +431,8 @@ message.
 [#11405](https://github.com/ReviewStage/vespin/pull/11405),
 [#11314](https://github.com/ReviewStage/vespin/pull/11314),
 [#11423](https://github.com/ReviewStage/vespin/pull/11423)
+
+![An agent's Browser tab on Relay's Members page beside its transcript: comment pins held on Pending invites and a Resend button, Review showing 2, and a comment being written on Invite teammates](apps/web/public/changelog/0.46.0/comment-on-your-agents-browser.png)
 
 ### Improvements
 
