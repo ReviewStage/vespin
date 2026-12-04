@@ -1197,7 +1197,6 @@ export class HostedAgentClient {
     );
   }
 
-  /** Writes a Manager's instructions whole, answering it as it then stands; instructions the service would refuse by shape are refused here without traveling. */
   changeInstructions(
     agentId: string,
     request: AgentInstructionsRequest,

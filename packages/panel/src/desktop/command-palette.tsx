@@ -2030,7 +2030,6 @@ export function CommandPalette({
     tasks.agentsCarried,
   );
 
-  // Note that Set Manager offers what the task's Manager chip offers, the reader's own Chief of Staff among them, read only while the palette is open.
   const managerChoices = useManagerChoices(
     tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
   );
@@ -2308,7 +2307,6 @@ export function CommandPalette({
               const rows = rowsFor(kind);
               const notice = noticeFor(kind);
 
-              // Note that a read still out is said only where nothing is drawn yet, so a section of kept rows never grows a line beside them.
               return {
                 kind,
                 rows,

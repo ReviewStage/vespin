@@ -75,7 +75,6 @@ function DrawnComposerDock({
         readonly controls: boolean;
         readonly working: boolean;
         readonly editing: QueueEditing;
-        /** Whether a queued message may go now (`queuedMayGoNow`); absent where it always may. */
         readonly mayGoNow?: boolean | undefined;
       }
     | undefined;

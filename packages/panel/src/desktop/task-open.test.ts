@@ -40,15 +40,6 @@ import { windowRouter } from "../testing/window-router.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
-/**
- * task-open.test.ts -- a task opens on its agent's tab at once: the
- * transcript is followed from the agent's id before the task's list of
- * agents answers, the page draws from the task's listed row while its
- * description was never read, and a read that never answered and failed
- * offers Try again in its own place, never a page over the task; and one
- * opened from a list lands on its details. Synthetic throughout.
- */
-
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
   workspaceId: "workspace-personal",
@@ -79,14 +70,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A host that records each transcript the window holds and lays none of its pages. */
 function heldTranscript() {
   const telling = tellingTranscripts();
 
   return { followed: () => telling.asked.map((transcript) => transcript.agentId) };
 }
 
-/** The task's row as the sidebar lists it, naming its one agent. */
 const ROW = {
   id: TASK.id,
   workspaceId: TASK.workspaceId,
@@ -101,7 +90,6 @@ const ROW = {
   },
 };
 
-/** The task's page opened on its agent's tab: the task `read` or still being read, the agents listed or not yet. */
 function opened(input: { read: boolean; listed: boolean }): TasksControl {
   return tasksControl({
     tasks: [ROW],
@@ -111,7 +99,6 @@ function opened(input: { read: boolean; listed: boolean }): TasksControl {
     mainTabs: {
       ...tasksControl().mainTabs,
       tabs: input.listed ? [agentTab(AGENT.id)] : [],
-      // The tab the task's row chose before its agents were read (`use-main-tabs.ts`).
       tab: agentTab(AGENT.id),
       openAgents: input.listed ? [AGENT.id] : undefined,
     },
@@ -190,7 +177,6 @@ test("a task whose description was never read and could not be read draws from i
   );
 });
 
-/** Two workspaces the account is in, the second holding the task an Inbox item stands on. */
 const PERSONAL = {
   id: "workspace-personal",
   name: "Personal",
@@ -207,7 +193,6 @@ const ACME = {
   github: null,
 };
 
-/** The task list as it stands: one task of Acme's, and not the task a kept Inbox row names, which aged out of it. */
 const LISTED = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -215,7 +200,6 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
 function mountTab(tasks: typeof LISTED = LISTED) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
@@ -305,7 +289,6 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
   );
   await settle();
 
-  // Note that the list carries no row of the task, so only the service's answer names Acme.
   assert.deepEqual(tab.inbox().chosen, {
     taskId: "aged-out",
     itemAgentId: AGENT.id,

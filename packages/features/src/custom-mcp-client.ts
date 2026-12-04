@@ -1,5 +1,3 @@
-// custom-mcp-client.ts -- the hosted calls Settings lists, adds, removes, and signs in to a member's own MCP servers by.
-
 import type { HostedServiceOptions } from "./account-call.js";
 import type {
   CustomMcpAddParams,

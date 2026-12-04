@@ -2,6 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import {
   FORMER_SLUGS,
+  INVITED_BY_NAME,
   LIVE_PHOTO_VERSION,
   WORKSPACE_NAME,
 } from "@repo/database/models/workspace-store";
@@ -11,6 +12,7 @@ import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import {
   githubInstallationSync,
+  invitationSync,
   memberSync,
   organizationSync,
   personalWorkspaceSync,
@@ -32,6 +34,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     githubInstallationSync,
     workspaceFormerSlugSync,
     workspaceExperimentSync,
+    invitationSync,
   ],
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId }) => ({
@@ -50,6 +53,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           photoVersion: LIVE_PHOTO_VERSION,
           ownerImage: sql<string | null>`${user.image}`,
           formerSlugs: FORMER_SLUGS,
+          inviterName: INVITED_BY_NAME,
         },
       },
       (selection) =>

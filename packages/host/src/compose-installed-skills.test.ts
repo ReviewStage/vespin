@@ -20,7 +20,6 @@ const ACME = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
 const OTHER = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
 const NOW = 1_800_000_100_000;
 
-/** A workspace's skill as its read answers it, named `name`. */
 function skillIn(workspaceId: string, id: string, name: string) {
   return {
     id,
@@ -48,7 +47,6 @@ const RENAMED: SkillForm = {
   instructions: "Read the merged pull requests.",
 };
 
-/** The skills composer over a scripted service: one skill in each of two workspaces, each save answered once `answered` is. */
 const subject = Effect.gen(function* () {
   const events: { kind: string; payload: WireValue }[] = [];
   const live = polledLive(["skills"]);

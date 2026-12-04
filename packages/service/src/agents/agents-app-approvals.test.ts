@@ -32,25 +32,10 @@ import {
   startAs,
 } from "../testing/agents-app-support.js";
 
-/**
- * An agent's permission mode and the asks its runner holds, over the hosted
- * router: a mode is set by a member who controls a Claude Code agent and
- * reaches it from its next turn; an answer is written to the agent's runner
- * and settles its ask, by a member who controls the agent alone; and an ask
- * that no longer waits is refused with how it stands, writing nothing. A
- * new Claude Code agent starts on the mode its Start names, else on its
- * starter's Default permissions, and one whose harness lacks that mode on
- * the strictest it has, never on full access.
- * Synthetic accounts, agents, and calls throughout; the store is PGlite.
- */
-
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/** Where a member answers one ask of an agent. */
 const approvalPath = (approvalId: string) => `/api/agents/{id}/approvals/${approvalId}`;
 
-/** A call of the agent's held for a member's answer under its running turn, by the CLI's id given, answering the ask's own id. */
 const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, requestId: string) =>
   Effect.gen(function* () {
     yield* recordApprovalAsked({
@@ -73,7 +58,6 @@ const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, reques
     return ask.id;
   });
 
-/** The agent kept to its starter: on the starter's own Mac, which only its starter drives, though every member sees it. */
 const keptToStarter = (agentId: string) =>
   Database.use((db) =>
     db.update(agentTable).set({ machine: AGENT_MACHINE.DEVICE }).where(eq(agentTable.id, agentId)),
@@ -124,9 +108,7 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
           teammate,
           refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
-        // Codex asks in its own terms, so it takes a mode that asks too.
         assert.equal(onCodex.agent.permissionMode, AGENT_PERMISSION_MODE.AUTO);
-        // Full access is any harness's, and is said by saying nothing.
         assert.equal(backToFull.agent.permissionMode, undefined);
       }),
   );

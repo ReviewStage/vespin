@@ -71,7 +71,6 @@ interface EventObject {
   readonly client_reference_id?: string;
 }
 
-/** How a delivery's signature header is spelled from its timestamp and its valid signature. */
 type SignatureHeader = (timestamp: number, signature: string) => string;
 
 const SIGNED: SignatureHeader = (timestamp, signature) => `t=${timestamp},v1=${signature}`;

@@ -385,7 +385,6 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
-/** A member's machines as their person page holds them: the workspace and the member. */
 const personMachinesFollowSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   userId: EffectSchema.NonEmptyString,

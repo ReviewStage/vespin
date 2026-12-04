@@ -1,4 +1,3 @@
-// waited-turn-due-check.ts -- the due check that resumes a turn held for a usage limit at its reset.
 import {
   overdueWaitedTurns,
   releaseWaitedTurn,
@@ -15,14 +14,6 @@ import {
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { handWaitedTurnsOn } from "./steer.js";
 
-/**
- * A held turn's timer, armed at its waits_until as the hold is written. A
- * reset credit (handWaitedTurnsOn) or the minute sweep may hand the turn on
- * first: both clear waits_until, so the read finds nothing and the check
- * settles. A running turn is relaunched through its harness, so a context
- * without the native sessions leaves it held for the sweep rather than
- * clearing a wait it cannot hand on.
- */
 const resumedAtReset = (turnId: string) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -33,16 +24,13 @@ const resumedAtReset = (turnId: string) =>
 
     if (until > now) return dueCheckMoved(until);
 
-    if (
-      waited.value.status === TURN_STATUS.RUNNING &&
-      Option.isNone(yield* Effect.serviceOption(NativeAgentSessions))
-    ) {
-      yield* Effect.logWarning("a waited turn's timer has no harness to relaunch it on");
+    const relaunches = Option.isSome(yield* Effect.serviceOption(NativeAgentSessions));
 
-      return DUE_CHECK_SETTLED;
-    }
-
-    const released = yield* releaseWaitedTurn(turnId, new Date(now));
+    const released = yield* releaseWaitedTurn(
+      turnId,
+      new Date(now),
+      relaunches ? [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING] : [TURN_STATUS.QUEUED],
+    );
 
     if (Option.isNone(released)) return DUE_CHECK_SETTLED;
     yield* handWaitedTurnsOn([released.value]);

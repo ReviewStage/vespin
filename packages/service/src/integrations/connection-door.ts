@@ -286,7 +286,6 @@ export function connectionInstructions(
       return Option.some(integrationInstructions(provider, accountNote));
     }
 
-    // Note that a member's own server is read as a call reads it, the asking member's for a Manager's turn a teammate opened.
     const actor = yield* callActor(admitted);
 
     return Option.map(yield* handedCustomServer(actor.admitted, name), (server) =>
@@ -312,7 +311,6 @@ export function listConnectionTools(
     const connection = yield* handedConnection(admitted, name);
 
     if (Option.isNone(connection)) {
-      // Note that a member's own server is listed as a call reaches it, the asking member's for a Manager's turn a teammate opened.
       const actor = yield* callActor(admitted);
       const custom = yield* handedCustomServer(actor.admitted, name);
 
@@ -379,7 +377,6 @@ export function listConnectionTools(
   );
 }
 
-/** A call to one of the member's own servers, the sentence it is refused with worded as any connection's refusal. */
 function customServerCall(
   caller: string,
   name: string,

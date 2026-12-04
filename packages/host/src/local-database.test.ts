@@ -1,4 +1,3 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -15,11 +14,9 @@ const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqlite
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The account's database file under `root`, as the plan names it. */
 const databaseFile = (root: string, accountId: string) =>
   Effect.map(Path.Path, (path) => path.join(root, "accounts", accountId, "local.sqlite"));
 
-/** How many rows `table` holds in the database `open` answers. */
 const count = (root: string, accountId: string, table: string) =>
   Effect.scoped(
     Effect.map(
@@ -28,7 +25,6 @@ const count = (root: string, accountId: string, table: string) =>
     ),
   );
 
-/** One row in each table, as the later leaves will write them. */
 const filled = (root: string, accountId: string) =>
   Effect.scoped(
     Effect.map(openLocalDatabase(root, accountId), (database) => {
@@ -76,7 +72,6 @@ it.effect(
 
       assert.equal(yield* count(root, ACCOUNT, "row"), 1);
 
-      // An older build's shapes, as a database it kept would hold them.
       yield* Effect.scoped(
         Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
           database.prepare("UPDATE meta SET value = ?").run("older shapes"),

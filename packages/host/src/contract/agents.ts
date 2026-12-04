@@ -657,7 +657,6 @@ export const AGENT_ACTS = declaredActs({
   }),
 });
 
-/** A Manager's followers as a window holds them: the Manager, and the workspace it stands in. */
 const agentFollowersFollowSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   agentId: EffectSchema.NonEmptyString,

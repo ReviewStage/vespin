@@ -82,10 +82,8 @@ export const COLORED_CODE_MAX_CHARS = 20_000;
 
 export const FENCE_LANGUAGE_MAX_CHARS = 32;
 
-/** An https address's host, captured up to the slash that opens its path. */
 const HTTPS_HOST = /^https:\/\/([^/?#]+)\//u;
 
-/** Whether an address is a page of GitHub's own site, over https. */
 function onGithub(address: string): boolean {
   const host = HTTPS_HOST.exec(address)?.[1];
 

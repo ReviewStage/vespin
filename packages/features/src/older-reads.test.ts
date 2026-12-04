@@ -8,7 +8,6 @@ import {
   olderReads,
 } from "./older-reads.js";
 
-/** A read the test answers by hand, counting how many times it was asked. */
 function heldRead() {
   const answers: ((standing: OlderReadStanding | undefined) => void)[] = [];
 

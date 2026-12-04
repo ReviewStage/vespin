@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type SettledPageAnswer, settledPaging } from "./settled-paging.js";
 
-/** Lets every promise the paging chained settle. */
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("settledPaging", () => {

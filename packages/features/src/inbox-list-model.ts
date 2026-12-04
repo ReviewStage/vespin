@@ -54,14 +54,12 @@ import { countWords, readingWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
-/** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
   READING_EARLIER: readingWords("earlier messages"),
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
-/** What the Inbox's list, its pane, and its feed say where they hold nothing, on every client: one set of words, the caught-up state the one both lists reach. */
 export const INBOX_FEED_EMPTY = {
   NOTHING: "Nothing here",
   NOTHING_UNREAD: "Nothing unread",
@@ -1093,26 +1091,16 @@ export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined)
   );
 }
 
-/** The revision of an item a reader last opened, which opening it again leaves as it is. */
 export interface InboxOpened {
   readonly id: string;
   readonly revision: number;
 }
 
-/** What opening an item does: the revision it now stands opened at, and whether opening it acknowledges it now. */
 export interface InboxOpening {
   readonly opened: InboxOpened;
   readonly nods: boolean;
 }
 
-/**
- * What `readerId` opening `item`, `was` the revision last opened, does: it
- * acknowledges the item once for each revision, where opening it settles it
- * (`acknowledgedOnOpen`) and the reply box holds no words or files, which
- * stay a reply to send. Note that a revision opened over a draft is opened
- * all the same, so a box emptied of its draft does not settle it under the
- * reader's hands; it is acknowledged only once it is opened again.
- */
 export function nodOnOpen(
   was: InboxOpened | undefined,
   item: InboxRow,
@@ -1239,7 +1227,7 @@ function isPinned(holder: InboxAnyHolder): boolean {
   return holderTask(holder)?.pinnedAt !== undefined;
 }
 
-export function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
+function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
   return isPinned(holder) ? INBOX_RUN.PINNED : INBOX_RUN.REST;
 }
 
@@ -1371,16 +1359,6 @@ export function inboxCounts(
     [INBOX_SHOW.ALL]: count(INBOX_SHOW.ALL),
     [INBOX_SHOW.REMINDERS]: count(INBOX_SHOW.REMINDERS),
   };
-}
-
-export function anyToMarkRead(
-  tasks: readonly InboxGroup<InboxAnyHolder>[],
-  readerId: string | undefined,
-  now: number,
-): boolean {
-  return tasks.some(({ items }) =>
-    items.some((item) => isUnread(item) || settledOnRead(item, readerId, now)),
-  );
 }
 
 export function listedItems<Holder extends InboxAnyHolder>(

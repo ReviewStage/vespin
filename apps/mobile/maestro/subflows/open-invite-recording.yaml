@@ -6,9 +6,9 @@ env:
     visible: "Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: open-row.yaml
+    file: open-item.yaml
     env:
-      ROW: "Recorded the invite flow"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
     when:
       notVisible: ".*walked the invite flow.*"

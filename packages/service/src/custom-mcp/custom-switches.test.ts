@@ -4,13 +4,6 @@ import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/cl
 import { describe, it } from "vitest";
 import { switchedOffServers } from "./custom-switches.js";
 
-/**
- * A desktop build from before members' own servers drops their names as it
- * reads an agent's switched-off servers, so the list it writes back keeps the
- * custom names the agent already held off; a current client's list is taken
- * as it stands.
- */
-
 const STANDING = ["linear", "tracker"];
 
 const OLDER = new Request("https://vespin.example.test/api/agents/a", {

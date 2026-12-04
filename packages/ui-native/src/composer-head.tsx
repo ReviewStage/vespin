@@ -10,6 +10,8 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { ArchivedNote } from "./agent-end.js";
@@ -17,6 +19,7 @@ import { AskNote } from "./ask-card.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { IntegrationMark } from "./marks.js";
 import {
   Avatar,
   AvatarPhoto,
@@ -487,6 +490,26 @@ export function HeadNote({ words }: { readonly words: string }) {
 
 const EDITING_WORDS = { LINE: "Editing message", CANCEL: "Cancel" } as const;
 
+function SlackThreadNote() {
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <HStack spacing={GLYPH_GAP.ROW}>
+      <IntegrationMark provider={INTEGRATION_PROVIDER.SLACK} size={glyph} ink={colors.TEXT_MUTED} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          foregroundStyle(colors.TEXT_MUTED),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {CHAT_THREAD_WORDS.SLACK_REPLIES}
+      </Text>
+    </HStack>
+  );
+}
+
 export function EditingLine({ onCancel }: { readonly onCancel: () => void }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
@@ -532,10 +555,11 @@ export type ComposerHeadParts = {
   readonly skills?: SkillOffered | undefined;
   readonly onCancelEdit?: (() => void) | undefined;
   readonly note?: string | undefined;
+  readonly slack?: boolean | undefined;
 };
 
 export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
-  const { lead, onUnarchive, controls, skills, onCancelEdit, note } = parts;
+  const { lead, onUnarchive, controls, skills, onCancelEdit, note, slack = false } = parts;
 
   const empty =
     lead === undefined &&
@@ -543,7 +567,8 @@ export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
     controls === undefined &&
     skills === undefined &&
     onCancelEdit === undefined &&
-    note === undefined;
+    note === undefined &&
+    !slack;
 
   if (empty) return undefined;
 
@@ -555,6 +580,7 @@ export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
       {skills === undefined ? null : (
         <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
       )}
+      {slack ? <SlackThreadNote /> : null}
       {onCancelEdit === undefined ? null : <EditingLine onCancel={onCancelEdit} />}
       {note === undefined ? null : <AskNote words={note} />}
     </>

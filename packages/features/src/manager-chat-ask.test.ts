@@ -22,7 +22,6 @@ function message(id: string, seq: number, threadRoot: string | null, text = id) 
 }
 
 describe("threadSeededChat", () => {
-  // Note that a thread whose root stands below the chat's newest page is drawn from its own read, so the chat must hold its root and replies once each, newest first, or the thread draws a reply twice or out of order.
   it("lays an old thread's root and replies into the chat once each, newest first", () => {
     const page = {
       messages: [message("newest", 90, null), message("reply-2", 80, "root", "edited")],
@@ -47,7 +46,6 @@ describe("threadSeededChat", () => {
     expect(seeded.before).toBe(70);
   });
 
-  // Note that a reader drawing no gaps would skip the replies between a newest page and those kept under it, with no cursor left to read them.
   it("draws a gapped thread's replies above its newest gap, read on from that gap", () => {
     const thread = {
       messages: [

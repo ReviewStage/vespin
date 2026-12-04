@@ -102,24 +102,10 @@ import { agentFailureOf } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A coding agent's sessions on Claude Code, against a fake of Vercel
- * Sandbox's REST API that keeps every sandbox, command, stdin, and upload
- * it was asked for, over a real store: the image's runner started as the
- * SDK's own `agent` user with its secrets in its environment, the CLI's
- * credential a placeholder there that its firewall swaps, its config
- * and messages written to its stdin, a stop, a relaunch on the CLI's session
- * after the sandbox stopped, a launch's end stopping the sandbox unless a
- * Terminal holds it, and a reset deleting the sandbox and retiring the
- * runner's bearer. Synthetic accounts, tokens, and snapshot ids throughout.
- */
 
 const IMAGE = "agent-image:fixture";
 
-/** The runner's unit the deploy ships, which each launch installs whole in its sandbox. */
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
   { name: RUNNER_UNIT.PROFILER, contents: new TextEncoder().encode("the deploy's profiler") },
@@ -130,14 +116,11 @@ const LINES_URL = "https://app.test/api/agents/runner-lines";
 const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
 const PICTURES_URL = "https://app.test/api/agents/runner-pictures";
 
-/** The query every URL a runner is handed names its launch by, here the agent's first. */
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MCP_URL = "https://app.test/api/agents/mcp";
 
-/** The host every address above names, which the firewall swaps the runner's bearer in on. */
 const SERVICE_HOST = "app.test";
 
-/** The one integration the agent is handed, a server of its own. */
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 const PLAN_TOKEN = "sk-ant-oat01-fixture-plan-token";
@@ -164,10 +147,8 @@ const NO_KEYS: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** This test's own edge runner: each effect run as a root of its own, with none of its caller's context. */
 const rootRunner: SandboxRunner = (effect) => Effect.runPromise(effect);
 
-/** The agent's machine over the fake Vercel the client given answers as, its checkout run on the runner given, this test's own by default. */
 function machineOver<E, R>(
   http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>,
   run = rootRunner,
@@ -175,18 +156,15 @@ function machineOver<E, R>(
   return sandboxMachineLayer({ run }).pipe(Layer.provide(http));
 }
 
-/** The script root readied the sandbox with before the runner started, as `sudo -n bash -c` ran it. */
 function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
   return api.runs.find((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
 }
 
-/** The agents' image as a deploy names it, the fixture's. */
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
   reference: Effect.succeed(IMAGE),
   runner: Effect.succeed(RUNNER_FILES),
 });
 
-/** Everything but the store, around the fake Vercel given. */
 function services(
   api: ReturnType<typeof runnerSandboxApi>,
   http = api.layer,
@@ -201,7 +179,6 @@ function services(
   );
 }
 
-/** An account with one agent on a task with no repository, and no Claude plan. */
 const openAgentWithoutPlan = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -225,7 +202,6 @@ const openAgentWithoutPlan = Effect.gen(function* () {
   return { userId, agent: started.value.agent };
 });
 
-/** The account's Claude plan: its setup-token, sealed as Settings saves it. */
 const savePlan = (userId: string) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));
@@ -248,12 +224,10 @@ const savePlan = (userId: string) =>
     );
   });
 
-/** An account with one agent on a task with no repository, on its Claude plan. */
 const openAgent = Effect.flatMap(openAgentWithoutPlan, (opened) =>
   Effect.map(savePlan(opened.userId), (plan) => ({ ...opened, plan })),
 );
 
-/** The sessions for the account, the next event number read from the counter given. */
 function sessionsFor(userId: string, sequence: { next: number }) {
   const options: RunnerSessionsOptions = {
     userId,
@@ -280,7 +254,6 @@ const message = (agent: Agent, text: string, lineId?: string, spoken = false) =>
   ...(lineId === undefined ? undefined : { lineId }),
 });
 
-/** A message written as the line awaiting the turn its send queues or joins, as a Start's first line and a steer are (`start.ts`'s `openingLine`, `steer.ts`), and handed on under its line id. */
 const writtenLine = (agent: Agent, text: string, spoken = false) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
@@ -301,12 +274,6 @@ const writtenLine = (agent: Agent, text: string, spoken = false) =>
     return message(agent, text, sentLineId(clientKey), spoken);
   });
 
-/**
- * A Start's open of its agent's session on the message given, whose line its
- * Start wrote awaiting the turn it queues (`writtenLine`), and that turn
- * delivered where the open took it, as the agent-turns consumer hands it
- * over (`turn-delivery.ts`), which opens the place and launches the runner.
- */
 const deliveredOpen = (
   sessions: Effect.Success<ReturnType<typeof sessionsFor>>,
   sent: Parameters<Effect.Success<ReturnType<typeof sessionsFor>>["open"]>[0],
@@ -321,11 +288,6 @@ const deliveredOpen = (
     return opened;
   });
 
-/**
- * The next command the fake starts held as it starts, after its launch took
- * the runner lease and before any runner is recorded: `reached` once it is
- * held, and `release` to let it go on.
- */
 const heldAtStart = (api: ReturnType<typeof runnerSandboxApi>) => {
   const started = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
@@ -342,11 +304,9 @@ const heldAtStart = (api: ReturnType<typeof runnerSandboxApi>) => {
   };
 };
 
-/** The developer's words of a message line: what follows the turn's own words, which lead every message (`turn-message.ts`). */
 const developerContent = (line: InputLine | undefined) =>
   line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
 
-/** The agent's newest turn, as its status reads it, and the word its failure is read as. */
 const newestTurn = (agent: Agent) =>
   Effect.map(latestTurnsOfReached([agent.conversationId]), (turns) => {
     const turn = turns.get(agent.conversationId);
@@ -354,7 +314,6 @@ const newestTurn = (agent: Agent) =>
     return { status: turn?.status, failure: agentFailureOf(turn) };
   });
 
-/** Why the agent's newest turn failed, as its record keeps it. */
 const newestFailureDetail = (agent: Agent) =>
   Effect.map(
     latestTurnsOfReached([agent.conversationId]),
@@ -365,7 +324,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** An account on its Claude plan with one agent on a task of the Relay repository, and its sessions over the fake Vercel given. */
 const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -400,7 +358,6 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
         : undefined,
     );
 
-    // The SDK's calls of Vercel reach the same fake as the client's, through its own `fetch`.
     const http = Layer.provideMerge(vercelSandboxOver(api.respond), github.layer);
 
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
@@ -417,11 +374,9 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
     return { userId, agent, sessions };
   });
 
-/** Whether a run in the sandbox was the clone, by the variable only the clone is handed. */
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
 
-/** A host's rule in a policy the fake took, as far as a swap reads it. */
 interface SentRule {
   readonly match?: {
     readonly headers?: readonly {
@@ -432,7 +387,6 @@ interface SentRule {
   readonly transform?: readonly { readonly headers: Readonly<Record<string, string>> }[];
 }
 
-/** The swaps on Anthropic's API in the last policy sent to the sandbox session given: the header each matches, the value it matches at, and what it sets there. */
 const anthropicSwaps = (api: ReturnType<typeof runnerSandboxApi>, session: string | undefined) => {
   // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
   const sent = api.policies.filter((each) => each.session === session).at(-1)?.policy as
@@ -473,18 +427,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(sandbox !== undefined);
         assert.equal(sandbox.image, IMAGE);
         assert.equal(sandbox.tags.sessionId, opened.sessionId);
-        // The open claimed the conversation's record for the session it answered.
         assert.equal(
           yield* recordedRuntimeSession({ userId, conversationId: agent.conversationId }),
           opened.sessionId,
         );
-        // The working folder an agent with no repository works in.
         assert.ok(
           api.runs.some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
         );
 
-        // The sandbox made the agent's user as it opened, its home closed to every other user, and
-        // root shared the checkout with it before the image's runner started as that user.
         assert.ok(api.runs.some((run) => run.args.join(" ") === "-m -s /bin/bash agent"));
         assert.ok(api.runs.some((run) => run.args.slice(-2).join(" ") === "700 /home/agent"));
         assert.ok(
@@ -493,8 +443,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
               run.args[0] === "-n" && (run.args.at(-1) ?? "").includes("core.sharedRepository"),
           ),
         );
-        // The launch uploaded the deploy's runner unit whole, and root installed every file of it
-        // over the image's before the runner started, so no file of it is the disk's own.
         const uploaded = new Map(api.uploads.flatMap((upload) => [...upload]));
 
         const installed = readyingScript(api)
@@ -515,7 +463,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(command.command, "node");
         assert.deepEqual(command.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
 
-        // The CLI reads a placeholder where the plan's token would stand, which the firewall swaps for the token on Anthropic's API.
         const placeholder = command.env[RUNNER_ENV.CLAUDE_TOKEN];
         assert.ok(
           placeholder !== undefined && placeholder.length > 20 && placeholder !== PLAN_TOKEN,
@@ -523,16 +470,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.deepEqual(anthropicSwaps(api, sandbox.currentSessionId), [
           { header: "authorization", at: `Bearer ${placeholder}`, sets: `Bearer ${PLAN_TOKEN}` },
         ]);
-        // The runner holds a placeholder for its bearer too, which the firewall standing as it
-        // started swaps on our host for the bearer whose digest the agent's row records.
         const bearerPlaceholder = command.env[RUNNER_ENV.BEARER];
         const bearer = launchBearer(api, command, SERVICE_HOST);
         assert.ok(bearerPlaceholder !== undefined && bearer !== undefined && bearer.length > 20);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
-        // The fingerprint reads the token held at the firewall by its slot, never a placeholder, as warm runners
-        // launched before were recorded: the first 32 hex characters of the SHA-256 of
-        // {"env":[],"names":["linear"],"held":{"slot":"claude","credential":PLAN_TOKEN}}.
         const record = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
         assert.equal(record.fingerprint, "780f5f77680c20a5ad5b4c255021deb7");
 
@@ -565,7 +507,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(first.uuid, lineId);
         assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
 
-        // No secret in the runner's own argv, the config, a tag, or anything uploaded, and neither the plan's token nor the bearer in any command's environment.
         const visible = JSON.stringify([
           command.args,
           yield* launchLines(command),
@@ -622,7 +563,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
         }).pipe(Layer.provide(onMac.layer));
 
-        // Note that the machines are provided innermost, so the Mac's machine answers rather than the fake sandbox's.
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(machines),
           Effect.provide(services(onMac)),
@@ -646,12 +586,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(env[RUNNER_ENV.API_KEY], undefined);
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
         assert.deepEqual(onMac.policies, []);
-        // Its fingerprint reads no credential: the first 32 hex characters of the SHA-256 of
-        // {"env":[],"names":["linear"]}, worked by hand.
         assert.equal(launch.payload.fingerprint, "bd55028e0351bd98a7a597177af52640");
 
-        // A mode that asks is refused by name on a Mac whose runner reads no mode, rather than run with full access,
-        // and queues no launch; once the Mac says its runner reads one, the launch is handed it.
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
 
         const asked = () =>
@@ -715,7 +651,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
         }).pipe(Layer.provide(onMac.layer));
 
-        // Each machine's login is at its limit for an hour; only a host that says its runner takes a credential handed is handed one.
         const launchedOn = (capabilities: readonly DeviceCapability[]) =>
           Effect.gen(function* () {
             const deviceId = randomUUID();
@@ -804,7 +739,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       );
 
       const sent = yield* mySessions.send(opened.sessionId, message(mine.agent, "Not yours."));
-      // A send queued behind another call's lease is told the same, and queues nothing.
       const now = new Date(yield* Clock.currentTimeMillis);
       const until = new Date(now.getTime() + Duration.toMillis(CODER.RUNNER_LEASE.HOLD));
       assert.equal(yield* claimAgentRunnerLease(mine.agent.id, randomUUID(), now, until), true);
@@ -899,8 +833,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
 
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        // The repository is cloned whole, in one fetch, before the runner starts, so no fetch runs
-        // beside the agent's own git.
         const clone = api.runs.findIndex(isClone);
         assert.ok(clone >= 0 && clone < (runsAtStart[0] ?? -1));
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
@@ -929,8 +861,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
-        // The sandbox stops idle with its runner, so the chat's warm call launches one with no
-        // message, on full access, held as its command starts, before any runner is recorded.
         api.idleStop();
         sequence.next = 2;
         const warmStart = heldAtStart(api);
@@ -940,7 +870,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         yield* warmStart.reached;
-        // The member asks for approvals, then sends while the warm launch still holds the lease.
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
 
         const sent = yield* sessions.send(
@@ -956,7 +885,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(stdinRead(warm, readClaudeCodeConfig).config.permissionMode, undefined);
         assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
 
-        // The turn's delivery lets the warm runner go and hands the message to a launch that asks.
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[2];
         assert.ok(asking !== undefined);
@@ -983,7 +911,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        // The Start's delivery launches on full access, held as its command starts.
         const start = heldAtStart(api);
 
         const delivering = yield* Effect.forkChild(
@@ -1006,7 +933,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const { config } = stdinRead(first, readClaudeCodeConfig);
         assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
         assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
-        // Its launch took nothing, so the delivery is not acknowledged, and comes again.
         assert.equal(handover, TURN_HANDOVER.AWAITED);
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
@@ -1040,7 +966,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
-        // Its turn ends, and its runner waits warm for the next.
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
         yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
 
@@ -1050,7 +975,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        // The member asks for approvals before the runner reads the message written for it.
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
         const warm = api.commands[0];
         assert.ok(warm !== undefined);
@@ -1084,7 +1008,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         assert.equal(handed, TURN_HANDOVER.HANDED);
-        // The member asks for approvals once the delivery was acknowledged, before the runner reads.
         const published: QueuedAgentTurn[] = [];
 
         const queue: TurnQueueService = {
@@ -1103,7 +1026,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           [agent.conversationId],
         );
 
-        // The delivery the change published lets the runner go and hands the message to a launch that asks.
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
         assert.ok(asking !== undefined);

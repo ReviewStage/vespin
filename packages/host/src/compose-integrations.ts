@@ -96,10 +96,8 @@ function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer
   });
 }
 
-/** The integration servers whose tools a device keeps, the most recently read first: one for each the account connects, about. */
 const KEPT_TOOL_SERVERS = 32;
 
-/** Each integration server's tools last read kept in `store`, under its name: a name and a description for each tool. */
 function keptIntegrationTools(store: HeldKeptStore): HeldKept<string, IntegrationToolsAnswer> {
   return keptHeld(store, {
     read: "integrationTools",
@@ -283,7 +281,6 @@ function composed(
       return answer;
     });
 
-  // Note that a revoke waits its turn behind another on its client, so it is sent only while the account that asked it is still signed in.
   const revoked = heldToAccount(mcpClientRevoked(revoke), accountId, {
     failure: MCP_CLIENTS_CALL_FAILURE.UNANSWERED,
   });
