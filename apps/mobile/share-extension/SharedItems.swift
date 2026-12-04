@@ -65,17 +65,17 @@ enum SharedItems {
   private static func picture(from provider: NSItemProvider) async -> SharedPicture? {
     await withCheckedContinuation { continuation in
       _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-        let made: SharedPicture? = autoreleasepool {
+        let picture: SharedPicture? = autoreleasepool {
           guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, uncached)
           else { return nil }
-          return made(from: source)
+          return encoded(from: source)
         }
-        continuation.resume(returning: made)
+        continuation.resume(returning: picture)
       }
     }
   }
 
-  private static func made(from source: CGImageSource) -> SharedPicture? {
+  private static func encoded(from source: CGImageSource) -> SharedPicture? {
     guard let jpeg = jpeg(source) else { return nil }
     return SharedPicture(jpeg: jpeg, preview: autoreleasepool { scaled(source, side: previewSide) })
   }
@@ -115,6 +115,11 @@ enum SharedItems {
     }
   }
 
+  private static func rgbSpace(of image: CGImage) -> CGColorSpace {
+    if let space = image.colorSpace, space.model == .rgb { return space }
+    return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  }
+
   private static func resized(_ image: CGImage, side: Int) -> CGImage? {
     let longest = max(image.width, image.height)
     guard longest > side else { return image }
@@ -124,7 +129,7 @@ enum SharedItems {
     guard
       let context = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+        space: rgbSpace(of: image),
         bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     else { return nil }
     context.interpolationQuality = .high
