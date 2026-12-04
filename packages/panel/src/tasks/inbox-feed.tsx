@@ -107,6 +107,7 @@ import {
   NewItemsPill,
   NewMessagesRule,
   QuietWords,
+  SCROLL_ANCHOR,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -2670,6 +2671,7 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing: list,
     holding: centering,
+    anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
       from,
       onKeep: (place) => {
