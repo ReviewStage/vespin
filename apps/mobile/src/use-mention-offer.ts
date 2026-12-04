@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
@@ -32,6 +33,7 @@ import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccount } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   buzz,
@@ -298,10 +300,12 @@ function useMentionState(
       ),
   });
 
-  const readsApps = reading && place.apps === true;
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
+  const readsApps = reading && place.apps === true && accountId !== undefined;
 
   const { data: allowedApps, isPending: appsPending } = useQuery({
-    queryKey: [ALLOWED_APPS_QUERY_ROOT],
+    queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
     enabled: readsApps,
     staleTime: ALLOWED_APPS_FRESH_MS,
     retry: false,
