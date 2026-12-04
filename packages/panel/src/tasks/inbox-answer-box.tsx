@@ -22,7 +22,7 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
-import { ARCHIVED_DOCK_PLACE, ArchivedDock } from "./archived-dock.js";
+import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
@@ -182,7 +182,6 @@ function AnswerCard({
   const kept = control.notes.get(item.id);
   const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
   const archived = agent?.archivedAt !== undefined;
-  const unarchiving = useRef(false);
 
   const unarchive = () =>
     onUnarchiveAgent().then((result) => {
@@ -206,18 +205,13 @@ function AnswerCard({
       return false;
     });
 
+  const shared = useSharedUnarchive(archived ? unarchive : undefined);
+
   const unarchived = (then: () => void) => {
     if (!archived) return then();
-
-    if (unarchiving.current) return;
-    unarchiving.current = true;
-    void unarchive()
-      .then((took) => {
-        if (took) then();
-      })
-      .finally(() => {
-        unarchiving.current = false;
-      });
+    void shared.unarchive().then((took) => {
+      if (took) then();
+    });
   };
 
   const words = noted ?? refusal;
@@ -266,7 +260,7 @@ function AnswerCard({
   const composer: AgentComposerControl = {
     held: { words: typed, attachments: beside.attachments },
     updateHeld: (next) => control.onHeld(item, next),
-    sending,
+    sending: sending || shared.unarchiving,
     note: undefined,
     closed: undefined,
     send: () => {
@@ -324,7 +318,7 @@ function AnswerCard({
         takesFocus={false}
         answer={{
           over: archived ? (
-            <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} onUnarchive={unarchive} />
+            <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
           ) : undefined,
           question: asks ? controls : undefined,
           under:

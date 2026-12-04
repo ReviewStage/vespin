@@ -4,7 +4,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
 import { useQuery } from "@tanstack/react-query";
-import { memo, type ReactNode, type RefObject, useRef } from "react";
+import { memo, type ReactNode, type RefObject } from "react";
 import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
@@ -16,7 +16,12 @@ import {
   ComputerAppsProvider,
 } from "./agent-pictures.js";
 import type { TranscriptCards } from "./agent-tab.js";
-import { ARCHIVED_DOCK_PLACE, ArchivedDock } from "./archived-dock.js";
+import {
+  ARCHIVED_DOCK_PLACE,
+  ArchivedDock,
+  type SharedUnarchive,
+  useSharedUnarchive,
+} from "./archived-dock.js";
 import { SuggestionChip } from "./fork-action.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -37,24 +42,18 @@ export function boxTakesWords(stands: {
 
 function unarchivingSend(
   composer: HeldComposer,
-  onUnarchive: (() => Promise<boolean>) | undefined,
-  unarchiving: RefObject<boolean>,
+  archived: boolean,
+  shared: SharedUnarchive,
 ): HeldComposer {
-  if (onUnarchive === undefined) return composer;
+  if (!archived) return composer;
 
   return {
     ...composer,
-    send: () => {
-      if (unarchiving.current) return;
-      unarchiving.current = true;
-      void onUnarchive()
-        .then((took) => {
-          if (took) composer.send();
-        })
-        .finally(() => {
-          unarchiving.current = false;
-        });
-    },
+    sending: composer.sending || shared.unarchiving,
+    send: () =>
+      void shared.unarchive().then((took) => {
+        if (took) composer.send();
+      }),
   };
 }
 
@@ -113,11 +112,11 @@ function DrawnComposerDock({
 }): ReactNode {
   const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
   const queueEditing = queue?.editing;
-  const unarchiving = useRef(false);
+  const shared = useSharedUnarchive(onUnarchive);
 
   const archivedDock =
     onUnarchive === undefined ? null : (
-      <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} onUnarchive={onUnarchive} />
+      <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} shared={shared} />
     );
 
   if (archivedDock !== null && continuedNote !== undefined) return archivedDock;
@@ -145,7 +144,7 @@ function DrawnComposerDock({
               talksIn={talks && !archived ? agent.taskId : undefined}
               takesFocus={takesFocus}
               sendable={sendable}
-              composer={unarchivingSend(composer, onUnarchive, unarchiving)}
+              composer={unarchivingSend(composer, archived, shared)}
               usage={transcript.usage}
               payer={transcript.payer}
               payerSubscriptionId={transcript.payerSubscriptionId}

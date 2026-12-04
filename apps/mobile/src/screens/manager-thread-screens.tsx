@@ -11,6 +11,7 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
+  ARCHIVED_SEND_LABEL,
   archivedChip,
   BAR_TITLE,
   BUTTON_LOOK,
@@ -137,6 +138,7 @@ function ChatThreadComposer({
       onUnarchive === undefined
         ? composer.send
         : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     onAdd: composer.attach,
     dictation: dictated.dictation,
     onDropPictures: composer.dropPictures,

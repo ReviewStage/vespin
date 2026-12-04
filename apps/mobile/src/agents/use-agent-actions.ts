@@ -169,6 +169,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [broughtBack, setBroughtBack] = useState(false);
+  const unarchiving = useRef<Promise<boolean> | undefined>(undefined);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
 
   useEffect(() => {
@@ -238,11 +239,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       onArchived();
     },
     unarchive: () => {
+      if (unarchiving.current !== undefined) return unarchiving.current;
+
       if (broughtBack) return Promise.resolve(true);
       setNote(undefined);
       setBroughtBack(true);
 
-      return write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
+      const going = write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
         refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
         unanswered: UNARCHIVE_FAILED,
         inPlace: (words) => {
@@ -250,7 +253,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
           setNote(words);
         },
         went: BUZZ.SUCCESS,
+      }).finally(() => {
+        unarchiving.current = undefined;
       });
+
+      unarchiving.current = going;
+
+      return going;
     },
     broughtBack,
     deleteQuestion: (name) => deleteAgentWords(name, agent?.archivedAt !== undefined),
