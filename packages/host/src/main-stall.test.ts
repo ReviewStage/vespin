@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MainSleeps } from "./main-stall.js";
 
-// Note that these are the stall clock's milliseconds: main last ticks at 1_000, hears the Mac is
-// going to sleep at 900, and hears it woke at 900_000.
 const TICKED_BEFORE_SLEEP = 1_000;
 const SUSPENDED_AT = 900;
 const RESUMED_AT = 900_000;

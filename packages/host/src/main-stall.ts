@@ -38,18 +38,10 @@ function filenameOf(url: string): string {
   return url.startsWith(FILE_URL) ? fileURLToPath(url) : url;
 }
 
-// The stall watch's clock, in milliseconds: process-wide and monotonic, so main's power events and
-// the worker's stalls are read against one clock that no correction of the wall clock moves.
 export function stallClockMs(): number {
   return Number(process.hrtime.bigint() / 1_000_000n);
 }
 
-// A Mac asleep stops main's ticks, while every clock Node reads runs on through the sleep: the
-// wall clock, and the monotonic one, which libuv reads from mach_continuous_time. So a stall the
-// Mac slept within is measured as the sleep, and is never main's own work. powerMonitor tells
-// main it is going to sleep before it does and that it woke after, but main may hear the stall's
-// end before it hears the wake, so a stall slept within is one that ended after the last suspend
-// and began while the Mac was still asleep or before the wake main last heard.
 export class MainSleeps {
   #asleep = false;
   #suspendedAt = Number.POSITIVE_INFINITY;
