@@ -98,6 +98,10 @@ const FROM_GLYPH = {
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
 
+const ALLOWED_APPS_QUERY_ROOT = "mention-allowed-apps";
+
+const ALLOWED_APPS_FRESH_MS = 30_000;
+
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
   place:
@@ -253,6 +257,7 @@ function useMentionState(
     readonly agentId?: string | undefined;
     readonly repository?: string | null | undefined;
     readonly description?: string | undefined;
+    readonly apps?: boolean | undefined;
   },
   pills: MentionPills,
   ahead: boolean,
@@ -291,6 +296,22 @@ function useMentionState(
           ? { workspaceId: workspaceId ?? "", repository: repository ?? "" }
           : { taskId },
       ),
+  });
+
+  const readsApps = reading && place.apps === true;
+
+  const { data: allowedApps, isPending: appsPending } = useQuery({
+    queryKey: [ALLOWED_APPS_QUERY_ROOT],
+    enabled: readsApps,
+    staleTime: ALLOWED_APPS_FRESH_MS,
+    retry: false,
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.HOSTS_ALLOWED_APPS]({});
+
+      if ("failure" in answer) throw new Error("The apps your machines allow could not be read.");
+
+      return answer.machines;
+    },
   });
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
@@ -346,6 +367,7 @@ function useMentionState(
     const unread: readonly [MentionOfferFrom, boolean][] = [
       [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
       [MENTION_FROM.SKILLS, skills?.reading === true],
+      [MENTION_FROM.APPS, readsApps && appsPending],
       [MENTION_FROM.FILES, readsPaths && pathsPending],
     ];
 
@@ -363,6 +385,7 @@ function useMentionState(
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       skills: skills?.rows,
+      allowedApps: readsApps ? (allowedApps ?? []) : undefined,
       pending,
     });
 
@@ -383,6 +406,9 @@ function useMentionState(
     typed,
     found,
     skills,
+    readsApps,
+    allowedApps,
+    appsPending,
   ]);
 
   const step = shared?.rows.step;
