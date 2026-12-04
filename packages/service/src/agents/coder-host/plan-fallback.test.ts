@@ -47,6 +47,7 @@ import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
@@ -83,14 +84,13 @@ import { geminiSessions } from "./gemini-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
-import { resumeWaitedTurns } from "./steer.js";
 
 /**
  * A plan's usage limit met mid-turn, end to end through the service, on
  * each harness and each machine: the runner's limited turn posted to the
  * events route, which reads the limit's moments and hands the turn on
- * (`turnRetried`), or holds it for the reset the sweep releases it at
- * (`resumeWaitedTurns`); the relaunch's payer chosen afresh
+ * (`turnRetried`), or holds it for the reset its timer releases it at
+ * (`WAITED_TURN_DUE_CHECK`); the relaunch's payer chosen afresh
  * (`turnPayerOf`); the turn's line handed to the new launch, read from the
  * line store in the cloud and on its stdin on a Mac; and that launch's turn
  * posted back to the route, which finishes it. Only the runner, Vercel, and
@@ -615,7 +615,13 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         const reached = reaching(userId, sessions);
-        const post = yield* eventsRoute(reached);
+
+        // Note that the timers are armed beside the route, so a turn held for its limit's reset resumes through its own.
+        const timers = Layer.succeedContext(
+          yield* Layer.build(dueCheckListener.pipe(Layer.provide(reached))),
+        );
+
+        const post = yield* eventsRoute(Layer.merge(reached, timers));
 
         const sent = yield* writtenLine(agent, "Fix the invitations.");
         const opened = yield* sessions.open(sent);
@@ -638,12 +644,17 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         sequence.next = first.firstSequence + limited.length;
         assert.equal(yield* post(first, limited), 200);
 
-        // Where no payer has room, the turn waits for the reset, which the sweep hands on.
+        // Where no payer has room, the turn waits for the reset, at which its timer hands it on.
         if (fallback === FALLBACK.NONE) {
+          yield* TestClock.adjust(Duration.subtract(LIMIT_FOR, Duration.seconds(1)));
           assert.equal((yield* launches).length, 1);
-          yield* TestClock.adjust(LIMIT_FOR);
           yield* beat;
-          yield* resumeWaitedTurns(yield* Clock.currentTimeMillis).pipe(Effect.provide(reached));
+          yield* TestClock.adjust(Duration.seconds(1));
+
+          // Note that the timer's fiber relaunches through the store, so the test yields until it has.
+          for (let step = 0; step < 500 && (yield* launches).length < 2; step += 1) {
+            yield* Effect.yieldNow;
+          }
         }
 
         const all = yield* launches;

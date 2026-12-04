@@ -36,6 +36,7 @@ import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -588,6 +589,62 @@ const WaitedTurnSchema = Schema.Struct({
 const ReleasedTurnSchema = Schema.Struct({
   ...WaitedTurnSchema.fields,
   waitedUntil: Schema.Date,
+});
+
+const WAITING_STATUSES = [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED];
+
+function waitingTurn() {
+  return and(inArray(turns.status, WAITING_STATUSES), isNull(turns.cancelRequestedAt));
+}
+
+const findWaitedTurn = SqlSchema.findOneOption({
+  Request: Schema.Struct({ turnId: Schema.String }),
+  Result: Schema.Struct({ waitsUntil: Schema.Date, status: TurnStatusSchema }),
+  execute: ({ turnId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          waitsUntil: sql<Date>`${turns.waitsUntil}`.mapWith(turns.waitsUntil),
+          status: turns.status,
+        })
+        .from(turns)
+        .where(and(eq(turns.id, turnId), waitingTurn(), isNotNull(turns.waitsUntil))),
+    ),
+});
+
+const releaseWaitedOne = SqlSchema.findOneOption({
+  Request: Schema.Struct({ turnId: Schema.String, at: Schema.Date }),
+  Result: WaitedTurnSchema,
+  execute: ({ turnId, at }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ waitsUntil: null })
+        .where(and(eq(turns.id, turnId), waitingTurn(), lte(turns.waitsUntil, at)))
+        .returning({
+          userId: turns.userId,
+          conversationId: turns.conversationId,
+          turnId: turns.id,
+          status: turns.status,
+        }),
+    ),
+});
+
+const findOverdueWaited = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ turnId: Schema.String, waitsUntil: Schema.Date }),
+  execute: ({ before, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          turnId: turns.id,
+          waitsUntil: sql<Date>`${turns.waitsUntil}`.mapWith(turns.waitsUntil),
+        })
+        .from(turns)
+        .where(and(waitingTurn(), lt(turns.waitsUntil, before)))
+        .orderBy(asc(turns.waitsUntil), asc(turns.id))
+        .limit(limit),
+    ),
 });
 
 const pushQueued = SqlSchema.void({
@@ -1143,13 +1200,24 @@ export function carryTurn(
   );
 }
 
+const waitsArmed = (held: readonly { readonly id: string }[], until: Date) =>
+  Effect.as(
+    Effect.forEach(
+      held,
+      (row) =>
+        armDueCheck({ kind: DUE_CHECK_KIND.WAITED_TURN, id: row.id, dueAt: until.getTime() }),
+      { discard: true },
+    ),
+    held.map((row) => row.id),
+  );
+
 export function holdTurn(
   target: TurnTarget,
   hold: { readonly turnId: string; readonly until: Date },
 ): TurnStateEffect<boolean> {
-  return Effect.map(
-    holdRunning({ ...hold, conversationId: target.conversationId }),
-    (held) => held.length > 0,
+  return holdRunning({ ...hold, conversationId: target.conversationId }).pipe(
+    Effect.flatMap((held) => waitsArmed(held, hold.until)),
+    Effect.map((held) => held.length > 0),
   );
 }
 
@@ -1157,8 +1225,8 @@ export function holdQueuedTurns(
   target: TurnTarget,
   until: Date,
 ): TurnStateEffect<readonly string[]> {
-  return Effect.map(holdQueued({ conversationId: target.conversationId, until }), (held) =>
-    held.map((row) => row.id),
+  return Effect.flatMap(holdQueued({ conversationId: target.conversationId, until }), (held) =>
+    waitsArmed(held, until),
   );
 }
 
@@ -1173,6 +1241,26 @@ export function releaseWaitedTurns(
   limit: number,
 ): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
   return releaseWaited({ at, limit });
+}
+
+export function waitedTurnOf(
+  turnId: string,
+): TurnStateEffect<Option.Option<{ readonly waitsUntil: Date; readonly status: TurnStatus }>> {
+  return findWaitedTurn({ turnId });
+}
+
+export function releaseWaitedTurn(
+  turnId: string,
+  at: Date,
+): TurnStateEffect<Option.Option<WaitedTurn>> {
+  return releaseWaitedOne({ turnId, at });
+}
+
+export function overdueWaitedTurns(
+  before: Date,
+  limit: number,
+): TurnStateEffect<readonly { readonly turnId: string; readonly waitsUntil: Date }[]> {
+  return findOverdueWaited({ before, limit });
 }
 
 export function releasePlanWaitedTurns(

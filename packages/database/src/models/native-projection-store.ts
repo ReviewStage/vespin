@@ -1,10 +1,11 @@
 import { type WireValue, WireValueSchema } from "@repo/wire";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations } from "../schemas/storage.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { ConversationTarget } from "./writer.js";
 
 export interface NativeProjectionRow {
@@ -111,7 +112,7 @@ export function withNativeProjection<A, E, R>(
     return Option.some(applied.result);
   });
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(locked));
+  return transactionArmingDueChecks(locked);
 }
 
 export function readNativeSequence(
