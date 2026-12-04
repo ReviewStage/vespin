@@ -5,6 +5,7 @@ import {
   type TaskIdTaken,
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -428,6 +429,14 @@ function originOf(call: AgentCall): { readonly origin?: TaskOrigin } {
     : { origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: agent.id } };
 }
 
+function managerAskerOf(call: AgentCall) {
+  const agent = callerAgent(call.caller);
+
+  return agent?.kind === AGENT_KIND.MANAGER
+    ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
+    : Effect.succeed(undefined);
+}
+
 const madeRefusal =
   (parentNamed: boolean) =>
   (
@@ -568,8 +577,7 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      const managing = callerAgent(call.caller)?.kind === AGENT_KIND.MANAGER;
-      const assigned = assignee === undefined ? (managing ? userId : undefined) : assigneeId;
+      const assigned = assignee === undefined ? yield* managerAskerOf(call) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
 
       const made = yield* createTaskAsked(

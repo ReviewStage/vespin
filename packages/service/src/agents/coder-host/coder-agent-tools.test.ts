@@ -967,7 +967,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
   return { ...target, sessionId: session };
 }
 
-test("a Manager on a turn a teammate opened acts as its own starter: the agent it starts and the memory it keeps are the starter's", async () => {
+test("a Manager on a turn a teammate opened acts as its own starter: the agent it starts, the memory it keeps, and the task it makes are the starter's, the task assigned to the teammate", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -990,6 +990,19 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   assert.deepEqual(
     (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
     [owner],
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+  const stored = Option.getOrThrow(await database.run(readTask(owner, made.task.id)));
+  assert.deepEqual(
+    [stored.ownerId, stored.task.assignee?.userId],
+    [owner, agents.teammates.userId],
   );
 });
 

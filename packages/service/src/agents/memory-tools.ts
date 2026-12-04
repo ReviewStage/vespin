@@ -442,13 +442,10 @@ function agentMemory(
   call: AgentCall,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, never, DatabaseServices>,
   provenance: (agent: Agent) => Effect.Effect<MemoryProvenance, StoreFailure, DatabaseServices>,
-  member: (caller: AgentCall["caller"]) => Effect.Effect<string, StoreFailure, DatabaseServices> = (
-    caller,
-  ) => Effect.succeed(callerUserId(caller)),
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return orUnavailable(
     Effect.gen(function* () {
-      const userId = yield* member(call.caller);
+      const userId = callerUserId(call.caller);
       const agent = callerAgent(call.caller);
       const read = agent === undefined ? undefined : yield* provenance(agent);
 
