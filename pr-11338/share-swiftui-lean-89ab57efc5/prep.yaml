@@ -1,0 +1,19 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "zz-never-shown-zz"
+    timeout: 10000
+    optional: true
+- launchApp:
+    appId: com.apple.mobileslideshow
+- extendedWaitUntil:
+    visible: "zz-never-shown-zz"
+    timeout: 3000
+    optional: true
