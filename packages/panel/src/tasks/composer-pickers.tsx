@@ -9,6 +9,7 @@ import type {
 import type { IntegrationStatuses } from "../integration-statuses.js";
 import type { BoxWords } from "./box-words.js";
 import type { ComposerFieldMentions } from "./composer-field.js";
+import { useCustomServers } from "./custom-servers.js";
 import { MentionNodeChip, pastedMentionNode } from "./mention-chip.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide, useMentionPicker } from "./mention-picker.js";
 import { MentionedServers, type MentionedServersPlace } from "./server-card.js";
@@ -18,6 +19,8 @@ import { useTaskMentions } from "./task-mentions.js";
 import { DICTATION_PHASE, type DictationControl, useDictation } from "./use-dictation.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useNumberedTaskIdOf } from "./use-link-standing.js";
+
+const NOTHING_OFF: readonly string[] = [];
 
 interface PickedField {
   readonly skills: ReadonlySet<string>;
@@ -60,7 +63,11 @@ export function useComposerPickers({
   commands?: ComposerCommands | undefined;
   keywords: readonly string[];
   servers?:
-    | { readonly statuses: IntegrationStatuses; readonly place: MentionedServersPlace }
+    | {
+        readonly statuses: IntegrationStatuses;
+        readonly place: MentionedServersPlace;
+        readonly workspaceId?: string | undefined;
+      }
     | undefined;
   onNote: (note: string | undefined) => void;
   onLeave?: (() => void) | undefined;
@@ -80,6 +87,7 @@ export function useComposerPickers({
     side,
   });
 
+  const custom = useCustomServers(servers?.workspaceId, NOTHING_OFF).switches;
   const taskMentions = useTaskMentions();
   const known = useKnownNames();
   const taskIdOf = useNumberedTaskIdOf();
@@ -99,11 +107,14 @@ export function useComposerPickers({
     servers:
       servers === undefined
         ? undefined
-        : namedServers({
-            statusOf: servers.statuses.statusOf,
-            accountsOf: servers.statuses.accountsOf,
-            standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-          }),
+        : [
+            ...namedServers({
+              statusOf: servers.statuses.statusOf,
+              accountsOf: servers.statuses.accountsOf,
+              standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
+            }),
+            ...custom.map((server) => ({ connection: server.name, name: server.name })),
+          ],
     macApps: servers !== undefined,
     room,
     side,

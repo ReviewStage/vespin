@@ -7,6 +7,7 @@ export const DUE_CHECK_KIND = {
   TURN_DEADLINE: "turn-deadline",
   AGENT_BOOT: "agent-boot",
   WAITED_TURN: "waited-turn",
+  HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
 } as const;
 

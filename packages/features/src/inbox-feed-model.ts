@@ -713,7 +713,7 @@ type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
 
 /**
  * What the feed holds of its cards as it first laid them, until the reader
- * brings it up to date: the Inbox section each card stood in, and when each
+ * returns to it: the Inbox section each card stood in, and when each
  * card's thread last moved as it was laid.
  */
 export interface FeedLaid {
@@ -736,8 +736,6 @@ export interface FeedLaidOut<Entry> {
   readonly needsYou: readonly Entry[];
   /** The Inbox's New section, in the feed's order. */
   readonly fresh: readonly Entry[];
-  /** How many cards bringing the list up to date would move: those the Inbox keeps, and those whose thread moved since it was laid. */
-  readonly updates: number;
 }
 
 function sectionNow(entry: FeedStanding): FeedSection | undefined {
@@ -750,16 +748,14 @@ function sectionNow(entry: FeedStanding): FeedSection | undefined {
  * Lays the feed's `entries`, in its order, into the Inbox's two sections as
  * `laid` holds them. A card that comes to need the reader stands in Needs you
  * at once, so an ask is never left below; a card read or answered stays where
- * it was laid, kept, until the reader brings the list up to date and lays it
+ * it was laid, kept, until the reader comes back and the feed is laid
  * afresh from `FEED_NOTHING_LAID`. A card `focus` names stands in New where it
  * stands nowhere else, while the link asks for it, so a link to it always
- * lands. `view` says which list
- * the reader stands in, the Inbox or All, since only the Inbox keeps cards.
+ * lands.
  */
 export function feedLay<Entry extends FeedStanding>(
   entries: readonly Entry[],
   laid: FeedLaid,
-  view: FeedView,
   focus?: string | undefined,
 ): FeedLaidOut<Entry> {
   const sections = new Map<string, FeedSection>();
@@ -767,8 +763,6 @@ export function feedLay<Entry extends FeedStanding>(
   const marked = new Set<string>();
   const needsYou: Entry[] = [];
   const fresh: Entry[] = [];
-  let kept = 0;
-  let moved = 0;
 
   for (const entry of entries) {
     const now = sectionNow(entry);
@@ -782,9 +776,7 @@ export function feedLay<Entry extends FeedStanding>(
     if (waiting) marked.add(entry.key);
     const section = waiting ? undefined : now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
 
-    if (view === FEED_VIEW.ALL && entry.activityAt > at) moved += 1;
-
-    // Note that a card a link asks for stands in New while it is asked for, laid nowhere and counted as no update, so it leaves as the link does.
+    // Note that a card a link asks for stands in New while it is asked for, laid nowhere, so it leaves as the link does.
     if (section === undefined) {
       if (entry.key === focus) fresh.push(entry);
       continue;
@@ -792,14 +784,9 @@ export function feedLay<Entry extends FeedStanding>(
 
     sections.set(entry.key, section);
     (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
-
-    if (section !== now) kept += 1;
-    else if (view === FEED_VIEW.INBOX && entry.activityAt > at) moved += 1;
   }
 
-  const updates = moved + (view === FEED_VIEW.INBOX ? kept : 0);
-
-  return { laid: { sections, activity, marked }, needsYou, fresh, updates };
+  return { laid: { sections, activity, marked }, needsYou, fresh };
 }
 
 /**

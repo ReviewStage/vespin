@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 function onVisibilityChange(changed: () => void): () => void {
   document.addEventListener("visibilitychange", changed);
@@ -27,4 +27,15 @@ export function useWindowLooked(): boolean {
     onLookChange,
     () => document.visibilityState === "visible" && document.hasFocus(),
   );
+}
+
+/** Calls `onReturn` each time the window comes back to the reader's eyes, visible and focused again, while it is given. */
+export function useWindowReturned(onReturn: (() => void) | undefined): void {
+  const looked = useWindowLooked();
+  const wasLooked = useRef(looked);
+
+  useEffect(() => {
+    if (looked && !wasLooked.current) onReturn?.();
+    wasLooked.current = looked;
+  }, [looked, onReturn]);
 }

@@ -239,11 +239,13 @@ export interface PickedMention {
   readonly target: string;
 }
 
-export interface MentionServer {
-  readonly provider: IntegrationProvider;
-  readonly connection: string;
-  readonly name: string;
-}
+export type MentionServer =
+  | {
+      readonly provider: IntegrationProvider;
+      readonly connection: string;
+      readonly name: string;
+    }
+  | { readonly provider?: undefined; readonly connection: string; readonly name: string };
 
 export interface MentionWalked {
   readonly path: string;
@@ -879,7 +881,10 @@ export function serverCandidates(
 ): readonly MentionCandidate[] {
   return servers.flatMap(({ provider, connection, name }) => {
     const account = connection === provider ? undefined : { connection };
-    const mention: Mention = { kind: MENTION_KIND.SERVER, provider, ...account };
+
+    const own = provider === undefined ? { server: connection } : { provider, ...account };
+
+    const mention: Mention = { kind: MENTION_KIND.SERVER, ...own };
     const target = encodeMention(mention, place);
 
     const server: MentionCandidate = {
@@ -897,7 +902,7 @@ export function serverCandidates(
 
     const rows = read.flatMap((tool): MentionCandidate[] => {
       if (!isMentionableTool(tool.name)) return [];
-      const named: Mention = { kind: MENTION_KIND.TOOL, provider, ...account, tool: tool.name };
+      const named: Mention = { kind: MENTION_KIND.TOOL, ...own, tool: tool.name };
       const written = encodeMention(named, place);
 
       return [
@@ -943,15 +948,18 @@ export function mentionKinds(
 
   const named = new Set<IntegrationProvider>();
 
-  const connected = servers.map(({ provider, connection, name }): MentionOfferedKind => {
+  const connected = servers.flatMap(({ provider, connection, name }): MentionOfferedKind[] => {
+    if (provider === undefined) return [];
     const first = !named.has(provider);
     named.add(provider);
 
-    return {
-      narrow: { from: MENTION_FROM.SERVER, connection, provider },
-      name,
-      keyword: first ? provider : undefined,
-    };
+    return [
+      {
+        narrow: { from: MENTION_FROM.SERVER, connection, provider },
+        name,
+        keyword: first ? provider : undefined,
+      },
+    ];
   });
 
   return [...own, ...connected];
