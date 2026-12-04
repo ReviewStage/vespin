@@ -239,11 +239,7 @@ export const LINK_ROUTED_PLACE = {
     onStandingTask: ON_STANDING_TASK.GO,
     routes: [],
     ownPlaceRoutes: ["/places/$workspace/inbox/", "/places/$workspace/inbox/task/$taskId"],
-    read: ({ params }) =>
-      placeOf({
-        kind: LINK_DESTINATION.INBOX,
-        ...(params.taskId !== undefined && { taskId: params.taskId }),
-      }),
+    read: () => ({ kind: LINK_DESTINATION.INBOX }),
   },
   INBOX_ITEM: {
     kind: LINK_DESTINATION.INBOX_ITEM,

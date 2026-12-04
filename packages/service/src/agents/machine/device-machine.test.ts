@@ -50,7 +50,6 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
     });
   });
 
-/** An installation reaching the agent's repository, connected to its task's workspace, each test its own; GitHub itself answers nothing here. */
 const relayInstallation = (id: number) => ({
   id,
   login: "Acme",

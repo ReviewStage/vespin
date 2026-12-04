@@ -118,12 +118,10 @@ import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
-/** The parts a Manager chat's read answers: its messages, and the Inbox items asked on them with their threads and files. */
 const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
 
 type ChatPart = (typeof CHAT_PARTS)[number];
 
-/** No asks on a chat page, as the service answers a page whose messages carry none. */
 const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
 
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -248,11 +246,9 @@ type CommittedIn = { readonly txid?: string };
 function fakeService() {
   const asked: string[] = [];
   const itemsAsked: (string | undefined)[] = [];
-  /** Whether each read of the account's items asked its threads paged (`INBOX_THREADS`), in the order asked. */
   const itemsPaged: boolean[] = [];
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
-  /** How a plan's inbox read by sync id is answered past the id named; none answers it as one read whole. */
   let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
   let cursor = AGENT_CURSOR_START;
 
@@ -1331,7 +1327,6 @@ function itemIdOf<Row>(row: Row): string | undefined {
 interface ItemsBySync {
   readonly rows: Map<string, unknown>;
   readonly at: Map<string, ReadonlyMap<string, string>>;
-  /** Each message answered at a sync id, as its JSON, so a reader paging threads is answered those that moved alone. */
   readonly messages: Map<string, ReadonlySet<string>>;
 }
 
@@ -1378,7 +1373,6 @@ function bySyncId(
   const saidBefore = past === undefined ? undefined : items.messages.get(past);
   items.messages.set(next, said);
 
-  // Note that a reader paging threads past a sync id is answered each moved item's messages that moved alone, as the service answers it (`INBOX_THREADS`).
   const movedMessages = (answer.queries.messages.rows ?? []).filter(
     (row) =>
       moved.includes(itemIdOf(row) ?? "") &&
@@ -1463,7 +1457,6 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
-/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
 export function heldInMemory(): HeldKeptStore & {
   readonly json: (read: string, key: string) => string | undefined;
 } {
@@ -1491,13 +1484,11 @@ export const nextPoll = Effect.andThen(
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
-/** The reads a pull request's parts are told under, which a test reads back as the windows hold them. */
 type PullRequestPartRead =
   | typeof LIVE_READ.PULL_REQUEST_PUBLISHED
   | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
   | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED;
 
-/** The acts a subject answers, declared rather than inferred, since the inferred type passes what the compiler will serialize. */
 type SubjectActs = AgentsComposer["acts"] & AccountAsksComposer["acts"];
 
 export function subject(
@@ -1513,7 +1504,6 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
-    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1521,11 +1511,8 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** The pull requests' reads by repository and number; none answers. */
     pullRequests?: Partial<PullRequestClient>;
-    /** The agents' reads answered otherwise than the fake service answers them. */
     agentClient?: Partial<AgentClient>;
-    /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
     keptPullRequests?: HeldKeptStore;
   } = {},
 ) {
@@ -1652,7 +1639,6 @@ export function subject(
       call,
       focus,
       acts,
-      /** The fake service's client, which a test spies on to answer one call its own way. */
       client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
@@ -1717,12 +1703,10 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_FOUND_CHANGED ? [event.payload] : [],
         ),
-      /** The Inbox thread starts out, each time the host told them. */
       inboxStarts: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_STARTS_CHANGED ? [event.payload] : [],
         ),
-      /** The composer's own work for as long as the caller's scope, as the host runs it. */
       lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>

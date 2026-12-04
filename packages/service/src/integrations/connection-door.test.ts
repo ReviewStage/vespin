@@ -43,23 +43,10 @@ import { callConnectionTool, listConnectionTools } from "./connection-door.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { integrationUnavailable } from "./integration-token.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A native agent's integration servers, listed and called through their
- * door over the real store on PGlite, against Linear's MCP server as a
- * fake standing at its own address (`../testing/integration-mcp-fake.ts`),
- * which admits only the bearer Connect issued the member. Linear and Notion
- * are set up on this deployment, the rest are not, and GitHub is offered as
- * the App is.
- * The member connected Linear and not Notion. Every line the door logs is
- * kept, so a test can say no token was written anywhere it should not be.
- */
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
-/** A Claude Code agent on a task of a member who connected Linear, admitted on its runner's bearer. */
 const memberWithLinear = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -88,10 +75,6 @@ const memberWithLinear = Effect.gen(function* () {
   return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
 });
 
-/**
- * A Manager of an owner who connected Linear, admitted on its runner's bearer, and its turn
- * under way opened by Dean, a member of the workspace who connected nothing.
- */
 const managerAskedByDean = Effect.gen(function* () {
   const db = yield* Database;
   const owner = `user-${randomUUID()}`;
@@ -130,8 +113,6 @@ const managerAskedByDean = Effect.gen(function* () {
   return { owner, dean, workspace, admitted };
 });
 
-/** The door's services: the store, the fake Connect, GitHub as the App, and Linear's server; every line logged is kept. */
-/** One line a member wrote into the member's agent's conversation, at `seq`. */
 const memberLine = (member: Effect.Success<typeof memberWithLinear>, seq: number, by: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -158,13 +139,10 @@ function doorServices(bearer: string, heard: Heard, logged: string[]) {
   );
 }
 
-/** A member's own server, written as a public address, admitting `x-api-key: TRACKER_KEY` alone. */
 const TRACKER = "https://93.184.215.14/mcp";
 
-/** A key minted for the run, which the fake server admits alone. */
 const TRACKER_KEY = randomBytes(16).toString("hex");
 
-/** The member's server: the MCP SDK's own, listing `search` and answering it, the keys it was sent kept in `heard`. */
 function trackerFetch(heard: string[]): typeof globalThis.fetch {
   return async (input, init = {}) => {
     const key = new Headers(init.headers).get("x-api-key") ?? "";
@@ -273,7 +251,6 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const member = yield* memberWithLinear;
         const token = linearTokenOf(member.userId);
         const logged: string[] = [];
-        // Linear's server here admits another bearer, so it refuses the member's, echoing it.
         const services = doorServices("another-bearer", hearing(), logged);
 
         const listed = yield* listConnectionTools(member.admitted, LINEAR).pipe(
@@ -364,7 +341,6 @@ it.layer(SUITE)("the integrations' door", (it) => {
         );
         assert.ok(keys.length > 0 && keys.every((key) => key === TRACKER_KEY));
 
-        // The experiment turned off again in the agent's workspace takes the server away from its agent.
         yield* setWorkspaceExperiment({
           organizationId: member.workspaceId,
           experiment: EXPERIMENT.CUSTOM_MCP_SERVERS,

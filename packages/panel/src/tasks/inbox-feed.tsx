@@ -1677,6 +1677,7 @@ function ManagerThreadCard({
           messages={messages}
           replyScope={scope}
           landed={landed}
+          slack={thread.root.slackMirrored === true}
         />
       )}
     </ManagerAsksProvider>

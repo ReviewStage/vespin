@@ -26,7 +26,6 @@ const REACH: AnswerReach = {
 
 const ON_APP: AnswerReach = { ownAgentId: OWN_AGENT, ownTaskId: null, scope: undefined };
 
-/** A token task of another member's repository, which the scope alone could admit. */
 const theirs = (ownerId: string | null, repository: string | null): GitHubReached => ({
   kind: REACHED_ROW.TASK,
   id: OTHER,
@@ -74,7 +73,6 @@ const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean
   ["a token row, to a reach on the App", ON_APP, theirs("owner", "acme/web"), false],
 ];
 
-/** What `answersWhere` answers for the row, its columns given as values. */
 const answeredInSql = (reach: AnswerReach, row: GitHubReached) =>
   Effect.gen(function* () {
     const db = yield* Database;

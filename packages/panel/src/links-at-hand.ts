@@ -69,7 +69,6 @@ export interface WindowAt {
   readonly admin?: AdminView | undefined;
   readonly underRouted?: boolean;
   readonly narrow?: boolean;
-  readonly inboxTask?: string | undefined;
 }
 
 export function slugOf(workspaces: readonly Workspace[], workspaceId: string | undefined): string {
@@ -219,7 +218,6 @@ export function useCopyLink(
 
   const views = useRoutedViews();
   const rows = useTaskListRows();
-  const inboxTask = views.inbox.narrowed;
 
   const linksAt = (sidePanelFocused: boolean) =>
     linksAtHand(tasks, rows, views, {
@@ -228,7 +226,6 @@ export function useCopyLink(
       admin,
       sidePanelFocused,
       narrow: room === SHELL_ROOM.NARROW,
-      inboxTask,
     });
 
   useAppCommand(
@@ -261,7 +258,6 @@ export function useCopyLink(
           underRouted: true,
           sidePanelFocused: false,
           narrow: room === SHELL_ROOM.NARROW,
-          inboxTask,
         }).find((each) => each.step === true)?.link;
 
   return { linksAt, standing, placed, copy };

@@ -10,17 +10,10 @@ import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration
 import { INTEGRATION_GRANT_HOLDER, type IntegrationGrantRef } from "./integration-token.js";
 import { readStoredTools, storeTools } from "./integration-tool-store.js";
 
-/**
- * The tools kept on a grant's row over the real migration on PGlite: a
- * list is read back for its own grant alone.
- */
-
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
-/** The tools a list holds, as the provider named them. */
 const TOOLS = [{ name: "list_issues", description: "List issues." }, { name: "create_issue" }];
 
-/** A member whose Linear stands connected, and the grant it stands for. */
 const connectedMember = Effect.gen(function* () {
   const userId = yield* openGithubUser();
   yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, LINEAR), `s-${userId}`);

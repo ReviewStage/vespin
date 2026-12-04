@@ -21,7 +21,7 @@ interface MaintenanceSweeps {
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
   resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
   releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
-  refreshLiveActivities: (now: number) => SweepRead<number>;
+  refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
   pruneMachineAsks: (now: number) => SweepRead<number>;
@@ -128,8 +128,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
       sweeps.releaseHeldPushes(now, late),
     ),
-    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.NONE, () =>
-      sweeps.refreshLiveActivities(now),
+    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.ROW, (late) =>
+      sweeps.refreshLiveActivities(now, late),
     ),
     awayHosts: yield* counted("markAwayHosts", DUE_BASIS.ROW, (late) =>
       sweeps.markAwayHosts(now, late),

@@ -226,7 +226,6 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
       { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
     );
 
-    // Note that a turn's pickup deadline starts when it is queued, or when its limit's reset released it, so a republish is due a delay after that start.
     const read = yield* Clock.currentTimeMillis;
 
     late?.add(

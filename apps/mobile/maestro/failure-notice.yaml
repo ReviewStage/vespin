@@ -87,7 +87,7 @@ env:
       fixture: inbox
       refuseWrites: "true"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -112,7 +112,7 @@ env:
       refuseWrites: "true"
       holdNotices: "true"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - tapOn: "New task"
 - assertVisible: "Describe the task"

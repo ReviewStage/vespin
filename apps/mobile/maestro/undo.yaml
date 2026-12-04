@@ -7,12 +7,12 @@ appId: dev.vespin.ios
       fixture: inbox
       holdNotices: "true"
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "What the expired invite page says"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - waitForAnimationToEnd
 - runFlow:
     file: subflows/bar-act.yaml

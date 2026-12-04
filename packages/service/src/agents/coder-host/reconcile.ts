@@ -76,9 +76,6 @@ const KEEP_UP_SWEEP = {
   CONCURRENCY: 10,
   TOUCH: Duration.seconds(10),
   SWEEP: Duration.seconds(40),
-  // Note that the sweep extends only a sandbox ending within 3 minutes, because events keep every
-  // held or running one further out; the next sweep comes within a minute plus at most a minute of
-  // the Schedule's jitter, so one found with more than 3 minutes left still has 1 when it comes.
   ENDING_WITHIN: Duration.minutes(3),
 } as const;
 

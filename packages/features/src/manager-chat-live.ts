@@ -260,8 +260,21 @@ const managerChatThreadSummaryFields = {
   ),
 };
 
+/**
+ * Whether a Slack thread kept for the Manager is mirrored by the thread a
+ * message is the root of, so a reply in it is posted to Slack too, as the
+ * chat's read and a thread's carry it; false on a reply, and left out by a
+ * service before it. Note that a released reader drops it as it drops every
+ * key it does not know, so it needs no `HOSTED_API_VERSION` of its own.
+ */
+export const slackMirroredField = { slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean) };
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct({ ...managerChatMessageRowFields, ...managerChatThreadSummaryFields }),
+  row: EffectSchema.Struct({
+    ...managerChatMessageRowFields,
+    ...managerChatThreadSummaryFields,
+    ...slackMirroredField,
+  }),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
@@ -401,6 +414,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
+  ...slackMirroredField,
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -508,9 +522,10 @@ function threadSummaryOf({
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists> & {
+): Omit<Row, ReactionLists | ThreadLists | "slackMirrored"> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
+  readonly slackMirrored?: true;
 } {
   const {
     reactionKinds,
@@ -526,6 +541,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierNames,
     replierFirstAts,
     askedReplyIds,
+    slackMirrored,
     ...rest
   } = row;
 
@@ -539,7 +555,9 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const message = thread === undefined ? rest : { ...rest, thread };
+  // Note that a message carries the Slack mark only where it is one, so a message no Slack thread mirrors reads as it did before the mark.
+  const marked = slackMirrored === true ? { ...rest, slackMirrored: true as const } : rest;
+  const message = thread === undefined ? marked : { ...marked, thread };
 
   if (reactionKinds === undefined) return message;
   const givers = giversOf(reactorKinds, reactorNames);
