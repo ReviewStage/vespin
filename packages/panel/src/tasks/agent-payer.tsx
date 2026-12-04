@@ -45,7 +45,7 @@ function ManageUsageLink(): React.JSX.Element {
   );
 }
 
-function PayerGlyph({
+export function PayerGlyph({
   mark,
   provider,
 }: {

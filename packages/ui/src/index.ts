@@ -366,6 +366,8 @@ export * from "./components/row-mark/row-mark.js";
 
 export * from "./components/row-menu/row-menu.js";
 
+export * from "./components/run-facts/run-facts.js";
+
 export * from "./components/saved-tick/saved-tick.js";
 
 export * from "./components/scroll-area/scroll-area.js";

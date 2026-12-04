@@ -83,6 +83,7 @@ import {
   OneLine,
   ProviderMark,
   RollingNumber,
+  RunFacts,
   Stack,
   TEXT_ELEMENT,
   TEXT_LINK_LOOK,
@@ -94,7 +95,7 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import {
   githubRedress,
   INLINE_PICTURE,
@@ -199,6 +200,7 @@ import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { useThisMac } from "../machine-name.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -216,6 +218,7 @@ import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
+import { askerFact, useMachineFact, useTurnAsker } from "./run-facts.js";
 import { ServerCard } from "./server-card.js";
 import { SubagentMark } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -1143,6 +1146,31 @@ export function OnMachine({ machine }: { machine: Pick<CallMachine, "id" | "name
   return linkChip(link, words, doors);
 }
 
+/** Who asked for a command on a Mac, from the turn it ran in, and whose Mac it ran on. */
+function MachineCallFacts({ machine }: { machine: CallMachine | undefined }): ReactNode {
+  const asker = useTurnAsker();
+  const { members, readerId, former } = useMemberDirectory();
+
+  const place = useMachineFact(
+    machine === undefined
+      ? undefined
+      : {
+          id: machine.id,
+          name: machine.name,
+          owner: personActor(machine.owner, members, readerId, former),
+        },
+  );
+
+  return (
+    <RunFacts
+      facts={[
+        ...(asker === undefined ? [] : [askerFact(asker)]),
+        ...(place === undefined ? [] : [place]),
+      ]}
+    />
+  );
+}
+
 export function CallPlaceProvider({
   owner,
   route,
@@ -1364,6 +1392,7 @@ export function TranscriptTool({
         refused={refused}
       />
       <ToolContent bare>
+        {machineCall ? <MachineCallFacts machine={machine} /> : null}
         {held?.about === undefined ? null : (
           <NoteLine look={NOTE_LINE_LOOK.INSET}>{held.about}</NoteLine>
         )}

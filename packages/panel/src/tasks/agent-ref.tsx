@@ -93,6 +93,7 @@ export function agentCardReading(
           ? undefined
           : archivedByReading(agent.archivedBy, agents.me),
       fromSlack: agent.source?.kind === AGENT_SOURCE.SLACK,
+      place: agent,
     };
   };
 }
@@ -121,6 +122,7 @@ export function lineSubject(
     automationName: line.automationName,
     tile: agentActor(line, name),
     fromSlack: line.source?.kind === AGENT_SOURCE.SLACK,
+    place: line,
   };
 
   return { name, tile: agentActor(line, name), read: () => reading };

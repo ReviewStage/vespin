@@ -140,6 +140,7 @@ import {
   delegatedTurnsOf,
   isAgentTurn,
   isVoiceLine,
+  opensTurn,
 } from "@repo/features/voice-call-lines";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
@@ -168,6 +169,8 @@ import {
   MovedLine,
   NewSessionLine,
   OneLine,
+  type RunFact,
+  RunFacts,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -276,12 +279,15 @@ import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
   agentName,
+  agentPayerParts,
   agentWorkingSince,
   dockedPullRequests,
   finishedReplyLead,
   lineSender,
   macOwnerOf,
   messageSender,
+  paidByOf,
+  planNameOf,
   providerOf,
   SENT_LINE_STATE,
   tabTurnOf,
@@ -291,6 +297,7 @@ import {
   workerWorkingPhase,
   workingLineWords,
 } from "./agent-model.js";
+import { usePayerPlan } from "./agent-payer.js";
 import {
   AgentPicturesProvider,
   CALL_PICTURES_PLACE,
@@ -351,6 +358,13 @@ import {
   useBoxReplyDoor,
 } from "./reply-to-selection.js";
 import { RewindProvider, useMessageEdit } from "./rewind-action.js";
+import {
+  askerFact,
+  payerFact,
+  type RunAsker,
+  TurnAskerProvider,
+  useAgentPlaceFact,
+} from "./run-facts.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
 import { ShownPage } from "./shown-page.js";
@@ -2249,6 +2263,34 @@ function useReplySaid({
   }, [messages, status, statusKept, name, tab]);
 }
 
+interface TurnAskers {
+  readonly byMessage: ReadonlyMap<string, RunAsker>;
+  readonly newest: RunAsker | undefined;
+}
+
+/** Who asked for each turn, by every message of it, from the line that opened it; a turn whose opener names no sender has none. */
+function turnAskersOf(
+  placed: readonly { readonly message: AgentTranscriptMessage }[],
+  askerOf: (message: AgentTranscriptMessage) => RunAsker | undefined,
+): TurnAskers {
+  const byMessage = new Map<string, RunAsker>();
+  let current: RunAsker | undefined;
+
+  for (const { message } of placed) {
+    if (opensTurn(message)) current = askerOf(message);
+
+    if (current !== undefined) byMessage.set(message.id, current);
+  }
+
+  return { byMessage, newest: current };
+}
+
+/** The facts a running turn's working line names beside who asked: where the agent runs and whose plan pays. */
+interface WorkingFacts {
+  readonly place: RunFact | undefined;
+  readonly payer: RunFact | undefined;
+}
+
 function transcriptPlacing(
   messages: readonly AgentTranscriptMessage[],
   working: boolean,
@@ -2362,8 +2404,10 @@ function AgentTranscriptView({
   boot,
   starting,
   payerSubscriptionId,
+  workingFacts,
 }: {
   messages: readonly AgentTranscriptMessage[];
+  workingFacts?: WorkingFacts | undefined;
   standingCalls?: readonly AgentStandingCall[];
   boot?: ReactNode;
   starting?: ReactNode;
@@ -2469,6 +2513,18 @@ function AgentTranscriptView({
   );
 
   const entries = useLogEntries(placing, delegation?.standings, arrivals);
+
+  const askers = useMemo(
+    () =>
+      turnAskersOf(placing.placed, (message) =>
+        message.sentBy === undefined
+          ? message === placing.first
+            ? { actor: briefSender }
+            : undefined
+          : { actor: messageSender(message, readerId, members, former) },
+      ),
+    [placing, briefSender, readerId, members, former],
+  );
 
   const rowKeys = useKept(
     entries.map((entry) => entry.key),
@@ -2600,7 +2656,16 @@ function AgentTranscriptView({
             </div>
           )}
           {!working || waitingNotice ? null : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <>
+              <WorkingLine startedAt={startedAt} words={workingWords} />
+              <RunFacts
+                facts={[
+                  ...(askers.newest === undefined ? [] : [askerFact(askers.newest)]),
+                  ...(workingFacts?.place === undefined ? [] : [workingFacts.place]),
+                  ...(workingFacts?.payer === undefined ? [] : [workingFacts.payer]),
+                ]}
+              />
+            </>
           )}
           {limitNotice}
           {ended === undefined && endTrail === undefined ? null : (
@@ -2687,27 +2752,29 @@ function AgentTranscriptView({
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
                         ) : null}
                         {folded ? null : (
-                          <SteadyAgentMessage
-                            message={opened === undefined ? message : opened.brief}
-                            description={message === description}
-                            taskId={message === description ? taskId : undefined}
-                            lead={lead}
-                            moving={message.id === writing}
-                            delegation={delegation}
-                            todos={todos}
-                            briefTitle={briefTitle}
-                            origin={message === description ? drawnOrigin : undefined}
-                            sender={sender}
-                            senderFor={message === task ? briefFor : undefined}
-                            wakeupDelay={
-                              isWakeupLine(message)
-                                ? wakeupDelayOf(placed[index - 1]?.message)
-                                : undefined
-                            }
-                            arrived={arrivals.get(message.id) ?? NO_ARRIVED}
-                            delegated={delegated.has(message.id)}
-                            piece={piece}
-                          />
+                          <TurnAskerProvider value={askers.byMessage.get(message.id)}>
+                            <SteadyAgentMessage
+                              message={opened === undefined ? message : opened.brief}
+                              description={message === description}
+                              taskId={message === description ? taskId : undefined}
+                              lead={lead}
+                              moving={message.id === writing}
+                              delegation={delegation}
+                              todos={todos}
+                              briefTitle={briefTitle}
+                              origin={message === description ? drawnOrigin : undefined}
+                              sender={sender}
+                              senderFor={message === task ? briefFor : undefined}
+                              wakeupDelay={
+                                isWakeupLine(message)
+                                  ? wakeupDelayOf(placed[index - 1]?.message)
+                                  : undefined
+                              }
+                              arrived={arrivals.get(message.id) ?? NO_ARRIVED}
+                              delegated={delegated.has(message.id)}
+                              piece={piece}
+                            />
+                          </TurnAskerProvider>
                         )}
                         {!tails ? null : opened !== undefined && replay !== undefined ? (
                           <>
@@ -3131,6 +3198,24 @@ function AgentTabView({
   );
 
   const { usage, payer, payerSubscriptionId, context } = transcript;
+  const placeFact = useAgentPlaceFact(agent);
+  const paying = paidByOf(payer, usage, agent.runtime);
+  const provider = providerOf(agent.model);
+  const teammateOwner = macOwner?.kind === ACTOR_KIND.PERSON && macOwner.you ? undefined : macOwner;
+
+  const plan = usePayerPlan(
+    paying,
+    payerSubscriptionId,
+    (payer ?? usage?.payer) === undefined,
+    teammateOwner,
+  );
+
+  const payerParts = agentPayerParts(paying, provider, usage?.costUsd, planNameOf(plan));
+
+  const workingFacts = {
+    place: placeFact,
+    payer: payerParts === undefined ? undefined : payerFact(payerParts, provider, teammateOwner),
+  };
 
   const dockTranscript = useMemo(
     () => ({ usage, payer, payerSubscriptionId, context }),
@@ -3175,6 +3260,7 @@ function AgentTabView({
                                 readerId={readerId}
                                 agentId={agent.id}
                                 payerSubscriptionId={transcript.payerSubscriptionId}
+                                workingFacts={workingFacts}
                                 taskId={agent.taskId ?? undefined}
                                 replay={replay}
                                 delegation={{

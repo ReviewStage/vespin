@@ -131,6 +131,7 @@ import { REVEALS_EXAMPLE } from "./examples/reveals";
 import { ROLLING_NUMBER_EXAMPLE } from "./examples/rolling-number";
 import { ROVING_KEYS_EXAMPLE } from "./examples/roving-keys";
 import { ROW_MARKS_EXAMPLE } from "./examples/row-marks";
+import { RUN_FACTS_EXAMPLE } from "./examples/run-facts";
 import { SAVED_TICKS_EXAMPLE } from "./examples/saved-ticks";
 import { SCROLL_AREA_EXAMPLE } from "./examples/scroll-area";
 import { SEARCH_FIELDS_EXAMPLE } from "./examples/search-fields";
@@ -277,6 +278,7 @@ export const EXAMPLES: readonly Example[] = [
   EVENT_NOTES_EXAMPLE,
   SIDEBAR_PARTS_EXAMPLE,
   ROW_MARKS_EXAMPLE,
+  RUN_FACTS_EXAMPLE,
   MANAGER_FACES_EXAMPLE,
   ICON_PICKER_EXAMPLE,
   ICON_PICKER_GLYPHS_EXAMPLE,

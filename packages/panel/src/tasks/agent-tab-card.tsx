@@ -24,6 +24,8 @@ import {
   HoverCardRow,
   ProviderMark,
   RepositoryPicture,
+  RUN_FACTS_LOOK,
+  RunFacts,
   Time,
   useMinute,
   VisuallyHidden,
@@ -46,6 +48,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { type ArchivedByReading, pullRequestNumberLabel } from "./agent-model.js";
 import { ModelLabel } from "./model-label.js";
 import { PullRequestMark } from "./pull-request-mark.js";
+import { type AgentPlaceReading, useAgentPlaceFact } from "./run-facts.js";
 import { useStartingAgent } from "./starting-agent.js";
 import { WorkingTime } from "./working-time.js";
 
@@ -90,6 +93,7 @@ export interface CardReading {
   readonly archivedBy?: ArchivedByReading | undefined;
   readonly repository?: string | undefined;
   readonly fromSlack?: boolean | undefined;
+  readonly place?: AgentPlaceReading | undefined;
 }
 
 function Corner({ corner }: { corner: CardCorner }): React.JSX.Element | null {
@@ -181,6 +185,12 @@ export function StartedBy({
 }
 
 const FROM_SLACK_WORDS = "Started from Slack";
+
+function PlaceRow({ place }: { place: AgentPlaceReading }): React.JSX.Element | null {
+  const fact = useAgentPlaceFact(place);
+
+  return fact === undefined ? null : <RunFacts facts={[fact]} look={RUN_FACTS_LOOK.CARD} />;
+}
 
 function RepositoryLine({ repository }: { repository: string }): React.JSX.Element {
   const pictures = useRepositoryPictures();
@@ -351,6 +361,7 @@ export function AgentTabCard({
     archivedBy,
     repository,
     fromSlack,
+    place,
   } = read();
 
   return (
@@ -371,6 +382,7 @@ export function AgentTabCard({
         at={startedAt}
         models={models}
       />
+      {place === undefined ? null : <PlaceRow place={place} />}
       {fromSlack === true ? (
         <HoverCardRow
           look={HOVER_CARD_ROW_LOOK.DETAIL}
