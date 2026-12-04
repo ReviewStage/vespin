@@ -80,8 +80,9 @@ const upsertListener = SqlSchema.void({
     ),
 });
 
-const upsertDeviceListener = SqlSchema.void({
+const upsertDeviceListener = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ inserted: Schema.Boolean }),
   execute: ({ userId, deviceId, now }) =>
     Database.use((db) =>
       db
@@ -98,7 +99,9 @@ const upsertDeviceListener = SqlSchema.void({
         .onConflictDoUpdate({
           target: machineCommandDeviceListener.deviceId,
           set: { seenAt: now },
-        }),
+        })
+        // Note that `xmax` is zero only on a row the statement inserted rather than updated.
+        .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
     ),
 });
 
@@ -625,13 +628,15 @@ export function markMachineListening(userId: string, deviceId?: string): TaskSto
       upsertListener({ userId, now }),
       deviceId === undefined
         ? Effect.void
-        : Effect.andThen(
-            upsertDeviceListener({ userId, deviceId, now }),
-            // Note that only a listen that brings the listener back from away arms its timer.
-            Effect.flatMap(clearCommandsAway({ userId, deviceId }), (cleared) =>
-              cleared.length > 0 ? armCommandsAway(deviceId, now) : Effect.void,
-            ),
-          ),
+        : Effect.gen(function* () {
+            const [listener] = yield* upsertDeviceListener({ userId, deviceId, now });
+            const cleared = yield* clearCommandsAway({ userId, deviceId });
+
+            // Note that only a first listen, or one that brings the listener back from away, arms its timer.
+            if (listener?.inserted === true || cleared.length > 0) {
+              yield* armCommandsAway(deviceId, now);
+            }
+          }),
     ),
   );
 }

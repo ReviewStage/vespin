@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
 import {
@@ -40,7 +40,7 @@ it.layer(getTestDB())("the sweep's away stamps", (it) => {
       const { owner } = yield* openAccounts;
       const id = randomUUID();
       yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
-      const later = Date.now() + 10 * 60_000;
+      const later = (yield* Clock.currentTimeMillis) + 10 * 60_000;
 
       const overdue = yield* hostsOverdueAway(later - 60_000, 100);
       assert.ok(overdue.some((host) => host.id === id));

@@ -18,6 +18,7 @@ import { Clock, Effect, Option } from "effect";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
+  type DueCheckAnswer,
   type DueCheckHandler,
   type DueCheckServices,
   dueCheckMoved,
@@ -41,6 +42,15 @@ interface AwayReads {
   >;
 }
 
+// Answers settled for a device gone or away, moved for one seen since the due time, and nothing for one due now.
+const movedPast = (reads: AwayReads, id: string, now: number) =>
+  Effect.map(reads.seen(id), (seen): DueCheckAnswer | undefined => {
+    if (Option.isNone(seen)) return DUE_CHECK_SETTLED;
+    const dueAt = awayDueAt(seen.value.getTime(), reads.freshMs);
+
+    return dueAt > now ? dueCheckMoved(dueAt) : undefined;
+  });
+
 /**
  * Builds an away timer over one presence column. A timer that finds a newer beat re-arms once for
  * it, so a device still online costs about one message a fresh window rather than one a beat;
@@ -50,17 +60,15 @@ function awayCheck(reads: AwayReads): DueCheckHandler {
   return {
     handle: (id) =>
       Effect.gen(function* () {
-        const seen = yield* reads.seen(id);
-
-        if (Option.isNone(seen)) return DUE_CHECK_SETTLED;
         const now = yield* Clock.currentTimeMillis;
-        const dueAt = awayDueAt(seen.value.getTime(), reads.freshMs);
+        const moved = yield* movedPast(reads, id, now);
 
-        if (dueAt > now) return dueCheckMoved(dueAt);
+        if (moved !== undefined) return moved;
 
-        return (yield* reads.markAway(id, now, reads.freshMs))
-          ? DUE_CHECK_ACTED
-          : DUE_CHECK_SETTLED;
+        if (yield* reads.markAway(id, now, reads.freshMs)) return DUE_CHECK_ACTED;
+
+        // Note that a beat landing between the read and the stamp fails the stamp, and arms nothing itself, so the chain goes on from it.
+        return (yield* movedPast(reads, id, now)) ?? DUE_CHECK_SETTLED;
       }),
     overdue: (now, graceMs, limit) =>
       Effect.map(reads.overdue(now - reads.freshMs - graceMs, limit), (rows) =>

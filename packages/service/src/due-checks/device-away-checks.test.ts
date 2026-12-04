@@ -105,4 +105,22 @@ it.layer(getTestDB())("a device's away timer", (it) => {
         }),
       ),
   );
+
+  it.effect("arms a registered host's first listen, though no away stamp stood to clear", () =>
+    withArmed((armed) =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const id = randomUUID();
+        const start = yield* onBeat;
+        yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
+        yield* markMachineListening(owner, id);
+        yield* markMachineListening(owner, id);
+
+        assert.deepEqual(
+          armed.filter((check) => check.kind === DUE_CHECK_KIND.COMMANDS_AWAY),
+          [{ kind: DUE_CHECK_KIND.COMMANDS_AWAY, id, dueAt: start + 45_000 }],
+        );
+      }),
+    ),
+  );
 });
