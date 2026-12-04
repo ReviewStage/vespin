@@ -20,7 +20,6 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -28,7 +27,7 @@ import {
   type LineSender,
 } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import {
   firstMessageText,
@@ -95,11 +94,7 @@ import {
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
-import {
-  geminiChoiceTaken,
-  geminiInAnyWorkspace,
-  withGeminiModels,
-} from "../../providers/gemini-models.js";
+import { geminiChoiceTaken, withGeminiModels } from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -241,11 +236,10 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
-  const { preferences, keys, read, gemini } = yield* Effect.all(
+  const { preferences, keys, read } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
-      gemini: geminiInAnyWorkspace(userId),
       read: catalog.read.pipe(
         Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
           Effect.logWarning(
@@ -271,7 +265,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
       userId,
       withGeminiModels(
         withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
-        gemini,
+        true,
       ),
       keys,
     ),
@@ -824,15 +818,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
-
-  if (
-    runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
-    !(yield* hostedStoreOrUnavailable(
-      workspaceExperimentOn(landing.workspaceId, EXPERIMENT.GEMINI),
-    ))
-  ) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
 
   const startingMode = startingPermissionMode(
     runtime.runtime,

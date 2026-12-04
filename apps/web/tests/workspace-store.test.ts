@@ -34,12 +34,10 @@ import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-const HARNESS_SWITCH_SERVED = {
-  experiment: "harness-switch",
-  on: true,
-  changedBy: null,
-  changedAt: 1_796_342_400_000,
-};
+const GRADUATED_SERVED = [
+  { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
+  { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
+];
 
 const insertPersonalRow = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
@@ -187,6 +185,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             changedBy: changedBy?.name,
           })),
           [
+            { experiment: "gemini", on: true, changedBy: undefined },
             {
               experiment: "harness-switch",
               on: true,
@@ -247,7 +246,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
-          experiments: [HARNESS_SWITCH_SERVED],
+          experiments: GRADUATED_SERVED,
         },
       ]);
     }),
@@ -321,7 +320,7 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
-            experiments: [HARNESS_SWITCH_SERVED],
+            experiments: GRADUATED_SERVED,
           },
         ]);
       }).pipe(Effect.provide(database));

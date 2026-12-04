@@ -43,7 +43,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { geminiInAnyWorkspace, withGeminiModels } from "../providers/gemini-models.js";
+import { withGeminiModels } from "../providers/gemini-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -130,7 +130,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const offered = withGeminiModels(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
-    yield* geminiInAnyWorkspace(userId),
+    true,
   );
 
   const validated = validateModelChoice(offered, read.success);

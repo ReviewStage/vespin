@@ -1,9 +1,5 @@
-import { experimentOnInAnyWorkspaceOf } from "@repo/database/models/workspace-experiment-store";
 import { presentedClient } from "@repo/features/client-identity";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { Effect } from "effect";
-import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { OfferedModel } from "./model-catalog.js";
 
 const GEMINI_CLIENT_API_VERSION = 12;
@@ -71,18 +67,6 @@ export function readsGemini(request: Request): boolean {
 
   return client !== undefined && client.apiVersion >= GEMINI_CLIENT_API_VERSION;
 }
-
-export const geminiInAnyWorkspace = (userId: string) =>
-  hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI));
-
-export const geminiOfferedTo = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  request: Request,
-) {
-  if (!readsGemini(request)) return false;
-
-  return yield* geminiInAnyWorkspace(userId);
-});
 
 export function withGeminiModels(
   models: readonly OfferedModel[],

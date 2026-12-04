@@ -51,6 +51,7 @@ export {
   experimentOn,
   experimentScope,
   experimentsIn,
+  GEMINI_GRADUATED_AT,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,

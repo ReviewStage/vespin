@@ -814,21 +814,6 @@ export function selectWorkspaceExperiment(
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
-function experimentInAnyWorkspace(
-  workspaces: readonly ChoosingWorkspace[],
-  experiment: WorkspaceExperiment,
-): boolean {
-  return workspaces.some((workspace) =>
-    experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
-  );
-}
-
-export function selectExperimentInAnyWorkspace(
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => experimentInAnyWorkspace(state.tasks.workspaces, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(

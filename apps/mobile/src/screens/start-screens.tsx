@@ -694,10 +694,8 @@ export function NewAgentScreen({
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
   const handedTask = useHandedTask(taskId);
-  const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
   const pick = useModelPick(
-    taskWorkspace,
     action !== undefined
       ? suggestedChoice(action)
       : source === undefined
@@ -1139,7 +1137,7 @@ export function NewTaskScreen({
   const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
   const relation = useRelationPick(workspaceId, parent, parentRow);
-  const pick = useModelPick(workspaceId);
+  const pick = useModelPick();
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const [startAsk, setStartAsk] = useState(0);
