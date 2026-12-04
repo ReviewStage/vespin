@@ -27,7 +27,7 @@ const packageRoot = path.resolve(import.meta.dirname, "..");
 const repositoryRoot = path.resolve(packageRoot, "..", "..");
 const PINS_FILE = path.join(packageRoot, "src", "pins.ts");
 const PACKAGE_FILE = path.join(packageRoot, "package.json");
-const DOCKERFILE = path.join(repositoryRoot, "apps", "web", "agent-image", "Dockerfile");
+const PROVISION = path.join(repositoryRoot, "apps", "web", "agent-image", "provision.sh");
 
 const MACH_O = {
   MAGIC_64: 0xfeedfacf,
@@ -484,10 +484,13 @@ function versionEdits(tool, from, to, claude) {
         [`CLAUDE_CODE: "${from}"`, `CLAUDE_CODE: "${to}"`],
       ],
       image: [
-        [`ARG CLAUDE_AGENT_SDK_VERSION=${from}\n`, `ARG CLAUDE_AGENT_SDK_VERSION=${to}\n`],
         [
-          `ARG CLAUDE_CODE_VERSION=${pins.CLAUDE_CODE_PIN.VERSION}\n`,
-          `ARG CLAUDE_CODE_VERSION=${claude}\n`,
+          `readonly CLAUDE_AGENT_SDK_VERSION=${from}\n`,
+          `readonly CLAUDE_AGENT_SDK_VERSION=${to}\n`,
+        ],
+        [
+          `readonly CLAUDE_CODE_VERSION=${pins.CLAUDE_CODE_PIN.VERSION}\n`,
+          `readonly CLAUDE_CODE_VERSION=${claude}\n`,
         ],
       ],
     };
@@ -502,7 +505,7 @@ function versionEdits(tool, from, to, claude) {
         ],
         [`CURSOR_SDK: "${from}"`, `CURSOR_SDK: "${to}"`],
       ],
-      image: [[`ARG CURSOR_SDK_VERSION=${from}\n`, `ARG CURSOR_SDK_VERSION=${to}\n`]],
+      image: [[`readonly CURSOR_SDK_VERSION=${from}\n`, `readonly CURSOR_SDK_VERSION=${to}\n`]],
     };
   }
 
@@ -511,7 +514,7 @@ function versionEdits(tool, from, to, claude) {
       [`  VERSION: "${from}",`, `  VERSION: "${to}",`],
       [`CODEX: "${from}"`, `CODEX: "${to}"`],
     ],
-    image: [[`ARG CODEX_VERSION=${from}\n`, `ARG CODEX_VERSION=${to}\n`]],
+    image: [[`readonly CODEX_VERSION=${from}\n`, `readonly CODEX_VERSION=${to}\n`]],
   };
 }
 
@@ -540,8 +543,8 @@ async function bump(tool, to) {
       edits.pins.reduce((next, [old, now]) => replaceOnce(next, old, now, "pins.ts"), text),
     ),
   );
-  rewrite(DOCKERFILE, (text) =>
-    edits.image.reduce((next, [old, now]) => replaceOnce(next, old, now, "the Dockerfile"), text),
+  rewrite(PROVISION, (text) =>
+    edits.image.reduce((next, [old, now]) => replaceOnce(next, old, now, "provision.sh"), text),
   );
   run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
 
