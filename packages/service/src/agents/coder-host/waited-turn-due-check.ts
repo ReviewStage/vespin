@@ -20,8 +20,8 @@ import { handWaitedTurnsOn } from "./steer.js";
  * reset credit (handWaitedTurnsOn) or the minute sweep may hand the turn on
  * first: both clear waits_until, so the read finds nothing and the check
  * settles. A running turn is relaunched through its harness, so a context
- * without the native sessions leaves it held for the sweep rather than
- * clearing a wait it cannot hand on.
+ * without the native sessions releases only a queued one and leaves a
+ * running one held for the sweep, rather than clearing a wait it cannot hand on.
  */
 const resumedAtReset = (turnId: string) =>
   Effect.gen(function* () {
@@ -33,16 +33,14 @@ const resumedAtReset = (turnId: string) =>
 
     if (until > now) return dueCheckMoved(until);
 
-    if (
-      waited.value.status === TURN_STATUS.RUNNING &&
-      Option.isNone(yield* Effect.serviceOption(NativeAgentSessions))
-    ) {
-      yield* Effect.logWarning("a waited turn's timer has no harness to relaunch it on");
+    // Note that the release itself holds the status, because a queued turn may start between the read and it.
+    const relaunches = Option.isSome(yield* Effect.serviceOption(NativeAgentSessions));
 
-      return DUE_CHECK_SETTLED;
-    }
-
-    const released = yield* releaseWaitedTurn(turnId, new Date(now));
+    const released = yield* releaseWaitedTurn(
+      turnId,
+      new Date(now),
+      relaunches ? [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING] : [TURN_STATUS.QUEUED],
+    );
 
     if (Option.isNone(released)) return DUE_CHECK_SETTLED;
     yield* handWaitedTurnsOn([released.value]);
