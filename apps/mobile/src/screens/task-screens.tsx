@@ -1606,7 +1606,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const none = treeEmpty(tree) && read === TASKS_READ.READY;
 
-  // Note that where work starts through the Chief of Staff, an empty list says so as the desktop's Tasks page does, says nothing while its Chief of Staff reads, and stands its foot's bare words otherwise.
   const noneYet =
     none && starts.chief !== undefined ? (
       <EmptyState

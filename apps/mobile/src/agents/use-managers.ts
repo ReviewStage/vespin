@@ -87,21 +87,11 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
 
-/** The reader's Chief of Staff as the Managers window holds it. */
 export interface ChiefOfStaffRead {
-  /** The Manager that serves the reader; none while the window reads, or where none serves them. */
   readonly agent: ListedAgent | undefined;
-  /** Whether the window has read, so a Chief of Staff it holds none of is not there rather than unread. */
   readonly read: boolean;
 }
 
-/**
- * The reader's own Chief of Staff in `workspaceId`, as the desktop finds the
- * one ⌘N opens (`chiefOfStaffOf`): the Managers window carries it beside
- * the Managers the workspace shares. Note that a window still reading reads
- * as unread, never as none, as the desktop's `useChiefOfStaff` keeps it;
- * `workspaceId` none reads nothing.
- */
 export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
   const window = useAgentWindowRead(
     workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },

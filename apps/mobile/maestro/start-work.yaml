@@ -1,16 +1,7 @@
-# start-work.yaml -- where work starts: for a reader with no Chief of Staff, the compose is New task, opening New task's sheet, and an empty Home says "No tasks" at its foot; for a reader with one, as the desktop's ⌘N and Tasks page do, the compose is Message Chief of Staff, opening their Chief of Staff's chat, and an empty Home stands "No tasks yet" over "Ask your Chief of Staff to start work."
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture with `-emptyTasks true`, which stands
-# its task list empty while the agents it carries still stand
-# (`fixture-host.ts`'s `EMPTY_TASKS`), and `-noChiefOfStaff true`, which
-# leaves the reader's Chief of Staff out of them, so nothing reaches a
-# server. Note that the value is quoted, as `failure-notice.yaml` says why.
 - launchApp:
     clearState: true
     arguments:
@@ -21,8 +12,6 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
-# With no Chief of Staff, the compose is New task and the empty list says so
-# at its foot.
 - scrollUntilVisible:
     element: "No tasks"
     direction: DOWN
@@ -37,7 +26,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: start-work-new-task-sheet
-# The same empty list with the reader's Chief of Staff standing.
 - launchApp:
     clearState: true
     arguments:
@@ -47,8 +35,6 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
-# With one, the empty list says who starts work, in the desktop's words, and
-# the compose is the desktop's ⌘N.
 - scrollUntilVisible:
     element: "Ask your Chief of Staff to start work."
     direction: DOWN
@@ -58,7 +44,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: start-work-chief
-# The compose opens the reader's Chief of Staff's chat, its composer ready.
 - tapOn: "Message Chief of Staff"
 - extendedWaitUntil:
     visible:

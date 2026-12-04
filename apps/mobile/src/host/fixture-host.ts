@@ -315,11 +315,6 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
-/**
- * `held` with the account's setup finished, as an account whose task list
- * stands empty has, so the empty list is drawn rather than the setup gate's
- * wait a list with no task reads as a new account's.
- */
 function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
   const { settings } = held;
 
@@ -867,11 +862,9 @@ export function stageFixture(
 
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
-  // Note that an empty Tasks list keeps the agents the list carries, so the Chief of Staff and the Managers still stand.
   const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
   const emptied = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
 
-  // Note that a reader with no Chief of Staff starts work with New task, which the flows that open it launch as.
   const lists =
     NO_CHIEF_OF_STAFF.has(state) && emptied.taskAgents !== undefined
       ? {
