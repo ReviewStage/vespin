@@ -186,12 +186,14 @@ function ManagerAskCardBox({
   askItemId,
   agentId,
   root,
+  slack,
   managerName,
   press,
 }: {
   readonly askItemId: string;
   readonly agentId: string;
   readonly root: string;
+  readonly slack: boolean;
   readonly managerName: string;
   readonly press: ReactNode;
 }) {
@@ -207,7 +209,7 @@ function ManagerAskCardBox({
 
   if (listed === undefined) return press;
 
-  if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
+  if (!asks) return <ChatThreadBox agentId={agentId} root={root} slack={slack} />;
 
   return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
@@ -1052,13 +1054,19 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press) =>
               asking === undefined ? (
-                <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
+                <ChatThreadBox
+                  key={rootId}
+                  agentId={agentId}
+                  root={rootId}
+                  slack={thread.root.slackMirrored === true}
+                />
               ) : (
                 <ManagerAskCardBox
                   key={asking.id}
                   askItemId={asking.id}
                   agentId={agentId}
                   root={rootId}
+                  slack={thread.root.slackMirrored === true}
                   managerName={name}
                   press={press}
                 />

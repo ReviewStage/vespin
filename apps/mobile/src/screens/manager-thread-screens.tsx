@@ -22,6 +22,7 @@ import {
   NO_TOGGLES,
   openCuts,
   ownLinesSince,
+  StackSubtitle,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -33,6 +34,8 @@ import {
   type UndeliveredLine,
   UndeliveredReply,
   useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -103,12 +106,14 @@ function ChatThreadComposer({
   inCard = false,
   replies,
   onUnarchive,
+  slack = false,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly onUnarchive?: (() => void) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
   readonly inCard?: boolean | undefined;
+  readonly slack?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -119,6 +124,7 @@ function ChatThreadComposer({
     skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
+    slack,
   });
 
   const props = {
@@ -144,9 +150,11 @@ function ChatThreadComposer({
 export function ChatThreadBox({
   agentId,
   root,
+  slack,
 }: {
   readonly agentId: string;
   readonly root: string;
+  readonly slack: boolean;
 }) {
   const agent = useFollowedAgent(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -182,6 +190,7 @@ export function ChatThreadBox({
       inCard
       replies={refused.length === 0 ? undefined : refused}
       onUnarchive={onUnarchive}
+      slack={slack}
     />
   );
 }
@@ -190,11 +199,14 @@ export function ManagerThread({
   id,
   root: named,
   message,
+  subtitled = false,
 }: {
   readonly id: string;
   readonly root: string;
   readonly message?: string | undefined;
+  readonly subtitled?: boolean | undefined;
 }) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const agent = useFollowedAgent(id);
@@ -254,6 +266,11 @@ export function ManagerThread({
     seeded?.root ??
     chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
     named;
+
+  const rootMessage =
+    thread?.root?.id === root
+      ? thread.root
+      : chatPage?.messages.find((each) => each.id === root && each.threadRoot === null);
 
   useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
@@ -502,7 +519,12 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
+          <ChatThreadComposer
+            composer={composer}
+            note={undefined}
+            onUnarchive={onUnarchive}
+            slack={rootMessage?.slackMirrored === true}
+          />
         ) : (
           <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )
@@ -548,6 +570,12 @@ export function ManagerThread({
         />
       </PicturesProvider>
       {reminders.sheet}
+      {subtitled ? (
+        <StackSubtitle
+          words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
+          leading={regular}
+        />
+      ) : null}
     </GlassDock>
   );
 }
@@ -573,7 +601,7 @@ export function ManagerThreadScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <ManagerThread id={id} root={root} message={message} />
+      <ManagerThread id={id} root={root} message={message} subtitled />
     </>
   );
 }

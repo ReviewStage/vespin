@@ -141,6 +141,7 @@ export function MessageRow({
   opens,
   address,
   stamp,
+  mark,
   onOpenLink,
   reminded,
   children,
@@ -151,6 +152,7 @@ export function MessageRow({
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
+  readonly mark?: ReactNode | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -183,6 +185,7 @@ export function MessageRow({
             {stamp === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>
             )}
+            {mark}
           </View>
         ) : null}
         {children}
