@@ -2769,9 +2769,29 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 3,
+          reacted: true,
+          by: [GRACE.name, "Release manager"],
+          byUserIds: [GRACE.userId, ""],
+        },
+        {
+          kind: "tada",
+          count: 1,
+          reacted: false,
+          emoji: "🎉",
+          by: ["Release manager"],
+          byUserIds: [""],
+        },
+        {
+          kind: "eyes",
+          count: 1,
+          reacted: false,
+          emoji: "👀",
+          by: [GRACE.name],
+          byUserIds: [GRACE.userId],
+        },
       ],
     },
     {
@@ -2795,6 +2815,7 @@ const MANAGER_CHAT: AppManagerChat = {
           count: 1,
           reacted: false,
           by: ["Release manager"],
+          byUserIds: [""],
         },
       ],
     },
@@ -4427,7 +4448,10 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
+  [ACT_KIND.TASKS_RESTORE]: () => ({
+    restored: true,
+    replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
+  }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);

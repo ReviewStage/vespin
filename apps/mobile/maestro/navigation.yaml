@@ -46,6 +46,15 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - takeScreenshot: ipad-tabs-task-portrait
+      - assertNotVisible: "Pinned"
+      - tapOn:
+          point: "4%, 4%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Created by .*"
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd
+      - assertVisible: "Created by .*"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"

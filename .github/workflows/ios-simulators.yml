@@ -105,7 +105,7 @@ jobs:
       - id: list
         env:
           SIMULATORS: ${{ steps.flows.outputs.simulators }}
-          FLOWS_PER_SHARD: 20
+          FLOWS_PER_SHARD: 8
         run: |
           list=$(jq -nc --arg simulators "$SIMULATORS" --rawfile flows flows.txt --argjson per "$FLOWS_PER_SHARD" '
             ($flows | split("\n") | map(gsub("^ +| +$"; "") | select(length > 0))) as $flows

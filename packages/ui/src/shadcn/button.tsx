@@ -13,7 +13,7 @@ const buttonVariants = cva(
         "icon-compact": "inline-flex size-6 p-0 rounded-ui-6 text-label font-label",
         "icon-large": "inline-flex size-control-large p-0 rounded-control text-label font-label",
         "icon-picker":
-          "inline-flex size-icon-picker-cell p-0 rounded-control text-icon-picker font-label",
+          "inline-flex w-full aspect-square p-0 rounded-control text-icon-picker font-label",
         row: "flex w-full justify-start h-menu-row px-2 rounded-menu-row text-body font-text",
       },
       corners: {
