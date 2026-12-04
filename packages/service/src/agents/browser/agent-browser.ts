@@ -361,7 +361,7 @@ const browserSocketPath = (proxy: PortProxy) =>
     Effect.flatMap((text) => {
       const read = readVersion(jsonOf(text));
 
-      return Result.isFailure(read)
+      return Result.isFailure(read) || !URL.canParse(read.success.webSocketDebuggerUrl)
         ? Effect.fail(new CdpUndialed({ detail: "a malformed version" }))
         : Effect.succeed(new URL(read.success.webSocketDebuggerUrl).pathname);
     }),
