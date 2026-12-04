@@ -5,7 +5,6 @@ import {
   type TaskIdTaken,
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -429,25 +428,6 @@ function originOf(call: AgentCall): { readonly origin?: TaskOrigin } {
     : { origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: agent.id } };
 }
 
-function startedFor(
-  call: AgentCall,
-): Effect.Effect<
-  { readonly starter: string; readonly assignee: string | undefined },
-  StoreFailure,
-  DatabaseServices
-> {
-  const agent = callerAgent(call.caller);
-
-  if (agent?.kind !== AGENT_KIND.MANAGER) {
-    return Effect.succeed({ starter: callerUserId(call.caller), assignee: undefined });
-  }
-
-  return Effect.map(
-    turnAsker({ userId: agent.userId, conversationId: agent.conversationId }),
-    (asker) => ({ starter: asker, assignee: asker }),
-  );
-}
-
 const madeRefusal =
   (parentNamed: boolean) =>
   (
@@ -588,12 +568,12 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      const startedAs = yield* startedFor(call);
-      const assigned = assignee === undefined ? startedAs.assignee : assigneeId;
+      const managing = callerAgent(call.caller)?.kind === AGENT_KIND.MANAGER;
+      const assigned = assignee === undefined ? (managing ? userId : undefined) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
 
       const made = yield* createTaskAsked(
-        startedAs.starter,
+        userId,
         {
           id,
           organizationId: workspace.value,
