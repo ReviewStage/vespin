@@ -37,7 +37,7 @@ const CODE = "4/test-authorization-code";
 const AGY_PATH = {
   OUTPUT: "/home/agent/agy-login.out",
   INPUT: "/home/agent/agy-login.in",
-  CODE: "/home/agent/agy-login.code",
+  CODE_STAGING: "/tmp/gemini-login-code-",
   TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
   AUTH_STATE: "/home/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
 } as const;
@@ -65,17 +65,16 @@ const agySandbox = (writesLogin: boolean) => {
   const handed: string[] = [];
 
   const staged = () =>
-    sandbox.state.files.findLast((each) => each.file.path === AGY_PATH.CODE)?.file;
+    sandbox.state.files.findLast((each) => each.file.path.startsWith(AGY_PATH.CODE_STAGING))?.file;
 
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
       const coded = handed.includes(`${CODE}\n`);
 
-      if (script.includes(`'${AGY_PATH.CODE}' '${AGY_PATH.INPUT}'`)) {
-        const code = staged();
+      const code = staged();
 
-        if (code === undefined) return { exitCode: 1, stdout: "", stderr: "" };
+      if (code !== undefined && script.includes(`'${code.path}' '${AGY_PATH.INPUT}'`)) {
         handed.push(Buffer.from(code.contents).toString("utf8"));
 
         return { exitCode: 0, stdout: "", stderr: "" };

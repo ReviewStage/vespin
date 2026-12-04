@@ -1229,7 +1229,14 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             },
             { kind: RUNNER_RECORD.RUNNING, runner: { handle, mark: launch.mark } },
           );
-          yield* launch.firstLines(ready, handle);
+          const unread = yield* launch.firstLines(ready, handle);
+
+          if (unread !== undefined) {
+            return yield* Effect.die(
+              new Error("a sandbox's runner reads its lines from the service"),
+            );
+          }
+
           yield* recordedSandboxBooted(launch.name);
         }).pipe(
           Effect.withSpan("web/handRunnerFirstLines"),

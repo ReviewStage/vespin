@@ -67,6 +67,14 @@ const DRIVER_INBOX = "/tmp/agent-probe-inbox";
 
 const DRIVER_INBOX_DIGITS = 6;
 
+const DRIVER_STAGING = "/tmp/agent-probe-staging";
+
+const DRIVER_LINE_MODE = 0o600;
+
+const OPEN_INBOX = `install -d -o ${PROBE_SANDBOX.AGENT_USER} -g ${PROBE_SANDBOX.AGENT_USER} -m 700 "$1"`;
+
+const HAND_LINE = `install -o ${PROBE_SANDBOX.AGENT_USER} -g ${PROBE_SANDBOX.AGENT_USER} -m 600 "$1" "$2.part" && mv "$2.part" "$2"; status=$?; rm -f "$1"; exit $status`;
+
 const WAIT = {
   INIT: Duration.minutes(3),
   FIRST_TURN: Duration.minutes(20),
@@ -296,14 +304,37 @@ const run = Effect.fn("probe/run")(function* (
   return stdout.trim();
 });
 
-function handed(scrub: Sanitizer, driver: DriverRun, step: string, text: string) {
+const asRoot = Effect.fn("probe/asRoot")(function* (
+  scrub: Sanitizer,
+  sandbox: Sandbox,
+  step: string,
+  script: string,
+  args: readonly string[],
+) {
+  const finished = yield* attempt(scrub, step, () =>
+    sandbox.runCommand({ cmd: "bash", args: ["-c", script, SCRIPT_NAME, ...args], sudo: true }),
+  );
+
+  if (finished.exitCode !== 0) {
+    return yield* new ProbeStepFailed({ step, detail: `exit ${finished.exitCode}` });
+  }
+});
+
+const handed = Effect.fn("probe/handed")(function* (
+  scrub: Sanitizer,
+  driver: DriverRun,
+  step: string,
+  text: string,
+) {
   const name = String(driver.sent.count).padStart(DRIVER_INBOX_DIGITS, "0");
   driver.sent.count += 1;
+  const staged = `${DRIVER_STAGING}/${randomBytes(8).toString("hex")}`;
 
-  return attempt(scrub, step, () =>
-    driver.sandbox.writeFiles([{ path: `${driver.inbox}/${name}.json`, content: text }]),
+  yield* attempt(scrub, step, () =>
+    driver.sandbox.writeFiles([{ path: staged, content: text, mode: DRIVER_LINE_MODE }]),
   );
-}
+  yield* asRoot(scrub, driver.sandbox, step, HAND_LINE, [staged, `${driver.inbox}/${name}.json`]);
+});
 
 const launchDriver = Effect.fn("probe/launchDriver")(function* (
   scrub: Sanitizer,
@@ -313,6 +344,7 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
   resume: string | undefined,
 ) {
   const inbox = `${DRIVER_INBOX}/${randomBytes(8).toString("hex")}`;
+  yield* asRoot(scrub, sandbox, "open the driver's inbox", OPEN_INBOX, [inbox]);
 
   const command = yield* attempt(scrub, "launch the driver as the agent user", () =>
     sandbox.runCommand({
