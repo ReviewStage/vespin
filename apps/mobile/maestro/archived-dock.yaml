@@ -44,8 +44,10 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
 - scrollUntilVisible:
     element:
       id: "archived-chip"
