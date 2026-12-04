@@ -18,11 +18,12 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: ".*walked the invite flow.*"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+      PARTIAL: "true"
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000

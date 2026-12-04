@@ -308,6 +308,7 @@ env:
       - swipe:
           from:
             text: "The member who sent it.*|Any admin.*"
+            index: -1
           direction: UP
 - assertVisible: "Both, Recommended.*"
 - waitForAnimationToEnd:
