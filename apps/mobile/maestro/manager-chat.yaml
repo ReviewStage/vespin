@@ -45,9 +45,9 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "(Reading e|E)arlier messages"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
-- assertVisible: "Left before it ships.*"
+- assertVisible: "(Reading e|E)arlier messages"
 - takeScreenshot: manager-thread-ask-gap
 - runFlow:
     file: subflows/leave-thread.yaml

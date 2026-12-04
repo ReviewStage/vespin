@@ -96,6 +96,8 @@ const NO_CHAT: AppManagerChat = { messages: [] };
 
 const NO_ROWS: readonly TranscriptItem[] = [];
 
+const ANCHOR_GAP = Number.MAX_SAFE_INTEGER;
+
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
 const CARD_TEST_IDS = {
@@ -253,7 +255,7 @@ export function ManagerThread({
     () =>
       threadRead === undefined || anchor === undefined || released
         ? threadRead
-        : (anchoredThreadRead(threadRead, anchor) ?? threadRead),
+        : (anchoredThreadRead(threadRead, anchor, ANCHOR_GAP) ?? threadRead),
     [threadRead, anchor, released],
   );
 
@@ -356,19 +358,18 @@ export function ManagerThread({
   const rootSeq = rootLine?.message.seq;
   const [heads] = useState(() => new Set<string>());
 
-  const seedGap = threadRead === undefined ? seededAsk?.seq : undefined;
+  const seedsGap = threadRead === undefined && seededAsk !== undefined;
 
   const gaps = useMemo(
     () =>
       threadGapsOf(
-        drawnRead ?? (seedGap === undefined ? undefined : { messages: [], before: seedGap }),
+        drawnRead ?? (seedsGap ? { messages: [], before: ANCHOR_GAP } : undefined),
         rootSeq,
       ),
-    [drawnRead, seedGap, rootSeq],
+    [drawnRead, seedsGap, rootSeq],
   );
 
-  const anchorGap =
-    threadRead === undefined ? seedGap : drawnRead !== threadRead ? drawnRead?.before : undefined;
+  const anchorGap = seedsGap || drawnRead !== threadRead ? ANCHOR_GAP : undefined;
 
   const gapReads = useMemo(
     (): GapReads =>

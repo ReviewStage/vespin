@@ -52,6 +52,8 @@ const CHAT_PAGE = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
 
 const ROOT = 50;
 
+const ANCHORED = Number.MAX_SAFE_INTEGER;
+
 const TURN = "turn-replies";
 
 const TRANSCRIPT: readonly AgentTranscriptMessage[] = [
@@ -117,7 +119,6 @@ function seededDrawn(ask: number, standing: Standing): readonly TranscriptItem[]
 
   const view = managerChatView(page.messages, TRANSCRIPT, { running: undefined });
   const rootSeq = view.top.find((line) => line.message.id === idOf(ROOT))?.message.seq;
-  const seeded = page.messages.find((message) => message.id === asked.id)?.seq;
 
   return managerThreadItems(view, idOf(ROOT), TRANSCRIPT, {
     writing: false,
@@ -125,7 +126,7 @@ function seededDrawn(ask: number, standing: Standing): readonly TranscriptItem[]
     toggles: NO_TOGGLES,
     now: NOW,
     pullRequests: [],
-    chatGaps: threadGapsOf({ messages: [], before: seeded }, rootSeq),
+    chatGaps: threadGapsOf({ messages: [], before: ANCHORED }, rootSeq),
     heads: standing.heads,
   });
 }
@@ -212,12 +213,24 @@ describe("a Manager chat's thread read on its own", () => {
     ]);
 
     const thread: ThreadRead = { messages: replies(99, 90, ROOT), before: 90, root };
-    const anchored = anchoredThreadRead(thread, idOf(97));
+    const anchored = anchoredThreadRead(thread, idOf(97), ANCHORED);
 
     expect(anchored, "the newest page holds the ask").toBeDefined();
     const landed = drawn(anchored ?? thread, standing);
     expectStill(seeded, landed);
     expect(rowsDrawn(landed).slice(0, 4), "nothing lands over the ask").toEqual(rowsDrawn(seeded));
+
+    const gapOf = (items: readonly TranscriptItem[] | undefined) =>
+      items?.find((item) => item.kind === TRANSCRIPT_ITEM.GAP);
+
+    expect(
+      gapOf(landed),
+      "the gap keeps its cursor, so it reads nothing as the read lands",
+    ).toEqual(gapOf(seeded));
+    expect(
+      anchoredThreadRead({ messages: replies(99, 97, ROOT), root }, idOf(97), ANCHORED),
+      "an ask with no older reply held leaves the read whole",
+    ).toBeUndefined();
     expect(rowsDrawn(landed).slice(-3)).toEqual([
       `${TRANSCRIPT_ITEM.SAID} ${idOf(97)}`,
       `${TRANSCRIPT_ITEM.SAID} ${idOf(98)}`,
@@ -225,7 +238,12 @@ describe("a Manager chat's thread read on its own", () => {
     ]);
     expect(rowsDrawn(landed)).not.toContain(`${TRANSCRIPT_ITEM.SAID} ${idOf(96)}`);
 
-    const later = anchoredThreadRead({ ...thread, messages: replies(100, 90, ROOT) }, idOf(97));
+    const later = anchoredThreadRead(
+      { ...thread, messages: replies(100, 90, ROOT) },
+      idOf(97),
+      ANCHORED,
+    );
+
     const appended = drawn(later ?? thread, standing);
     expectStill(landed, appended);
     expect(rowsDrawn(appended).at(-1)).toBe(`${TRANSCRIPT_ITEM.SAID} ${idOf(100)}`);
