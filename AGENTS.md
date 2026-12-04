@@ -461,7 +461,7 @@ The model is Redis. Full rules with sources and examples in `docs/STYLE.md`.
   `anti-slop/require-safety-comment-for-type-assertion` requires. The tool
   strips the rest (`pnpm --filter @repo/strip-comments strip <path>`), and
   `scripts/repository-checks.sh` runs its `--check` over CSS, shell, Swift,
-  YAML, JSON, and HTML, where oxlint cannot see.
+  YAML, JSON, HTML, Ruby, and Python, where oxlint cannot see.
 - UI draws with `@repo/ui` (`packages/ui/README.md`): its components, page
   patterns and `--ui-*` tokens; no raw controls where a component exists,
   no literal colors or sizes, no `className` on its controls. A missing

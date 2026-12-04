@@ -238,4 +238,4 @@ test says what it must do, and the PR says why it changed.
   requires.
 - `pnpm --filter @repo/strip-comments strip <path>` removes the rest.
   `scripts/repository-checks.sh` runs its `--check` over CSS, shell, Swift,
-  YAML, JSON, and HTML, where oxlint cannot see.
+  YAML, JSON, HTML, Ruby, and Python, where oxlint cannot see.
