@@ -12,6 +12,13 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Hide Sidebar"
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "75%, 60%"
 - scrollUntilVisible:
     element: "No tasks"
     direction: DOWN
@@ -35,6 +42,13 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Hide Sidebar"
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "75%, 60%"
 - scrollUntilVisible:
     element: "Ask your Chief of Staff to start work."
     direction: DOWN

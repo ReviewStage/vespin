@@ -18,7 +18,7 @@ env:
             ROW_ID: none
             DIRECTION: UP
       - waitForAnimationToEnd
-      - longPressOn: "My tasks"
+      - longPressOn: "My tasks(, [0-9]+)?"
       - extendedWaitUntil:
           visible: "View options"
           timeout: 10000

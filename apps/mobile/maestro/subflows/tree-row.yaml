@@ -61,7 +61,7 @@ env:
       - repeat:
           times: 20
           while:
-            notVisible: "${ROW}"
+            notVisible: "${ROW}(, [0-9]+)?"
           commands:
             - swipe:
                 start: "15%, 45%"
@@ -75,7 +75,7 @@ env:
       - repeat:
           times: 20
           while:
-            notVisible: "${ROW}"
+            notVisible: "${ROW}(, [0-9]+)?"
           commands:
             - swipe:
                 start: "15%, 75%"
@@ -96,5 +96,5 @@ env:
       true: ${FLOATING_TABS == 'true' && ROW_ID == 'none'}
     commands:
       - extendedWaitUntil:
-          visible: "${ROW}"
+          visible: "${ROW}(, [0-9]+)?"
           timeout: 5000

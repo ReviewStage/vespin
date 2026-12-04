@@ -29,7 +29,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "None"
 - waitForAnimationToEnd
-- assertNotVisible: "ledger"
+- assertNotVisible: "ledger(, [0-9]+)?"
 - takeScreenshot: tasks-view-none
 - runFlow:
     file: subflows/view-options.yaml

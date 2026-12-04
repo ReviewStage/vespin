@@ -67,9 +67,18 @@ env:
       ROW: "ledger"
       ROW_ID: none
       SIDEBAR: "true"
-- longPressOn:
-    text: "ledger"
-    childOf: "ledger, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - longPressOn:
+          text: "ledger"
+          childOf: "ledger, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - longPressOn: "ledger, [0-9]+"
 - assertVisible: "Keep at top"
 - assertVisible: "Open on GitHub"
 - waitForAnimationToEnd
@@ -174,9 +183,18 @@ env:
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
-- longPressOn:
-    text: "My tasks"
-    childOf: "My tasks, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - longPressOn:
+          text: "My tasks"
+          childOf: "My tasks, [0-9]+"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - longPressOn: "My tasks, [0-9]+"
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks-menu

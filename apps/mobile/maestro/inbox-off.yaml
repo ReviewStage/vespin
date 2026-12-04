@@ -15,7 +15,7 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Weekly digest email"
+    visible: "Weekly digest email|Created by .*"
     timeout: 30000
 - runFlow:
     when:
@@ -51,7 +51,7 @@ env:
       fixture: inbox
       inboxOff: "true"
 - extendedWaitUntil:
-    visible: "Weekly digest email"
+    visible: "Weekly digest email|Created by .*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -71,7 +71,7 @@ env:
       fixture: inbox
       inboxOff: "true"
 - extendedWaitUntil:
-    visible: "Weekly digest email"
+    visible: "Weekly digest email|Created by .*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
