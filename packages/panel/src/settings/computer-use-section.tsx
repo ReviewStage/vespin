@@ -3,7 +3,15 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ComputerUseStatus } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { AccessibilityIcon, ScreenRecordingIcon } from "@repo/ui";
+import {
+  AccessibilityIcon,
+  FullDiskAccessIcon,
+  PERMISSION_STANDING,
+  PermissionMark,
+  PermissionRow,
+  type PermissionStanding,
+  ScreenRecordingIcon,
+} from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
@@ -12,7 +20,6 @@ import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from 
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
-import { PERMISSION_STANDING, PermissionRow } from "./permission-row.js";
 import type { SettingRefusal } from "./row-write.js";
 
 const STATUS_READ_EVERY_MS = 1000;
@@ -48,25 +55,45 @@ function useComputerUseStatus(background: boolean): ComputerUseRead {
   };
 }
 
-const COMPUTER_USE_GRANTS = [
+const MAC_GRANT = {
+  FULL_DISK_ACCESS: "fullDiskAccess",
+  SCREEN_RECORDING: "screenRecording",
+  ACCESSIBILITY: "accessibility",
+} as const;
+
+type MacGrant = (typeof MAC_GRANT)[keyof typeof MAC_GRANT];
+
+const MAC_GRANTS = [
   {
-    key: "screenRecording",
+    key: MAC_GRANT.FULL_DISK_ACCESS,
+    icon: FullDiskAccessIcon,
+    label: "Full Disk Access",
+    purpose: "To let agents on this Mac open files in protected folders without asking each time.",
+  },
+  {
+    key: MAC_GRANT.SCREEN_RECORDING,
     icon: ScreenRecordingIcon,
     label: "Screen Recording",
     purpose: "To let agents see the windows of the apps you allow.",
   },
   {
-    key: "accessibility",
+    key: MAC_GRANT.ACCESSIBILITY,
     icon: AccessibilityIcon,
     label: "Accessibility",
     purpose: "To let agents click and type in the apps you allow.",
   },
 ] as const satisfies readonly {
-  key: keyof ComputerUseStatus["permissions"];
+  key: MacGrant;
   icon: () => React.JSX.Element;
   label: string;
   purpose: string;
 }[];
+
+function grantStanding(held: boolean | undefined): PermissionStanding {
+  if (held === undefined) return PERMISSION_STANDING.UNKNOWN;
+
+  return held ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK;
+}
 
 export function ComputerUsePermissionRows(): React.JSX.Element | null {
   const flow = useGrantFlow();
@@ -78,18 +105,21 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
     onSettled: readAgain,
   });
 
-  const { mutate: openScreenRecordingSettings } = useMutation(
-    pressMutation(ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS),
+  const { mutate: openFullDiskAccessSettings } = useMutation(
+    pressMutation(ACT_KIND.FULL_DISK_ACCESS_OPEN_SETTINGS),
   );
 
-  const { mutate: openAccessibilitySettings } = useMutation(
-    pressMutation(ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS),
-  );
+  const askComputerUse = () =>
+    asking.mutateAsync().then(
+      () => undefined,
+      () => undefined,
+    );
 
-  const openSettings = {
-    screenRecording: () => openScreenRecordingSettings(),
-    accessibility: () => openAccessibilitySettings(),
-  } as const satisfies Record<(typeof COMPUTER_USE_GRANTS)[number]["key"], () => void>;
+  const grant = {
+    [MAC_GRANT.FULL_DISK_ACCESS]: () => openFullDiskAccessSettings(),
+    [MAC_GRANT.SCREEN_RECORDING]: askComputerUse,
+    [MAC_GRANT.ACCESSIBILITY]: askComputerUse,
+  } as const satisfies Record<MacGrant, () => Promise<void> | void>;
 
   const askRefused: SettingRefusal | undefined =
     asking.error === null
@@ -100,36 +130,31 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
 
   useForwardOnGrant(
     flow,
-    COMPUTER_USE_GRANTS.map((grant) => fresh?.permissions[grant.key] ?? true),
+    MAC_GRANTS.map((entry) => fresh?.permissions[entry.key] ?? true),
   );
 
   if (permissions === undefined) return null;
-  const firstMissing = COMPUTER_USE_GRANTS.find((grant) => !permissions[grant.key]);
-  const missing = firstMissing !== undefined;
+  const missing = MAC_GRANTS.some((entry) => permissions[entry.key] === false);
+
+  const firstComputerUseMissing = MAC_GRANTS.find(
+    (entry) => entry.key !== MAC_GRANT.FULL_DISK_ACCESS && !permissions[entry.key],
+  );
 
   return (
     <>
-      {COMPUTER_USE_GRANTS.map((grant) => (
+      {MAC_GRANTS.map((entry) => (
         <PermissionRow
-          key={grant.key}
-          icon={<grant.icon />}
-          label={grant.label}
-          standing={permissions[grant.key] ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK}
-          purpose={grant.purpose}
+          key={entry.key}
+          mark={<PermissionMark glyph={<entry.icon />} />}
+          label={entry.label}
+          standing={grantStanding(permissions[entry.key])}
+          purpose={entry.purpose}
           error={
-            firstMissing === grant
+            firstComputerUseMissing === entry
               ? refusalShown(askRefused, FAILURE_SURFACE.COMPUTER_USE_PERMISSIONS)
               : undefined
           }
-          onOpenSettings={flow.sent(openSettings[grant.key], missing)}
-          onAllow={flow.sent(
-            () =>
-              asking.mutateAsync().then(
-                () => undefined,
-                () => undefined,
-              ),
-            missing,
-          )}
+          onGrant={flow.sent(grant[entry.key], missing)}
         />
       ))}
     </>
