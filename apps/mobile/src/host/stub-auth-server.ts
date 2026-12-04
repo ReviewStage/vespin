@@ -71,6 +71,16 @@ function workspacesAnswer(unchanged: boolean): Response {
   });
 }
 
+function managerThreadsAnswer(unchanged: boolean): Response {
+  return json({
+    url: LIVE_POLL_URL,
+    queries: {
+      threads: polledPart("threads", [], unchanged),
+      messages: polledPart("messages", [], unchanged),
+    },
+  });
+}
+
 export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -86,6 +96,8 @@ export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
       return Promise.resolve(json({}));
     case HOSTED_SERVICE_PATH.LIVE_WORKSPACES:
       return Promise.resolve(workspacesAnswer(url.searchParams.has(LIVE_POLL.AFTER)));
+    case HOSTED_SERVICE_PATH.LIVE_MANAGER_THREADS:
+      return Promise.resolve(managerThreadsAnswer(url.searchParams.has(LIVE_POLL.AFTER)));
     default:
       return Promise.resolve(new Response(null, { status: 404 }));
   }
