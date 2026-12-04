@@ -1028,7 +1028,7 @@ export function sandboxMachine(
           ? undefined
           : (yield* seedStanding(workspaceId)).seed;
 
-      if (workspaceId !== undefined && seed !== undefined) yield* launchDriveBuilt(workspaceId);
+      if (workspaceId !== undefined && source === undefined) yield* launchDriveBuilt(workspaceId);
 
       const attempts: readonly CreateAttempt[] = [
         ...(source === undefined

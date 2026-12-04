@@ -118,13 +118,30 @@ export interface WorkspaceSeedLeft {
   readonly snapshotId: string | undefined;
 }
 
-const seedDeleted = (seed: WorkspaceSeedLeft) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    yield* sandbox.delete(seed.builder);
+const seedPartDeleted = <E extends { readonly _tag: string }, R>(
+  deleted: Effect.Effect<void, E, R>,
+) =>
+  deleted.pipe(
+    Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a deleted workspace's seed was not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
 
-    if (seed.snapshotId !== undefined) yield* sandbox.deleteSnapshot(seed.snapshotId);
-  });
+const seedDeleted = (seed: WorkspaceSeedLeft) =>
+  Effect.flatMap(Sandbox, (sandbox) =>
+    Effect.all(
+      [
+        seedPartDeleted(sandbox.delete(seed.builder)),
+        seed.snapshotId === undefined
+          ? Effect.void
+          : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
+      ],
+      { concurrency: 2, discard: true },
+    ),
+  );
 
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
@@ -142,14 +159,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
       ),
     );
 
-  const deleteSeed = seedDeleted(seed).pipe(
-    Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
-    Effect.catch((failure) =>
-      Effect.logWarning(
-        `a deleted workspace's seed was not deleted: ${describeDeleteFailure(failure)}`,
-      ),
-    ),
-  );
+  const deleteSeed = seedDeleted(seed);
 
   yield* reach.keepAwake(
     Effect.all(
