@@ -6,8 +6,13 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox, \\d+ waiting"
+    timeout: 30000
+- tapOn: "Inbox, \\d+ waiting"
+- extendedWaitUntil:
+    visible: "Who can withdraw an invite\\?"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:

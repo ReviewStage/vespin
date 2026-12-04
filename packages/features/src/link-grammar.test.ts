@@ -49,4 +49,11 @@ describe("a link to vespin.dev", () => {
     });
     assert.equal(readLink("https://vespin.dev/docs/inbox"), undefined);
   });
+
+  it("reads an older build's Inbox link narrowed to a task as the plain Inbox", () => {
+    assert.deepEqual(readLink("https://vespin.dev/acme/inbox/task/81e2a425"), {
+      workspace: "acme",
+      place: { kind: LINK_DESTINATION.INBOX },
+    });
+  });
 });

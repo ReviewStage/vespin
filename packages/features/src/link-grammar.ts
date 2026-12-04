@@ -266,7 +266,6 @@ const linkDestinationSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX),
-    taskId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
@@ -502,12 +501,11 @@ function settingsFields(page: string | undefined, rest: readonly string[]) {
 function inboxFields(step: string | undefined, rest: readonly string[]) {
   if (step === undefined) return { kind: LINK_DESTINATION.INBOX };
 
+  // Note that an older build's link to the Inbox narrowed to a task still opens, as the plain Inbox.
   if (TASK_STEPS.has(step)) {
     const [taskId, ...more] = rest;
 
-    return taskId === undefined || more.length > 0
-      ? undefined
-      : { kind: LINK_DESTINATION.INBOX, taskId: taskStepOf(taskId) };
+    return taskId === undefined || more.length > 0 ? undefined : { kind: LINK_DESTINATION.INBOX };
   }
 
   return rest.length === 0 || namesItemPicture(rest)
@@ -596,7 +594,7 @@ function placePath(place: LinkDestination): readonly string[] {
     case LINK_DESTINATION.MESSAGE:
       return [...agentPath(place.taskId, place.agentId), STEP.MESSAGE, place.messageId];
     case LINK_DESTINATION.INBOX:
-      return place.taskId === undefined ? [STEP.INBOX] : [STEP.INBOX, STEP.TASK, place.taskId];
+      return [STEP.INBOX];
     case LINK_DESTINATION.INBOX_ITEM:
       if ("taskId" in place && place.taskId !== undefined) {
         return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];

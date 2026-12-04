@@ -521,7 +521,7 @@ export function selectInboxFound(
 
 const besideHeld = new WeakMap<AppInboxItems, WeakMap<AppInboxItems, AppInboxItems>>();
 
-export function inboxBeyondFeed(
+function inboxBeyondFeed(
   older: AppInboxItems | undefined,
   found: AppInboxItems | undefined,
 ): AppInboxItems | undefined {
