@@ -18,7 +18,7 @@ appId: dev.vespin.ios
             fixture: inbox-asks
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
