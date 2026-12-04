@@ -1,9 +1,4 @@
-import {
-  newTaskShareWent,
-  SHARE_SEND_KIND,
-  type ShareSend,
-  type ShareSendTo,
-} from "@repo/features/ios-share-send";
+import { SHARE_SEND_KIND, type ShareSend, type ShareSendTo } from "@repo/features/ios-share-send";
 import { ACT_KIND } from "@repo/host/acts";
 import { useCallback } from "react";
 import { useHostActs } from "../host/host-provider.js";
@@ -28,8 +23,6 @@ export function useShareSend(): (sends: readonly ShareSendTo[]) => Promise<reado
           );
         case SHARE_SEND_KIND.TASK_AGENT:
           return acts[ACT_KIND.AGENTS_START](send.params).then((answer) => !("failure" in answer));
-        case SHARE_SEND_KIND.NEW_TASK:
-          return acts[ACT_KIND.TASKS_START](send.params).then(newTaskShareWent);
       }
     },
     [acts],

@@ -68,6 +68,7 @@ import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-att
 import { useComposerPills } from "../use-composer-pills.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
+import { chiefWordsLaid, useChiefAskLaid } from "./chief-ask.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
@@ -255,6 +256,15 @@ export function useAgentComposer(
           keep: (held) => keepThreadPictures(agentId, draftAs, held),
         },
   );
+
+  useChiefAskLaid(agentId, thread === undefined, (ask) => {
+    const asked = ask.words;
+
+    if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
+
+    if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+    setFocusAsk((count) => count + 1);
+  });
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);

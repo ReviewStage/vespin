@@ -467,11 +467,17 @@
       "paths": [
         "apps/mobile/src/tasks/use-start.ts",
         "apps/mobile/src/screens/start-screens.tsx",
-        "apps/mobile/src/app/(app)/start-task/",
-        "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task", "new-task-landscape"]
+      "flows": ["new-agent"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/agents/chief-ask.ts",
+        "apps/mobile/src/app/+native-intent.tsx",
+        "packages/features/src/ios-chief-ask-link.ts"
+      ],
+      "flows": ["start-work"]
     },
     {
       "paths": [
@@ -516,7 +522,7 @@
         "compose",
         "draft-rotate",
         "tabs-turn-keeps",
-        "new-task-landscape",
+        "start-work",
         "suggestion",
         "manager-chat-dock"
       ]

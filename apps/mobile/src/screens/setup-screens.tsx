@@ -43,13 +43,12 @@ import {
   useAgentKeyRemoval,
   useAgentKeys,
 } from "../agent-keys/agent-keys.js";
+import { askChief, forgetChiefAsk } from "../agents/chief-ask.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { GitHubSection } from "../github/github-connection.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import {
-  askNewTaskAfterSetup,
-  letGoNewTaskAfterSetup,
   SETUP_STEP_ROUTE,
   type SetupPlaceRead,
   useLivePlace,
@@ -425,20 +424,12 @@ function GitHubStep({ read, at, forward }: StepProps) {
 }
 
 function ToolsStep({ read, at, forward }: StepProps) {
-  const { workspaceId } = useSetupWorkspace(read);
-  const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
-
-  const finish = () => {
-    if (reached) askNewTaskAfterSetup();
-    forward();
-  };
-
   return (
     <StepFrame
       read={read}
       at={at}
       title={WORDS.TOOLS}
-      press={{ label: WORDS.FINISH, onPress: finish }}
+      press={{ label: WORDS.FINISH, onPress: forward }}
     >
       <ListSection footer={WORDS.TOOLS_PURPOSE}>{null}</ListSection>
     </StepFrame>
@@ -452,6 +443,7 @@ function useFinishSetup(read: SetupPlaceRead): () => void {
 
   return () => {
     if (read.place.audience === SETUP_AUDIENCE.INVITED && joined !== undefined) choose(joined.id);
+    askChief();
 
     void write(
       () =>
@@ -461,7 +453,7 @@ function useFinishSetup(read: SetupPlaceRead): () => void {
         }),
       { refused: actionRefused, retry: true },
     ).then((went) => {
-      if (!went) letGoNewTaskAfterSetup();
+      if (!went) forgetChiefAsk();
     });
   };
 }

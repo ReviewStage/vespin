@@ -6,26 +6,11 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          id: "new-task-floating"
+- assertNotVisible: "New task"
 - takeScreenshot: inbox
-- waitForAnimationToEnd
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/relay"
-- takeScreenshot: new-task
-- tapOn: "Cancel"
-- extendedWaitUntil:
-    notVisible: "Describe the task"
-    timeout: 5000
 - runFlow:
     file: subflows/open-item.yaml
     env:
@@ -53,12 +38,7 @@ env:
     env:
       TAB: Home
 - assertVisible: "Home|Tasks"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          id: "new-task-floating"
+- assertNotVisible: "Message Chief of Staff"
 - takeScreenshot: tasks
 - runFlow:
     file: subflows/open-foot-row.yaml

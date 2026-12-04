@@ -27,7 +27,6 @@ import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
-import { useNewTaskDraftsSignOut } from "../../new-task-draft.js";
 import { useInboxNotifications } from "../../notifications.js";
 import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
@@ -46,7 +45,6 @@ import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 const SHEET_ROUTE = {
   SETTINGS: "settings",
-  START_TASK: "start-task",
   SHARE: "share",
   START_AGENT: "start-agent",
   AGENT_PORTS: "agent-ports",
@@ -128,7 +126,6 @@ export default function GuardedScreens() {
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
-  useNewTaskDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
@@ -184,10 +181,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.START_TASK}
-            options={{ presentation: sheetPresentation, title: "New task" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.SHARE}

@@ -72,7 +72,6 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -416,7 +415,6 @@ export function RowList({
                   </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                <FloatingRoomRow />
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>

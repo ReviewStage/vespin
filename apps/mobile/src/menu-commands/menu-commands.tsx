@@ -54,6 +54,7 @@ import {
 } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
+import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -79,14 +80,13 @@ const SIGN_OUT_ASK = {
 
 const SHEET_ROUTE = {
   SETTINGS: "/settings",
-  NEW_TASK: "/start-task",
   NEW_AGENT: "/start-agent",
 } as const;
 
 const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SETTINGS,
   MENU_COMMAND.SIGN_OUT,
-  MENU_COMMAND.NEW_TASK,
+  MENU_COMMAND.MESSAGE_CHIEF,
   MENU_COMMAND.INBOX,
   MENU_COMMAND.TASKS,
   MENU_COMMAND.SEARCH,
@@ -390,10 +390,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
       case MENU_COMMAND.SIGN_OUT:
         return setAsking(ASK.SIGN_OUT);
-      case MENU_COMMAND.NEW_TASK:
-        if (!standing(SHEET_ROUTE.NEW_TASK)) router.push(SHEET_ROUTE.NEW_TASK);
-
-        return;
+      case MENU_COMMAND.MESSAGE_CHIEF:
+        return askChief();
       case MENU_COMMAND.NEW_AGENT:
         if (task !== undefined && !standing(SHEET_ROUTE.NEW_AGENT))
           router.push({ pathname: SHEET_ROUTE.NEW_AGENT, params: { task: task.id } });

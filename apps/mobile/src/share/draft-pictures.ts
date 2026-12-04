@@ -13,7 +13,11 @@ export function draftPictures(param: string | undefined): readonly string[] | un
 
   if (!Array.isArray(read)) return undefined;
 
-  return SHARE_DRAFT_PICTURE_FILES.filter((name) => read.includes(name)).flatMap(
+  return draftPictureUris(read);
+}
+
+export function draftPictureUris(names: readonly unknown[]): readonly string[] {
+  return SHARE_DRAFT_PICTURE_FILES.filter((name) => names.includes(name)).flatMap(
     (name) => appGroupFileUri(name) ?? [],
   );
 }

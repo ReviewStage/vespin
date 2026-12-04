@@ -26,7 +26,7 @@ import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { useFeedStandsAlone } from "../place-standing.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -87,7 +87,6 @@ function AppFrame() {
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const feedAlone = useFeedStandsAlone();
   const sidebar = useSplitSidebar(feedAlone);
-  const compose = useComposeAction();
   const inspector = useInspectorProps();
   const widths = useColumnWidths(feedAlone);
 
@@ -106,7 +105,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}

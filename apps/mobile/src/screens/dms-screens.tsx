@@ -6,7 +6,6 @@ import {
   type BarMenu,
   EmptyState,
   GLYPH,
-  glyphSymbol,
   LIST_LOOK,
   ListColumn,
   ListSection,
@@ -26,13 +25,7 @@ import { stackBarMenu } from "../stack-bar-menu.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import {
-  COMPOSE_FLOATS,
-  NewTaskFloats,
-  useComposeAction,
-  useDetailColumnBar,
-  useSplitBuild,
-} from "./app-sidebar.js";
+import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { DmTaskRow, useAgentRowAsk } from "./task-screens.js";
 
 const DMS_WORDS = {
@@ -114,7 +107,6 @@ function DmsStackScreen() {
   const menu = useDmsMenu(dms);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const rail = useSideRail();
 
   return (
@@ -124,21 +116,10 @@ function DmsStackScreen() {
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {stackBarMenu(menu, rail)}
-        {COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
-      <NewTaskFloats>
-        <Screen>
-          <DmsRows dms={dms} />
-        </Screen>
-      </NewTaskFloats>
+      <Screen>
+        <DmsRows dms={dms} />
+      </Screen>
     </FaceAsking>
   );
 }

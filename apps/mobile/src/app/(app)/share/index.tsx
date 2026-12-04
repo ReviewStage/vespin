@@ -18,11 +18,10 @@ function draftDestinations(param: string | undefined): readonly string[] {
 }
 
 export default function ShareRoute() {
-  const { prompt, destinations, pictures, repository } = useLocalSearchParams<{
+  const { prompt, destinations, pictures } = useLocalSearchParams<{
     prompt?: string;
     destinations?: string;
     pictures?: string;
-    repository?: string;
   }>();
 
   return (
@@ -31,7 +30,6 @@ export default function ShareRoute() {
         prompt: prompt ?? "",
         destinations: draftDestinations(destinations),
         pictures: draftPictures(pictures),
-        repository: repository === "" ? undefined : repository,
       }}
     />
   );
