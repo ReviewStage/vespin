@@ -43,7 +43,8 @@ env:
             - waitForAnimationToEnd
             - assertNotVisible:
                 id: "picture-viewer-close"
-            - assertVisible: "Recorded the invite flow"
+            - assertVisible:
+                id: "composer-field"
             - runFlow:
                 file: subflows/scroll-to.yaml
                 env:
@@ -60,7 +61,8 @@ env:
             - waitForAnimationToEnd
             - assertNotVisible:
                 id: "picture-viewer-close"
-            - assertVisible: "Recorded the invite flow"
+            - assertVisible:
+                id: "composer-field"
       - runFlow:
           when:
             true: ${FLOATING_TABS == 'true'}
@@ -97,4 +99,5 @@ env:
 - tapOn:
     id: "picture-viewer-close"
 - waitForAnimationToEnd
-- assertVisible: "Recorded the invite flow"
+- assertVisible:
+    id: "composer-field"
