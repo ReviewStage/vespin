@@ -247,9 +247,11 @@ export function useAgentComposer(
     editingNow.current = editing;
   }, [editing]);
 
+  const stashed = editing ?? rewriting;
+
   const pictures = useAttachedPictures(setNote, undefined, undefined, {
     held: keptPictures(agentId, draftAs),
-    keep: (held) => keepPictures(agentId, draftAs, held),
+    keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
   });
 
   const [stopping, setStopping] = useState(false);
