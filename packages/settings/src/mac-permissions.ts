@@ -32,3 +32,16 @@ export const MAC_PERMISSION_SYMBOL = {
   [MAC_PERMISSION.ACCESSIBILITY]: "accessibility",
   [MAC_PERMISSION.MICROPHONE]: "mic",
 } as const satisfies Record<MacPermission, string>;
+
+interface CoachRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PermissionCoach {
+  readonly dim: boolean;
+  readonly spotlight?: CoachRect | undefined;
+  readonly hint?: { readonly from: CoachRect; readonly to: CoachRect } | undefined;
+}

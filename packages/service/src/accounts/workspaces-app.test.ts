@@ -24,7 +24,7 @@ import {
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -1374,8 +1374,9 @@ it.effect(
           }));
 
         const expected = [
+          { experiment: "gemini", on: true, changedBy: undefined },
           {
-            experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH,
+            experiment: "harness-switch",
             on: true,
             changedBy: undefined,
           },

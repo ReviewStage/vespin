@@ -1,4 +1,5 @@
 import {
+  GEMINI_GRADUATED_AT,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
@@ -7,7 +8,7 @@ import {
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
 } from "@repo/settings";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne, notInArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
@@ -16,7 +17,22 @@ import { member, organization } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { InstantColumnSchema } from "./columns.js";
 
-const HARNESS_SWITCH = GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH;
+const SERVED_ON = [
+  { experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH, at: HARNESS_SWITCH_GRADUATED_AT },
+  { experiment: GRADUATED_WORKSPACE_EXPERIMENT.GEMINI, at: GEMINI_GRADUATED_AT },
+] as const;
+
+function servedOnEverywhere({ experiment, at }: (typeof SERVED_ON)[number]) {
+  return queryBuilder
+    .select({
+      organizationId: organization.id,
+      experiment: sql<GraduatedWorkspaceExperiment>`${experiment}::text`.as("experiment"),
+      on: sql<boolean>`true`.as("on"),
+      changedBy: sql<string | null>`null::text`.as("changed_by"),
+      changedAt: sql<Date>`${new Date(at).toISOString()}::timestamptz`.as("changed_at"),
+    })
+    .from(organization);
+}
 
 export const SERVED_EXPERIMENT_ROWS = queryBuilder
   .select({
@@ -27,21 +43,14 @@ export const SERVED_EXPERIMENT_ROWS = queryBuilder
     changedAt: workspaceExperiment.changedAt,
   })
   .from(workspaceExperiment)
-  .where(ne(workspaceExperiment.experiment, HARNESS_SWITCH))
-  .unionAll(
-    queryBuilder
-      .select({
-        organizationId: organization.id,
-        experiment: sql<typeof HARNESS_SWITCH>`${HARNESS_SWITCH}::text`.as("experiment"),
-        on: sql<boolean>`true`.as("on"),
-        changedBy: sql<string | null>`null::text`.as("changed_by"),
-        changedAt:
-          sql<Date>`${new Date(HARNESS_SWITCH_GRADUATED_AT).toISOString()}::timestamptz`.as(
-            "changed_at",
-          ),
-      })
-      .from(organization),
+  .where(
+    notInArray(
+      workspaceExperiment.experiment,
+      SERVED_ON.map((served) => served.experiment),
+    ),
   )
+  .unionAll(servedOnEverywhere(SERVED_ON[0]))
+  .unionAll(servedOnEverywhere(SERVED_ON[1]))
   .as("served_experiment");
 
 export interface WorkspaceExperimentStanding {
