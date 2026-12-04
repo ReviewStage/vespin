@@ -6,6 +6,7 @@ import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
 import { getTestDB } from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { Sandbox } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
@@ -99,14 +100,29 @@ it.layer(getTestDB())("an agent's base snapshot", (it) => {
 });
 
 it.layer(getTestDB())("an agent's expired base snapshot", (it) => {
-  it.effect("is built again", (t) =>
+  it.effect("is marked and built again when a create finds it gone", (t) =>
     Effect.gen(function* () {
       const sandbox = memorySandbox();
       const image = yield* imageOf(yield* deployed(t, "expiring"), sandbox);
       yield* Effect.ignore(image.base(SANDBOX_SIZE.VCPUS));
       const expired = yield* builtFor(image);
+      sandbox.state.goneSnapshots.add(expired);
 
-      yield* image.baseGone(expired);
+      const opened = yield* Effect.flip(
+        image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
+          Effect.flatMap(Effect.service(Sandbox), (api) =>
+            api.create({
+              name: "agent-sandbox-expiring",
+              from: { snapshotId: base.snapshotId },
+              tags: {},
+              env: {},
+            }),
+          ).pipe(Effect.provide(sandbox.layer)),
+        ),
+      );
+
+      assert.equal(opened._tag, "ImageNotReady");
+
       const rebuilt = yield* builtFor(image);
 
       assert.notEqual(rebuilt, expired);

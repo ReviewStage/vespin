@@ -17,7 +17,6 @@ import {
   SandboxUnavailable,
   SNAPSHOTS_KEPT,
   touchedWhileOpen,
-  UP_STATUSES,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
@@ -32,6 +31,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Result,
   Schema,
 } from "effect";
@@ -46,7 +46,7 @@ import {
   type AgentSnapshotSource,
   agentImageFilesAt,
   type ImageFile,
-  PROVISION_SCRIPT,
+  PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
 
@@ -60,6 +60,10 @@ const PROVISION_DIRECTORY = "/tmp/agent-provision";
 
 const PROVISION_FILE_MODE = 0o644;
 
+const STDERR_TAIL = 2000;
+
+const BASE_GONE_TRIES = 8;
+
 const IMAGE_MISSING = "the agents' image could not be read";
 
 const BASE_UNREAD = "the base snapshot could not be read";
@@ -72,6 +76,7 @@ const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
 
 class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
   readonly exitCode: number;
+  readonly stderrTail: string;
 }> {}
 
 interface BaseSnapshotBuildsService {
@@ -80,13 +85,15 @@ interface BaseSnapshotBuildsService {
   ) => Effect.Effect<void, never, BaseSnapshotBuildServices>;
 }
 
-function buildSandboxName(key: BaseSnapshotKey): string {
+function buildSandboxName(key: BaseSnapshotKey, claimedAt: Date): string {
   const digest = createHash("sha256")
     .update(key.provider)
     .update("\0")
     .update(key.provisionHash)
     .update("\0")
     .update(String(key.vcpus))
+    .update("\0")
+    .update(String(claimedAt.getTime()))
     .digest("hex");
 
   return `${BUILD_SANDBOX.PREFIX}${digest.slice(0, BUILD_SANDBOX.DIGEST)}`;
@@ -112,20 +119,6 @@ const filesUnder = (folder: string, files: readonly ImageFile[]) =>
     mode: PROVISION_FILE_MODE,
   }));
 
-const clearedStale = (name: string) =>
-  Effect.gen(function* () {
-    const api = yield* Sandbox;
-    const stale = yield* api.get(name);
-
-    if (stale === undefined) return;
-
-    if (stale.running !== undefined && UP_STATUSES.has(stale.status)) {
-      yield* Effect.ignore(api.stop({ name, running: stale.running }));
-    }
-
-    yield* api.delete(name);
-  });
-
 const provisioned = (running: SandboxRunning, provision: Provision, runner: readonly ImageFile[]) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
@@ -138,7 +131,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
     const ran = yield* api
       .run(running, {
         command: "sudo",
-        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_SCRIPT}`],
+        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
         cwd: "/",
       })
       .pipe(
@@ -149,17 +142,26 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
         }),
       );
 
-    if (ran.exitCode !== 0) return yield* new BaseSnapshotUnprovisioned({ exitCode: ran.exitCode });
+    if (ran.exitCode !== 0) {
+      return yield* new BaseSnapshotUnprovisioned({
+        exitCode: ran.exitCode,
+        stderrTail: ran.stderr.slice(-STDERR_TAIL),
+      });
+    }
 
     return yield* api.snapshot(running, BASE_SNAPSHOT_BUILD.EXPIRES_AFTER);
   }).pipe(Effect.scoped);
 
-const builtSnapshot = (key: BaseSnapshotKey, files: AgentImageFiles, provision: Provision) =>
+const builtSnapshot = (
+  key: BaseSnapshotKey,
+  claimedAt: Date,
+  files: AgentImageFiles,
+  provision: Provision,
+) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const name = buildSandboxName(key);
+    const name = buildSandboxName(key, claimedAt);
     const runner = yield* files.runner;
-    yield* clearedStale(name);
 
     const created = yield* api.create({
       name,
@@ -194,11 +196,15 @@ const consumeBaseSnapshotBuild = (
       return QUEUE_ACKNOWLEDGED;
     }
 
-    const built = yield* Effect.result(builtSnapshot(key, image, provision));
+    const built = yield* Effect.result(builtSnapshot(key, claimedAt, image, provision));
     const settledAt = yield* DateTime.nowAsDate;
 
     if (Result.isFailure(built)) {
-      yield* Effect.logWarning(`a base snapshot build failed: ${failureKind(built.failure)}`);
+      yield* Effect.logWarning(
+        Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")
+          ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
+          : `a base snapshot build failed: ${failureKind(built.failure)}`,
+      );
       yield* baseSnapshotBuildFailed(key, claimedAt, settledAt);
 
       return QUEUE_ACKNOWLEDGED;
@@ -346,6 +352,21 @@ export function agentImageFromDirectory(
               Effect.logWarning(`an expired base snapshot was not marked: ${failureKind(failure)}`),
             ),
             within,
+          ),
+        fromBase: (vcpus) => (create) =>
+          Effect.flatMap(image.base(vcpus), (base) =>
+            create(base).pipe(
+              Effect.tapError((failure) =>
+                Predicate.isTagged(failure, "SnapshotGone")
+                  ? image.baseGone(base.snapshotId)
+                  : Effect.void,
+              ),
+            ),
+          ).pipe(
+            Effect.retry({
+              times: BASE_GONE_TRIES,
+              while: (failure) => Predicate.isTagged(failure, "SnapshotGone"),
+            }),
           ),
       };
 

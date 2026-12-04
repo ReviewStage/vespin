@@ -2,16 +2,22 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
-import type { ImageNotReady, SandboxUnavailable } from "@repo/sandbox";
+import type { DatabaseServices } from "@repo/database/core/query";
+import type { ImageNotReady, Sandbox, SandboxUnavailable } from "@repo/sandbox";
 import { Context, Data, Effect } from "effect";
 
 export const AGENT_RUNNER_FOLDER = "agent-runner";
 
 export const PROVISION_FOLDER = "provision";
 
-export const PROVISION_SCRIPT = "provision.sh";
+export const PROVISION_FILE = {
+  SCRIPT: "provision.sh",
+  TMUX: "tmux.conf",
+  CURSOR: "cursor.js",
+  AGY_INSTALL: "agy-install.sh",
+} as const;
 
-export const PROVISION_FILES = [PROVISION_SCRIPT, "tmux.conf", "cursor.js", "agy-install.sh"];
+export const PROVISION_FILES: readonly string[] = Object.values(PROVISION_FILE);
 
 const PROVISION_HASH_DIGITS = 24;
 
@@ -37,11 +43,20 @@ export interface AgentImageFiles {
   readonly provision: Effect.Effect<Provision, AgentImageMissing>;
 }
 
+type FromBase = <A, E, R>(
+  create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R>;
+
+export type AgentBaseSeam = <A, E, R>(
+  create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
+) => Effect.Effect<A, unknown, R | DatabaseServices | Sandbox>;
+
 export interface AgentImageService extends AgentImageFiles {
   readonly base: (
     vcpus: number | undefined,
   ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady>;
   readonly baseGone: (snapshotId: string) => Effect.Effect<void>;
+  readonly fromBase: (vcpus: number | undefined) => FromBase;
 }
 
 export class AgentImage extends Context.Service<AgentImage, AgentImageService>()("AgentImage") {}

@@ -153,23 +153,10 @@ const createdFrom = (
     return { sandbox, created, driveKept };
   });
 
-const openedFromBase = (
-  of: AgentSandboxOf,
-  onCreate?: (created: CreatedSandbox) => Promise<void>,
-) =>
-  Effect.gen(function* () {
-    const image = yield* AgentImage;
-    const base = yield* image.base(of.vcpus);
-
-    return yield* createdFrom(of, base, onCreate).pipe(
-      Effect.tapErrorTag("SnapshotGone", () => image.baseGone(base.snapshotId)),
-    );
-  });
-
 const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
   of.snapshot === undefined
-    ? openedFromBase(of, onCreate).pipe(
-        Effect.catchTag("SnapshotGone", () => openedFromBase(of, onCreate)),
+    ? Effect.flatMap(AgentImage, (image) =>
+        image.fromBase(of.vcpus)((base) => createdFrom(of, base, onCreate)),
       )
     : createdFrom(of, of.snapshot, onCreate);
 
