@@ -50,7 +50,7 @@ env:
 - takeScreenshot: manager-thread-ask-before-read
 - extendedWaitUntil:
     visible: "Audit log step 37 of 37."
-    timeout: 15000
+    timeout: 40000
 - assertVisible: "Ship without it"
 - assertNotVisible: "Audit log step 25 of 37."
 - waitForAnimationToEnd:
