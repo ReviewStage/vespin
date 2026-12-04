@@ -48,6 +48,7 @@
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/manager-chat.yaml",
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/message-reminder.yaml",
