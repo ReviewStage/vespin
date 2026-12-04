@@ -337,7 +337,9 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         ms === undefined ? undefined : productLaunchSeconds(ms);
 
       const stood = rung(launchStood()?.ms);
+      const native = rung(sinceProcessStart(0));
       const evaluated = rung(launchPhaseMs(LAUNCH_PHASE.EVALUATED));
+      const committed = rung(launchPhaseMs(LAUNCH_PHASE.COMMITTED));
       const account = rung(launchPhaseMs(LAUNCH_PHASE.ACCOUNT));
       const local = rung(launchPhaseMs(LAUNCH_PHASE.LOCAL));
       const started = rung(launchPhaseMs(LAUNCH_PHASE.STARTED));
@@ -348,7 +350,9 @@ export function useAppNotReadyCount(signedIn: boolean): void {
 
       count(PRODUCT_SURFACE_EVENT.APP_NOT_READY, {
         ...(stood === undefined ? undefined : { standing_seconds: stood }),
+        ...(native === undefined ? undefined : { native_seconds: native }),
         ...(evaluated === undefined ? undefined : { evaluated_seconds: evaluated }),
+        ...(committed === undefined ? undefined : { committed_seconds: committed }),
         ...(account === undefined ? undefined : { account_seconds: account }),
         ...(local === undefined ? undefined : { local_seconds: local }),
         ...(started === undefined ? undefined : { started_seconds: started }),
