@@ -120,9 +120,10 @@ builds a control of its own.
   `SkillSuggestions` a `/` offers, its `AttachedPictures`, an `EditingLine` with Cancel while the field
   holds a sent message's words to send in its place (the panel's Edit, the field
   taking the keyboard through `focusAsk`), and an `AskNote`. While the
-  agent is archived, the row of capsules over its composer leads with one
-  saying so (`archivedChip`), whose press unarchives it, and Send
-  unarchives it before sending, as the panel's dock bar over its box does.
+  agent is archived, the row of capsules over its composer leads with
+  Unarchive (`archivedChip`), named for its act, and Send, worded
+  "Unarchive and send", unarchives it before sending, as the panel's dock
+  bar over its box does.
 - **What an `@` offers in a composer** stands in the field's own native
   list (`PillField`'s `offer`, `offer-tree.ts`, drawn by
   `OfferList.swift`): the system's plain `List` in UIKit's own popover over

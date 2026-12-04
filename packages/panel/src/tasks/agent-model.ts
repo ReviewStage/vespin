@@ -333,8 +333,6 @@ export const ARCHIVED_AGENT_WORDS = {
   NOTE: "This agent is archived",
   UNARCHIVE: "Unarchive",
   UNARCHIVING: "Unarchiving",
-  STOP: "Stop",
-  STOPPING: "Stopping",
   SEND: "Unarchive and send",
 } as const;
 

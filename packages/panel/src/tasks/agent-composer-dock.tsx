@@ -1,5 +1,4 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
-import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
@@ -118,11 +117,7 @@ function DrawnComposerDock({
 
   const archivedDock =
     onUnarchive === undefined ? null : (
-      <ArchivedDock
-        place={ARCHIVED_DOCK_PLACE.DOCK}
-        onUnarchive={onUnarchive}
-        stop={offersStop(agent) ? onStop : undefined}
-      />
+      <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} onUnarchive={onUnarchive} />
     );
 
   if (archivedDock !== null && continuedNote !== undefined) return archivedDock;
