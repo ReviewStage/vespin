@@ -23,6 +23,7 @@ import {
   type AgentSandboxState,
   agentSandboxTable,
 } from "../schemas/agent-sandbox.js";
+import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
@@ -196,7 +197,7 @@ const findRunningOfWorkspace = SqlSchema.findAll({
         .innerJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxNamedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
@@ -319,8 +320,10 @@ const markAgentUnused = SqlSchema.void({
     ),
 });
 
-export function sandboxNamedFor(session: SQLWrapper): SQL<string | null> {
-  return sql<string | null>`'agent-sandbox-' || left(encode(sha256(${session}::bytea), 'hex'), 32)`;
+export function sandboxRecordedFor(session: SQLWrapper): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select ${agentSessionSandboxTable.instanceId} from ${agentSessionSandboxTable} where ${agentSessionSandboxTable.sessionId} = ${session})`;
 }
 
 export function recordAgentSandboxBooting(

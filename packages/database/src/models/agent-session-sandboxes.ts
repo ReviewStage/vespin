@@ -3,11 +3,13 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import {
   agentSessionSandboxTable,
   SANDBOX_PROVIDER,
   type SandboxProvider,
 } from "../schemas/agent-session-sandbox.js";
+import { conversations } from "../schemas/storage.js";
 
 type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -58,6 +60,20 @@ const findSessionSandbox = SqlSchema.findOneOption({
         .select(SESSION_SANDBOX_COLUMNS)
         .from(agentSessionSandboxTable)
         .where(eq(agentSessionSandboxTable.sessionId, sessionId))
+        .limit(1),
+    ),
+});
+
+const findSessionAgent = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ agentId: Schema.String }),
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db
+        .select({ agentId: agentTable.id })
+        .from(agentTable)
+        .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .where(eq(conversations.runtimeSessionId, sessionId))
         .limit(1),
     ),
 });
@@ -123,6 +139,13 @@ export function sessionSandboxOf(
   sessionId: string,
 ): SessionSandboxEffect<Option.Option<SessionSandbox>> {
   return findSessionSandbox(sessionId);
+}
+
+export function sessionAgentOf(sessionId: string): SessionSandboxEffect<Option.Option<string>> {
+  return Effect.map(
+    findSessionAgent(sessionId),
+    Option.map((row) => row.agentId),
+  );
 }
 
 export function sessionSandboxesOf(

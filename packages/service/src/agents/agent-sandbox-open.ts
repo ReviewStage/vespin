@@ -3,6 +3,7 @@ import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
+  sessionAgentOf,
   sessionSandboxOf,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -137,12 +138,28 @@ export const legacySandboxOf = (
     return listed === undefined ? undefined : yield* api.get(listed.name);
   });
 
+const agentOfSandbox = (
+  sessionId: string,
+  standing: ListedSandbox,
+): Effect.Effect<string | undefined, SandboxUnavailable, DatabaseServices> => {
+  const tagged = agentTag(standing.tags);
+
+  if (tagged !== undefined) return Effect.succeed(tagged);
+
+  return sessionAgentOf(sessionId).pipe(
+    Effect.map(Option.getOrUndefined),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
+  );
+};
+
 const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* api.get(nameBeforeRecorded(sessionId));
-    const agentId = agentTag(standing?.tags);
 
-    if (standing === undefined || agentId === undefined) return undefined;
+    if (standing === undefined) return undefined;
+    const agentId = yield* agentOfSandbox(sessionId, standing);
+
+    if (agentId === undefined) return undefined;
 
     const adopted = yield* adoptedSessionSandbox(
       { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
@@ -198,7 +215,7 @@ export function reopenedOf(
       return yield* new SandboxEnding({});
     }
 
-    const agentId = agentTag(standing.tags);
+    const agentId = yield* agentOfSandbox(sessionId, standing);
 
     if (agentId === undefined) {
       return yield* new SandboxUnavailable({ detail: INSTANCE_UNSETTLED });

@@ -511,12 +511,16 @@ function agentSandboxOver(
     kill: (sessionId, terminalId) => onShell(sessionId, killTerminal(terminalId)),
     attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
-        const found = yield* standing(sessionId);
-        const sandboxName = yield* Effect.provideContext(recordedSandboxName(sessionId), context);
+        const recorded = Effect.provideContext(recordedSandboxName(sessionId), context);
 
-        if (sandboxName !== undefined) {
-          yield* Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
-        }
+        const heldIn = (sandboxName: string | undefined) =>
+          sandboxName === undefined
+            ? Effect.void
+            : Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
+
+        const found = yield* standing(sessionId);
+        const heldBefore = yield* recorded;
+        yield* heldIn(heldBefore);
 
         const woken =
           found.sandbox !== undefined && found.state === SANDBOX_STATE.STOPPED
@@ -524,6 +528,7 @@ function agentSandboxOver(
             : found;
 
         const { sandbox, state, sandboxSessionId, running } = woken;
+        const sandboxName = woken === found ? heldBefore : yield* recorded;
 
         if (sandbox === undefined || running === undefined || sandboxSessionId === undefined) {
           if (sandboxName !== undefined) {
@@ -545,10 +550,7 @@ function agentSandboxOver(
           yield* api.run(running, startTerminal(terminalId, undefined, environment));
         }
 
-        if (sandboxName !== undefined) {
-          yield* Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
-        }
-
+        yield* heldIn(sandboxName);
         const shell = yield* api.openInteractive(running);
         const readOnly = standingShell.exitCode === 0 && standingShell.stdout.trim() !== "";
 
