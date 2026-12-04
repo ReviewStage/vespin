@@ -1,14 +1,26 @@
+import { skillWord } from "@repo/features/skill-word";
+import { COMMAND_WORDS, SLASH_COMMAND, type SlashCommand } from "@repo/features/slash-command";
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import type { MentionCrumb, MentionSuggestionGroup } from "./composer-head.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
 export const OFFER_SIGIL = { MENTION: "@", SKILL: "/" } as const;
 
 type OfferSigil = (typeof OFFER_SIGIL)[keyof typeof OFFER_SIGIL];
+
+const SLASH_GROUP = { COMMANDS: "Commands", SKILLS: "Skills" } as const;
+
+const COMMAND_GLYPH = {
+  [SLASH_COMMAND.MODEL]: GLYPH.MODELS,
+  [SLASH_COMMAND.COMPACT]: GLYPH.COMPACTED,
+  [SLASH_COMMAND.CLEAR]: GLYPH.NEW_SESSION,
+  [SLASH_COMMAND.NEW]: GLYPH.NEW_SESSION,
+  [SLASH_COMMAND.GOAL]: GLYPH.GOAL,
+} as const satisfies Record<SlashCommand, Glyph>;
 
 export interface OfferSource {
   readonly query: string;
@@ -183,29 +195,36 @@ export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBare
 
 export function skillSource(offered: {
   readonly query: string;
-  readonly skills: readonly {
-    readonly name: string;
-    readonly word: string;
-    readonly detail?: string | undefined;
-  }[];
+  readonly commands?: readonly SlashCommand[] | undefined;
+  readonly skills: readonly { readonly name: string; readonly detail?: string | undefined }[];
   readonly empty: string | undefined;
 }): OfferSource {
+  const commands = offered.commands ?? [];
+
+  const commandGroup = {
+    title: SLASH_GROUP.COMMANDS,
+    rows: commands.map((name) => ({
+      id: name,
+      glyph: COMMAND_GLYPH[name],
+      name: skillWord(name),
+      detail: COMMAND_WORDS[name].detail,
+      leading: true,
+    })),
+  };
+
+  const skillGroup = {
+    title: commands.length === 0 ? "" : SLASH_GROUP.SKILLS,
+    rows: offered.skills.map((skill) => ({
+      id: skill.name,
+      glyph: GLYPH.SKILL,
+      name: skillWord(skill.name),
+      detail: skill.detail,
+    })),
+  };
+
   return {
     query: offered.query,
-    groups:
-      offered.skills.length === 0
-        ? []
-        : [
-            {
-              title: "",
-              rows: offered.skills.map((skill) => ({
-                id: skill.name,
-                glyph: GLYPH.SKILL,
-                name: skill.word,
-                detail: skill.detail,
-              })),
-            },
-          ],
+    groups: [commandGroup, skillGroup].filter((group) => group.rows.length > 0),
     empty: offered.empty,
     crumb: undefined,
   };

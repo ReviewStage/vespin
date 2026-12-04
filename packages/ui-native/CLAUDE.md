@@ -141,9 +141,13 @@ builds a control of its own.
   word now typed. An `@`'s list has a `Section` per group under the
   system's header, its rows the system's buttons, each led by the mark its
   pill wears, a kind's row ending in Settings' chevron, and a narrowed list
-  (`@people:`) under its way back; a `/`'s is one group of the skills, each
-  by its name over its description, led by the skill's glyph; and either
-  takes ↑/↓/Return as its own. Since it floats over the composer, nothing in
+  (`@people:`) under its way back; a `/`'s is the skills, each by its
+  `/name` over its description, led by the skill's glyph, under the box's
+  own commands where the `/` word is the message's first and the box runs
+  them (`@repo/features/slash-command`'s `matchingCommands`, as the panel's
+  list stands them: `/model`, `/compact`, `/clear`, `/goal`), each command
+  row marked first-word-only (`leading`), which the field leaves out of a
+  tree it stands for a later word; and either takes ↑/↓/Return as its own. Since it floats over the composer, nothing in
   the composer steps aside for it. A document's field (`DocumentField`)
   still stands its `MentionSuggestions` in its dock, and a field with no
   pills its `SkillSuggestions` in its head.

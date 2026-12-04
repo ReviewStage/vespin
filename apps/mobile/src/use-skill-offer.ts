@@ -8,6 +8,16 @@ import {
   skillsReadOf,
 } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
+import {
+  type CommandReach,
+  commandLine,
+  isSlashCommand,
+  matchingCommands,
+  runsCommand,
+  SLASH_COMMAND,
+  type SlashCommand,
+  typedCommand,
+} from "@repo/features/slash-command";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
@@ -21,15 +31,67 @@ const QUERY_ROOT = "repository-skills";
 
 const SKILLS_FRESH_MS = 60_000;
 
-interface SkillsOffered extends SkillOffer {
+interface SlashOffer extends SkillOffer {
+  readonly commands: readonly SlashCommand[];
   readonly query: string;
+}
+
+interface SkillsOffered extends SlashOffer {
   readonly pick: (name: string) => void;
 }
 
 export interface SkillsState {
   readonly offered: SkillsOffered | undefined;
-  readonly bare: (SkillOffer & { readonly query: string }) | undefined;
+  readonly bare: SlashOffer | undefined;
   readonly typed: string | undefined;
+}
+
+export interface SkillCommands {
+  readonly reach: CommandReach;
+  readonly onRun: (name: SlashCommand) => void;
+}
+
+const NO_COMMANDS: readonly SlashCommand[] = [];
+
+const NOT_READ = Symbol("not-read");
+
+function skillsBeside(
+  offer: SkillOffer,
+  commands: SkillCommands | undefined,
+  leads: boolean,
+): SkillOffer {
+  if (commands === undefined || !leads) return offer;
+
+  const skills = offer.skills.filter(
+    (skill) => !(isSlashCommand(skill.name) && runsCommand(skill.name, commands.reach)),
+  );
+
+  return { ...offer, skills };
+}
+
+function slashOffer(
+  read: SkillsRead | undefined | typeof NOT_READ,
+  commands: SkillCommands | undefined,
+  query: string,
+  found: readonly SlashCommand[],
+  leading: boolean,
+): SlashOffer {
+  const skills =
+    read === NOT_READ
+      ? { skills: [], empty: undefined }
+      : skillsBeside(skillOffer(read, query), commands, leading);
+
+  return { ...skills, empty: found.length > 0 ? undefined : skills.empty, commands: found, query };
+}
+
+export function ranTypedCommand(typed: string, commands: SkillCommands): boolean {
+  const command = typedCommand(typed, commands.reach);
+
+  if (command === undefined) return false;
+  buzz(BUZZ.SELECTION);
+  commands.onRun(command);
+
+  return true;
 }
 
 export function useSkillOffer(
@@ -37,6 +99,7 @@ export function useSkillOffer(
   onWords: (words: string) => void,
   place: TasksSkillsParams | undefined,
   focused: boolean,
+  commands?: SkillCommands | undefined,
 ): SkillsState {
   const acts = useHostActs();
 
@@ -46,13 +109,22 @@ export function useSkillOffer(
   });
 
   const mention = useMemo(() => mentionAt(words, words.length), [words]);
-  const asks = mention !== undefined && place !== undefined;
+  const readsSkills = place !== undefined;
+  const leads = mention !== undefined && words.slice(0, mention.start).trim() === "";
+
+  const found =
+    commands === undefined || !leads || mention === undefined
+      ? NO_COMMANDS
+      : matchingCommands(mention.query, commands.reach);
+
+  const asks = mention !== undefined && (readsSkills || found.length > 0);
   const settled = useSettledFocus(focused);
-  const ahead = place !== undefined && settled;
+  const bareCommands = commands === undefined ? NO_COMMANDS : matchingCommands("", commands.reach);
+  const ahead = settled && (readsSkills || bareCommands.length > 0);
 
   const { data: read } = useQuery({
     queryKey: [QUERY_ROOT, accountId, place],
-    enabled: asks || ahead,
+    enabled: readsSkills && (asks || ahead),
     staleTime: SKILLS_FRESH_MS,
     queryFn: (): Promise<SkillsRead> =>
       acts[ACT_KIND.TASKS_SKILLS](place ?? { taskId: "" }).then(skillsReadOf, (cause: unknown) => {
@@ -62,23 +134,47 @@ export function useSkillOffer(
       }),
   });
 
+  const skillsRead = readsSkills ? read : NOT_READ;
+
   const bare = useMemo(
-    () => (ahead ? { ...skillOffer(read, ""), query: "" } : undefined),
-    [ahead, read],
+    () =>
+      ahead
+        ? slashOffer(
+            skillsRead,
+            commands,
+            "",
+            commands === undefined ? NO_COMMANDS : matchingCommands("", commands.reach),
+            true,
+          )
+        : undefined,
+    [ahead, skillsRead, commands],
   );
 
+  if (!asks) return { offered: undefined, bare, typed: undefined };
+
+  const run = (name: SlashCommand) => {
+    buzz(BUZZ.SELECTION);
+
+    if (name === SLASH_COMMAND.COMPACT || name === SLASH_COMMAND.GOAL) {
+      return onWords(commandLine(name, words));
+    }
+
+    onWords("");
+    commands?.onRun(name);
+  };
+
   return {
-    offered: asks
-      ? {
-          ...skillOffer(read, mention.query),
-          query: mention.query,
-          pick: (name) => {
-            onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
-            buzz(BUZZ.SELECTION);
-          },
-        }
-      : undefined,
+    offered: {
+      ...slashOffer(skillsRead, commands, mention.query, found, leads),
+      pick: (name) => {
+        const command = found.find((each) => each === name);
+
+        if (command !== undefined) return run(command);
+        onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
+        buzz(BUZZ.SELECTION);
+      },
+    },
     bare,
-    typed: asks ? mention.query : undefined,
+    typed: mention.query,
   };
 }
