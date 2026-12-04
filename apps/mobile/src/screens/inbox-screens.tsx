@@ -174,7 +174,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useManagerChatThread, useReadsThreadsApart, useShownAgent } from "../agents/use-agent.js";
+import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -268,8 +268,6 @@ const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
 const READING_THREAD = readingWords("the thread");
-
-const notHeld = (): undefined => undefined;
 
 const LIST_WORDS = {
   INBOX: {
@@ -2143,13 +2141,8 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
-  const apart = useReadsThreadsApart();
   const agentId = item?.agentId ?? "";
-
-  const chatSelect = useMemo(
-    () => (apart ? selectManagerChat(agentId) : notHeld),
-    [apart, agentId],
-  );
+  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
 
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
@@ -2160,9 +2153,9 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
         (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
           ? message
           : undefined) ??
-        (apart ? heldThreadRootOf(chatHeld, message) : undefined));
+        heldThreadRootOf(chatHeld, message));
 
-  const seeking = apart && message !== undefined && listed === undefined;
+  const seeking = message !== undefined && listed === undefined;
   const sought = useManagerChatThread(agentId, seeking ? message : undefined);
   const soughtRoot = rootOfThreadRead(heldValue(sought));
 
