@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { MICROPHONE_STATUS, type MicrophoneStatus } from "@repo/settings/microphone";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -16,6 +17,7 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { ComputerUsePermissionRows } from "./computer-use-section.js";
+import { usePermissionArt } from "./permission-art.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 function microphoneStanding(status: MicrophoneStatus): PermissionStanding {
@@ -35,11 +37,18 @@ function NotificationsRow({
 }: {
   notifications: NotificationsControl;
 }): React.JSX.Element | null {
+  const art = usePermissionArt();
+
   if (notifications.status === NOTIFICATIONS_STATUS.UNKNOWN) return null;
 
   return (
     <PermissionRow
-      mark={<PermissionMark glyph={<NotificationsIcon />} />}
+      mark={
+        <PermissionMark
+          glyph={<NotificationsIcon />}
+          symbol={art.symbolOf(MAC_PERMISSION.NOTIFICATIONS)}
+        />
+      }
       label="Notifications"
       standing={
         notifications.status === NOTIFICATIONS_STATUS.ON
@@ -53,10 +62,17 @@ function NotificationsRow({
 }
 
 function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React.JSX.Element {
+  const art = usePermissionArt();
+
   return (
     <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.MICROPHONE)}>
       <PermissionRow
-        mark={<PermissionMark glyph={<MicrophoneIcon />} />}
+        mark={
+          <PermissionMark
+            glyph={<MicrophoneIcon />}
+            symbol={art.symbolOf(MAC_PERMISSION.MICROPHONE)}
+          />
+        }
         label="Microphone"
         standing={microphoneStanding(microphone.status)}
         purpose="To hear you when you dictate."

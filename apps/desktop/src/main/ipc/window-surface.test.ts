@@ -3,6 +3,7 @@ import { afterEach, it } from "@effect/vitest";
 import type { ActSender } from "@repo/host/act-port";
 import { type TestActPort, testActPort } from "@repo/host/act-port/testing";
 import { WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
+import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { LID_STATE, MICROPHONE_STATUS, MICROPHONE_TRANSPORT } from "@repo/settings/microphone";
 import { Effect } from "effect";
 import type { WebContents } from "electron";
@@ -19,6 +20,14 @@ const ROUTE = {
 };
 
 const UNDRAWN_PNG = "AAAA";
+
+const NO_SYMBOLS = {
+  [MAC_PERMISSION.NOTIFICATIONS]: "",
+  [MAC_PERMISSION.FULL_DISK_ACCESS]: "",
+  [MAC_PERMISSION.SCREEN_RECORDING]: "",
+  [MAC_PERMISSION.ACCESSIBILITY]: "",
+  [MAC_PERMISSION.MICROPHONE]: "",
+};
 
 const ports: TestActPort<WebContents>[] = [];
 
@@ -79,6 +88,12 @@ function fixture() {
         heard.push(`call:${sender === panelContents ? "panel" : "other"}:${call?.stage ?? "none"}`),
       pressVoiceCall: (sender, press) =>
         sender === otherContents && heard.push(`press:${press.press}`) > 0,
+      permissionGuide: {
+        open: async (permission) => void heard.push(`guide:${permission}`),
+        close: () => void heard.push("guide closed"),
+        drag: (sender) => sender === otherContents,
+        art: async () => ({ appIcon: "", symbols: NO_SYMBOLS }),
+      },
     }),
   );
 

@@ -29,10 +29,21 @@ import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { workspacesRead } from "@repo/service/live/reads/workspaces";
 import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
-import { EXPERIMENT } from "@repo/settings";
+import {
+  EXPERIMENT,
+  GRADUATED_WORKSPACE_EXPERIMENT,
+  HARNESS_SWITCH_GRADUATED_AT,
+} from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+
+const HARNESS_SWITCH_SERVED = {
+  experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH,
+  on: true,
+  changedBy: null,
+  changedAt: HARNESS_SWITCH_GRADUATED_AT,
+};
 
 const insertPersonalRow = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
@@ -179,7 +190,14 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [{ experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" }],
+          [
+            {
+              experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH,
+              on: true,
+              changedBy: undefined,
+            },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
+          ],
         );
         assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));
         assert.deepEqual(yield* workspaceGitHubAccountId(outsider, acme.id), Option.none());
@@ -233,6 +251,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
+          experiments: [HARNESS_SWITCH_SERVED],
         },
       ]);
     }),
@@ -306,6 +325,7 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
+            experiments: [HARNESS_SWITCH_SERVED],
           },
         ]);
       }).pipe(Effect.provide(database));

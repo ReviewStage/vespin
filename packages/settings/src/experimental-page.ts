@@ -30,12 +30,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.HARNESS_SWITCH]: {
-    on: (workspace: string) =>
-      `Lets members in ${workspace} move an agent to another provider's model mid-chat; it continues in a new session that carries the chat so far.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
-  },
   [EXPERIMENT.GEMINI]: {
     on: (workspace: string) =>
       `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,

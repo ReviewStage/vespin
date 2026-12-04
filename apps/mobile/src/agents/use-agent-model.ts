@@ -12,12 +12,7 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  type FollowedAgent,
-  selectInboxReader,
-  selectWorkspaceExperiment,
-} from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import { type FollowedAgent, selectInboxReader } from "@repo/host/app-state-reads";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -82,12 +77,6 @@ export function useAgentModelPick(
   const runtime = agent?.runtime;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
-    [agent?.workspaceId],
-  );
-
-  const { data: switchOn = false } = useQuery({ ...appStateQuery, select: experimentSelect });
   const transcript = useHeldTranscript(agentId)?.rows;
   const messages = transcript?.messages;
   const older = transcript?.before !== undefined;
@@ -101,10 +90,7 @@ export function useAgentModelPick(
   );
 
   const switches =
-    switchOn &&
-    readerId !== undefined &&
-    agent?.startedBy?.userId === readerId &&
-    goalRunning === false;
+    readerId !== undefined && agent?.startedBy?.userId === readerId && goalRunning === false;
 
   const permissionMode = agent?.permissionMode;
   const onMac = agent?.mac !== undefined;
