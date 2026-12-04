@@ -2894,10 +2894,13 @@ logged and their charges left unsent. Each check also publishes every charge
 of its sandbox still unsent (read by the sandbox's name, which a charge's
 figures carry), so a send a delete failed to publish is published again by
 the sandbox's next check. The queues are Vercel's on production and on a
-Preview, and anywhere else each message is delivered in the process. Without `METRONOME_API_TOKEN`,
+Preview, and anywhere else each message is delivered in the process. Unless
+`METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
-(`src/billing/billing-environment.ts`) nothing is sent, and the ledger is
-written all the same. Metronome's webhook
+(`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
+ledger is written all the same: each delivery is acknowledged with its charges
+left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under
 `METRONOME_WEBHOOK_SECRET` and logs an invoice Metronome failed to hand to
@@ -2905,7 +2908,7 @@ Stripe as an error; every other event is acknowledged unread.
 
 Billing is on only where `BILLING_LIVE` is `true` (`src/billing/billing-environment.ts`),
 and `billing.status` is the one way a client learns it. While it is off,
-usage still reaches Metronome, which keeps its invoices to itself, and
+usage still reaches Metronome where `METRONOME_ENABLED` lets it, which keeps its invoices to itself, and
 nothing calls Stripe: `billing.setup` and `billing.portal`
 (`src/billing/billing.ts`) refuse, and Stripe's webhook acknowledges every
 event unread. While it is on, an owner or admin sets billing up on a Stripe
