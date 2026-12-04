@@ -40,6 +40,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
+import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab } from "../tab-route.js";
 import {
@@ -385,7 +386,24 @@ function DmsPageScreen() {
   return selected === undefined ? (
     <NoAgentPage />
   ) : (
-    <AgentConversationPage key={selected} id={selected} onLeaveRoot={unselect} />
+    <PickedAgentPage key={selected} id={selected} onLeaveRoot={() => unselect(selected)} />
+  );
+}
+
+function PickedAgentPage({
+  id,
+  onLeaveRoot,
+}: {
+  readonly id: string;
+  readonly onLeaveRoot: () => void;
+}) {
+  const lead = useDetailColumnBar(undefined).lead ?? [];
+
+  return (
+    <>
+      <StackBarLead lead={lead} />
+      <AgentConversationPage id={id} onLeaveRoot={onLeaveRoot} />
+    </>
   );
 }
 
