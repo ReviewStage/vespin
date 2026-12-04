@@ -1393,6 +1393,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   func textViewDidEndEditing(_ textView: UITextView) {
     keyboardTaken = false
     if tapsToEdit {
+      textView.selectedRange = NSRange(location: textView.selectedRange.location, length: 0)
       textView.isEditable = false
       standBar()
       restKept = nil
