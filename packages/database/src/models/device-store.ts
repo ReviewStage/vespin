@@ -938,7 +938,6 @@ const findTeammatesSeen = SqlSchema.findAll({
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
-          commandMode: device.commandMode,
           workspaceId: member.organizationId,
         })
         .from(device)

@@ -182,10 +182,7 @@ function MenuActs({ group }: { readonly group: BarMenuGroup }) {
           key={choice.id ?? choice.label}
           {...choiceContent(choice, colors)}
           isOn={choice.on}
-          onIsOnChange={() => {
-            if (choice.disabled !== true) choice.onPress();
-          }}
-          modifiers={[disabled(choice.disabled === true)]}
+          onIsOnChange={() => choice.onPress()}
         />
       ))}
       {group.items.map((entry) =>
@@ -228,10 +225,7 @@ export const BarMenuButton = memo(function BarMenuButton({
           key={choice.id ?? choice.label}
           {...choiceContent(choice, colors)}
           isOn={choice.on}
-          onIsOnChange={() => {
-            if (choice.disabled !== true) choice.onPress();
-          }}
-          modifiers={[disabled(choice.disabled === true)]}
+          onIsOnChange={() => choice.onPress()}
         />
       ))}
       {menu.actions.length === 0 ? null : <Divider />}

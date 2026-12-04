@@ -36,9 +36,8 @@ export const LIST_MACHINES_TOOL = {
     "List the machines you may name: runsOn, each place " +
     `${AGENT_TOOL.START_AGENT} may run an agent, the cloud, each Mac and host of the member ` +
     "who started you, and each teammate's Mac that runs agents, online and not paused, by id, " +
-    "name, and a teammate's by owner, with the runsOn value to pass as it stands, whether it is " +
-    "online, and whether its commands are Never, which takes no agent of a teammate; an agent " +
-    `started on a teammate's Mac is theirs; and macTools, each machine ${AGENT_TOOL.RUN_ON_MAC} and ${AGENT_TOOL.COMPUTER} ` +
+    "name, and a teammate's by owner, with the runsOn value to pass as it stands and whether it " +
+    `is online; an agent started on a teammate's Mac is theirs; and macTools, each machine ${AGENT_TOOL.RUN_ON_MAC} and ${AGENT_TOOL.COMPUTER} ` +
     "may reach from this conversation (your task's assignee's, or your starter's where it has " +
     "none, and those of followers of your task, or of you where you are a Manager, who let its " +
     "agents use theirs), by id, name, and owner, " +
@@ -54,8 +53,7 @@ export const MEMBER_LIST_MACHINES_DESCRIPTION =
   `List the places ${AGENT_TOOL.START_AGENT} may run the member's agents (runsOn): the cloud and ` +
   "each of the member's own Macs and hosts, by id and name, and each teammate's Mac that runs " +
   "agents, online and not paused, by id, name, and owner, with the runsOn value to pass as it " +
-  "stands, whether it is online, and whether its commands are Never, which takes no agent of a " +
-  "teammate. An agent started on a teammate's Mac is theirs.";
+  "stands and whether it is online. An agent started on a teammate's Mac is theirs.";
 
 function computerUseOf(switched: boolean | null) {
   if (switched === null) return COMPUTER_USE.ASKS_THE_MAC;
@@ -86,7 +84,6 @@ const runsOnOf = (userId: string) =>
         kind: MACHINE_KIND.MAC,
         owner: mac.owner,
         online: true,
-        ...(mac.commandsOff === true ? { commandsNever: true } : undefined),
       })),
     ];
   });

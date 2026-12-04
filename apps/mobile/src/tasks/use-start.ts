@@ -212,9 +212,6 @@ export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption
     ...devices.map((device) => ({
       id: device.deviceId,
       label: machineName(device, [], undefined),
-      ...(device.commandsOff === true
-        ? { hint: RUNS_ON_WORDS.COMMANDS_OFF, disabled: true }
-        : undefined),
     })),
   ];
 }
@@ -225,8 +222,7 @@ export function useRunsOnPick(
   const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
-  const takes = (deviceId: string) =>
-    devices.some((device) => device.deviceId === deviceId && device.commandsOff !== true);
+  const takes = (deviceId: string) => devices.some((device) => device.deviceId === deviceId);
 
   const lastRow =
     last?.machine === AGENT_MACHINE.DEVICE && takes(last.deviceId) ? last.deviceId : CLOUD;

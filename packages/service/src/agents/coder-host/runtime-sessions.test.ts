@@ -875,7 +875,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a reader is offered the Macs of their workspace's teammates that run agents and are not paused, one set to Never marked so, and never an outsider's or their own",
+      "a reader is offered the Macs of their workspace's teammates that run agents and are not paused, and never an outsider's or their own",
       () =>
         Effect.gen(function* () {
           const { owner, teammate, workspaceId } = yield* openTeam;
@@ -890,10 +890,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           ];
 
           yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
-          yield* saveCommandDeviceSettings(teammate, studio, {
-            commandMode: MACHINE_COMMAND_MODE.NEVER,
-            alwaysAllowedApps: [],
-          });
           yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
           yield* changeMachine(teammate, garage, { runsAgents: false });
           yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
@@ -901,15 +897,10 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
 
           const listed = (reader: string) =>
             Effect.map(teammateMacOffers(reader), (offers) =>
-              offers.map((offer) => [
-                offer.deviceId,
-                offer.owner?.userId,
-                offer.workspaceIds,
-                offer.commandsOff === true,
-              ]),
+              offers.map((offer) => [offer.deviceId, offer.owner?.userId, offer.workspaceIds]),
             );
 
-          assert.deepEqual(yield* listed(owner), [[studio, teammate, [workspaceId], true]]);
+          assert.deepEqual(yield* listed(owner), [[studio, teammate, [workspaceId]]]);
           assert.deepEqual(yield* listed(outsider), []);
         }),
     );

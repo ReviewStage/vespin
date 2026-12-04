@@ -751,7 +751,6 @@ export type PickOption = {
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
-  readonly disabled?: boolean | undefined;
 };
 
 type PickRowsProps = {
@@ -788,7 +787,6 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
             accessibilityLabel(option.label),
             ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
-            ...(option.disabled === true ? [disabled(true)] : []),
             listRowBackground(colors.RAISED),
           ]}
         >

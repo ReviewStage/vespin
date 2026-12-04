@@ -392,11 +392,9 @@ function runsOnGlyphOf(pick: ModelPick, place: string): Glyph {
 function runsOnChoices(pick: ModelPick, runsOn: string, onRunsOn: (place: string) => void) {
   return runsOnOptions(pick.devices).map((option) => ({
     label: option.label,
-    ...(option.hint === undefined ? undefined : { detail: option.hint }),
     symbol: runsOnGlyphOf(pick, option.id),
     on: option.id === runsOn,
     onPress: () => onRunsOn(option.id),
-    disabled: option.disabled,
   }));
 }
 

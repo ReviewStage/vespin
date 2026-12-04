@@ -40,7 +40,6 @@ import {
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
-import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import {
   type MacOffer,
   MODEL_PROVIDER,
@@ -314,7 +313,6 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...offerOf(device),
       owner: { userId: device.userId, name: names.get(device.userId) ?? "" },
       workspaceIds: [workspaceId],
-      ...(device.commandMode === MACHINE_COMMAND_MODE.NEVER ? { commandsOff: true } : undefined),
     });
   }
 

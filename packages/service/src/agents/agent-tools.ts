@@ -508,9 +508,7 @@ function namedTeammateMacs(macs: readonly TeammateMac[], name: string): readonly
 }
 
 function listedTeammateMac(mac: TeammateMac): string {
-  const never = mac.commandsOff === true ? ", commands set to Never" : "";
-
-  return `${JSON.stringify(machineName(mac, [], undefined))} (deviceId ${mac.deviceId}${never})`;
+  return `${JSON.stringify(machineName(mac, [], undefined))} (deviceId ${mac.deviceId})`;
 }
 
 function deviceNameRefusal(
@@ -712,8 +710,7 @@ const START_RUNS_ON_WORDS =
   `its owner's, as "Dean's MacBook Pro", or ` +
   `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; it ` +
   "must be online, and a name matching none of those devices, or several, is refused with " +
-  "them listed. An agent started on a teammate's Mac is theirs, and one whose commands are " +
-  "Never takes none. " +
+  "them listed. An agent started on a teammate's Mac is theirs. " +
   `${AGENT_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. `;
 
 const START_MODE_WORDS =
@@ -747,7 +744,7 @@ const START_CHOICE_FIELDS = {
     permissionMode: Schema.optionalKey(
       describeWire(
         agentPermissionModeSchema,
-        START_MODE_WORDS + "Leave it out to run on your own permission mode, with from too.",
+        `${START_MODE_WORDS}Leave it out to run on your own permission mode, with from too.`,
       ),
     ),
     runsOn: Schema.optionalKey(
@@ -776,7 +773,7 @@ const START_CHOICE_FIELDS = {
     ),
     permissionMode: describeWire(
       agentPermissionModeSchema,
-      START_MODE_WORDS + "Every start names it, one with from included.",
+      `${START_MODE_WORDS}Every start names it, one with from included.`,
     ),
     runsOn: Schema.optionalKey(
       describeWire(

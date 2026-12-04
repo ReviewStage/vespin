@@ -268,9 +268,8 @@ function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
       {...choiceContent(choice, colors)}
       isOn={choice.on}
       onIsOnChange={() => {
-        if (!choice.on && choice.disabled !== true) choice.onPress();
+        if (!choice.on) choice.onPress();
       }}
-      {...(choice.disabled === true ? { modifiers: [SwiftModifiers.disabled(true)] } : undefined)}
     />
   ));
 

@@ -133,7 +133,6 @@ export type MenuChoice = {
   readonly on: boolean;
   readonly onPress: () => void;
   readonly heard?: string | undefined;
-  readonly disabled?: boolean | undefined;
 } & MenuLead;
 
 export type ChoiceLook =

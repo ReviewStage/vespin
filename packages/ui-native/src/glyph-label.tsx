@@ -1,5 +1,5 @@
 import { HStack, Image, Label } from "@expo/ui/swift-ui";
-import { disabled, foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import { foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
@@ -125,15 +125,13 @@ export function PickOption({
   value,
   look,
   toneInk,
-  off = false,
 }: {
   readonly label: string;
   readonly value: string;
   readonly look: ChoiceLook | undefined;
   readonly toneInk: (tone: StatusTone) => string;
-  readonly off?: boolean | undefined;
 }) {
-  const tagged = off ? [tag(value), disabled(true)] : [tag(value)];
+  const tagged = [tag(value)];
 
   if (look === undefined) return <Text modifiers={tagged}>{label}</Text>;
 

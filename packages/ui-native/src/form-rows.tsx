@@ -227,7 +227,7 @@ export function MenuPickRow({
   const toneInk = (tone: StatusTone) => toneColor(colors, tone);
 
   const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
-    if (id === null || options.find((option) => option.id === id)?.disabled === true) return;
+    if (id === null) return;
 
     onPick(id);
   });
@@ -264,7 +264,6 @@ export function MenuPickRow({
               value={option.id}
               look={optionLook(option)}
               toneInk={toneInk}
-              off={option.disabled === true}
             />
           ))}
         </Picker>

@@ -135,9 +135,8 @@ function offerMarks(
   book: PresenceBook,
 ): Pick<MenuRow, "icon" | "disabled" | "why"> {
   const { icon, unready } = deviceMark(device, book);
-  const refused = device.commandsOff === true ? RUNS_ON_WORDS.COMMANDS_OFF : unready;
 
-  return refused === undefined ? { icon } : { icon, disabled: refused, why: MENU_ROW_WHY.MARK };
+  return unready === undefined ? { icon } : { icon, disabled: unready, why: MENU_ROW_WHY.MARK };
 }
 
 function runsOnRows(
@@ -250,7 +249,7 @@ export function useNewTaskRunsOn(devices: readonly MacOffer[]): NewTaskRunsOn {
   const last = useLastPick();
 
   return {
-    device: devices.find((each) => each.deviceId === last.row && each.commandsOff !== true),
+    device: devices.find((each) => each.deviceId === last.row),
     choose: (deviceId: string | undefined) => last.choose(deviceId ?? CLOUD_ROW),
     onDevice: last.row !== CLOUD_ROW,
     unread: last.unread,
@@ -309,7 +308,7 @@ export function useStartRunsOn(
   const gone =
     picked?.machine === AGENT_MACHINE.DEVICE && listed === undefined && devices.length > 0;
 
-  const refused = listed?.paused === true || listed?.commandsOff === true || gone;
+  const refused = listed?.paused === true || gone;
 
   return [
     refused ? undefined : (listed ?? unlisted),

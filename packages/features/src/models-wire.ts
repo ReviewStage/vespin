@@ -112,7 +112,6 @@ const macOfferSchema = EffectSchema.Struct({
   owner: EffectSchema.optionalKey(
     EffectSchema.Struct({ userId: EffectSchema.String, name: EffectSchema.String }),
   ),
-  commandsOff: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type MacOffer = typeof macOfferSchema.Type;
