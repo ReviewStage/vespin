@@ -39,9 +39,24 @@ const RUN_TITLE_PREFIX = "Run ";
 
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/u;
 
-const AGY_LOGIN = { FOLDER: ".gemini", FILE: AGY_PIN.LOGIN_FILES.TOKEN } as const;
+const AGY_LOGIN = {
+  FOLDER: ".gemini",
+  FILES: Object.values(AGY_PIN.LOGIN_FILES).map((file) => basename(file)),
+} as const;
 
 const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
+
+const AGY_READABLE_FOLDERS = ["brain", "mcp"].map((folder) => `${AGY_FOLDER.IN_HOME}/${folder}`);
+
+const EXPANDING = /[$`{}\\]/u;
+
+const QUOTES = /['"]/gu;
+
+const HOME_VARIABLE = /\$(?:HOME|\{HOME\})(?=\/)/gu;
+
+const PATH_END = /[\s`;|&<>()]/u;
+
+const PARENT_STEP = "..";
 
 const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 
@@ -157,10 +172,36 @@ function touchesCheckoutAlone(call: AgyToolCall, cwd: string): boolean {
   return paths.length > 0 && paths.every((path) => insideCheckout(path, cwd));
 }
 
-function namesAgyLogin(line: string, home: string): boolean {
-  const folders = [...HOME_SPELLINGS, resolve(home)].map((root) => `${root}/${AGY_LOGIN.FOLDER}`);
+function readableByAgent(path: string): boolean {
+  return AGY_READABLE_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`));
+}
 
-  return [...folders, AGY_LOGIN.FILE].some((name) => line.includes(name));
+function agyMentionsOf(line: string, home: string): string[] {
+  const roots = [...HOME_SPELLINGS, resolve(home)].map((root) => `${root}/`);
+
+  return line.split(AGY_LOGIN.FOLDER).flatMap((after, index, pieces) => {
+    if (index === 0) return [];
+    const before = pieces.slice(0, index).join(AGY_LOGIN.FOLDER);
+    const path = `${AGY_LOGIN.FOLDER}${after.split(PATH_END, 1)[0] ?? ""}`;
+
+    return roots.some((root) => before.endsWith(root)) || path.startsWith(AGY_FOLDER.IN_HOME)
+      ? [path]
+      : [];
+  });
+}
+
+function namesAgyLogin(line: string, home: string): boolean {
+  const unquoted = line.replace(QUOTES, "");
+
+  if (AGY_LOGIN.FILES.some((file) => unquoted.includes(file))) return true;
+  const mentions = agyMentionsOf(unquoted, home);
+
+  if (mentions.length === 0) return false;
+  const homeNamed = unquoted.replace(HOME_VARIABLE, () => resolve(home));
+
+  return (
+    EXPANDING.test(homeNamed) || unquoted.includes(PARENT_STEP) || !mentions.every(readableByAgent)
+  );
 }
 
 function stringsOf(value: Schema.Json): string[] {
