@@ -374,9 +374,12 @@ export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
   type FieldOffer,
+  OFFER_SIGIL,
+  type OfferedWord,
   type OfferPress,
   type OfferSource,
   offerPressed,
+  skillSource,
   useOfferTrees,
 } from "./offer-tree.js";
 

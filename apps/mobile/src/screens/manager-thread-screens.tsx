@@ -133,7 +133,6 @@ function ChatThreadComposer({
 
   const head = composerHead({
     lead: replies,
-    skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
     slack,

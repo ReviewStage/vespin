@@ -1,6 +1,17 @@
-import { mentionPaths, taskCandidate } from "@repo/features/mention-offer";
+import {
+  mentionOffer,
+  mentionPaths,
+  skillCandidate,
+  taskCandidate,
+} from "@repo/features/mention-offer";
 import { describe, expect, it } from "vitest";
-import { placeMentionSources, type WorkspaceMentions } from "./mention-source-model.js";
+import {
+  MENTION_PICK,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
 
 const STEP = "stage";
 
@@ -35,5 +46,34 @@ describe("placeMentionSources", () => {
     });
 
     expect(sources.tasks.map((task) => task.name)).toEqual(["Ship the release"]);
+  });
+});
+
+describe("mentionPickOf", () => {
+  it("writes a skill picked from the @ list as its /name, as the panel's chip does", () => {
+    const sources = placeMentionSources(shared, {
+      taskId: undefined,
+      agentId: undefined,
+      typed: true,
+      found: [],
+      followerIds: new Set(),
+      pages: [],
+      pullRequests: [],
+      files: mentionPaths([]),
+      skills: [skillCandidate({ name: "release-notes", description: "Write the release notes" })],
+      pending: new Set(),
+    });
+
+    const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "release");
+
+    const group = offered.groups.find((each) =>
+      each.rows.some((row) => offeredRowId(row) === "release-notes"),
+    );
+
+    expect(group).toBeDefined();
+    expect(mentionPickOf(offered, group?.title ?? "", "release-notes")).toEqual({
+      kind: MENTION_PICK.REWRITE,
+      words: "/release-notes ",
+    });
   });
 });

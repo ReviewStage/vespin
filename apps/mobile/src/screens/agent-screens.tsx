@@ -472,40 +472,33 @@ function AgentComposerBar({
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined;
 
-  const dock = useAgentDock(
-    {
-      composer,
-      approvals,
-      denies,
-      onShowWaiting,
-      threads,
-      pullRequest,
-      onOpenPullRequest,
-      apps,
-      ports,
-      onUnarchive: archived ? onUnarchive : undefined,
-    },
-    picking,
-  );
-
-  const deniesLine = denies && !picking;
+  const dock = useAgentDock({
+    composer,
+    approvals,
+    denies,
+    onShowWaiting,
+    threads,
+    pullRequest,
+    onOpenPullRequest,
+    apps,
+    ports,
+    onUnarchive: archived ? onUnarchive : undefined,
+  });
 
   const lead =
-    otherCall === undefined && dock.held === undefined && !deniesLine ? undefined : (
+    otherCall === undefined && dock.held === undefined && !denies ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
-        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
+        {denies ? <HeadNote words={DENIES_WAITING} /> : null}
       </>
     );
 
   const head = composerHead({
     lead,
-    skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
@@ -556,6 +549,7 @@ function AgentComposerArea({
   call,
   otherCall,
   trailing,
+  openModels,
   ports,
   onOpenInbox,
   pullRequest,
@@ -579,6 +573,7 @@ function AgentComposerArea({
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
+  readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
   readonly onOpenInbox: () => void;
   readonly pullRequest: AgentPullRequest | undefined;
@@ -589,7 +584,19 @@ function AgentComposerArea({
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
-  const composer = useAgentComposer(id, agent, transcript, status, messageSent, suggested);
+
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    messageSent,
+    suggested,
+    undefined,
+    undefined,
+    openModels,
+  );
+
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -1507,6 +1514,7 @@ const AgentConversation = memo(function AgentConversation({
       call={talk.call}
       otherCall={otherCall}
       trailing={box.trailing}
+      openModels={box.openModels}
       ports={box.ports}
       archived={archived}
       onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}

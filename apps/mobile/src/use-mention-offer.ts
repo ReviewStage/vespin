@@ -57,6 +57,7 @@ import { useLiveFollow } from "./host/live-follow.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
 const KIND_GLYPH = {
   [MENTION_OFFER_KIND.AGENT]: GLYPH.AGENT,
@@ -230,21 +231,6 @@ function suggestion(
   };
 }
 
-const SETTLE_TIMEOUT = 600;
-
-function useSettledFocus(focused: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!focused) return setSettled(false);
-    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
-
-    return () => cancelIdleCallback(idle);
-  }, [focused]);
-
-  return focused && settled;
-}
-
 export interface MentionsOffered {
   readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
@@ -270,6 +256,7 @@ function useMentionState(
   },
   pills: MentionPills,
   ahead: boolean,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
@@ -358,6 +345,7 @@ function useMentionState(
 
     const unread: readonly [MentionOfferFrom, boolean][] = [
       [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
+      [MENTION_FROM.SKILLS, skills?.reading === true],
       [MENTION_FROM.FILES, readsPaths && pathsPending],
     ];
 
@@ -374,6 +362,7 @@ function useMentionState(
       pages: pageRows,
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
+      skills: skills?.rows,
       pending,
     });
 
@@ -393,6 +382,7 @@ function useMentionState(
     pathsPending,
     typed,
     found,
+    skills,
   ]);
 
   const step = shared?.rows.step;
@@ -491,6 +481,11 @@ function useMentionState(
   };
 }
 
+export interface MentionSkills {
+  readonly rows: readonly MentionCandidate[];
+  readonly reading: boolean;
+}
+
 export interface MentionsState {
   readonly offered: MentionsOffered | undefined;
   readonly bare: MentionsOffered | undefined;
@@ -507,6 +502,7 @@ export function useMentionOffer(
 export function useComposerMentions(
   place: Parameters<typeof useMentionState>[0],
   pills: MentionPills,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
-  return useMentionState(place, pills, true);
+  return useMentionState(place, pills, true, skills);
 }
