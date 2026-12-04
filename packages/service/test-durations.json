@@ -128,7 +128,7 @@
   "src/live/reads/tasks.test.ts": 5478,
   "src/local/local-server-guard.test.ts": 4,
   "src/maintenance/maintenance-sweep.test.ts": 26,
-  "src/maintenance/workspace-drive-cleanup-app.test.ts": 33,
+  "src/maintenance/workspace-drive-reconcile-app.test.ts": 33,
   "src/member-mcp/app.test.ts": 13811,
   "src/member-mcp/clients-procedures.test.ts": 5556,
   "src/observability/sentry.test.ts": 82,

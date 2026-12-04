@@ -4,7 +4,14 @@ import {
   type LocalQueues,
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
-import { keptRowsHash, LocalDatabaseFailed, META_KEY } from "@repo/host/local-database";
+import {
+  KEPT_ROWS_GENERATION_VALUE,
+  keptRowStands,
+  keptRowsBroken,
+  keptRowsHash,
+  LocalDatabaseFailed,
+  META_KEY,
+} from "@repo/host/local-database";
 import {
   LOCAL_QUEUE,
   type LocalQueue,
@@ -369,17 +376,61 @@ function loadedFrom(
   });
 }
 
+async function keptRowsUpgraded(transaction: IDBTransaction): Promise<void> {
+  const row = transaction.objectStore(STORE.ROW);
+  const held = transaction.objectStore(STORE.HELD);
+  const cursor = transaction.objectStore(STORE.CURSOR);
+  const standing = new Map<string, Set<string>>();
+
+  // SAFETY: `row` holds only the records this module puts.
+  for (const record of (await requested(row.getAll())) as RowRecord[]) {
+    if (!keptRowStands(record.kind, record.row)) {
+      row.delete([record.kind, record.key]);
+      continue;
+    }
+
+    standing.set(record.kind, (standing.get(record.kind) ?? new Set()).add(record.key));
+  }
+
+  // SAFETY: `held` holds only the records this module puts.
+  for (const record of (await requested(held.getAll())) as HeldRecord[]) {
+    if (standing.get(record.kind)?.has(record.key) !== true)
+      held.delete([record.read, record.workspace, record.key]);
+  }
+
+  // SAFETY: `cursor` holds only the records this module puts.
+  for (const record of (await requested(cursor.getAll())) as CursorRecord[]) {
+    const unread: CursorRecord = { ...record, cursor: null };
+    cursor.put(unread);
+  }
+}
+
 function hashKept(database: IDBDatabase, hash: string): Promise<void> {
   return inTransaction(database, LOAD_STORES, "readwrite", async (transaction) => {
     const meta = transaction.objectStore(STORE.META);
     // SAFETY: `meta` holds only the records this module puts.
     const stored = (await requested(meta.get(META_KEY.SCHEMA_HASH))) as MetaRecord | undefined;
 
-    if (stored?.value === hash) return;
+    // SAFETY: `meta` holds only the records this module puts.
+    const generation = (await requested(meta.get(META_KEY.ROWS_GENERATION))) as
+      | MetaRecord
+      | undefined;
 
-    for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
-    const record: MetaRecord = { key: META_KEY.SCHEMA_HASH, value: hash };
-    meta.put(record);
+    if (keptRowsBroken(generation?.value)) {
+      for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
+    } else if (stored?.value !== hash) {
+      await keptRowsUpgraded(transaction);
+    }
+
+    const hashed: MetaRecord = { key: META_KEY.SCHEMA_HASH, value: hash };
+
+    const generated: MetaRecord = {
+      key: META_KEY.ROWS_GENERATION,
+      value: KEPT_ROWS_GENERATION_VALUE,
+    };
+
+    meta.put(hashed);
+    meta.put(generated);
   });
 }
 

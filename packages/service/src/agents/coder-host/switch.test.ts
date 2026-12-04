@@ -11,7 +11,6 @@ import {
 import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -27,7 +26,6 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
@@ -96,7 +94,6 @@ const savedKey = (userId: string, provider: ProviderKeyProvider) => {
 interface AccountAsked {
   readonly keys: readonly ProviderKeyProvider[];
   readonly model: string;
-  readonly switchOn: boolean;
   readonly onMac?: boolean;
   readonly permissionMode?: AgentPermissionMode;
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
@@ -134,15 +131,6 @@ const accountWith = (asked: AccountAsked) =>
     });
 
     const agent = Option.getOrThrow(started).agent;
-
-    if (asked.switchOn) {
-      yield* setWorkspaceExperiment({
-        organizationId: agent.organizationId,
-        experiment: EXPERIMENT.HARNESS_SWITCH,
-        on: true,
-        by: userId,
-      });
-    }
 
     return { userId, agent };
   });
@@ -222,14 +210,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
   const REFUSED: readonly RefusedCase[] = [
     {
-      name: "the workspace's switch off, as another provider's model always was",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: false },
-      to: GPT,
-      error: HOSTED_API_ERROR.INVALID_REQUEST,
-    },
-    {
       name: "a teammate asking for a Mac agent's starter",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
+      asked: { keys: KEYS, model: CLAUDE, onMac: true },
       to: GPT,
       byAnother: true,
       error: HOSTED_API_ERROR.NOT_PERMITTED,
@@ -239,7 +221,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       asked: {
         keys: KEYS,
         model: CLAUDE,
-        switchOn: true,
         permissionMode: AGENT_PERMISSION_MODE.ASK,
       },
       to: CURSOR,
@@ -247,19 +228,19 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     },
     {
       name: "a Mac that runs no such harness",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
+      asked: { keys: KEYS, model: CLAUDE, onMac: true },
       to: GPT,
       error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
     },
     {
       name: "no payer for the new provider",
-      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE, switchOn: true },
+      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE },
       to: GPT,
       error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
     },
     {
       name: "a goal running",
-      asked: { keys: KEYS, model: GPT, switchOn: true },
+      asked: { keys: KEYS, model: GPT },
       to: CLAUDE,
       standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
       error: HOSTED_API_ERROR.AGENT_NOT_READY,
@@ -337,14 +318,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const { userId, agent } = yield* accountWith({
         keys: EVERY_KEY,
         model: row.model,
-        switchOn: true,
-      });
-
-      yield* setWorkspaceExperiment({
-        organizationId: agent.organizationId,
-        experiment: EXPERIMENT.GEMINI,
-        on: true,
-        by: userId,
       });
 
       const { reached } = yield* harnessesOf(userId);

@@ -263,5 +263,6 @@ export function initialAppState(
     portForwarding: null,
     mirrors: {},
     voiceCall: null,
+    permissionCoach: null,
   };
 }

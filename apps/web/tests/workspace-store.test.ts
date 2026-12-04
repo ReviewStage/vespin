@@ -34,6 +34,11 @@ import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+const GRADUATED_SERVED = [
+  { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
+  { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
+];
+
 const insertPersonalRow = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
     const createdAt = yield* DateTime.nowAsDate;
@@ -179,7 +184,15 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [{ experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" }],
+          [
+            { experiment: "gemini", on: true, changedBy: undefined },
+            {
+              experiment: "harness-switch",
+              on: true,
+              changedBy: undefined,
+            },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
+          ],
         );
         assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));
         assert.deepEqual(yield* workspaceGitHubAccountId(outsider, acme.id), Option.none());
@@ -233,6 +246,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
+          experiments: GRADUATED_SERVED,
         },
       ]);
     }),
@@ -306,6 +320,7 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
+            experiments: GRADUATED_SERVED,
           },
         ]);
       }).pipe(Effect.provide(database));

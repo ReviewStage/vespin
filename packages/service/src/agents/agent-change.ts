@@ -43,7 +43,7 @@ import {
 } from "../http/http-effect.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
-import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
+import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
 import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
 import { discardedOrLogged } from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
@@ -209,8 +209,7 @@ export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     route !== undefined &&
     to !== undefined &&
     to !== route.runtime &&
-    runtimeChoiceRefusal(to, choice) === undefined &&
-    (yield* harnessSwitchOn(agent, to));
+    runtimeChoiceRefusal(to, choice) === undefined;
 
   if (switching) return { kind: CHOICE_ROUTE.SWITCH, runtime: to };
 

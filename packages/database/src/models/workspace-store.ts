@@ -49,10 +49,10 @@ import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
+import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -431,25 +431,25 @@ const findInstallations = SqlSchema.findAll({
 function experimentRows(db: DatabaseClient, userId: string, organizationId?: string) {
   return db
     .select({
-      organizationId: workspaceExperiment.organizationId,
-      experiment: workspaceExperiment.experiment,
-      on: workspaceExperiment.on,
-      changedById: workspaceExperiment.changedBy,
+      organizationId: SERVED_EXPERIMENT_ROWS.organizationId,
+      experiment: SERVED_EXPERIMENT_ROWS.experiment,
+      on: SERVED_EXPERIMENT_ROWS.on,
+      changedById: SERVED_EXPERIMENT_ROWS.changedBy,
       changedByName: user.name,
-      changedAt: workspaceExperiment.changedAt,
+      changedAt: SERVED_EXPERIMENT_ROWS.changedAt,
     })
-    .from(workspaceExperiment)
-    .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
-    .leftJoin(user, eq(user.id, workspaceExperiment.changedBy))
+    .from(SERVED_EXPERIMENT_ROWS)
+    .innerJoin(member, eq(member.organizationId, SERVED_EXPERIMENT_ROWS.organizationId))
+    .leftJoin(user, eq(user.id, SERVED_EXPERIMENT_ROWS.changedBy))
     .where(
       and(
         eq(member.userId, userId),
         organizationId === undefined
           ? undefined
-          : eq(workspaceExperiment.organizationId, organizationId),
+          : eq(SERVED_EXPERIMENT_ROWS.organizationId, organizationId),
       ),
     )
-    .orderBy(asc(workspaceExperiment.experiment));
+    .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
 const findAllExperiments = SqlSchema.findAll({

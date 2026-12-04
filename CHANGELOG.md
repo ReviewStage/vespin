@@ -74,6 +74,55 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.53.0 — 2026-12-04
+
+### Gemini for everyone
+
+Gemini's models are now available in every workspace. Start or switch an
+agent to Gemini, make it your default model, and add a Gemini API key or
+connect your Google AI plan in Settings › Agents. It's no longer an
+experiment.
+
+[#12862](https://github.com/ReviewStage/vespin/pull/12862),
+[#12867](https://github.com/ReviewStage/vespin/pull/12867),
+[#12841](https://github.com/ReviewStage/vespin/pull/12841)
+
+### Switch providers mid-chat
+
+Move a running agent to another provider's model, from Claude Code to Codex,
+Gemini, or the others, without starting over: it carries the chat so far into
+its new session. It's no longer an experiment.
+
+[#12859](https://github.com/ReviewStage/vespin/pull/12859),
+[#12863](https://github.com/ReviewStage/vespin/pull/12863)
+
+### Improvements
+
+- The first launch after an update now shows your tasks, Inbox, and chats at
+  once, without a long wait
+  ([#12837](https://github.com/ReviewStage/vespin/pull/12837),
+  [#12842](https://github.com/ReviewStage/vespin/pull/12842))
+- Settings › This Mac › Permissions now guides you beside System Settings,
+  with Vespin's icon to drag in, and adds Full Disk Access
+  ([#12858](https://github.com/ReviewStage/vespin/pull/12858),
+  [#12860](https://github.com/ReviewStage/vespin/pull/12860),
+  [#12865](https://github.com/ReviewStage/vespin/pull/12865),
+  [#12870](https://github.com/ReviewStage/vespin/pull/12870))
+- Cloud agents now start at once and get the workspace's other repositories
+  in the background
+  ([#12651](https://github.com/ReviewStage/vespin/pull/12651),
+  [#12705](https://github.com/ReviewStage/vespin/pull/12705),
+  [#12730](https://github.com/ReviewStage/vespin/pull/12730))
+- A Manager's typing dots now move as smoothly as an agent's
+  ([#12850](https://github.com/ReviewStage/vespin/pull/12850))
+
+### Fixes
+
+- Fixed the Inbox jumping while you scroll and losing your place when you
+  come back
+  ([#12840](https://github.com/ReviewStage/vespin/pull/12840),
+  [#12844](https://github.com/ReviewStage/vespin/pull/12844))
+
 ## 0.52.0 — 2026-12-04
 
 ### Computer use
