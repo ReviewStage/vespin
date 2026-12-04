@@ -278,7 +278,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938ca9d473e 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d846009a7 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -41,6 +41,16 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -315,7 +315,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
  
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
    if (@available(iOS 26.0, *)) {
-@@ -159,7 +172,178 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -159,7 +172,193 @@ static const NSInteger maxNumberOfInspectors = 1;
  
    /** The assumption is that it should come in a single batch and it won't cause any delays in rendering the content. */
    [navigationController setNavigationBarHidden:YES animated:NO];
@@ -390,6 +390,21 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
 +{
 +  CGFloat most = self.maximumSupplementaryColumnWidth;
 +  return most >= 0 && most < 1;
++}
++
++// Vespin: the page's reach and a list standing aside are read again as JavaScript changes the list's widest, since a
++// place picked without a change of display mode, such as the Inbox from a shortcut while a list stands over the page,
++// stands its list aside with the split view still in its overlay.
++- (void)setMaximumSupplementaryColumnWidth:(CGFloat)maximumSupplementaryColumnWidth
++{
++  BOOL changed = self.maximumSupplementaryColumnWidth != maximumSupplementaryColumnWidth;
++  [super setMaximumSupplementaryColumnWidth:maximumSupplementaryColumnWidth];
++  if (!changed) {
++    return;
++  }
++
++  [self vespinUpdateColumnNavBarsForDisplayMode:self.displayMode];
++  [self vespinPutAsideListAwayInDisplayMode:self.displayMode];
 +}
 +
 +// Vespin: a list standing aside at no width is put away as UIKit leaves it standing alone over the page, because the
@@ -495,7 +510,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
  }
  
  #pragma mark - Helpers
-@@ -230,6 +414,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -230,6 +429,16 @@ static const NSInteger maxNumberOfInspectors = 1;
      return;
    }
  
@@ -512,7 +527,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
    [self showColumn:(UISplitViewControllerColumn)column.integerValue];
  }
  
-@@ -417,12 +611,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -417,12 +626,38 @@ static const NSInteger maxNumberOfInspectors = 1;
      if (inspector != nil) {
        RNSSplitNavigationController *inspectorViewController =
            [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
@@ -551,7 +566,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
  /**
   * @brief Shows the inspector column when available.
   * @remarks Inspector columns is available only on iOS 26 or higher.
-@@ -469,11 +689,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -469,11 +704,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -565,7 +580,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -505,9 +727,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -505,9 +742,11 @@ static const NSInteger maxNumberOfInspectors = 1;
      // In this scenario, the modal inspector might receive an invalid state and will deviate from the JS value.
      // Therefore, for event emissions, we need to ensure that the view was detached from the view hierarchy, by checking
      // its window.
@@ -578,7 +593,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
          [[self reactEventEmitter] emitOnHideInspector];
        }
      }
-@@ -524,6 +748,9 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -524,6 +763,9 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
@@ -588,7 +603,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..d6c742b07de91160e8e2e5844bccf938
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
-@@ -540,10 +767,20 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -540,10 +782,20 @@ static const NSInteger maxNumberOfInspectors = 1;
    if (coordinator != nil) {
      [coordinator animateAlongsideTransition:nil
                                   completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
