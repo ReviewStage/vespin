@@ -20,7 +20,7 @@ import {
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
-import type { RepositoryCredential } from "../sandbox-firewall.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
 const SESSION = SOURCE_SANDBOX.SESSION;
@@ -151,8 +151,18 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
           "export const from = 'b';",
         );
         assert.deepEqual(standing(source), before);
-        assert.deepEqual(sandbox.policies, [
-          { session: SOURCE_SANDBOX.RUNNING, hosts: ["*", "github.com", "api.github.com"] },
+
+        const basic = Buffer.from("x-access-token:ghs_fixture_installation_token").toString(
+          "base64",
+        );
+
+        assert.deepEqual(sandbox.envs, [
+          {
+            GIT_CONFIG_COUNT: "1",
+            GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+            GH_TOKEN: "ghs_fixture_installation_token",
+          },
         ]);
         assert.deepEqual([sandbox.state.status, sandbox.stops], ["running", []]);
       }),

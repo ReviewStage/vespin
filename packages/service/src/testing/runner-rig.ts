@@ -34,7 +34,6 @@ import {
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
-const RIG_SERVICE_HOST = "app.test";
 
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -103,7 +102,7 @@ export const sandboxLaunch = (
 ) =>
   Effect.gen(function* () {
     const config = yield* launchConfig(command, readRunnerConfig);
-    const bearer = launchBearer(api, command, RIG_SERVICE_HOST);
+    const bearer = launchBearer(command);
     assert.ok(bearer !== undefined);
     const lines = yield* sandboxLines(userId, command);
 

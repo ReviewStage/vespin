@@ -21,11 +21,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     findPlace: (userId, session) =>
       bySession(session, (machine) => machine.findPlace(userId, session)),
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
-    firewall: {
-      write: (place, userId, sources) => of(place.machine).firewall.write(place, userId, sources),
-      keepLaunch: (place, userId, launch) =>
-        of(place.machine).firewall.keepLaunch(place, userId, launch),
-    },
+    writeGitHubCredential: (place, credential) =>
+      of(place.machine).writeGitHubCredential(place, credential),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),
@@ -57,8 +54,6 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
   return {
     ...routedLifecycle(cloud, mac),
     layout: (agent) => of(agent.machine).layout(agent),
-    deliverCredentials: (agent, credentials) =>
-      of(agent.machine).deliverCredentials(agent, credentials),
     open: (ask, use) => of(ask.agent.machine).open(ask, use),
     resume: (found, agent, setup) => of(found.machine).resume(found, agent, setup),
     checkOutMissing: (place, target, agent, setup) =>

@@ -22,7 +22,6 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { experimentOnIn } from "../workspace-experiment-on.js";
 import {
@@ -44,10 +43,6 @@ import {
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
 
-const GOOGLE_KEY_HEADER = "x-goog-api-key";
-
-const GEMINI_API = { domain: "generativelanguage.googleapis.com" } as const;
-
 const AGY_SIGN_IN = {
   TOKEN: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
   AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
@@ -56,14 +51,7 @@ const AGY_SIGN_IN = {
 const EXPERIMENT_OFF = "gemini off in the workspace";
 
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.GEMINI_API_KEY,
-    value: key,
-    target: GEMINI_API,
-    header: GOOGLE_KEY_HEADER,
-    scheme: "",
-    slot: LAUNCH_SWAP.GEMINI_KEY,
-  };
+  return { variable: RUNNER_ENV.GEMINI_API_KEY, value: key };
 }
 
 function geminiModelOf(agent: Agent): string | undefined {

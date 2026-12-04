@@ -118,8 +118,6 @@ const PICTURES_URL = "https://app.test/api/agents/runner-pictures";
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MCP_URL = "https://app.test/api/agents/mcp";
 
-const SERVICE_HOST = "app.test";
-
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 const PLAN_TOKEN = "sk-ant-oat01-fixture-plan-token";
@@ -374,34 +372,9 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
 
-interface SentRule {
-  readonly match?: {
-    readonly headers?: readonly {
-      readonly key: { readonly exact: string };
-      readonly value: { readonly exact: string };
-    }[];
-  };
-  readonly transform?: readonly { readonly headers: Readonly<Record<string, string>> }[];
-}
-
-const anthropicSwaps = (api: ReturnType<typeof runnerSandboxApi>, session: string | undefined) => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const sent = api.policies.filter((each) => each.session === session).at(-1)?.policy as
-    | { readonly allow?: Readonly<Record<string, readonly SentRule[]>> }
-    | undefined;
-
-  return (sent?.allow?.["api.anthropic.com"] ?? []).flatMap((rule) =>
-    (rule.match?.headers ?? []).map(({ key, value }) => ({
-      header: key.exact,
-      at: value.exact,
-      sets: rule.transform?.[0]?.headers[key.exact],
-    })),
-  );
-};
-
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   it.effect(
-    "open starts the image's runner as the agent's own user, its bearer and the plan's placeholder in its environment and the plan's token at its firewall, and queues its config and first message for its pull",
+    "open starts the image's runner as the agent's own user, its bearer and the plan's token in its environment alone, and queues its config and first message for its pull",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -458,20 +431,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(command.command, "node");
         assert.deepEqual(command.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
 
-        const placeholder = command.env[RUNNER_ENV.CLAUDE_TOKEN];
-        assert.ok(
-          placeholder !== undefined && placeholder.length > 20 && placeholder !== PLAN_TOKEN,
-        );
-        assert.deepEqual(anthropicSwaps(api, sandbox.currentSessionId), [
-          { header: "authorization", at: `Bearer ${placeholder}`, sets: `Bearer ${PLAN_TOKEN}` },
-        ]);
-        const bearerPlaceholder = command.env[RUNNER_ENV.BEARER];
-        const bearer = launchBearer(api, command, SERVICE_HOST);
-        assert.ok(bearerPlaceholder !== undefined && bearer !== undefined && bearer.length > 20);
+        assert.equal(command.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
+        const bearer = launchBearer(command);
+        assert.ok(bearer !== undefined && bearer.length > 20);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         const record = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
-        assert.equal(record.fingerprint, "780f5f77680c20a5ad5b4c255021deb7");
+        assert.equal(record.fingerprint, "565ebd8a60dabac3ccb0d19bbc700e07");
 
         const {
           config,
@@ -509,12 +475,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.uploads.flatMap((upload) => [...upload.values()]),
         ]);
 
-        for (const secret of [PLAN_TOKEN, placeholder, bearerPlaceholder, bearer]) {
+        for (const secret of [PLAN_TOKEN, bearer]) {
           assert.equal(visible.includes(secret), false);
         }
 
         const environments = JSON.stringify(
-          [api.commands, api.runs].flat().map((each) => each.env),
+          [api.commands.filter((each) => each !== command), api.runs]
+            .flat()
+            .map((each) => each.env),
         );
 
         for (const secret of [PLAN_TOKEN, bearer])
@@ -580,7 +548,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const { env } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
         assert.equal(env[RUNNER_ENV.API_KEY], undefined);
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        assert.deepEqual(onMac.policies, []);
         assert.equal(launch.payload.fingerprint, "bd55028e0351bd98a7a597177af52640");
 
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
@@ -711,7 +678,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           payer: AGENT_PAYER.MAC_SIGN_IN,
           token: undefined,
         });
-        assert.deepEqual(onMac.policies, []);
       }),
   );
 
@@ -818,7 +784,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a repository agent's sandbox opens with the write token at its firewall, and never in a command",
+    "a repository agent's sandbox opens with the write token in its clone's command and in the agent's home for its git and gh, and in no other command",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -835,9 +801,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const clone = api.runs.findIndex(isClone);
         assert.ok(clone >= 0 && clone < (runsAtStart[0] ?? -1));
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
-        assert.ok(JSON.stringify(api.policies.at(-1)?.policy).includes(writeHeader));
+        const written = api.uploads.flatMap((upload) => [...upload.values()]);
+        assert.ok(written.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN));
+        assert.ok(
+          written.includes(
+            `[http "https://github.com/"]\n\textraheader = Authorization: ${writeHeader}\n`,
+          ),
+        );
+        assert.ok(JSON.stringify(api.runs[clone]?.env).includes(writeHeader));
         assert.equal(api.commands.length, 1);
-        const visible = JSON.stringify([api.commands, api.runs, api.sandboxes]);
+
+        const visible = JSON.stringify([
+          api.commands,
+          api.runs.filter((_, at) => at !== clone),
+          api.sandboxes,
+        ]);
+
         assert.equal(visible.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
         assert.equal(visible.includes(writeHeader), false);
       }),
