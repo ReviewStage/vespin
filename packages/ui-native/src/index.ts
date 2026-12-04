@@ -193,6 +193,7 @@ export {
   FeedCard,
   type FeedCardThread,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,

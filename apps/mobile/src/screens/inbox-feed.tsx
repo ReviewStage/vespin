@@ -12,6 +12,7 @@ import {
   feedEntryRead,
   feedReminderMark,
   feedThreadPlace,
+  INBOX_FEED_WORDS,
   itemMessageReminder,
   type MessageReminder,
   threadMessageReminder,
@@ -67,6 +68,7 @@ import {
   FEED_REPLIES_SHOWN,
   FeedCard,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
@@ -130,8 +132,6 @@ const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 const UNNAMED_MANAGER = "Manager";
 
 const UNLISTED_AGENT = "Agent";
-
-const FAILED_WORDS = "failed";
 
 const MARK_REFUSED = "The thread wasn't marked.";
 
@@ -1115,7 +1115,7 @@ function AgentFailedCard({
           ? openAgent()
           : router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })))
       }
-      words={`${name} ${FAILED_WORDS}`}
+      words={INBOX_FEED_WORDS.AGENT_FAILED}
       at={entry.failedAt}
       now={doors.drawing.now}
       onOpen={openAgent}
@@ -1243,7 +1243,7 @@ function FeedEntryCard({
 }
 
 export function InboxFeedList({
-  entries,
+  sections,
   readerId,
   workspaceId,
   onOpenItem,
@@ -1256,7 +1256,7 @@ export function InboxFeedList({
   failure,
   onAtEnd,
 }: {
-  readonly entries: readonly PhoneFeedEntry[];
+  readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly narrowing: boolean;
   readonly scopes: ListScopes;
   readonly readerId: string | undefined;
@@ -1274,6 +1274,7 @@ export function InboxFeedList({
   const swipesOf = useFeedSwipes();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
+  const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
   const [newLines, setNewLines] = useState(newLineHolds);
@@ -1330,7 +1331,7 @@ export function InboxFeedList({
 
   return (
     <FeedList
-      entries={entries}
+      sections={sections}
       keyOf={entryKey}
       card={card}
       swipesOf={swipesOf}

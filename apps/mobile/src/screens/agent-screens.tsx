@@ -175,7 +175,6 @@ import {
   useOlderChatPages,
   useOlderPages,
   useOpenThreadSummary,
-  useReadsThreadsApart,
   useSentFiles,
   useShownAgentRead,
   useTranscriptGaps,
@@ -1360,8 +1359,7 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [landed, setLanded] = useState<string | undefined>(undefined);
-  const apart = useReadsThreadsApart() && chat;
-  const seeking = apart && message !== undefined && landed !== message;
+  const seeking = chat && message !== undefined && landed !== message;
   const heldThreads = managerThreads.page?.threads;
 
   const unplaced =
@@ -1406,9 +1404,7 @@ const AgentConversation = memo(function AgentConversation({
     };
 
     const landing =
-      chatView === undefined
-        ? undefined
-        : chatMessageLanding(chatView, message, apart ? rootOf : undefined);
+      chatView === undefined ? undefined : chatMessageLanding(chatView, message, rootOf);
 
     if (landing?.kind === CHAT_LANDING.CHAT) {
       land();
@@ -1459,7 +1455,6 @@ const AgentConversation = memo(function AgentConversation({
     router,
     onOwnTab,
     id,
-    apart,
     rootOf,
     soughtGone,
     seeksInChat,

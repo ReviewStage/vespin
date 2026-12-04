@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  type AgyToolListing,
   type ContentBlock,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
@@ -225,6 +226,10 @@ export interface RunnerSessionsOptions {
   readonly picturesUrl: string;
   readonly tokenUrl: string;
   readonly integrations: (agent: Agent) => Effect.Effect<readonly IntegrationServer[]>;
+  readonly agyToolLists: (
+    agent: Agent,
+    integrations: readonly IntegrationServer[],
+  ) => Effect.Effect<Readonly<Record<string, AgyToolListing>>>;
   readonly instructions: (
     agent: Agent,
     place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,

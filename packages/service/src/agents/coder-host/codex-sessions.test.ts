@@ -226,6 +226,7 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
     transcriptsUrl: TRANSCRIPTS_URL,
     picturesUrl: PICTURES_URL,
     integrations: () => Effect.succeed([LINEAR_SERVER]),
+    agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(INSTRUCTIONS),
     nextSequence: () => Effect.sync(() => sequence.next),
     tokenUrl: TOKEN_URL,
