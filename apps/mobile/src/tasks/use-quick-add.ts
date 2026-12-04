@@ -36,6 +36,14 @@ export function useQuickAdd(
   const [pending, setPending] = useState<readonly QuickAddPending[]>([]);
   const [note, setNote] = useState<string | undefined>(undefined);
   const ids = useRef(0);
+  const [draftedIn, setDraftedIn] = useState(into.workspaceId);
+
+  if (draftedIn !== into.workspaceId) {
+    setDraftedIn(into.workspaceId);
+    setDrafting(false);
+    setWords("");
+    setNote(undefined);
+  }
 
   const start = async (name: string): Promise<string | undefined> => {
     const answer = await acts[ACT_KIND.TASKS_START]({
