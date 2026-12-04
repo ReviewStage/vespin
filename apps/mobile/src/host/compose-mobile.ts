@@ -77,7 +77,6 @@ import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -110,7 +109,6 @@ export interface MobileHost {
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
-  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -495,7 +493,6 @@ const composedMobile = (options: MobileHostOptions) =>
         operator,
         state,
         inboxRows: assembly.inboxRows,
-        taskListRows: assembly.taskListRows,
       };
     }),
   );
@@ -539,7 +536,6 @@ export function composeMobile(
             bridge: mobile.bridge,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
-            taskListRows: mobile.taskListRows,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts
