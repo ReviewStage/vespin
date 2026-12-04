@@ -20,7 +20,9 @@ export const RUN_ACTION_LOG = {
   STOP_GRACE_SECONDS: 5,
 } as const;
 
-export const RUN_LOG_EXIT = { NO_RUN: 3 } as const;
+export const RUN_LOG_EXIT = { NO_RUN: 3, CLAIMED: 4 } as const;
+
+const CLAIM_SUFFIX = ".claim";
 
 export const KEPT_RUN_ACTIONS = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}/run-actions`;
 
@@ -174,7 +176,15 @@ export function runsOf(run: CommandRun): readonly TerminalSummary[] | undefined 
 export function preparedRun(run: RunActionStart): CommandAsk {
   return shell(
     [
-      `rm -rf "$1" && mkdir -p "$1"`,
+      `claim="$1${CLAIM_SUFFIX}"`,
+      `mkdir -p "$(dirname "$1")"`,
+      `find "$claim" -maxdepth 0 -mmin +1 -exec rmdir {} + 2>/dev/null`,
+      `mkdir "$claim" 2>/dev/null || exit ${RUN_LOG_EXIT.CLAIMED}`,
+      `if [ -f "$1/${FILE.PID}" ] && [ ! -f "$1/${FILE.EXIT}" ] && kill -0 "$(cat "$1/${FILE.PID}")" 2>/dev/null; then`,
+      `  rmdir "$claim"`,
+      `  exit ${RUN_LOG_EXIT.CLAIMED}`,
+      "fi",
+      `rm -rf "$1" && mkdir -p "$1" || exit 1`,
       `printf '%s' "$2" > "$1/${FILE.TITLE}"`,
       `date +%s%N > "$1/${FILE.STARTED}"`,
     ].join("\n"),
@@ -201,7 +211,14 @@ export function runProcess(run: RunActionStart): DetachedCommandAsk {
 }
 
 export function recordedCommand(runId: string, commandId: string): CommandAsk {
-  return shell(`printf '%s' "$2" > "$1/${FILE.COMMAND}"`, [runFolderOf(runId), commandId]);
+  return shell(
+    [
+      `printf '%s' "$2" > "$1/${FILE.COMMAND}" || exit 1`,
+      `rmdir "$1${CLAIM_SUFFIX}" 2>/dev/null`,
+      "exit 0",
+    ].join("\n"),
+    [runFolderOf(runId), commandId],
+  );
 }
 
 export function commandOf(runId: string): CommandAsk {
@@ -209,7 +226,7 @@ export function commandOf(runId: string): CommandAsk {
 }
 
 export function forgottenRun(runId: string): CommandAsk {
-  return shell(`rm -rf "$1"`, [runFolderOf(runId)]);
+  return shell(`rm -rf "$1" "$1${CLAIM_SUFFIX}"`, [runFolderOf(runId)]);
 }
 
 export function holdsRun(runId: string): CommandAsk {
