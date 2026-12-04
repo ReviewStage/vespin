@@ -151,8 +151,7 @@ env:
           duration: 1200
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
@@ -178,8 +177,7 @@ env:
 - tapOn: "Close"
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-words-marked

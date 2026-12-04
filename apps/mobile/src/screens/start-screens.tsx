@@ -58,7 +58,6 @@ import {
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
-  wordsHandedBack,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
@@ -511,72 +510,6 @@ function sameStanding(was: Standing, now: Standing): boolean {
   return was.key === now.key && was.params === now.params;
 }
 
-function useSheetStart(
-  kept: KeptWords,
-  setNote: (note: string | undefined) => void,
-): UseSheetStartResult {
-  const router = useRouter();
-  const onTab = useOnTab();
-  const write = useWrite();
-  const [starting, setStarting] = useState(false);
-
-  const go = (
-    start: () => Promise<StartAnswer>,
-    refusal?: string | undefined,
-    brief?: string | undefined,
-  ): boolean => {
-    if (starting) return false;
-
-    if (refusal !== undefined) {
-      setNote(refusal);
-      buzz(BUZZ.WARNING);
-
-      return false;
-    }
-
-    setStarting(true);
-    setNote(undefined);
-    const started: Started = {};
-    write(
-      () =>
-        start().then((answer) => {
-          started.answer = answer;
-
-          return answer;
-        }),
-      {
-        refused: (answer) => ("refused" in answer ? answer.refused : undefined),
-        inPlace: setNote,
-        went: BUZZ.SUCCESS,
-      },
-    )
-      .then((went) => {
-        const answer = started.answer;
-
-        if (!went || answer === undefined || "refused" in answer) return;
-        kept.release();
-        router.dismiss();
-        router.navigate(
-          onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: answer.taskId })),
-        );
-
-        const title = brief === undefined ? "" : cardTitle(brief);
-
-        if (answer.agentId !== undefined) {
-          router.push({
-            pathname: onTab(iosAgentRoute(answer.agentId)),
-            params: title === "" ? {} : { brief: title },
-          });
-        }
-      })
-      .finally(() => setStarting(false));
-
-    return true;
-  };
-
-  return { starting, go };
-}
-
 function useClosingStart(
   kept: KeptWords,
   setNote: (note: string | undefined) => void,
@@ -699,9 +632,8 @@ export function NewAgentScreen({
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
   const kept = useKeptWords(drafted);
-  const sheet = useSheetStart(kept, setNote);
   const closing = useClosingStart(kept, setNote, LANDING.AGENT);
-  const starting = sheet.starting || closing.starting;
+  const starting = closing.starting;
 
   const pills = useComposerPills(
     { words: prompt, onWords: setPrompt, pictures },
@@ -765,32 +697,9 @@ export function NewAgentScreen({
       );
     }
 
-    if (sheet.starting) return false;
-
-    if (pictures.refusal !== undefined) {
-      setNote(pictures.refusal);
-      buzz(BUZZ.WARNING);
-
-      return false;
-    }
-
-    const carried = pictures.take();
-
-    return sheet.go(
-      () =>
-        startSuggested(
-          opened.suggestion,
-          asked,
-          carried.map(({ file }) => file),
-        ).then((answer) => {
-          if ("refused" in answer) {
-            setPrompt((now) => wordsHandedBack(typed, now));
-            pictures.putBack(carried);
-          }
-
-          return answer;
-        }),
-      undefined,
+    return closing.go(
+      () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
+      pictures.refusal,
       opened.suggestion.title ?? asked,
     );
   };

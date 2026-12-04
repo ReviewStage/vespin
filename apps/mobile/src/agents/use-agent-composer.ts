@@ -192,6 +192,7 @@ export function useAgentComposer(
   onMessage?: (taken: Promise<boolean>) => void,
   offered?: SuggestedSend | undefined,
   thread?: string | undefined,
+  draftAs: string | undefined = thread,
 ): AgentComposer {
   const acts = useHostActs();
   const write = useWrite();
@@ -202,8 +203,8 @@ export function useAgentComposer(
   });
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
-  const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
+  const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
+  const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, draftAs)?.laidFor);
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);
@@ -214,10 +215,10 @@ export function useAgentComposer(
   useEffect(() => {
     keepDraft(
       agentId,
-      thread,
+      draftAs,
       ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
     );
-  }, [agentId, thread, ownWords, laidFor]);
+  }, [agentId, draftAs, ownWords, laidFor]);
 
   if (offered !== undefined && offered.key !== laidFor) {
     setLaidFor(offered.key);
@@ -245,11 +246,11 @@ export function useAgentComposer(
     setNote,
     undefined,
     undefined,
-    thread === undefined
+    draftAs === undefined
       ? undefined
       : {
-          held: keptThreadPictures(agentId, thread),
-          keep: (held) => keepThreadPictures(agentId, thread, held),
+          held: keptThreadPictures(agentId, draftAs),
+          keep: (held) => keepThreadPictures(agentId, draftAs, held),
         },
   );
 

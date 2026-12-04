@@ -213,16 +213,14 @@ env:
       ROW: "Teammate invitations"
 - repeat:
     while:
-      notVisible: "Pull request: pull request #128.*"
+      notVisible: "pull request #128.*"
     times: 8
     commands:
       - swipe:
           start: 60%, 70%
           end: 60%, 35%
       - waitForAnimationToEnd
-- tapOn:
-    text: "Pull request: pull request #128.*"
-    point: "130, 12"
+- tapOn: "pull request #128.*"
 - extendedWaitUntil:
     visible: "Ready to merge"
     timeout: 30000

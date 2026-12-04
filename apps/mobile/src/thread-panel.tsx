@@ -145,6 +145,12 @@ export function ThreadPanel() {
   );
 }
 
+export function useInspectorThread(agentId: string): string | undefined {
+  const open = use(ThreadPanelContext)?.open;
+
+  return open?.agentId === agentId ? open.root : undefined;
+}
+
 export function useOpenChatThread(agentId: string): (root: string) => void {
   const panel = use(ThreadPanelContext);
   const router = useRouter();

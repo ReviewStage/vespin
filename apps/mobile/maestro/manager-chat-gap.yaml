@@ -41,6 +41,11 @@ env:
 - extendedWaitUntil:
     notVisible: "(Reading e|E)arlier messages"
     timeout: 60000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*turn 4[5-8] of the rollout.*"
+      DIRECTION: DOWN
 - extendedWaitUntil:
     visible: ".*turn 4[5-8] of the rollout.*"
     timeout: 10000

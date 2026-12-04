@@ -3,10 +3,16 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
+import {
+  rootOfThreadRead,
+  threadGapsOf,
+  threadMessagesOf,
+  withThreadReplies,
+} from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import type { AppManagerChat } from "@repo/host/app-state";
+import type { AppManagerChat, ManagerChatGap } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -58,8 +64,10 @@ import {
   useManagerChatThreadRetry,
   useOlderChatPages,
   useOlderThreadPages,
+  useReadsThreadsApart,
   useSentFiles,
   useShownAgent,
+  useThreadGaps,
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -87,6 +95,8 @@ import { InboxItemBox } from "./inbox-item-box.js";
 const NO_CHAT: AppManagerChat = { messages: [] };
 
 const NO_ROWS: readonly TranscriptItem[] = [];
+
+const NO_GAPS: readonly ManagerChatGap[] = [];
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
@@ -227,49 +237,65 @@ export function ManagerThread({
   const askId = message ?? named;
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
+  const threadsApart = useReadsThreadsApart();
 
   const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
   const apart =
-    heldRoot === undefined || kept?.messages.some((each) => each.id === heldRoot) !== true;
+    threadsApart ||
+    heldRoot === undefined ||
+    kept?.messages.some((each) => each.id === heldRoot) !== true;
 
   const threadHeld = useManagerChatThread(id, apart ? named : undefined);
   const threadRead = apart ? heldValue(threadHeld) : undefined;
+  const threadFailed = threadsApart && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
   const retryThread = useManagerChatThreadRetry(id, named);
+  const threadGaps = useThreadGaps(id, named);
 
   const thread = useMemo(
     () =>
-      threadRead === undefined
+      threadsApart || threadRead === undefined
         ? undefined
         : { ...threadAboveGaps(threadRead), root: threadRead.root },
-    [threadRead],
+    [threadsApart, threadRead],
   );
 
-  const read = useMemo(
-    () => (thread === undefined ? kept : threadSeededChat(kept ?? NO_CHAT, thread)),
-    [kept, thread],
-  );
+  const read = useMemo(() => {
+    if (threadsApart)
+      return threadRead === undefined
+        ? kept
+        : {
+            ...(kept ?? NO_CHAT),
+            messages: withThreadReplies(kept?.messages, threadMessagesOf(threadRead)),
+          };
+
+    return thread === undefined ? kept : threadSeededChat(kept ?? NO_CHAT, thread);
+  }, [threadsApart, threadRead, kept, thread]);
 
   const seeded = useMemo(
     () =>
-      (live && !apart) || askRow === undefined
+      threadsApart || (live && !apart) || askRow === undefined
         ? undefined
         : askSeededChat(read ?? NO_CHAT, thread?.root?.id ?? named, {
             id: askId,
             digest: askRow.digest,
             authorName: managerName,
           }),
-    [live, apart, askRow, read, thread?.root?.id, named, askId, managerName],
+    [threadsApart, live, apart, askRow, read, thread?.root?.id, named, askId, managerName],
   );
 
   const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
 
-  const root =
-    thread?.root?.id ??
-    seeded?.root ??
-    chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
-    named;
+  const root = threadsApart
+    ? (chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
+      rootOfThreadRead(threadRead) ??
+      chatPage?.messages.find((each) => each.thread?.asked.includes(named) === true)?.id ??
+      named)
+    : (thread?.root?.id ??
+      seeded?.root ??
+      chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
+      named);
 
   const rootMessage =
     thread?.root?.id === root
@@ -293,7 +319,19 @@ export function ManagerThread({
   const chatOlder = useOlderChatPages(id, apart ? undefined : chatPage?.before);
   const threadOlder = useOlderThreadPages(id, named, thread?.before);
   const older = apart ? threadOlder : chatOlder;
-  const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
+
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    undefined,
+    undefined,
+    root,
+    threadsApart ? named : root,
+  );
+
+  const [workAt] = useState(() => new Map<string, string>());
 
   const chatView = useMemo(
     () =>
@@ -302,11 +340,32 @@ export function ManagerThread({
         : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
+            workAt: threadsApart && threadRead !== undefined ? workAt : undefined,
           }),
-    [chatPage, reacting, messages, running],
+    [chatPage, reacting, messages, running, threadsApart, threadRead, workAt],
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
+
+  const rootLine = chatView?.top.find(
+    (line) => line.message.id === root && line.message.threadRoot === null,
+  );
+
+  const chatHoldsThread =
+    (chatView?.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
+
+  const ready =
+    !threadsApart ||
+    threadRead !== undefined ||
+    (threadFailed && rootLine !== undefined && chatHoldsThread);
+
+  const rootSeq = rootLine?.message.seq;
+  const [heads] = useState(() => new Set<string>());
+
+  const gaps = useMemo(
+    () => (threadsApart ? threadGapsOf(threadRead, rootSeq) : NO_GAPS),
+    [threadsApart, threadRead, rootSeq],
+  );
 
   const threadIds = useMemo(
     () =>
@@ -319,6 +378,8 @@ export function ManagerThread({
   );
 
   const newestAt = useMemo(() => {
+    if (!ready) return undefined;
+
     const held = (chatPage?.messages ?? []).filter(
       (each) => each.id === root || each.threadRoot === root,
     );
@@ -326,9 +387,9 @@ export function ManagerThread({
     if (!held.some((each) => each.id === root && each.threadRoot === null)) return undefined;
 
     return Math.max(...held.map((each) => each.createdAt));
-  }, [chatPage?.messages, root]);
+  }, [ready, chatPage?.messages, root]);
 
-  const newLine = useThreadNewLine(id, root, chatView, readerId);
+  const newLine = useThreadNewLine(id, root, ready ? chatView : undefined, readerId);
 
   useManagerThreadLooks(
     newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
@@ -352,7 +413,7 @@ export function ManagerThread({
 
   const items = useMemo(
     () =>
-      chatPage === undefined || chatView === undefined
+      !ready || chatPage === undefined || chatView === undefined
         ? undefined
         : managerThreadItems(chatView, root, messages ?? [], {
             writing: false,
@@ -368,8 +429,11 @@ export function ManagerThread({
             threadReasons,
             asks: askDrawing.asks,
             newLine,
+            chatGaps: gaps,
+            heads: threadsApart ? heads : undefined,
           }),
     [
+      ready,
       chatPage,
       chatView,
       messages,
@@ -382,6 +446,9 @@ export function ManagerThread({
       threadReasons,
       askDrawing.asks,
       newLine,
+      gaps,
+      threadsApart,
+      heads,
     ],
   );
 
@@ -402,6 +469,20 @@ export function ManagerThread({
     if (rows.some((item) => item.place.row === message))
       setReveal({ messageId: message, serial: 1 });
   }, [message, reveal, rows]);
+
+  const seekAt =
+    threadsApart &&
+    ready &&
+    message !== undefined &&
+    reveal === undefined &&
+    !rows.some((item) => item.place.row === message)
+      ? (threadRead?.gaps?.[0]?.above ?? threadRead?.before)
+      : undefined;
+
+  const readGap = threadGaps.onRead;
+  useEffect(() => {
+    if (seekAt !== undefined) readGap(seekAt);
+  }, [seekAt, readGap]);
   const cuts = useMemo(() => openCuts(rows), [rows]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const pictureIds = useMemo(() => shownPictureIds(rows), [rows]);
@@ -468,15 +549,25 @@ export function ManagerThread({
   );
 
   const threadMessages = useMemo(() => {
-    const ids = (chatPage?.messages ?? [])
+    const held = (chatPage?.messages ?? [])
       .filter((each) => each.id === root || each.threadRoot === root)
       .toSorted((a, b) => b.seq - a.seq)
       .map((each) => each.id);
 
+    const asked = threadsApart
+      ? [
+          ...(chatPage?.messages.find((each) => each.id === root)?.thread?.asked ?? []),
+          ...(threadRead?.root?.thread?.asked ?? []),
+          ...(threadRead?.asks ?? []).map((item) => item.key),
+        ].filter((each) => !held.includes(each))
+      : [];
+
+    const ids = [...held, ...new Set(asked)];
+
     return message !== undefined && ids.includes(message)
       ? [message, ...ids.filter((each) => each !== message)]
       : ids;
-  }, [chatPage?.messages, root, message]);
+  }, [chatPage?.messages, root, message, threadsApart, threadRead?.asks, threadRead?.root]);
 
   const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
   const askKnown = !askReading && threadMessages.includes(root);
@@ -495,13 +586,17 @@ export function ManagerThread({
 
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
 
-  const failed = apart
-    ? threadHeld.standing === HELD_STANDING.NEVER_FAILED
-    : chatHeld.standing === HELD_STANDING.NEVER_FAILED;
+  const failed = threadsApart
+    ? threadFailed && !ready
+    : apart
+      ? threadHeld.standing === HELD_STANDING.NEVER_FAILED
+      : chatHeld.standing === HELD_STANDING.NEVER_FAILED;
 
-  const gone = apart
-    ? threadLive && items === undefined
-    : live && chatPage !== undefined && items === undefined && chatOlder === undefined;
+  const gone = threadsApart
+    ? threadLive && rootLine === undefined
+    : apart
+      ? threadLive && items === undefined
+      : live && chatPage !== undefined && items === undefined && chatOlder === undefined;
 
   const empty = gone
     ? { title: CHAT_THREAD_WORDS.GONE, symbol: GLYPH.THREAD }
@@ -543,6 +638,7 @@ export function ManagerThread({
           older={
             apart ? (items === undefined ? undefined : older) : lacksRoot ? chatOlder : undefined
           }
+          gaps={threadsApart ? threadGaps : undefined}
           sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}

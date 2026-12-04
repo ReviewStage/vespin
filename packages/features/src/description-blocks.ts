@@ -112,11 +112,13 @@ const NOWHERE = -1;
 interface SeenLetters {
   readonly text: string;
   readonly at: readonly number[];
+  readonly until: readonly number[];
 }
 
 function seenLetters(markdown: string): SeenLetters {
   let text = "";
   const at: number[] = [];
+  const until: number[] = [];
 
   const shift = markdown.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK.length : 0;
 
@@ -128,8 +130,11 @@ function seenLetters(markdown: string): SeenLetters {
       const lead =
         node.type === "text" && written !== node.value ? NOWHERE : written.indexOf(node.value);
 
+      const end = (node.position?.end.offset ?? 0) + shift;
+
       for (let index = 0; index < node.value.length; index += 1) {
         at.push(lead === NOWHERE ? start : start + lead + index);
+        until.push(lead === NOWHERE ? end : start + lead + index + 1);
       }
 
       text += node.value;
@@ -145,12 +150,13 @@ function seenLetters(markdown: string): SeenLetters {
     ) {
       text += "\n";
       at.push(NOWHERE);
+      until.push(NOWHERE);
     }
   };
 
   visit(markdownTree(markdown));
 
-  return { text, at };
+  return { text, at, until };
 }
 
 function drawnLetters(drawn: string, markdown: string, from: number, to: number) {
@@ -179,6 +185,59 @@ function drawnLetters(drawn: string, markdown: string, from: number, to: number)
     : { from: Math.min(...written), to: Math.max(...written) + 1 };
 }
 
+interface LettersPlaced {
+  readonly placed: Int32Array;
+  readonly wholes: readonly WholeNode[];
+}
+
+interface WholeNode {
+  readonly from: number;
+  readonly to: number;
+  readonly drawnFrom: number;
+  drawnTo: number;
+}
+
+function lettersPlaced(markdown: string, drawn: string): LettersPlaced {
+  const placed = new Int32Array(markdown.length).fill(NOWHERE);
+  const wholes = new Map<number, WholeNode>();
+
+  const seen = seenLetters(markdown);
+  const parts = diffChars(seen.text, drawn, { maxEditLength: MOST_DRAWN_EDITS }) ?? [];
+  let at = 0;
+  let there = 0;
+
+  for (const part of parts) {
+    const length = part.value.length;
+
+    for (let index = 0; !part.added && !part.removed && index < length; index += 1) {
+      const place = seen.at[at + index] ?? NOWHERE;
+      const end = seen.until[at + index] ?? NOWHERE;
+      const drawnAt = there + index;
+
+      if (place === NOWHERE) continue;
+
+      if (end === place + 1) {
+        placed[place] = drawnAt;
+        continue;
+      }
+
+      const whole = wholes.get(place);
+
+      if (whole === undefined) {
+        wholes.set(place, { from: place, to: end, drawnFrom: drawnAt, drawnTo: drawnAt + 1 });
+      } else {
+        whole.drawnTo = drawnAt + 1;
+      }
+    }
+
+    if (!part.added) at += length;
+
+    if (!part.removed) there += length;
+  }
+
+  return { placed, wholes: [...wholes.values()] };
+}
+
 export function drawnSpan(
   drawn: string,
   markdown: string,
@@ -195,4 +254,37 @@ export function drawnSpan(
   if (span === undefined) return undefined;
 
   return { ...span, quote: quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
+}
+
+export function drawnSpans(
+  markdown: string,
+  drawn: string,
+  spans: readonly { readonly from: number; readonly to: number }[],
+): readonly ({ readonly from: number; readonly to: number } | undefined)[] {
+  const { placed, wholes } = lettersPlaced(markdown, drawn);
+  let moved: ReturnType<typeof textChange> | undefined;
+
+  return spans.map((span) => {
+    let from = Number.POSITIVE_INFINITY;
+    let to = NOWHERE;
+
+    for (let at = Math.max(0, span.from); at < Math.min(span.to, placed.length); at += 1) {
+      const there = placed[at] ?? NOWHERE;
+
+      if (there === NOWHERE) continue;
+      from = Math.min(from, there);
+      to = Math.max(to, there + 1);
+    }
+
+    for (const whole of wholes) {
+      if (whole.from >= span.to || whole.to <= span.from) continue;
+      from = Math.min(from, whole.drawnFrom);
+      to = Math.max(to, whole.drawnTo);
+    }
+
+    if (to !== NOWHERE) return { from, to };
+    moved ??= textChange(markdown, drawn);
+
+    return moved(span);
+  });
 }

@@ -11,7 +11,10 @@ import {
   blockThreads,
   commentableBlocks,
   commentPlace,
+  drawnBlockSpans,
+  drawnDocument,
   keptWrites,
+  markedDrawn,
   readSpans,
   writtenSpans,
 } from "./document-field-comments.js";
@@ -106,5 +109,73 @@ describe("commentableBlocks", () => {
     const markdown = "First paragraph\n\n---\n\nSecond paragraph";
 
     expect(commentableBlocks(markdown, readSpans(documentBlocks(markdown)))).toEqual([0, 2]);
+  });
+});
+
+describe("markedDrawn", () => {
+  it("marks a thread's words within its own block alone", () => {
+    const markdown = "| Research &amp; development |\n| --- |\n\nResearch & development\n";
+    const header = { from: 2, to: 28, id: "header" };
+    const below = markdown.lastIndexOf("Research");
+    const paragraph = { from: below, to: below + "Research".length, id: "paragraph" };
+
+    const drawn = drawnDocument([
+      {
+        block: 0,
+        kind: "locked",
+        from: 0,
+        runs: [{ card: { source: "", title: "", detail: "" } }],
+      },
+      {
+        block: 1,
+        kind: "paragraph",
+        from: 1,
+        runs: [{ text: "Research & development", marks: [] }],
+      },
+    ]);
+
+    const blocks = readSpans(documentBlocks(markdown));
+
+    expect(markedDrawn(markdown, blocks, drawn, [header, paragraph])).toEqual([
+      { from: 2, to: 10, id: "paragraph" },
+    ]);
+  });
+
+  it("marks a thread's words in a block made in the field and saved", () => {
+    const wrote = writtenSpans(["Context\n\n", "A new line"], [0, undefined]);
+    const at = wrote.markdown.indexOf("new");
+
+    const drawn = drawnDocument([
+      { block: 0, kind: "paragraph", from: 0, runs: [{ text: "Context", marks: [] }] },
+      { block: 1, kind: "paragraph", runs: [{ text: "A new line", marks: [] }] },
+    ]);
+
+    expect(
+      markedDrawn(wrote.markdown, wrote.spans, drawn, [{ from: at, to: at + 3, id: "new" }]),
+    ).toEqual([{ from: 10, to: 13, id: "new" }]);
+  });
+
+  it("marks a thread's words on the lines drawn now where an edit writes the Markdown opened on", () => {
+    const opening = "\n\nIntro\n\nPenguin";
+    const read = documentBlocks(opening);
+    const wrote = writtenSpans(["\n\n", "Intro\n\n", "Penguin"], [undefined, 0, 1]);
+
+    const opened = { markdown: opening, spans: readSpans(read) };
+    const shown = drawnBlockSpans(opening, opened, keptWrites(wrote, [], [opening]));
+
+    const drawn = drawnDocument([
+      { block: 0, kind: "paragraph", runs: [] },
+      { block: 1, kind: "paragraph", from: 0, runs: [{ text: "Intro", marks: [] }] },
+      { block: 2, kind: "paragraph", from: 1, runs: [{ text: "Penguin", marks: [] }] },
+    ]);
+
+    const at = opening.indexOf("Penguin");
+
+    const marks =
+      shown === undefined
+        ? []
+        : markedDrawn(opening, shown, drawn, [{ from: at, to: at + 7, id: "p" }]);
+
+    expect(marks).toEqual([{ from: 7, to: 14, id: "p" }]);
   });
 });
