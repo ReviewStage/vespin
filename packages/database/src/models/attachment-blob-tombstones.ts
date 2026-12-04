@@ -27,7 +27,6 @@ export interface AttachmentBlobTombstone {
 
 const tombstoneVersion = sql<string>`((extract(epoch from ${attachmentBlobTombstone.createdAt}) * 1000000)::bigint)::text`;
 
-// Note that a tombstone whose attachment still names its key is no garbage: its upload landed after all.
 function purgeableBefore(db: DatabaseClient, before: SQL | Date): SQL | undefined {
   return and(
     lte(attachmentBlobTombstone.createdAt, before),
@@ -57,17 +56,9 @@ const purgeNudgedAt = (at: number) =>
       Math.ceil(at / ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS) * ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
   });
 
-/** The purge nudge alone, for a delete better-auth wrote in its own transaction (an account's or a workspace's), armed once that delete stands; every delete of ours goes through `deletingAttachments`. */
 export const attachmentBlobPurgeNudged: Effect.Effect<void, never, DatabaseServices> =
   Effect.flatMap(Clock.currentTimeMillis, purgeNudgedAt);
 
-/**
- * The one door every delete that reaches an attachment row goes through, by itself or by an
- * owner's cascade: it runs the write in a transaction that arms due checks (joining one already
- * open) and arms a purge of the tombstones the delete trigger wrote, published once it commits.
- * The purge is due at the end of the current 10 s bucket, so a burst of deletes purges once, and
- * every delete published within a bucket is drained by that bucket's purge.
- */
 export const deletingAttachments = <A, E, R>(
   write: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | DatabaseServices> =>
@@ -166,7 +157,6 @@ export function tombstoneUnwrittenUploads(
         }),
     );
 
-    // Note that the database's clock stamps the tombstones, so the purge waits one bucket past the landing window.
     yield* purgeNudgedAt(
       (yield* Clock.currentTimeMillis) +
         landingSeconds * 1000 +

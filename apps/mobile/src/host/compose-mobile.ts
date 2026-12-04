@@ -147,7 +147,6 @@ export interface MobileHostOptions {
   readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
-  /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
   readonly fixtureLandManagerChat?: boolean | undefined;
@@ -394,7 +393,6 @@ const stagedFixture = (
         );
       }
 
-      // Note that the held read lands as the flow's link asks (`land-tasks-read-link.ts`), never on a clock, so a slow runner's launch never lands it before the reader scrolled.
       if (holdTasksRead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),

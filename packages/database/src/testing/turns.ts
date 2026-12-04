@@ -5,24 +5,13 @@ import { Database } from "../core/query.js";
 import { messages, turns } from "../schemas/storage.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 
-/**
- * turns.ts -- a running turn of a test's conversation and the lines it took, written beneath the store.
- *
- * A test about who asked for a turn writes the turn as the relay leaves it
- * while it runs: started after every earlier turn the test wrote, with the
- * developer's lines it took, in the order given, each from the sender given.
- */
-
-/** What sent one of the developer's lines: a member by their account, an automation's run by its name and, where it names one, its id, or another agent by its id. */
 export type TestLineSender =
   | { readonly member: string }
   | { readonly automation: string; readonly automationId?: string }
   | { readonly agent: string };
 
-/** How many turns and lines were written so far, so each starts and sits after the last. */
 let written = 0;
 
-/** The columns a line from the sender is written with. */
 function senderColumns(sender: TestLineSender) {
   if ("member" in sender) return { sender: MESSAGE_SENDER.MEMBER, senderUserId: sender.member };
 
@@ -37,7 +26,6 @@ function senderColumns(sender: TestLineSender) {
   };
 }
 
-/** A running turn of the conversation, started after every earlier one, that took one line from each sender given, in order; its id. */
 export const openRunningTurn = (
   target: { readonly userId: string; readonly conversationId: string },
   senders: readonly TestLineSender[],

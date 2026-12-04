@@ -220,7 +220,6 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const earlier = page?.earlier;
   const newest = revisions[0]?.seq;
 
-  // Note that the older versions are read as the last one drawn comes on screen, below it, so nothing the reader sees moves.
   const body =
     history.read.standing === HELD_STANDING.NEVER_FAILED ? (
       <EmptyState
