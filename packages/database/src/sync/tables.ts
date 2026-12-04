@@ -200,7 +200,15 @@ export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: managerChatReaction.agentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerChatReaction.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
+  ],
 });
 
 export const memberSync = defineSyncTable(member, {
