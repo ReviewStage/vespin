@@ -12,9 +12,9 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
 - runFlow:
-    file: subflows/to-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Cut the release\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003c"
 - assertVisible: "Cut it now"
 - waitForAnimationToEnd
 - takeScreenshot: activity-decide
