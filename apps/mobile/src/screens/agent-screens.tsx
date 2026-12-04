@@ -732,6 +732,7 @@ type AgentConversationPageProps = {
   readonly button?: string | undefined;
   readonly brief?: string | undefined;
   readonly message?: string | undefined;
+  readonly onLeaveRoot?: (() => void) | undefined;
 };
 
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
@@ -780,11 +781,8 @@ const AgentConversation = memo(function AgentConversation({
   brief,
   message,
   views,
-}: {
-  readonly id: string;
-  readonly suggestedBy?: string | undefined;
-  readonly button?: string | undefined;
-  readonly brief?: string | undefined;
+  onLeaveRoot,
+}: Omit<AgentConversationPageProps, "message"> & {
   readonly message?: string | undefined;
   readonly views?: ManagerViews | undefined;
 }) {
@@ -1297,6 +1295,7 @@ const AgentConversation = memo(function AgentConversation({
     if (!navigation.isFocused()) return;
 
     if (router.canDismiss()) router.back();
+    else if (onLeaveRoot !== undefined) onLeaveRoot();
     else router.replace(IOS_AGENTS_ROUTE);
   };
 

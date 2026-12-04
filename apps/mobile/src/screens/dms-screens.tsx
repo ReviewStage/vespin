@@ -380,12 +380,12 @@ function DmsStackScreen() {
 }
 
 function DmsPageScreen() {
-  const { selected } = useSplitSelection(SPLIT_TAB.DMS);
+  const { selected, unselect } = useSplitSelection(SPLIT_TAB.DMS);
 
   return selected === undefined ? (
     <NoAgentPage />
   ) : (
-    <AgentConversationPage key={selected} id={selected} />
+    <AgentConversationPage key={selected} id={selected} onLeaveRoot={unselect} />
   );
 }
 

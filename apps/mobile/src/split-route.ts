@@ -100,6 +100,7 @@ type HeldPick = { readonly id: string; readonly over: string | undefined };
 type UseSplitSelectionResult = {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
+  readonly unselect: () => void;
 };
 
 export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelectionResult {
@@ -136,6 +137,12 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     keepPick(tab, id);
   };
 
+  const unselect = useCallback(() => {
+    hold(undefined);
+    keepPick(tab, undefined);
+    router.setParams({ selected: undefined });
+  }, [router, tab]);
+
   const select = (id: string) => {
     if (navigation.isFocused()) {
       pick(id);
@@ -164,7 +171,11 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     };
   });
 
-  return { selected: held !== undefined && held.over === routed ? held.id : routed, select };
+  return {
+    selected: held !== undefined && held.over === routed ? held.id : routed,
+    select,
+    unselect,
+  };
 }
 
 export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {

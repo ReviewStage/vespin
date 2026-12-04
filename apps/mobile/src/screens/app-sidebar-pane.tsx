@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { useDms } from "../agents/use-dms.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
+import { useInboxActs } from "../inbox/use-inbox.js";
 import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { listStandsAside } from "../place-standing.js";
 import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "../settings-button.js";
@@ -116,6 +117,7 @@ export function AppSidebarPane() {
   const openSettings = useOpenSettings();
   const pickAgent = usePickInPlace(SPLIT_TAB.DMS);
   const { drawn, read } = useDms();
+  const { refreshTasks } = useInboxActs();
   const standing = iosTabOfGroup(tabGroupOf(useSegments()));
   const [opened, echoOpened] = useOpenedEcho();
 
@@ -153,7 +155,12 @@ export function AppSidebarPane() {
   return (
     <SidebarColumn
       view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={opened ?? here} onSelect={go}>
+        <RowList
+          look={LIST_LOOK.SIDEBAR}
+          selected={opened ?? here}
+          onSelect={go}
+          onRefresh={refreshTasks}
+        >
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
             {call === undefined ? null : (
