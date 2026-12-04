@@ -1,4 +1,4 @@
-# tasks.yaml -- the Tasks tab's tree, its empty sections standing as their headers, a group folded, a task marked done by its menu and by its swipe, a row's long press preview and its leading swipe, its menu's Copy link in More copying at once, Rename alert, and Permanently delete question, an agent's preview and swipe, its archive confirmed, the agent then folded under Archived, its page standing Unarchive in the composer's place, and its row's Unarchive bringing it back, its unread mark and the read opening it takes, Mark done asking first while an agent works, a task's Overview with a page opened whole from it, its status changed from its ⋯, the ⋯'s acts with Copy › (Copy description and Copy link) first, New sub-task, and its comment threads with their files and a reply typed, the list in landscape, and its search.
+# tasks.yaml -- the Tasks tab's tree, its empty sections standing as their headers, a group folded, a task marked done by its menu and by its swipe, a row's long press preview and its leading swipe, its menu's Copy link in More copying at once, Rename alert, and Permanently delete question, an agent's preview and swipe, its archive confirmed, the agent then folded under Archived, its page standing Unarchive in the composer's place, and its row's Unarchive bringing it back, its unread mark and the read opening it takes, Mark done asking first while an agent works, a task's Overview with a page opened whole from it, its status changed from its ⋯, the ⋯'s acts with Copy › (Copy description and Copy link) first, New sub-task adding a title line in place, and its comment threads with their files and a reply typed, the list in landscape, and its search.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -578,8 +578,9 @@ env:
       QUESTION: "Permanently delete task?"
 - waitForAnimationToEnd
 # Sub-tasks' + offers New sub-task and Link existing task; New sub-task
-# opens New task as a sub-task of it, its repository the task's own; Cancel
-# on a sheet with nothing typed closes it.
+# adds a title line in place under the sub-tasks, as the desktop's quick add
+# does (Dean, Dec 3, 2026), rather than opening New task, and Return on the
+# empty line lets it go.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -597,16 +598,18 @@ env:
     text: "New sub-task"
     above: "Link existing task"
     index: -1
-- assertVisible: "Describe the task"
-# The parent stands over the words as the relation's capsule (since #8903),
-# "Sub-task of · its name".
-- assertVisible: "Sub-task of.*"
-# The keyboard is lowered by a drag on the sheet's page.
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-- takeScreenshot: new-sub-task
-- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
+- takeScreenshot: new-sub-task
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 # Its description's open comment threads stand under it; one opens with its
 # comments and the reply field, a reply typed into it.
 # Note that the scroll may take a minute, because the description's video

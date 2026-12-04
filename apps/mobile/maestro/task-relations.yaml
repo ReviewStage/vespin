@@ -59,7 +59,14 @@ appId: dev.vespin.ios
     element: "Add sub-task"
     direction: DOWN
 - tapOn: "Add sub-task"
-- tapOn: "New sub-task"
+- assertVisible: "Link existing task"
+# Note that a regular window's bar holds New sub-task too, which Maestro
+# takes first in the tree's order, so the menu's, the lowest above its Link
+# existing task, is taken (`index: -1`), as `tasks.yaml` takes it.
+- tapOn:
+    text: "New sub-task"
+    above: "Link existing task"
+    index: -1
 - extendedWaitUntil:
     visible:
       id: "quick-add-field"
