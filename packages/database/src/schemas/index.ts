@@ -26,8 +26,6 @@ export * from "./agent-read.js";
 
 export * from "./agent-repository.js";
 
-export * from "./agent-repository-copy.js";
-
 export * from "./agent-runner-lease.js";
 
 export * from "./agent-runner-record.js";

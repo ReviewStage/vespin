@@ -1,5 +1,5 @@
 /**
- * agent-repository-copy.test.ts -- an agent's background copy: started for what its sandbox's disk lacks, its record moved on as a poll reads each repository land, and its credentials taken off its firewall as it ends.
+ * agent-repository-copy.test.ts -- an agent's background copy: started for what its sandbox's disk lacks, polled until it ends, and its credentials taken off its firewall as it ends.
  *
  * The sandboxes are the in-memory ones, a sandbox's disk and its copy
  * answered by scripts of what they print; GitHub is a script reaching the
@@ -10,14 +10,11 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
-import { agentRepositoryCopy } from "@repo/database/schemas/agent-repository-copy";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import {
   connectWorkspaceGitHub,
@@ -33,7 +30,7 @@ const SESSION = "sbs_copy_fixture";
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
   it.effect(
-    "copies only what its disk lacks, counts each repository a poll reads land, and takes its credentials off its firewall as it ends",
+    "copies only what its disk lacks, ends once the copy says it is done, and takes its credentials off its firewall as it ends",
     () =>
       Effect.gen(function* () {
         const id = randomInt(100_000, 1_000_000_000);
@@ -91,13 +88,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
-        const [row] = yield* Database.use((db) =>
-          db.select().from(agentRepositoryCopy).where(eq(agentRepositoryCopy.agentId, manager.id)),
-        );
-
-        assert.ok(row !== undefined);
-        assert.deepEqual([row.total, row.landed, row.failed, polled.done], [1, 1, 0, true]);
-        assert.ok(row.endedAt !== null);
+        assert.equal(polled.done, true);
         assert.equal(yield* readFirewallClones(firewall), undefined);
       }),
   );

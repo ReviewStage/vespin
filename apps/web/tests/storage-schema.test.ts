@@ -56,7 +56,6 @@ const DECLARED_TABLES = [
   "agent_queue",
   "agent_read",
   "agent_repository",
-  "agent_repository_copy",
   "agent_runner_lease",
   "agent_runner_record",
   "agent_sandbox",

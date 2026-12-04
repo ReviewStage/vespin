@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "1620f544-004c-4947-8f6d-cb875fd9ef29",
+  "id": "8bffad04-449a-4a71-8dc0-b92a970607c7",
   "prevIds": ["9023f1ff-7bf2-4658-98ae-53ace51bac92"],
   "ddl": [
     {
@@ -115,12 +115,6 @@
     {
       "isRlsEnabled": false,
       "name": "agent_repository",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "agent_repository_copy",
       "entityType": "tables",
       "schema": "public"
     },
@@ -3329,97 +3323,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_repository"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sandbox_session_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "total",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "landed",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "failed",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "started_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "ended_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_repository_copy"
     },
     {
       "type": "uuid",
@@ -22229,19 +22132,6 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "agent_repository_copy_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "agent_repository_copy"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
       "name": "agent_runner_lease_agent_id_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -25383,14 +25273,6 @@
       "name": "queued_message_pkey",
       "schema": "public",
       "table": "queued_message",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["agent_id"],
-      "nameExplicit": false,
-      "name": "agent_repository_copy_pkey",
-      "schema": "public",
-      "table": "agent_repository_copy",
       "entityType": "pks"
     },
     {

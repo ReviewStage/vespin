@@ -16,14 +16,11 @@
  * at the sandbox's firewall while the copy runs (`sandbox-firewall.ts`'s
  * `keepClones`), so the agent's own launches, which write the firewall
  * whole, keep it there, and renewed before GitHub's hour. Each poll keeps
- * the sandbox up while the copy runs, and moves the agent's copy record on
- * (`agent_repository_copy`), which its panel draws as how far it got.
+ * the sandbox up while the copy runs. A repository the copy could not copy
+ * is said in the log with git's words; the agent finds it missing on disk
+ * and clones it itself where it needs it, as its instructions say.
  */
 
-import {
-  beginAgentRepositoryCopy,
-  recordAgentRepositoryCopy,
-} from "@repo/database/models/agent-repository-copies";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
@@ -64,7 +61,7 @@ interface AgentCopyRepository extends RepositoryCopy {
   readonly member: string | undefined;
 }
 
-/** An agent's copy as it stands: its agent and sandbox session, its run, its repositories, when it began and their credentials were minted, which outcomes it recorded, how many landed and failed, and whether it ended. */
+/** An agent's copy as it stands: its agent and sandbox session, its run, its repositories, when it began and their credentials were minted, which outcomes it read, and whether it ended. */
 export interface AgentCopy {
   readonly agentId: string;
   readonly userId: string;
@@ -75,8 +72,6 @@ export interface AgentCopy {
   readonly startedAt: number;
   readonly credentialsAt: number;
   readonly recorded: readonly string[];
-  readonly landed: number;
-  readonly failed: number;
   readonly done: boolean;
 }
 
@@ -168,10 +163,11 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
  * An agent's copy started in its sandbox in the session given, under the
  * workflow run's id: the repositories its workspace connects that its disk
  * lacks, its own repository left out since its open checks it out, each
- * one's read token kept at its firewall and the copy started detached, then
- * its record begun. Nothing where the agent or its sandbox is gone, or its
- * disk lacks none. A start that fails forgets the credentials it kept, so
- * none outlive a copy that never ran.
+ * one's read token kept at its firewall and the copy started detached.
+ * Nothing where the agent or its sandbox is gone, or its disk lacks none;
+ * one GitHub would not mint a token for is said in the log. A start that
+ * fails forgets the credentials it kept, so none outlive a copy that never
+ * ran.
  */
 export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   agentId: string,
@@ -211,18 +207,15 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     }),
   );
 
+  yield* Effect.forEach(
+    unreached,
+    ({ each, why }) =>
+      Effect.logWarning(`an agent's repository copy left out ${each.fullName}: ${why}`),
+    { discard: true },
+  );
+
+  if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
-
-  if (copies.length === 0) {
-    yield* beginAgentRepositoryCopy(agentId, sessionId, missing.length, now);
-    yield* recordAgentRepositoryCopy(agentId, sessionId, {
-      landed: 0,
-      failed: unreached.length,
-      endedAt: now,
-    });
-
-    return null;
-  }
 
   yield* Effect.gen(function* () {
     yield* credentialsKept(agentId, userId, place, credentials);
@@ -230,7 +223,6 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     yield* copiesStarted(yield* Sandbox, place, run, copies);
   }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
 
-  yield* beginAgentRepositoryCopy(agentId, sessionId, missing.length, now);
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
   return {
@@ -243,8 +235,6 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     startedAt: now.getTime(),
     credentialsAt: now.getTime(),
     recorded: [],
-    landed: 0,
-    failed: unreached.length,
     done: false,
   } satisfies AgentCopy;
 });
@@ -253,11 +243,10 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
  * The agent's copy polled: its sandbox touched so it stands while the copy
  * runs, its credentials minted afresh where they grew old, every one minted
  * or none, so one GitHub would not mint now keeps its standing token until a
- * later poll mints it, and its record
- * moved on by each outcome written since. A sandbox no longer up in the
- * session ends the copy, whatever it had not copied left for the agent's
- * next launch; a copy whose process died, or that ran past its limit, ends
- * with what it had not copied counted failed.
+ * later poll mints it, and each repository that failed since said in the
+ * log with git's words. A sandbox no longer up in the session ends the copy,
+ * whatever it had not copied left for the agent's next launch, as does a
+ * copy whose process died or that ran past its limit.
  */
 export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy: AgentCopy) {
   const place = yield* runningSandbox(copy.sessionId);
@@ -287,37 +276,31 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     (each) => copying.has(each.folder) && !recorded.has(each.folder),
   );
 
-  const settled = new Set([...copy.recorded, ...fresh.map((each) => each.folder)]);
+  yield* Effect.forEach(
+    fresh,
+    (each) =>
+      each.outcome === COPY_OUTCOME.FAILED
+        ? Effect.logWarning(
+            `an agent's repository copy could not copy ${each.folder}: ${each.reason ?? "git said nothing"}`,
+          )
+        : Effect.void,
+    { discard: true },
+  );
+
   const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
-  const done = progress.state !== COPY_STATE.RUNNING || overran;
-  const abandoned = done && progress.state !== COPY_STATE.DONE ? copying.size - settled.size : 0;
-  const landed = copy.landed + fresh.filter((each) => each.outcome === COPY_OUTCOME.LANDED).length;
-
-  const failed =
-    copy.failed + fresh.filter((each) => each.outcome === COPY_OUTCOME.FAILED).length + abandoned;
-
-  if (fresh.length > 0 || abandoned > 0) {
-    yield* recordAgentRepositoryCopy(copy.agentId, copy.sessionId, {
-      landed,
-      failed,
-      endedAt: null,
-    });
-  }
 
   return {
     ...copy,
     credentialsAt: renewed ? now : copy.credentialsAt,
-    recorded: [...settled],
-    landed,
-    failed,
-    done,
+    recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
+    done: progress.state !== COPY_STATE.RUNNING || overran,
   } satisfies AgentCopy;
 });
 
 /**
  * The agent's copy ended: its credentials forgotten, whether or not its
- * sandbox stands, its firewall written whole again where it does, and its
- * record ended, so its panel no longer says it copies. Note that a launch
+ * sandbox stands, and its firewall written whole again where it does. Note
+ * that a launch
  * that read the credentials just before they were forgotten may send them
  * once more; they are read tokens for the workspace's own repositories, and
  * GitHub ends them within the hour.
@@ -329,12 +312,6 @@ export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: A
   if (place !== undefined && place.running === copy.running) {
     yield* firewallWritten(copy.agentId, copy.userId, place);
   }
-
-  yield* recordAgentRepositoryCopy(copy.agentId, copy.sessionId, {
-    landed: copy.landed,
-    failed: copy.failed,
-    endedAt: yield* DateTime.nowAsDate,
-  });
 });
 
 interface AgentRepositoryCopiesService {
