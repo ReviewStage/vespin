@@ -98,6 +98,7 @@ import {
   streamedTurnAppState,
   type ThreadReminders,
   type ThreadResolves,
+  TOP_LANDING,
   type TopLanding,
   threadRemindersAppState,
   threadResolveOf,
@@ -1364,6 +1365,8 @@ const THREAD_GAP_LANDS_AFTER = 20_000;
 
 const TOP_LANDS_AFTER = 8_000;
 
+const TOP_CHIEF_LANDS_AFTER = 25_000;
+
 const TOP_ASKED = new WeakMap<object, ReadonlySet<TopLanding>>();
 
 const TOP_LANDED = new WeakMap<object, ReadonlySet<TopLanding>>();
@@ -1386,10 +1389,13 @@ function landTopRead(
   if (landing === undefined || asked.has(landing)) return;
   TOP_ASKED.set(state, new Set(asked).add(landing));
 
-  setTimeout(() => {
-    TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(landing));
-    stageFixture(state);
-  }, TOP_LANDS_AFTER);
+  setTimeout(
+    () => {
+      TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(landing));
+      stageFixture(state);
+    },
+    landing === TOP_LANDING.CHIEF_OF_STAFF ? TOP_CHIEF_LANDS_AFTER : TOP_LANDS_AFTER,
+  );
 }
 
 function threadGapRead(

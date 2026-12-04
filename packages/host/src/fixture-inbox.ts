@@ -3171,7 +3171,7 @@ export function managerThreadGapAppState(state: AppStateSnapshot, read: number):
   };
 }
 
-const TOP_LANDING = {
+export const TOP_LANDING = {
   CHIEF_OF_STAFF: "chief-of-staff",
   LONG_THREAD: "long-thread",
   LONG_THREAD_WHOLE: "long-thread-whole",

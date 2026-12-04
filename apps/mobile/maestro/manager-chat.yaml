@@ -30,10 +30,16 @@ env:
 - takeScreenshot: manager-thread-kept
 - runFlow:
     file: subflows/leave-thread.yaml
-- scrollUntilVisible:
-    element: "37 replies.*"
-    direction: DOWN
-    timeout: 20000
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 25%"
+    duration: 800
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 25%"
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: "37 replies.*"
 - extendedWaitUntil:
     visible: "Ship without it"
@@ -88,7 +94,7 @@ env:
 - takeScreenshot: chief-of-staff-kept
 - extendedWaitUntil:
     visible: "38 replies.*"
-    timeout: 20000
+    timeout: 40000
 - assertVisible: "Check-in 30: .*"
 - assertVisible: "9 replies.*"
 - assertNotVisible: "37 replies.*"
