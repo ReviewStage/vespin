@@ -1,0 +1,41 @@
+@layer components {
+  .ui-permission-guide {
+    position: relative;
+    gap: var(--ui-block-gap);
+    padding: var(--ui-space-24) var(--ui-space-16) var(--ui-space-16);
+  }
+
+  .ui-permission-guide-close {
+    position: absolute;
+    inset-block-start: var(--ui-space-8);
+    inset-inline-start: var(--ui-space-8);
+  }
+
+  .ui-permission-guide-icon {
+    width: var(--ui-space-64);
+    height: var(--ui-space-64);
+    cursor: grab;
+    -webkit-user-drag: element;
+  }
+
+  .ui-permission-guide-icon:active {
+    cursor: grabbing;
+  }
+
+  .ui-permission-guide-title {
+    margin: 0;
+    text-align: center;
+  }
+
+  .ui-permission-guide-callout {
+    margin: 0;
+    padding: var(--ui-space-8) var(--ui-space-12);
+    border-radius: var(--ui-radius-8);
+    background: var(--ui-color-neutral-tint);
+    text-align: center;
+  }
+
+  .ui-permission-guide-rows {
+    align-self: stretch;
+  }
+}
