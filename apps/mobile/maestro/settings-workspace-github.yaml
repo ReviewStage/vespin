@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -11,9 +13,19 @@ appId: dev.vespin.ios
     file: subflows/switcher.yaml
 - tapOn: "Workspace settings"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "GitHub"
-    centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "GitHub"
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "GitHub"
 - takeScreenshot: settings-workspace-github
 - tapOn: "GitHub"
 - waitForAnimationToEnd
