@@ -18,12 +18,12 @@ import { AskNote } from "./ask-card.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { IntegrationMark } from "./marks.js";
 import {
   Avatar,
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
 } from "./marks.js";
@@ -350,7 +350,6 @@ export type MentionSuggestion = {
   readonly name: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
-  /** Whether it is offered for the message's first word alone, as a box's own command is, which the field's native list leaves out of a tree stood for a later word. */
   readonly leading?: boolean | undefined;
 };
 
