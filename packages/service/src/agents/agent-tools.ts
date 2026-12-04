@@ -469,7 +469,7 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const where = device === undefined ? "another member's device" : device.name;
   const who = device?.owner ?? "its owner";
 
-  return `Not started: it would run on ${where}. Only ${who} can start agents on it, so ask them to, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+  return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
