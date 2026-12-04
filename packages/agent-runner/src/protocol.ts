@@ -537,6 +537,13 @@ export const AGY_INTEGRATION_NAME_CHARS = 24_000;
 
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
+const AgyToolListingSchema = Schema.Struct({
+  names: Schema.Array(Schema.String),
+  readOnly: Schema.Array(Schema.String),
+});
+
+export type AgyToolListing = typeof AgyToolListingSchema.Type;
+
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
@@ -552,6 +559,7 @@ export const GeminiConfigSchema = Schema.Struct({
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
+  toolLists: Schema.Record(Schema.String, AgyToolListingSchema),
   warm: Schema.optionalKey(Schema.Boolean),
   trace: Schema.optionalKey(RunnerTraceSchema),
   warmForMs: Schema.optionalKey(Schema.Number),
