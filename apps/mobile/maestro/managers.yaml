@@ -365,15 +365,36 @@ env:
 - tapOn: "Cancel"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "At a glance"
+    visible: "Agents, 2"
     timeout: 10000
-- assertVisible: "2 agents working.*"
 - assertVisible: "Build teammate invitations"
 - scrollUntilVisible:
     element: "Invite a teammate by email"
+- assertVisible: "Pull requests(, \\d+)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-overview
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "Messages"
+      - tapOn:
+          text: "Inbox.*"
+          rightOf: "Messages"
+      - extendedWaitUntil:
+          visible: "Questions.*"
+          timeout: 10000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: managers-ipad-inbox
+      - tapOn: "Messages"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 15000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: managers-ipad-messages
 - runFlow:
     file: subflows/tab.yaml
     env:

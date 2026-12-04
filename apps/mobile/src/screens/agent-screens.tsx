@@ -44,6 +44,7 @@ import {
   managerChatView,
 } from "@repo/features/manager-chat-view";
 import { managerGreeting } from "@repo/features/manager-greeting";
+import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
@@ -159,6 +160,7 @@ import {
 } from "../agents/agent-dock.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
+import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -242,6 +244,8 @@ import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../th
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
+import { AgentInboxList } from "./inbox-screens.js";
+import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
 const MEDIA_REACH = 5;
@@ -294,6 +298,7 @@ type ComposerConversation = { readonly agentId: string; readonly chat: boolean }
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
   readonly overview: (() => void) | undefined;
+  readonly views?: ManagerViews | undefined;
   readonly rail: boolean;
 };
 
@@ -309,11 +314,12 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
 }
 
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, overview, rail } = look;
+  const { more, overview, views, rail } = look;
 
   return [
     ...(more === undefined ? [] : [barMenuItem(more, rail)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
+    ...(views === undefined ? [] : [managerViewsItem(views)]),
   ];
 }
 
@@ -707,8 +713,22 @@ export function AgentScreen() {
   }>();
 
   const listed = useAgentRow(id || undefined);
-  const body = useAgentBodyHeldAtFirst(id, listed && listed.kind === AGENT_KIND.MANAGER);
+  const manager = listed?.kind === AGENT_KIND.MANAGER;
+  const body = useAgentBodyHeldAtFirst(id, listed && manager);
   useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, body);
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const [view, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
+  const waiting = useAgentThreadsLine(id)?.waiting ?? 0;
+
+  const views = useMemo(
+    (): ManagerViews | undefined =>
+      regular && manager ? { view, waiting, choose: setView } : undefined,
+    [regular, manager, view, waiting],
+  );
+
+  if (views?.view === MANAGER_VIEW.INBOX) return <AgentInboxList id={id} views={views} />;
+
+  if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
     <AgentConversation
@@ -717,6 +737,7 @@ export function AgentScreen() {
       button={button}
       brief={brief}
       message={message}
+      views={views}
     />
   );
 }
@@ -727,12 +748,14 @@ const AgentConversation = memo(function AgentConversation({
   button,
   brief,
   message,
+  views,
 }: {
   readonly id: string;
   readonly suggestedBy?: string | undefined;
   readonly button?: string | undefined;
   readonly brief?: string | undefined;
   readonly message?: string | undefined;
+  readonly views?: ManagerViews | undefined;
 }) {
   rigAgentDrawn("page");
   useRigAgentLoad();
@@ -1252,7 +1275,7 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : () => router.push(onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId })));
 
-  const overviewShown = shown !== undefined && chat;
+  const overviewShown = shown !== undefined && chat && views === undefined;
 
   const handAgent = useHandAgent();
 
@@ -1514,7 +1537,12 @@ const AgentConversation = memo(function AgentConversation({
       onShowWaiting={showWaiting}
       onOpenInbox={() => {
         notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+
+        if (views === undefined) {
+          router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+        } else {
+          views.choose(MANAGER_VIEW.INBOX);
+        }
       }}
       submenus={box.submenus}
       note={note}
@@ -1790,6 +1818,7 @@ const AgentConversation = memo(function AgentConversation({
   const barLook: AgentBarLook = {
     more: moreMenu,
     overview: openOverview,
+    views,
     rail,
   };
 

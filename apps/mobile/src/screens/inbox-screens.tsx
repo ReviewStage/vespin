@@ -174,6 +174,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useManagerChatThread, useReadsThreadsApart, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -891,7 +892,7 @@ function agentLabelOf(agent: ListedAgent | undefined): {
     : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
 }
 
-function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
+export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
   return agentLabelOf(useAgentRow(agentId));
 }
 
@@ -1549,7 +1550,14 @@ type InboxHeading = {
   readonly harness: ModelProvider | undefined;
 };
 
-function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
+function InboxStackList({
+  heading,
+  views,
+  ...held
+}: InboxHeld & {
+  readonly heading?: InboxHeading;
+  readonly views?: ManagerViews | undefined;
+}) {
   const router = useRouter();
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -1644,6 +1652,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           </Stack.Toolbar.Button>
         ) : (
           stackBarMenu(menu, rail)
+        )}
+        {choosing !== undefined || views === undefined ? null : (
+          <Stack.Toolbar.View hidesSharedBackground>
+            <ManagerViewsSwitch views={views} />
+          </Stack.Toolbar.View>
         )}
         {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
@@ -2106,17 +2119,28 @@ function useInboxHeld(agent?: string): InboxHeld {
   return { agent, search, setSearch, remind, scope, feedList };
 }
 
-export function AgentInboxScreen() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+export function AgentInboxList({
+  id,
+  views,
+}: {
+  readonly id: string;
+  readonly views?: ManagerViews | undefined;
+}) {
   const held = useInboxHeld(id);
   const { name, face, harness } = useAgentLabel(id);
 
   return (
     <>
-      <InboxStackList {...held} heading={{ title: name, face, harness }} />
+      <InboxStackList {...held} heading={{ title: name, face, harness }} views={views} />
       {held.remind.sheet}
     </>
   );
+}
+
+export function AgentInboxScreen() {
+  const { id = "" } = useLocalSearchParams<{ id: string }>();
+
+  return <AgentInboxList id={id} />;
 }
 
 const InboxHeldContext = createContext<InboxHeld | undefined>(undefined);
