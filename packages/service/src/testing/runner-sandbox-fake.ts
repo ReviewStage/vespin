@@ -270,7 +270,7 @@ export function runnerSandboxApi() {
     assert.equal(parsed.searchParams.get("teamId"), TEAM);
     const body = async () => JSON.parse(await new Response(init.body).text());
 
-    if (method === "POST" && path === "/api/v3/sandboxes") {
+    if (method === "POST" && path === "/v3/sandboxes") {
       const asked = await body();
       assert.equal(asked.projectId, PROJECT);
       assert.ok(Predicate.isBoolean(asked.persistent));
@@ -312,7 +312,7 @@ export function runnerSandboxApi() {
       return Response.json(sandboxFound(listed(sandbox)));
     }
 
-    if (method === "GET" && path === "/api/v2/sandboxes") {
+    if (method === "GET" && path === "/v2/sandboxes") {
       const refused = sandboxListRefusal(parsed);
 
       if (refused !== undefined) return refused;
@@ -325,7 +325,7 @@ export function runnerSandboxApi() {
       return Response.json(sandboxesListed(found.map(listed)));
     }
 
-    const named = /^\/api\/v2\/sandboxes\/([^/]+)$/u.exec(path);
+    const named = /^\/v2\/sandboxes\/([^/]+)$/u.exec(path);
 
     if (named !== null) {
       const name = decodeURIComponent(named[1] ?? "");
@@ -379,7 +379,7 @@ export function runnerSandboxApi() {
       return Response.json(sandboxFound(listed(sandbox)));
     }
 
-    const session = /^\/api\/v2\/sandboxes\/sessions\/([^/]+)\/(.+)$/u.exec(path);
+    const session = /^\/v2\/sandboxes\/sessions\/([^/]+)\/(.+)$/u.exec(path);
     assert.ok(session !== null, `an unexpected call: ${method} ${path}`);
     const [, sessionId = "", rest = ""] = session;
 
