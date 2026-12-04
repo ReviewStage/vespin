@@ -25,6 +25,7 @@ readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 export AGY_CLI_DISABLE_AUTO_UPDATE=true
+cd /
 
 agent_user=made
 for argument in "$@"; do
@@ -56,6 +57,10 @@ provision_default_user() {
   if ! id -u "$DEFAULT_USER" > /dev/null 2>&1; then
     useradd --create-home --home-dir "$DEFAULT_HOME" --shell /bin/bash "$DEFAULT_USER"
   fi
+  if [ "$(getent passwd "$DEFAULT_USER" | cut -d: -f6)" != "$DEFAULT_HOME" ]; then
+    install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" "$DEFAULT_HOME"
+    usermod --home "$DEFAULT_HOME" "$DEFAULT_USER"
+  fi
   if ! runuser -u "$DEFAULT_USER" -- sudo -n true > /dev/null 2>&1; then
     printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$DEFAULT_USER" > /etc/sudoers.d/default-user
     chmod 0440 /etc/sudoers.d/default-user
@@ -79,7 +84,10 @@ provision_packages() {
     curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg \
     poppler-utils libheif-examples libheif-plugin-libde265
   install -m 0644 "$SOURCE/tmux.conf" /etc/tmux.conf
-  apt_install docker.io docker-compose-v2 docker-buildx
+  local compose=docker-compose-v2
+  apt-get update
+  if ! apt-cache show "$compose" > /dev/null 2>&1; then compose=docker-compose; fi
+  apt_install docker.io "$compose" docker-buildx
   usermod -aG docker "$DEFAULT_USER"
 }
 
