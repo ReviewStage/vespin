@@ -71,14 +71,32 @@ export const taskPageVersionAnswerSchema = EffectSchema.Struct({ page: pageVersi
 
 export const PAGE_OWNER = {
   TASK: "task",
+  AGENT: "agent",
 } as const;
 
-export type PageOwner = { readonly kind: typeof PAGE_OWNER.TASK; readonly taskId: string };
+export type PageOwner =
+  | { readonly kind: typeof PAGE_OWNER.TASK; readonly taskId: string }
+  | { readonly kind: typeof PAGE_OWNER.AGENT; readonly agentId: string };
 
 export function taskPageOwner(taskId: string): PageOwner {
   return { kind: PAGE_OWNER.TASK, taskId };
 }
 
-export const pagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
+export function agentPageOwner(agentId: string): PageOwner {
+  return { kind: PAGE_OWNER.AGENT, agentId };
+}
+
+export const taskPagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
+
+export const pagePlaceSchema = EffectSchema.Union([
+  taskPagePlaceSchema,
+  EffectSchema.Struct({ agentId: EffectSchema.NonEmptyString }),
+]);
 
 export type PagePlace = typeof pagePlaceSchema.Type;
+
+export type TaskPagePlace = typeof taskPagePlaceSchema.Type;
+
+export function pagePlaceId(place: PagePlace): string {
+  return "taskId" in place ? place.taskId : place.agentId;
+}

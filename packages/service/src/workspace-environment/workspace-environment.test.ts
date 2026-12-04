@@ -57,7 +57,6 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
         assert.deepEqual(yield* Effect.flip(refused), HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      // Note that the live read's configs are read after its wait, so its admission before it does not hold them: the statement reading them does.
       assert.deepEqual(yield* workspaceConfigValues(ring, outsider, workspaceId), []);
       assert.deepEqual(yield* workspaceConfigValues(ring, owner, workspaceId), [config]);
 

@@ -1,4 +1,13 @@
 import {
+  CUSTOM_MCP_CALL_FAILURE,
+  customMcpAddParamsSchema,
+  customMcpAddViewSchema,
+  customMcpRemoveParamsSchema,
+  customMcpServersViewSchema,
+  customMcpSignInParamsSchema,
+  customMcpSignInViewSchema,
+} from "@repo/features/custom-mcp-view";
+import {
   INTEGRATION_CALL_FAILURE,
   integrationAccountViewSchema,
   integrationConnectViewSchema,
@@ -13,10 +22,13 @@ import {
   mcpClientsViewSchema,
 } from "@repo/features/mcp-client-view";
 import { ACT } from "@repo/sync";
+import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
 const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
+
+const CUSTOM_MCP_UNANSWERED = { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED } as const;
 
 export const INTEGRATION_ACTS = declaredActs({
   INTEGRATIONS_CONNECT: hostAct({
@@ -50,6 +62,38 @@ export const INTEGRATION_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_READ: hostAct({
+    input: EffectSchema.Undefined,
+    output: customMcpServersViewSchema,
+    refusal: "Could not read your MCP servers on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_ADD: hostAct({
+    input: customMcpAddParamsSchema,
+    output: customMcpAddViewSchema,
+    refusal: "Could not add that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_REMOVE: hostAct({
+    input: customMcpRemoveParamsSchema,
+    output: customMcpServersViewSchema,
+    refusal: "Could not remove that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_SIGN_IN: hostAct({
+    input: customMcpSignInParamsSchema,
+    output: customMcpSignInViewSchema,
+    refusal: "Could not sign in to that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
   }),
   MCP_CLIENTS_REVOKE: hostAct({
     input: mcpClientRevokeParamsSchema,

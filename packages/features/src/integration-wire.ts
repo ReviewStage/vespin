@@ -165,6 +165,16 @@ export const integrationConnectionNameSchema = EffectSchema.String.check(
   EffectSchema.isPattern(CONNECTION_NAME_PATTERN),
 );
 
+const AGENT_SERVER_NAME_PATTERN = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/u;
+
+export const agentServerNameSchema = EffectSchema.String.check(
+  EffectSchema.isPattern(AGENT_SERVER_NAME_PATTERN),
+);
+
+export function agentServerNamed(name: string): boolean {
+  return AGENT_SERVER_NAME_PATTERN.test(name);
+}
+
 export function integrationConnectionOf(
   name: string,
 ): { readonly provider: IntegrationProvider; readonly place: number } | undefined {

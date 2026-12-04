@@ -17,18 +17,6 @@ import {
   relayTerminal,
 } from "./relay.js";
 
-/**
- * One attached shell as the relay pipes it, over sockets and a sandbox that
- * answer from a script, on the test clock: an agent the account does not
- * reach is gone, one with no sandbox yet is starting, a sandbox the attach
- * leaves stopped closes as that, and a running one is attached through tmux, typing and
- * resizes reaching the PTY and its output reaching the desktop; the shell's
- * exit ends the connection as exited; an open connection touches its
- * sandbox, typed in or not; and the GitHub token at the firewall is
- * set when due, once between two connections, and claimed again only at its
- * deadline, or, where it is a member's own, once as the terminal attaches.
- */
-
 const AGENT = "agent-1";
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const CONVERSATION = "conversation-1";
@@ -41,7 +29,6 @@ const CREDENTIAL = {
   access: { kind: GITHUB_ACCESS.APP },
 } as const;
 
-/** One side of the relay as a test drives it: frames pushed in, and what the relay sent and how it closed, kept. */
 const scriptedSocket = Effect.gen(function* () {
   const inbound = yield* Queue.make<RelayFrame, Cause.Done>();
   const sent: RelayFrame[] = [];
@@ -68,21 +55,14 @@ const scriptedSocket = Effect.gen(function* () {
 
 type Scripted = Effect.Success<typeof scriptedSocket>;
 
-/** The relay's world as the scenario has it: the agent reached or not, its sandbox standing as given, and one lease every connection shares. */
 function world(options: {
   readonly agent?: Option.Option<RelayAgent>;
   readonly sandbox?: SandboxState;
   readonly pty: Scripted;
-  /** Whether tmux holds no such shell. */
-  /** Whether the shell is a run action's, which takes nothing typed. */
   readonly readOnly?: boolean;
-  /** How many of the first mints GitHub refuses. */
   readonly tokensRefused?: number;
-  /** What GitHub answers a mint only after; never, where it is never done. */
   readonly tokensWait?: Deferred.Deferred<void>;
-  /** Whether the agent's credential is its starter's own token. */
   readonly memberToken?: boolean;
-  /** How many of the first touches the sandbox does not confirm. */
   readonly touchesUnconfirmed?: number;
 }) {
   let touchesAsked = 0;
@@ -194,7 +174,6 @@ function world(options: {
       }),
   };
 
-  /** Another window's renewal of the token, at the instant given. */
   const renewElsewhere = (at: number) =>
     Effect.sync(() => {
       credentialAt = at;

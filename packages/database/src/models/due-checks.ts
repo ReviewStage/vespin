@@ -4,6 +4,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { DatabaseServices } from "../core/query.js";
 
 export const DUE_CHECK_KIND = {
+  WAITED_TURN: "waited-turn",
   HOST_AWAY: "host-away",
   COMMANDS_AWAY: "commands-away",
 } as const;

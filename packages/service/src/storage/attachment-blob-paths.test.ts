@@ -1,7 +1,3 @@
-/**
- * attachment-blob-paths.test.ts -- an attachment's objects stand where stored rows and the store's sweep expect them, and an id that is no UUID names nothing.
- */
-
 import { expect, test } from "vitest";
 import { attachmentBlobPath } from "./attachment-blob-paths.js";
 

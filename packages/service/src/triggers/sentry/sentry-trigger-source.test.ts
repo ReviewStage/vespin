@@ -7,13 +7,6 @@ import { TRIGGER_VERIFICATION } from "../trigger-source.js";
 import { SentryApp, sentryAppService } from "./sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry-trigger-source.js";
 
-/**
- * The Sentry integration's deliveries as its trigger source reads them: a
- * delivery signed under the client secret over its own bytes is the
- * integration's, and a tampered body, another secret, or no signature is
- * not. Synthetic secrets throughout.
- */
-
 const SECRET = "synthetic-client-secret";
 
 function fixture(name: string): string {

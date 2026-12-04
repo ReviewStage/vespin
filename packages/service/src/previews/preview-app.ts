@@ -80,12 +80,6 @@ const WAKING = "Waking up the preview. This page reloads when it's ready.";
 
 const WAKING_POLL_SECONDS = 2;
 
-/**
- * A page the preview's origin answers in its app's place, drawn as the
- * site's other landings are: AuthPage's art, rendered ahead of time
- * because this origin serves none of the site's bundle, with the app's
- * mark and no badge.
- */
 function previewPage(
   page: Pick<AuthPageDocument, "title" | "description" | "action" | "head" | "end">,
 ) {

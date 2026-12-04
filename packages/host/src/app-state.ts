@@ -367,7 +367,7 @@ export type AppPages = {
   readonly [Kind in PageOwnerKind]: Readonly<Record<string, AppHolderPages>>;
 };
 
-export const NO_PAGES: AppPages = { [PAGE_OWNER.TASK]: {} };
+export const NO_PAGES: AppPages = { [PAGE_OWNER.TASK]: {}, [PAGE_OWNER.AGENT]: {} };
 
 export type AppBrowserTabs = {
   readonly [Kind in BrowserTabsPlaceKind]: Readonly<

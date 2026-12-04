@@ -8,7 +8,6 @@ import { useAdminRoute } from "../admin/admin-route.js";
 import type { AdminView } from "../admin/routing.js";
 import { useAutomationsOpen } from "../automations-route.js";
 import { type InboxAt, useInboxRoute } from "../inbox-route.js";
-import { beginPanelSpan, PANEL_SPAN } from "../panel-spans.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -192,8 +191,6 @@ export function useInboxDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
         else route.onGoTo(chosen, at);
       },
       () => {
-        if (!standing) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-
         if (chosen !== undefined) route.onHold(chosen);
       },
     );

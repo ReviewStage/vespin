@@ -275,7 +275,11 @@ export function useStartRunsOn(
   picked: AgentRunsOnRequest | undefined,
   seed: StartPlaceSeed,
   onPick: (runsOn: AgentRunsOnRequest) => void,
-): readonly [MacOffer | undefined, (deviceId: string | undefined) => void] {
+): readonly [
+  MacOffer | undefined,
+  (deviceId: string | undefined) => void,
+  AgentRunsOnRequest | undefined,
+] {
   const last = useLastPick();
 
   const newest = seed.agents
@@ -297,13 +301,17 @@ export function useStartRunsOn(
       ? { deviceId: row, name: seeded.mac.name, providers: [] }
       : undefined;
 
+  const listed = devices.find((each) => each.deviceId === row);
+  const paused = listed?.paused === true;
+
   return [
-    devices.find((each) => each.deviceId === row) ?? unlisted,
+    paused ? undefined : (listed ?? unlisted),
     (deviceId: string | undefined) => {
       const chosen = deviceId ?? CLOUD_ROW;
       last.choose(chosen);
       onPick(rowRequest(chosen));
     },
+    paused ? RUNS_ON_CLOUD : picked,
   ];
 }
 

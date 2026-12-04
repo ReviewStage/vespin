@@ -14,19 +14,8 @@ import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { taskFilesProcedures } from "./task-files-procedures.js";
 
-/**
- * A picture added to a description through the plan files procedures, over a real
- * dialect: the member who adds one is counted as having added a file to the
- * description, in the plan's workspace, and one who may not write the description is
- * refused and counted for nothing. A page read by its id alone answers its
- * newest version, under its own task alone.
- *
- * Synthetic accounts, bearers, workspaces, and tasks throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** What the procedures counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 const openAccount = Effect.gen(function* () {
@@ -38,7 +27,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A request handled by the plan files procedures under the account's bearer. */
 const handleAs = (userId: string, path: string, init: RequestInit = {}) =>
   Effect.gen(function* () {
     // SAFETY: the procedures yield the database, the clock and the analytics alone, which the test's own context holds.
@@ -63,7 +51,6 @@ const handleAs = (userId: string, path: string, init: RequestInit = {}) =>
     );
   });
 
-/** A page read by its id alone under a task, as its status and the version and HTML it answered. */
 const readNewestAs = (userId: string, taskId: string, pageId: string) =>
   Effect.gen(function* () {
     const response = yield* handleAs(userId, `/api/tasks/${taskId}/pages/${pageId}`);

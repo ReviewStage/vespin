@@ -257,6 +257,7 @@
     "./integration-view": "./src/integration-view.js",
     "./integration-live": "./src/integration-live.js",
     "./custom-mcp-wire": "./src/custom-mcp-wire.js",
+    "./custom-mcp-view": "./src/custom-mcp-view.js",
     "./integration-wire": "./src/integration-wire.js",
     "./agent-credentials-model": "./src/agent-credentials-model.js",
     "./integration-status-words": "./src/integration-status-words.js",

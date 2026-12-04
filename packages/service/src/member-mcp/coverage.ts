@@ -278,7 +278,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     readButton: SCREEN_ONLY,
     pressButton: SCREEN_ONLY,
   },
-  // An agent drafts a server for its member through its own tool, and a header's value never goes through one.
   customMcpServers: {
     list: NOT_YET_BUILT,
     add: SECRET,

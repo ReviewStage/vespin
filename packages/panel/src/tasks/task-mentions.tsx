@@ -487,30 +487,6 @@ export function useHeldTaskMentions(
   );
 }
 
-export function useHolderMentions(
-  holder: InboxAnyHolder | undefined,
-  workspace: string | undefined,
-  held: Omit<TaskHolding, "readAgents">,
-  naming: MentionNaming,
-  doors: Pick<MentionDoors, "onOpenTask" | "onOpenFile">,
-): TaskMentionsValue | undefined {
-  const task = holderTask(holder);
-  const text = useSavedDescriptionText(task);
-  const ofTask = useHeldTaskMentions(task, workspace, text, held, naming, doors);
-  const repository = holder === undefined ? null : holderRepository(holder);
-
-  const ofAgent = useTasklessMentions(
-    holder === undefined || task !== undefined || workspace === undefined
-      ? undefined
-      : { workspace, workspaceId: holderWorkspaceId(holder), repository },
-    naming,
-    doors.onOpenTask,
-    repository === null ? undefined : doors.onOpenFile,
-  );
-
-  return task === undefined ? ofAgent : ofTask;
-}
-
 function mentionablePullRequests(
   agents: Pick<AgentsControl, "agents" | "archived" | "models" | "pullRequests">,
 ): readonly MentionablePullRequest[] {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
+import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -12,6 +13,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -21,8 +23,9 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -294,6 +297,66 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           read.map((file) => ({ path: file.path, bytes: new Uint8Array(file.bytes) })),
           [{ path: ownId, bytes: window }],
         );
+      }),
+  );
+
+  it.effect(
+    "a decide option carries a page of another task of its workspace, and refuses one shown on no task, whose link goes in the body instead",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, ...agent } = yield* openAgent;
+
+        const otherTask = yield* createTask(agent.userId, {
+          name: "Billing export",
+          organizationId: workspaceId,
+        });
+
+        const { workspaceId: _shared, ...other } = yield* agentOn(agent.userId, otherTask);
+        const manager = yield* openManagerAgent(agent.userId, workspaceId);
+
+        const taskPage = Option.getOrThrow(
+          yield* writePage(
+            agent.userId,
+            taskPageOwner(otherTask.id),
+            { title: "Export", html: "<h1>Export</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: other.agentId },
+          ),
+        );
+
+        const managerPage = Option.getOrThrow(
+          yield* writePage(
+            agent.userId,
+            agentPageOwner(manager.id),
+            { title: "Plan", html: "<h1>Plan</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+          ),
+        );
+
+        const decide = (page: string) => ({
+          ...QUEUE,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "This one", media: [{ page, version: 1 }] }, { label: "Neither" }],
+          },
+        });
+
+        const taskless = yield* post(agent, decide(managerPage.id));
+        assert.equal(refusalOf(taskless), INBOX_REFUSAL.TASKLESS_PAGE);
+
+        const posted = yield* post(agent, decide(taskPage.id));
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const item = yield* onlyItem(agent);
+        const ask = item.thread?.at(-1)?.ask;
+        assert.ok(ask?.type === INBOX_ASK.DECIDE && "options" in ask, JSON.stringify(item));
+        assert.deepEqual(ask.options[0]?.media, [
+          {
+            type: INBOX_OPTION_MEDIA.PAGE,
+            pageId: taskPage.id,
+            version: 1,
+            title: "Export",
+            place: { taskId: otherTask.id },
+          },
+        ]);
       }),
   );
 

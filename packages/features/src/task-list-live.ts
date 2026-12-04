@@ -40,7 +40,7 @@ import {
   pullRequestAuthorOf,
   turnStatusOfWord,
 } from "./agent-wire.js";
-import { integrationConnectionOf } from "./integration-wire.js";
+import { agentServerNamed } from "./integration-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -689,9 +689,7 @@ function agentSummaryOf(
   pastGrace: boolean,
   continuedBy: ContinuedBy | undefined,
 ): AgentSummary {
-  const servers = (row.disabledServers ?? []).filter(
-    (name) => integrationConnectionOf(name) !== undefined,
-  );
+  const servers = (row.disabledServers ?? []).filter(agentServerNamed);
 
   const archivedBy = archivedByOf(row);
   const started = runStartedAt(row);

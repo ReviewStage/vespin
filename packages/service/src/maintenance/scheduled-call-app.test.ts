@@ -7,7 +7,8 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
-import { WORKSPACE_DRIVE_CLEANUP_PATH } from "./maintenance-bounds.js";
+import { MAINTENANCE_RECONCILE_PATH, WORKSPACE_DRIVE_CLEANUP_PATH } from "./maintenance-bounds.js";
+import { maintenanceReconcileApp } from "./maintenance-reconcile.js";
 import { workspaceDriveCleanupApp } from "./workspace-drive-cleanup-app.js";
 
 const CRON_SECRET = "cron-secret-1";
@@ -27,7 +28,18 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   };
 }
 
-const cleanup = (cronSecret: string | undefined, bearer: string) =>
+const SCHEDULED_CALLS = [
+  {
+    name: "workspace drive cleanup",
+    path: WORKSPACE_DRIVE_CLEANUP_PATH,
+    app: workspaceDriveCleanupApp,
+  },
+  { name: "maintenance reconcile", path: MAINTENANCE_RECONCILE_PATH, app: maintenanceReconcileApp },
+] as const;
+
+type ScheduledCall = (typeof SCHEDULED_CALLS)[number];
+
+const called = (call: ScheduledCall, cronSecret: string | undefined, bearer: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       noDatabase,
@@ -38,11 +50,11 @@ const cleanup = (cronSecret: string | undefined, bearer: string) =>
     );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
-      workspaceDriveCleanupApp().pipe(HttpRouter.provideRequest(services)),
+      call.app().pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
     );
 
-    const request = new Request(`https://app.test${WORKSPACE_DRIVE_CLEANUP_PATH}`, {
+    const request = new Request(`https://app.test${call.path}`, {
       headers: { authorization: `Bearer ${bearer}` },
     });
 
@@ -52,14 +64,16 @@ const cleanup = (cronSecret: string | undefined, bearer: string) =>
     return response.status;
   });
 
-it.effect("a call to a deployment without its cron secret publishes nothing", () =>
-  Effect.gen(function* () {
-    assert.equal(yield* cleanup(undefined, "anything"), 503);
-  }),
+it.effect.each(SCHEDULED_CALLS)(
+  "the $name, called on a deployment without its cron secret, runs nothing",
+  (call) =>
+    Effect.gen(function* () {
+      assert.equal(yield* called(call, undefined, "anything"), 503);
+    }),
 );
 
-it.effect("a call that is not the cron's publishes nothing", () =>
+it.effect.each(SCHEDULED_CALLS)("the $name, called by other than the cron, runs nothing", (call) =>
   Effect.gen(function* () {
-    assert.equal(yield* cleanup(CRON_SECRET, "not-the-secret"), 401);
+    assert.equal(yield* called(call, CRON_SECRET, "not-the-secret"), 401);
   }),
 );

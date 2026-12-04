@@ -874,7 +874,7 @@ export function useInboxDraftsLetGo(
   }, [drawn, items, whole, taskId, standings, drop, update]);
 }
 
-export function useInboxCardDrafts(
+function useInboxCardDrafts(
   control: Pick<HeldTaskInboxControl, "board">,
   scope: DraftScopeOf,
 ): InboxCardDrafts {

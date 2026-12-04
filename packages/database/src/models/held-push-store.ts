@@ -87,10 +87,13 @@ const deleteAbsentHolds = SqlSchema.findAll({
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
           heldAt: heldPush.heldAt,
-          lastActiveAt:
-            sql<Date | null>`(select ${memberPresence.lastActiveAt} from ${memberPresence} where ${memberPresence.userId} = ${heldPush.userId})`.mapWith(
-              memberPresence.lastActiveAt,
-            ),
+          // Note that the presence read is a built subquery, because a returning list writes its own columns bare, which would leave `user_id = user_id` matching every member.
+          lastActiveAt: sql<Date | null>`(${queryBuilder
+            .select({ lastActiveAt: memberPresence.lastActiveAt })
+            .from(memberPresence)
+            .where(eq(memberPresence.userId, heldPush.userId))})`.mapWith(
+            memberPresence.lastActiveAt,
+          ),
         }),
     ),
 });
