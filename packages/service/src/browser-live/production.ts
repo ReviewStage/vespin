@@ -12,7 +12,7 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
   agentBrowserOver,
@@ -38,7 +38,13 @@ export const browserLiveDependencies: Effect.Effect<
     Effect.provideContext(effect, context);
 
   const sandbox = yield* Sandbox;
-  const browser = agentBrowserOver(sandbox, proxiedCdpDialer, yield* AgentImage);
+
+  const browser = agentBrowserOver(
+    sandbox,
+    proxiedCdpDialer,
+    yield* AgentImage,
+    yield* Effect.context<DatabaseServices>(),
+  );
 
   return {
     readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
@@ -71,18 +77,21 @@ export const browserLiveDependencies: Effect.Effect<
       ),
     holdSandbox: (sessionId, holder) =>
       run(
-        recordedSandboxBeat(agentSandboxName(sessionId), {
-          kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-          holder,
-        }),
+        Effect.asVoid(
+          withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedSandboxBeat(sandboxName, { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder }),
+          ),
+        ),
       ),
     releaseSandbox: (sessionId, holder) =>
       run(
         Effect.andThen(
-          recordedSandboxBeatReleased(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-            holder,
-          }),
+          withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedSandboxBeatReleased(sandboxName, {
+              kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
+              holder,
+            }),
+          ),
           sandboxLetGo(sessionId),
         ),
       ),

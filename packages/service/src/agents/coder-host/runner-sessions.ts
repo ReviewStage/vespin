@@ -123,7 +123,7 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
+import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
   AgentMachine,
@@ -2647,7 +2647,7 @@ const stoppedHolding = (
     const { running, launch, runner } = found.value;
 
     if (running === undefined) return false;
-    const sandboxName = agentSandboxName(sessionId);
+    const sandboxName = found.value.name;
 
     if (yield* agentSandboxHeld(sandboxName, new Date(yield* Clock.currentTimeMillis), beats)) {
       return false;
@@ -2756,7 +2756,10 @@ export const sandboxLetGo = (sessionId: string) =>
   afterResponse(
     "a sandbox let go",
     Effect.gen(function* () {
-      const row = yield* agentSandboxRelease(agentSandboxName(sessionId));
+      const sandboxName = yield* recordedSandboxName(sessionId);
+
+      if (sandboxName === undefined) return;
+      const row = yield* agentSandboxRelease(sandboxName);
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;
