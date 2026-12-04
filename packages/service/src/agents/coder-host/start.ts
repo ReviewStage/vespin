@@ -53,7 +53,6 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
-import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
@@ -746,21 +745,13 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (device === undefined || device.userId === userId) return userId;
   const owner = device.userId;
-  const made = yield* hostedStoreOrUnavailable(readAgentByKey(owner, ask.idempotencyKey));
-
-  if (Option.isSome(made)) return owner;
 
   const seen =
     ask.taskId === null
       ? isWorkspaceMember(owner, ask.workspaceId)
       : Effect.map(taskNamesOf(owner, [ask.taskId]), (names) => names.has(ask.taskId));
 
-  if (
-    device.commandMode !== MACHINE_COMMAND_MODE.NEVER &&
-    (yield* hostedStoreOrUnavailable(seen))
-  ) {
-    return owner;
-  }
+  if (yield* hostedStoreOrUnavailable(seen)) return owner;
 
   const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
 
