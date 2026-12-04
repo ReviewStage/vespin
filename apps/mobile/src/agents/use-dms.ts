@@ -17,7 +17,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
@@ -43,10 +43,6 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;
-}
-
-function rowUnread(agent: ListedAgent, needsYou: number): boolean {
-  return needsYou > 0 || agent.markedUnread === true || managerChatUnread(agent);
 }
 
 function agentStandsUnread(
@@ -99,21 +95,45 @@ function useAgentListFolds(): AgentListFolds {
   const [managers, changeManagers] = useDeviceFold(SIDEBAR_FOLD.MANAGERS, false);
   const [sections, changeSections] = useDeviceFold(SIDEBAR_FOLD.SECTIONS, NO_SECTIONS);
   const [groups, changeGroups] = useDeviceFold(SIDEBAR_FOLD.GROUPS, NO_GROUPS);
+  const changes = useRef({ changePinned, changeManagers, changeSections, changeGroups });
 
-  return {
-    pinned,
-    onPinned: (folded) => changePinned(() => folded),
-    managers,
-    onManagers: (folded) => changeManagers(() => folded),
-    section: (sectionId) => sections.includes(sectionId),
-    onSection: (sectionId, folded) =>
-      changeSections((held) => foldsPressed(held, [{ id: sectionId, on: folded }])),
-    group: (key) => groups.includes(key),
-    onGroup: (key, folded) => changeGroups((held) => foldsPressed(held, [{ id: key, on: folded }])),
-  };
+  useEffect(() => {
+    changes.current = { changePinned, changeManagers, changeSections, changeGroups };
+  });
+
+  return useMemo(
+    () => ({
+      pinned,
+      onPinned: (folded) => changes.current.changePinned(() => folded),
+      managers,
+      onManagers: (folded) => changes.current.changeManagers(() => folded),
+      section: (sectionId) => sections.includes(sectionId),
+      onSection: (sectionId, folded) =>
+        changes.current.changeSections((held) =>
+          foldsPressed(held, [{ id: sectionId, on: folded }]),
+        ),
+      group: (key) => groups.includes(key),
+      onGroup: (key, folded) =>
+        changes.current.changeGroups((held) => foldsPressed(held, [{ id: key, on: folded }])),
+    }),
+    [pinned, managers, sections, groups],
+  );
 }
 
-export function useDms(shown?: string | undefined): DmsShown {
+function useSteadySorting(workspaceId: string | undefined): ManagerSortControl {
+  const { sort, onSort } = useManagerSort(workspaceId);
+  const choose = useRef(onSort);
+
+  useEffect(() => {
+    choose.current = onSort;
+  });
+
+  return useMemo(() => ({ sort, onSort: (next) => choose.current(next) }), [sort]);
+}
+
+export const AgentListContext = createContext<DmsShown | undefined>(undefined);
+
+export function useAgentListRead(shown: string | undefined): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
   const managers = useWithPendingManagers(workspaceId, listed.managers);
@@ -149,12 +169,13 @@ export function useDms(shown?: string | undefined): DmsShown {
   const pullRequests = useAgentPullRequestsOf(agentIds);
   const pins = useDrawnAgentPins();
   const { byAgent } = useWaiting(workspaceId);
-  const sorting = useManagerSort(workspaceId);
+  const sorting = useSteadySorting(workspaceId);
   const folds = useAgentListFolds();
   const { sort } = sorting;
 
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+
   const list = useMemo(() => {
-    const taskById = new Map(tasks.map((task) => [task.id, task]));
     const agentById = new Map(agents.map((agent) => [agent.id, agent]));
 
     const holds: AgentHolds = {
@@ -193,34 +214,42 @@ export function useDms(shown?: string | undefined): DmsShown {
     sections,
     sort,
     tasks,
+    taskById,
     readerId,
     byAgent,
     pullRequests,
     shown,
   ]);
 
-  const drawn = useMemo(() => sidebarAgentsDrawn(list), [list]);
-  const needsYou = (agentId: string) => byAgent.get(agentId) ?? 0;
-  const unread = (agent: ListedAgent) => rowUnread(agent, needsYou(agent.id));
-
-  const unreadCount = useMemo(
-    () => drawn.filter((agent) => rowUnread(agent, byAgent.get(agent.id) ?? 0)).length,
-    [drawn, byAgent],
-  );
-
   const read = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
 
-  return {
-    list,
-    drawn,
-    needsYou,
-    unread,
-    unreadCount,
-    folds,
-    workspaceId,
-    sorting,
-    read,
-  };
+  return useMemo(() => {
+    const drawn = sidebarAgentsDrawn(list);
+    const needsYou = (agentId: string) => byAgent.get(agentId) ?? 0;
+
+    const unread = (agent: ListedAgent) =>
+      needsYou(agent.id) > 0 || agentStandsUnread(agent, taskById);
+
+    return {
+      list,
+      drawn,
+      needsYou,
+      unread,
+      unreadCount: drawn.filter(unread).length,
+      folds,
+      workspaceId,
+      sorting,
+      read,
+    };
+  }, [list, byAgent, taskById, folds, workspaceId, sorting, read]);
+}
+
+export function useDms(): DmsShown {
+  const held = useContext(AgentListContext);
+
+  if (held === undefined) throw new Error("The Agents list stands under AgentListProvider.");
+
+  return held;
 }
 
 export function useDmsBadge(): number {

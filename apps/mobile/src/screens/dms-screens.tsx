@@ -33,8 +33,9 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 import { Stack, usePathname, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
-import { type DmsShown, useDms } from "../agents/use-dms.js";
+import { AgentListContext, type DmsShown, useAgentListRead, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -104,7 +105,7 @@ function newSectionAct(placing: TaskPlacing): RowAction | undefined {
   };
 }
 
-function useHeadActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
+function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
   const router = useRouter();
   const { sort, onSort } = dms.sorting;
 
@@ -299,25 +300,53 @@ function badgedOf(dms: DmsShown): ReadonlySet<string> {
   ]);
 }
 
+function AgentListSections({
+  placing,
+  acts,
+}: {
+  readonly placing: TaskPlacing;
+  readonly acts: HeadActs;
+}) {
+  const dms = useDms();
+  const asking: AgentAsking = useAgentRowAsk();
+  const askIcon = useSectionIconAsk();
+  const badged = badgedOf(dms);
+
+  return (
+    <AgentTree
+      groups={agentGroups(dms, placing, askIcon, acts)}
+      keyOf={(agent) => agent.id}
+      row={(agent, fold) => (
+        <AgentListRow
+          line={{
+            agent,
+            unread: dms.unread(agent),
+            needsYou: dms.needsYou(agent.id),
+            badged: badged.has(agent.id),
+            fold,
+          }}
+          asking={asking}
+        />
+      )}
+    />
+  );
+}
+
 function DmsRows({
-  dms,
   placing,
   acts,
   open,
 }: {
-  readonly dms: DmsShown;
   readonly placing: TaskPlacing;
   readonly acts: HeadActs;
   readonly open?: string | undefined;
 }) {
+  const dms = useDms();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const asking: AgentAsking = useAgentRowAsk();
-  const askIcon = useSectionIconAsk();
   const { refreshTasks } = useInboxActs();
-  const { drawn } = dms;
+  const { drawn, read } = dms;
   const empty = drawn.length === 0;
-  const badged = badgedOf(dms);
   useTabDrawnCount(PRODUCT_SURFACE.DMS, !empty);
 
   return (
@@ -330,7 +359,7 @@ function DmsRows({
       }}
       onRefresh={refreshTasks}
       empty={
-        empty && dms.read ? (
+        empty && read ? (
           <EmptyState
             title={AGENTS_WORDS.NONE}
             symbol={GLYPH.DMS}
@@ -339,24 +368,7 @@ function DmsRows({
         ) : undefined
       }
     >
-      {empty ? null : (
-        <AgentTree
-          groups={agentGroups(dms, placing, askIcon, acts)}
-          keyOf={(agent) => agent.id}
-          row={(agent, fold) => (
-            <AgentListRow
-              line={{
-                agent,
-                unread: dms.unread(agent),
-                needsYou: dms.needsYou(agent.id),
-                badged: badged.has(agent.id),
-                fold,
-              }}
-              asking={asking}
-            />
-          )}
-        />
-      )}
+      {read || !empty ? <AgentListSections placing={placing} acts={acts} /> : null}
     </RowList>
   );
 }
@@ -364,7 +376,7 @@ function DmsRows({
 function DmsStackScreen() {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
-  const acts = useHeadActs(dms, placing);
+  const acts = useAgentListActs(dms, placing);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
@@ -390,7 +402,7 @@ function DmsStackScreen() {
         </Stack.Toolbar>
         <NewTaskFloats>
           <Screen>
-            <DmsRows dms={dms} placing={placing} acts={acts} />
+            <DmsRows placing={placing} acts={acts} />
           </Screen>
         </NewTaskFloats>
       </SectionIconAsking>
@@ -416,15 +428,15 @@ function DmsPageScreen() {
 
 export function DmsListColumn() {
   const open = iosRouteAgent(usePathname());
-  const dms = useDms(open);
+  const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
-  const acts = useHeadActs(dms, placing);
+  const acts = useAgentListActs(dms, placing);
 
   return (
     <ListColumn
       view={
         <OwnTabContext value={IOS_TAB.DMS}>
-          <DmsRows dms={dms} placing={placing} acts={acts} open={open} />
+          <DmsRows placing={placing} acts={acts} open={open} />
         </OwnTabContext>
       }
       bar={{ title: AGENTS_WORDS.TITLE, menu: barMenuOf(acts) }}
@@ -434,4 +446,10 @@ export function DmsListColumn() {
 
 export function DmsListScreen() {
   return APP_SIDEBAR ? <DmsPageScreen /> : <DmsStackScreen />;
+}
+
+export function AgentListProvider({ children }: { readonly children: ReactNode }) {
+  const dms = useAgentListRead(iosRouteAgent(usePathname()));
+
+  return <AgentListContext value={dms}>{children}</AgentListContext>;
 }
