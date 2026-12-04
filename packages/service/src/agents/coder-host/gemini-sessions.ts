@@ -140,6 +140,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const allowed = yield* launchAllowedCommands(agent, mode);
       const { payer } = yield* recordedPayer(userId, agent.id);
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
+      const integrations = yield* options.integrations(agent);
 
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
@@ -153,7 +154,8 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
         mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
-        integrations: yield* options.integrations(agent),
+        integrations,
+        toolLists: yield* options.agyToolLists(agent, integrations),
         ...mode,
         ...allowed,
         ...(onPlan ? { plan: true } : undefined),

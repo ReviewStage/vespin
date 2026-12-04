@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import {
-  Client,
   type FetchLike,
   isJSONRPCRequest,
   isJSONRPCResponse,
@@ -13,12 +12,16 @@ import {
   type RequestId,
   SdkHttpError,
   StreamableHTTPClientTransport,
-  type Tool,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
 import type { McpServer } from "./mcp-servers.js";
-import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS, MCP_SERVER } from "./protocol.js";
+import {
+  AGY_EAGER_TOOL,
+  AGY_INTEGRATION_NAME_CHARS,
+  type AgyToolListing,
+  MCP_SERVER,
+} from "./protocol.js";
 
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
 
@@ -34,8 +37,6 @@ const LISTED_POLL = Duration.millis(250);
 
 const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
 
-const LIST_TIMEOUT = Duration.seconds(10);
-
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
 const AGY_TOOL_NAME_LENGTH = 64;
@@ -47,8 +48,6 @@ const TOOLS_LIST = "tools/list";
 const UNREACHABLE = "The service could not be reached";
 
 const UNANSWERED = "The service refused this request";
-
-const CLIENT_INFO = { name: "vespin-agent-runner", version: "1" } as const;
 
 const decodeConfig = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -80,37 +79,6 @@ function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike) {
     fetch,
   });
 }
-
-const toolsOf = Effect.fn("agent-runner/agyMcp/toolsOf")(function* (
-  url: string,
-  bearer: Redacted.Redacted,
-  fetch?: FetchLike,
-) {
-  return yield* Effect.tryPromise(async (signal) => {
-    const client = new Client(CLIENT_INFO);
-    signal.addEventListener("abort", () => void client.close());
-
-    try {
-      await client.connect(remoteOf(url, bearer, fetch ?? globalThis.fetch));
-
-      const tools: Tool[] = [];
-      let cursor: string | undefined;
-
-      do {
-        const page = await client.listTools(cursor === undefined ? undefined : { cursor });
-        tools.push(...page.tools);
-        cursor = page.nextCursor;
-      } while (cursor !== undefined);
-
-      return tools;
-    } finally {
-      await client.close();
-    }
-  }).pipe(
-    Effect.timeoutOrElse({ duration: LIST_TIMEOUT, orElse: () => Effect.succeed(undefined) }),
-    Effect.orElseSucceed(() => undefined),
-  );
-});
 
 function agyToolNameOf(server: string, tool: string): string {
   const room = AGY_TOOL_NAME_LENGTH - `mcp_${server}_`.length;
@@ -169,14 +137,19 @@ function nameCharsOf(name: string): number {
   return name.length + 1;
 }
 
-function agyNamesInKeepOrder(server: string, tools: readonly Tool[]): readonly string[] {
-  const { shown } = namedForAgy(server, tools, new Map());
-  const reads = (tool: Tool) => tool.annotations?.readOnlyHint === true;
-  const ordered = [...tools.filter(reads), ...tools.filter((tool) => !reads(tool))];
+function namesOf(listing: AgyToolListing): readonly string[] {
+  return [...listing.reads, ...listing.others];
+}
 
-  return ordered.flatMap((tool) =>
-    shown.has(tool.name) ? [agyToolNameOf(server, tool.name)] : [],
+function agyNamesInKeepOrder(server: string, listing: AgyToolListing): readonly string[] {
+  const ordered = namesOf(listing);
+  const { shown } = namedForAgy(
+    server,
+    ordered.map((name) => ({ name })),
+    new Map(),
   );
+
+  return ordered.flatMap((name) => (shown.has(name) ? [agyToolNameOf(server, name)] : []));
 }
 
 function keptWithin(names: readonly string[], share: number): readonly string[] {
@@ -194,23 +167,29 @@ function keptWithin(names: readonly string[], share: number): readonly string[] 
 }
 
 export function agyToolPlanOf(
-  listed: readonly (readonly [McpServer, readonly Tool[] | undefined])[],
+  listed: readonly (readonly [McpServer, AgyToolListing | undefined])[],
 ): AgyToolPlan | undefined {
   const ours = listed.find(([server]) => server.name === MCP_SERVER);
   const answering: readonly string[] = Object.values(AGY_EAGER_TOOL);
 
-  const eager = (ours?.[1] ?? []).flatMap((tool) =>
-    answering.includes(tool.name) ? [agyToolNameOf(MCP_SERVER, tool.name)] : [],
+  const eager = namesOf(ours?.[1] ?? { reads: [], others: [] }).flatMap((name) =>
+    answering.includes(name) ? [agyToolNameOf(MCP_SERVER, name)] : [],
   );
 
   if (ours === undefined || eager.length === 0) return undefined;
 
   const integrations = listed
     .filter(([server]) => server.name !== MCP_SERVER)
-    .flatMap(([server, tools]) =>
-      tools === undefined
+    .flatMap(([server, listing]) =>
+      listing === undefined
         ? []
-        : [{ server, of: tools.length, names: agyNamesInKeepOrder(server.name, tools) }],
+        : [
+            {
+              server,
+              of: namesOf(listing).length,
+              names: agyNamesInKeepOrder(server.name, listing),
+            },
+          ],
     )
     .sort((one, other) => sumChars(one.names) - sumChars(other.names));
 
@@ -252,14 +231,9 @@ function sumChars(names: readonly string[]): number {
 
 export const agyToolPlanFor = Effect.fn("agent-runner/agyMcp/agyToolPlanFor")(function* (
   servers: readonly McpServer[],
-  bearer: Redacted.Redacted,
-  fetch?: FetchLike,
+  lists: Readonly<Record<string, AgyToolListing>>,
 ) {
-  const listed = yield* Effect.forEach(
-    servers,
-    (server) => Effect.map(toolsOf(server.url, bearer, fetch), (tools) => [server, tools] as const),
-    { concurrency: "unbounded" },
-  );
+  const listed = servers.map((server) => [server, lists[server.name]] as const);
 
   const plan = agyToolPlanOf(listed);
 
@@ -486,8 +460,7 @@ export function relayListedMarkOf(
   return () => {
     try {
       writeFileSync(listedMarkOf(folder, server), "");
-    } catch {
-    }
+    } catch {}
   };
 }
 

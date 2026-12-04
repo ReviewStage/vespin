@@ -1,4 +1,9 @@
-import type { Harness } from "@repo/agent-runner/protocol";
+import {
+  type AgyToolListing,
+  type Harness,
+  type IntegrationServer,
+  MCP_SERVER,
+} from "@repo/agent-runner/protocol";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
@@ -13,8 +18,10 @@ import { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
+  listConnectionTools,
   nativeAgentConnections,
 } from "../../integrations/connection-door.js";
+import type { McpToolSchema } from "../../integrations/mcp-tools.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -23,6 +30,8 @@ import { RUNNER_LINES_PATH } from "../native-events/runner-lines-app.js";
 import { RUNNER_PICTURES_PATH } from "../native-events/runner-pictures-app.js";
 import { RUNNER_TOKEN_PATH } from "../native-events/runner-token-app.js";
 import { RUNNER_TRANSCRIPTS_PATH } from "../native-events/runner-transcripts-app.js";
+import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
+import { offeredTools } from "../tool-catalog/catalog.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
 import {
   WORKSPACE_MCP_FUNCTION,
@@ -133,16 +142,52 @@ const nativeCoderInstructions = (
     });
   });
 
+function launchAdmitted(userId: string, agent: Agent): AdmittedConversation {
+  return {
+    caller: userId,
+    target: { userId, conversationId: agent.conversationId },
+    runtimeSessionId: undefined,
+    timeZone: undefined,
+  };
+}
+
 const nativeIntegrations = (userId: string, agent: Agent, origin: string) =>
-  Effect.map(
-    nativeAgentConnections({
-      caller: userId,
-      target: { userId, conversationId: agent.conversationId },
-      runtimeSessionId: undefined,
-      timeZone: undefined,
-    }),
-    (names) => names.map((name) => ({ name, url: workspaceIntegrationMcpUrl(origin, name) })),
+  Effect.map(nativeAgentConnections(launchAdmitted(userId, agent)), (names) =>
+    names.map((name) => ({ name, url: workspaceIntegrationMcpUrl(origin, name) })),
   );
+
+function listingOf(tools: readonly McpToolSchema[]): AgyToolListing {
+  const reads = (tool: McpToolSchema) => tool.annotations?.readOnlyHint === true;
+
+  return {
+    reads: tools.filter(reads).map((tool) => tool.name),
+    others: tools.filter((tool) => !reads(tool)).map((tool) => tool.name),
+  };
+}
+
+const agyToolLists = (userId: string, agent: Agent, integrations: readonly IntegrationServer[]) =>
+  Effect.gen(function* () {
+    const admitted = launchAdmitted(userId, agent);
+    const standing = yield* standingOfAgent(Option.some(agent));
+
+    const listed = yield* Effect.forEach(
+      integrations,
+      ({ name }) =>
+        Effect.map(listConnectionTools(admitted, name), (tools) => [name, tools] as const),
+      { concurrency: "unbounded" },
+    );
+
+    const ours: AgyToolListing = {
+      reads: [],
+      others: offeredTools(standing).map((tool) => tool.name),
+    };
+
+    const handed = listed.flatMap(([name, tools]) =>
+      tools.length === 0 ? [] : [[name, listingOf(tools)] as const],
+    );
+
+    return Object.fromEntries([[MCP_SERVER, ours] as const, ...handed]);
+  });
 
 export function nativeAgentSessionsLayer(
   options: NativeAgentSessionsOptions,
@@ -174,6 +219,11 @@ export function nativeAgentSessionsLayer(
           nativeIntegrations(account, agent, origin).pipe(
             Effect.provideContext(context),
             Effect.withSpan("web/nativeIntegrations"),
+          ),
+        agyToolLists: (agent, integrations) =>
+          agyToolLists(account, agent, integrations).pipe(
+            Effect.provideContext(context),
+            Effect.withSpan("web/agyToolLists"),
           ),
         instructions: (agent, place) =>
           nativeCoderInstructions(account, agent, harness, place).pipe(
