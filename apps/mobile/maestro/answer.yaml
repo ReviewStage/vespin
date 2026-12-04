@@ -307,7 +307,8 @@ env:
     commands:
       - swipe:
           from:
-            text: "The member who sent it.*|Any admin.*"
+            text: "The member who sent it|Any admin"
+            above: "Add a note"
             index: -1
           direction: UP
 - assertVisible: "Both, Recommended.*"
