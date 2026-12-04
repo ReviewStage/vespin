@@ -2767,7 +2767,13 @@ function AgentTranscriptView({
     return <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} />;
   }
 
-  if (reading && ended === undefined) return null;
+  if (reading && ended === undefined) {
+    return copying === undefined ? null : (
+      <ConversationLead className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}>
+        {copying}
+      </ConversationLead>
+    );
+  }
 
   if (ended === undefined && boot === undefined) {
     const leadLine =
@@ -2792,7 +2798,10 @@ function AgentTranscriptView({
       {
         <>
           {ended === undefined ? (
-            boot
+            <>
+              {boot}
+              {copying}
+            </>
           ) : signInCard !== undefined ? (
             signInCard
           ) : (

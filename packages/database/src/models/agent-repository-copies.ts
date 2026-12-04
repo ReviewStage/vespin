@@ -8,7 +8,7 @@
  */
 
 import { and, eq } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentRepositoryCopy } from "../schemas/agent-repository-copy.js";
@@ -110,8 +110,5 @@ export function recordAgentRepositoryCopy(
 export function agentRepositoryCopyOf(
   agentId: string,
 ): AgentStoreEffect<Option.Option<AgentRepositoryCopy>> {
-  return Effect.map(
-    findCopy(agentId),
-    Option.map((row) => row),
-  );
+  return findCopy(agentId);
 }

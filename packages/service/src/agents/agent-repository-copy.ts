@@ -25,6 +25,7 @@ import {
   recordAgentRepositoryCopy,
 } from "@repo/database/models/agent-repository-copies";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { REPOSITORY_COPY_SHOWN_MS } from "@repo/features/agent-boot";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
@@ -52,7 +53,7 @@ const AGENT_COPY = {
   /** How old the copy's credentials may grow before a poll mints them afresh: well inside the hour GitHub gives an installation token. */
   RENEW_AFTER: Duration.minutes(45),
   /** How long a copy may run before it is ended: past any one repository's clone, so it bounds only a copy gone wrong. */
-  LIMIT: Duration.hours(6),
+  LIMIT: Duration.millis(REPOSITORY_COPY_SHOWN_MS),
 } as const;
 
 /** The repositories a sandbox holds under /workspace, each folder printed on its own line. */
@@ -231,6 +232,16 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
 
   yield* beginAgentRepositoryCopy(agentId, sessionId, missing.length, now);
+
+  // Note that the repositories GitHub would not mint a token for count as failed from the start, so the panel's count says them.
+  if (unreached.length > 0) {
+    yield* recordAgentRepositoryCopy(agentId, sessionId, {
+      landed: 0,
+      failed: unreached.length,
+      endedAt: null,
+    });
+  }
+
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
   return {
@@ -323,18 +334,19 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
  * GitHub ends them within the hour.
  */
 export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
+  // Note that the record is ended first, so the panel's line goes even where the firewall's write fails and is retried.
+  yield* recordAgentRepositoryCopy(copy.agentId, copy.sessionId, {
+    landed: copy.landed,
+    failed: copy.failed,
+    endedAt: yield* DateTime.nowAsDate,
+  });
+
   const place = yield* runningSandbox(copy.sessionId);
   yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
 
   if (place !== undefined && place.running === copy.running) {
     yield* firewallWritten(copy.agentId, copy.userId, place);
   }
-
-  yield* recordAgentRepositoryCopy(copy.agentId, copy.sessionId, {
-    landed: copy.landed,
-    failed: copy.failed,
-    endedAt: yield* DateTime.nowAsDate,
-  });
 });
 
 interface AgentRepositoryCopiesService {

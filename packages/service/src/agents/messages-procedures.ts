@@ -225,6 +225,7 @@ function transcriptAnswer(
     ...(page.launch === undefined ? undefined : { launch: page.launch }),
     ...(page.launchUnstarted === undefined ? undefined : { launchUnstarted: page.launchUnstarted }),
     ...(page.boot === undefined ? undefined : { boot: page.boot }),
+    ...(page.repositoryCopy === undefined ? undefined : { repositoryCopy: page.repositoryCopy }),
   };
 }
 

@@ -40,7 +40,13 @@ import {
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
-import { type AgentBoot, BOOT_PHASE, wireBootOf } from "@repo/features/agent-boot";
+import {
+  type AgentBoot,
+  type AgentRepositoryCopy,
+  BOOT_PHASE,
+  REPOSITORY_COPY_SHOWN_MS,
+  wireBootOf,
+} from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
@@ -200,6 +206,8 @@ export interface TranscriptPage {
   readonly launch?: AgentLaunch;
   /** Its first launch while its boot record stands, on its own transcript; absent otherwise and on a worker's. */
   readonly boot?: AgentBoot;
+  /** Its background repository copy while it runs, on its own transcript; absent otherwise and on a worker's. */
+  readonly repositoryCopy?: AgentRepositoryCopy;
   /** Why a failed launch never started, where its host said a reason beside the step in `launch`; absent otherwise. */
   readonly launchUnstarted?: DeviceLaunchUnstarted;
 }
@@ -279,11 +287,11 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);
 
-    // Note that a copy is said only while it runs, so the panel's line goes as its last repository lands.
+    // Note that a copy is said only while it runs, so the panel's line goes as its last repository lands, and never past the longest a copy may run, so one whose end was never recorded is not said for good.
     const repositoryCopy = Option.match(copied, {
       onNone: () => undefined,
       onSome: (row) =>
-        row.endedAt === null
+        row.endedAt === null && now - row.startedAt.getTime() < REPOSITORY_COPY_SHOWN_MS
           ? {
               total: row.total,
               landed: row.landed,

@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  beginAgentRepositoryCopy,
+  recordAgentRepositoryCopy,
+} from "@repo/database/models/agent-repository-copies";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readManagerChatPage,
@@ -89,6 +93,45 @@ import { harnessFor } from "../testing/native-harness-fake.js";
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
+  it.effect(
+    "an agent's page says how far its background repository copy got while it runs, and nothing once it ended",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agent, ask, sessionId } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        const page = () =>
+          Effect.map(ask(request(AGENT_MESSAGES, owner, { id: agent.id })), (answered) =>
+            readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
+          );
+
+        const started = new Date(yield* Clock.currentTimeMillis);
+        yield* beginAgentRepositoryCopy(agent.id, sessionId, 12, started);
+        yield* recordAgentRepositoryCopy(agent.id, sessionId, {
+          landed: 7,
+          failed: 1,
+          endedAt: null,
+        });
+        const copying = yield* page();
+
+        yield* recordAgentRepositoryCopy(agent.id, sessionId, {
+          landed: 11,
+          failed: 1,
+          endedAt: started,
+        });
+        const ended = yield* page();
+
+        assert.deepEqual(copying.repositoryCopy, {
+          total: 12,
+          landed: 7,
+          failed: 1,
+          since: started.getTime(),
+        });
+        assert.equal(ended.repositoryCopy, undefined);
+      }),
+  );
+
   it.effect(
     "a teammate's session cookie messages the owner's agent through its harness acting for the owner, and stops it and deletes its task through the harness acting for the teammate and never for the owner the rows name",
     () =>

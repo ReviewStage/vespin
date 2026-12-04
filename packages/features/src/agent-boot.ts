@@ -76,6 +76,9 @@ export const agentBootSchema = EffectSchema.Struct({
 
 export type AgentBoot = typeof agentBootSchema.Type;
 
+/** The longest an agent's background repository copy runs before it is ended with what it had not copied counted failed, past which no page says it copies. */
+export const REPOSITORY_COPY_SHOWN_MS = 6 * 60 * 60 * 1000;
+
 /** An agent's background copy of its workspace's repositories into its sandbox while it runs: how many it copies, and how many landed and failed so far. */
 export const agentRepositoryCopySchema = EffectSchema.Struct({
   total: countedNumber,
