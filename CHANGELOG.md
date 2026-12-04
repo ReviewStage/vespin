@@ -74,6 +74,53 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.52.0 — 2026-12-04
+
+### Computer use
+
+An agent can now use the Mac apps you allow: it sees their windows, clicks,
+and types, the way you would. Pick the apps under Settings › Machines, and
+mention one with @ to point an agent at it. It's no longer an experiment.
+
+[#12721](https://github.com/ReviewStage/vespin/pull/12721)
+
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
+
+### Your own MCP servers
+
+Add your own remote MCP servers in Settings › Integrations, switch them on or
+off for each agent, and @-mention them. It's no longer an experiment.
+
+[#12824](https://github.com/ReviewStage/vespin/pull/12824),
+[#12806](https://github.com/ReviewStage/vespin/pull/12806)
+
+### Improvements
+
+- A reaction's hover card now shows who reacted, with their faces
+  ([#12787](https://github.com/ReviewStage/vespin/pull/12787))
+- The sidebar's Inbox now reads bold when something needs you, instead of a
+  count ([#12785](https://github.com/ReviewStage/vespin/pull/12785))
+
+### Fixes
+
+- Agents on your Mac or host keep full access when they move onto a Settings
+  plan or API key at your machine's Claude limit
+  ([#12826](https://github.com/ReviewStage/vespin/pull/12826),
+  [#12827](https://github.com/ReviewStage/vespin/pull/12827))
+- Fixed a link to a Manager's page opening the Manager without the page
+  ([#12781](https://github.com/ReviewStage/vespin/pull/12781))
+- Fixed some Managers' emoji faces showing as a blank circle
+  ([#12791](https://github.com/ReviewStage/vespin/pull/12791))
+- Fixed the face picker cutting off its last column
+  ([#12788](https://github.com/ReviewStage/vespin/pull/12788))
+- Fixed the desktop app pausing briefly while it saved answers
+  ([#12792](https://github.com/ReviewStage/vespin/pull/12792))
+
+### Misc
+
+- Updated dependencies to close two security advisories
+  ([#12800](https://github.com/ReviewStage/vespin/pull/12800))
+
 ## 0.51.0 — 2026-12-03
 
 ### The Inbox is now a feed

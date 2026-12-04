@@ -476,8 +476,10 @@
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/start-agent/",
-        "packages/ui-native/src/model-choice-sheet.tsx"
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/new-agent.tsx",
+        "apps/mobile/src/screens/start-screens.tsx",
+        "packages/ui-native/src/model-choice-sheet.tsx",
+        "packages/ui-native/src/start-page.tsx"
       ],
       "flows": ["new-agent"]
     },
@@ -571,7 +573,9 @@
         "apps/mobile/src/app/(app)/(tabs)/(dms)/",
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
-        "packages/features/src/dms-list-model.ts"
+        "apps/mobile/src/sidebar-folds.ts",
+        "packages/features/src/sidebar-agents-model.ts",
+        "packages/ui-native/src/agent-tree.tsx"
       ],
       "flows": ["managers"]
     },

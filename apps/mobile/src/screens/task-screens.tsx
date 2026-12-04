@@ -19,7 +19,6 @@ import {
 } from "@repo/features/description-comment-wire";
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
-import type { DmRow } from "@repo/features/dms-list-model";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
@@ -38,6 +37,7 @@ import {
   threadsWaitingWords,
 } from "@repo/features/inbox-list-model";
 import {
+  IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
@@ -136,7 +136,7 @@ import {
   VERB,
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { managerChatUnread } from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -144,6 +144,7 @@ import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
+  AGENTS_FOLD,
   AgentRow,
   type AgentRowState,
   agentPreview,
@@ -1893,11 +1894,12 @@ function taskActs(
 
 function useNewAgent(): (task: TaskSummary) => void {
   const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const handTask = useHandTask();
 
   return (task) => {
     handTask(task);
-    router.push({ pathname: "/start-agent", params: { task: task.id } });
+    router.push({ pathname: onOwnTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
   };
 }
 
@@ -2563,7 +2565,12 @@ function useManagerPin(
 ): RowAction | undefined {
   const pinned = useAgentPinned(agent.id);
 
-  if (agent.kind !== AGENT_KIND.MANAGER || agent.taskId !== null || agent.archivedAt !== undefined)
+  if (
+    agent.kind !== AGENT_KIND.MANAGER ||
+    agent.taskId !== null ||
+    agent.archivedAt !== undefined ||
+    isChiefOfStaff(agent)
+  )
     return undefined;
 
   return {
@@ -2688,12 +2695,14 @@ export function ManagerTaskRow({
   among = MANAGER_ROW_AMONG.OTHERS,
   needsYou,
   unread = managerChatUnread(agent),
+  fold,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly needsYou?: number | undefined;
   readonly unread?: boolean | undefined;
+  readonly fold?: RowFold | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2719,6 +2728,8 @@ export function ManagerTaskRow({
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
+      fold={fold}
+      foldWords={AGENTS_FOLD}
       {...acts}
       preview={managerPreview({ ...preview, face })}
     />
@@ -2738,30 +2749,47 @@ function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
   );
 }
 
-export function DmTaskRow({
-  row,
+export type AgentListLine = {
+  readonly agent: ListedAgent;
+  readonly unread: boolean;
+  readonly needsYou: number;
+  readonly badged: boolean;
+  readonly fold: RowFold | undefined;
+};
+
+export function AgentListRow({
+  line,
   asking,
 }: {
-  readonly row: DmRow<ListedAgent>;
+  readonly line: AgentListLine;
   readonly asking: AgentAsking;
 }) {
-  if (isPendingManager(row.agent)) return <PendingManagerRow agent={row.agent} />;
+  const { agent } = line;
 
-  return row.agent.kind === AGENT_KIND.MANAGER && row.agent.face !== undefined ? (
-    <ManagerTaskRow agent={row.agent} asking={asking} needsYou={row.needsYou} unread={row.unread} />
+  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} />;
+
+  return agent.kind === AGENT_KIND.MANAGER && agent.face !== undefined ? (
+    <ManagerTaskRow
+      agent={agent}
+      asking={asking}
+      among={line.badged ? MANAGER_ROW_AMONG.OTHERS : MANAGER_ROW_AMONG.MANAGERS}
+      needsYou={line.needsYou}
+      unread={line.unread}
+      fold={line.fold}
+    />
   ) : (
-    <AgentDmRow row={row} asking={asking} />
+    <AgentLineRow line={line} asking={asking} />
   );
 }
 
-function AgentDmRow({
-  row,
+function AgentLineRow({
+  line,
   asking,
 }: {
-  readonly row: DmRow<ListedAgent>;
+  readonly line: AgentListLine;
   readonly asking: AgentAsking;
 }) {
-  const { agent, needsYou, unread } = row;
+  const { agent, needsYou, unread } = line;
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = agentGlyphState(agent.status);
@@ -2772,7 +2800,12 @@ function AgentDmRow({
     <TaskRow
       id={agent.id}
       name={name}
-      agent={{ kind: KIND_BADGE.AGENT, harness, working: state === GLYPH_STATE.WORKING }}
+      agent={{
+        kind: KIND_BADGE.AGENT,
+        badged: line.badged,
+        harness,
+        working: state === GLYPH_STATE.WORKING,
+      }}
       unread={unread}
       needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}

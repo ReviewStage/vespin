@@ -25,7 +25,7 @@ env:
       - runFlow:
           when:
             notVisible:
-              id: "Activity|Tasks|DMs|Search|Automations"
+              id: "Activity|Tasks|Agents|Search|Automations"
             visible: "Show Sidebar"
           commands:
             - runFlow:

@@ -25,7 +25,11 @@ import {
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
-import { iosAppRouteOf, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
+import {
+  IOS_NEW_AGENT_ROUTE,
+  iosAppRouteOf,
+  iosRepositoryPullRequestRoute,
+} from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
   LINK_DESTINATION,
@@ -1446,7 +1450,10 @@ const AgentConversation = memo(function AgentConversation({
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
   const continueAgent = () =>
-    router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
+    router.push({
+      pathname: onOwnTab(IOS_NEW_AGENT_ROUTE),
+      params: { task: taskId, continueOf: id },
+    });
 
   const mediaSource = useCallback(
     (mediaId: string) =>
