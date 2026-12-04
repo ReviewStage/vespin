@@ -31,6 +31,7 @@ import {
   launchPhaseMs,
   launchPhasesReached,
   launchStood,
+  noteLaunchPhase,
   sinceLaunch,
 } from "./launch-phases.js";
 import {
@@ -171,6 +172,18 @@ export function useAppReadyCount(shown: boolean): void {
     () => launchPhaseMs(LAUNCH_PHASE.SCREENS) !== undefined,
   );
 
+  const rowsDrawn = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined,
+  );
+
+  useEffect(() => {
+    if (!shown) return undefined;
+    const frame = requestAnimationFrame(() => noteLaunchPhase(LAUNCH_PHASE.ROWS_DRAWN));
+
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+
   const { data: keptRows = false } = useQuery({
     ...appStateQuery,
     select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
@@ -207,7 +220,7 @@ export function useAppReadyCount(shown: boolean): void {
 
     if (!active || AppState.currentState !== "active") return;
 
-    if (after === PRODUCT_READY_AFTER.LAUNCH && !splashGone) return;
+    if (after === PRODUCT_READY_AFTER.LAUNCH && (!splashGone || !rowsDrawn)) return;
     const from = after === PRODUCT_READY_AFTER.FRONT ? launchFrontAt() : 0;
 
     if (from === undefined) return;
@@ -239,6 +252,8 @@ export function useAppReadyCount(shown: boolean): void {
     const local = phase(LAUNCH_PHASE.LOCAL);
     const started = phase(LAUNCH_PHASE.STARTED);
     const screens = phase(LAUNCH_PHASE.SCREENS);
+    const committed = phase(LAUNCH_PHASE.COMMITTED);
+    const drawn = phase(LAUNCH_PHASE.ROWS_DRAWN);
     const inbox = phase(LAUNCH_PHASE.INBOX);
 
     const stages = stageRungs((ms) => {
@@ -251,6 +266,8 @@ export function useAppReadyCount(shown: boolean): void {
 
     const fromProcess =
       after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
+
+    const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
 
     if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
 
@@ -275,9 +292,14 @@ export function useAppReadyCount(shown: boolean): void {
       ...(fromProcess === undefined
         ? undefined
         : { process_seconds: productLaunchSeconds(fromProcess) }),
+      ...(native === undefined ? undefined : { native_seconds: productLaunchSeconds(native) }),
       ...(evaluated === undefined
         ? undefined
         : { evaluated_seconds: productLaunchSeconds(evaluated) }),
+      ...(committed === undefined
+        ? undefined
+        : { committed_seconds: productLaunchSeconds(committed) }),
+      ...(drawn === undefined ? undefined : { rows_drawn_seconds: productLaunchSeconds(drawn) }),
       ...(account === undefined ? undefined : { account_seconds: productLaunchSeconds(account) }),
       ...(local === undefined ? undefined : { local_seconds: productLaunchSeconds(local) }),
       ...(started === undefined ? undefined : { started_seconds: productLaunchSeconds(started) }),
@@ -293,7 +315,7 @@ export function useAppReadyCount(shown: boolean): void {
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
       ready_after: after,
     });
-  }, [count, shown, active, keptRows, splashGone]);
+  }, [count, shown, active, keptRows, splashGone, rowsDrawn]);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {

@@ -187,12 +187,15 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add how long it took from its process's start, when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add how long it took from its process's start, how long its process took to start React Native, when its bundle evaluated, its screens first committed and its first rows drew, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: 13,
+    [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: 0.6,
     [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: 0,
+    [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: 0.4,
+    [PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS]: 1.25,
     [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 3,
