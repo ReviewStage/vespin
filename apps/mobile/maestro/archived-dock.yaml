@@ -36,6 +36,7 @@ env:
     timeout: 30000
 - assertVisible:
     id: "archived-chip"
+    text: "Unarchive"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: archived-manager-chat
