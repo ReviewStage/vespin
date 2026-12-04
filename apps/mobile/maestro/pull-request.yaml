@@ -95,9 +95,21 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-viewed-counts
-- scrollUntilVisible:
-    element: "Invite a teammate by email #128"
-    direction: UP
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Invite a teammate by email #128"
+          direction: UP
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Invite a teammate by email #128"
+      DIRECTION: UP
+      BELOW: "ada/relay › #128"
 - tapOn: "Invite a teammate by email #128"
 - assertVisible: "Edit title"
 - waitForAnimationToEnd
