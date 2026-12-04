@@ -1,4 +1,3 @@
-// local-queues.test.ts -- the account's two durable queues on real `node:sqlite`: the outbox and the refused messages each read back after a reopen in the order kept, and an entry removed is gone.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -57,7 +56,6 @@ it.effect("lets go of a write kept past the bound unsent, and lays a newer one b
         const { database, outbox } = yield* open;
 
         yield* outbox.added(RENAME);
-        // A row a build from before `kept_at` kept, which reads as kept now.
         database
           .prepare("INSERT INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
           .run(MOVE.name, MOVE.key, JSON.stringify(MOVE.input));
