@@ -57,10 +57,12 @@ import {
   type AgentStatus,
   type AgentSubagentStanding,
   type AgentSubagentTitle,
+  type AgentSwitchReach,
   type AgentUsage,
   type TurnRecord,
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { turnRecordOf } from "@repo/features/turn-record";
 import type { ToolSet } from "ai";
@@ -78,6 +80,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
 import { queueOnPage } from "./agent-queue-page.js";
+import { macOffers, unconnectedProviders } from "./agent-runtime-choice.js";
 import { CODER } from "./bounds.js";
 import { agentContextOf, contextWindowOf } from "./context.js";
 import {
@@ -134,13 +137,14 @@ export interface TranscriptPage {
   readonly launch?: AgentLaunch;
   readonly boot?: AgentBoot;
   readonly launchUnstarted?: DeviceLaunchUnstarted;
+  readonly switchReach?: AgentSwitchReach;
 }
 
 type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseServices | R>;
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "machine">;
+type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId">;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -427,6 +431,19 @@ const routingOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
     ? Effect.succeed(Option.none<AgentRouting>())
     : readAgentRouting(target.userId, own.id);
 
+/** What another provider's harness the agent may move to reaches, as its starter, who keeps paying, reaches it. */
+const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
+  Effect.gen(function* () {
+    if (own === undefined) return undefined;
+    const missing = yield* unconnectedProviders(target.userId);
+    const paidProviders = Object.values(MODEL_PROVIDER).filter((each) => !missing.has(each));
+
+    if (own.machine !== AGENT_MACHINE.DEVICE) return { paidProviders };
+    const mac = (yield* macOffers(target.userId)).find((each) => each.deviceId === own.deviceId);
+
+    return { paidProviders, macProviders: mac?.providers ?? [] };
+  });
+
 const withUsage = (
   target: ConversationTarget,
   tools: ToolSet,
@@ -438,30 +455,41 @@ const withUsage = (
   Effect.gen(function* () {
     const catalog = yield* ModelCatalog;
 
-    const { rows, offered, routing, held, delegations, subagentTitles, subagents, queue, launch } =
-      yield* Effect.all(
-        {
-          rows: gate(turnUsagesOf(target.userId, target.conversationId)),
-          offered: catalog.read.pipe(Effect.orElseSucceed((): readonly OfferedModel[] => [])),
-          routing: gate(routingOf(target, own)),
-          held: gate(heldContextOf(target, own)),
-          delegations:
-            own !== undefined && agentAtWork(page.status)
-              ? gate(delegationsUnderWay(target, tools, turn))
-              : Effect.succeed<readonly AgentDelegationStart[]>([]),
-          subagentTitles:
-            own === undefined
-              ? Effect.succeed<readonly AgentSubagentTitle[]>([])
-              : gate(delegationTitlesOf(target)),
-          subagents:
-            own === undefined
-              ? Effect.succeed<readonly AgentSubagentStanding[]>([])
-              : gate(subagentStandingsOf(target)),
-          queue: own === undefined ? Effect.succeed(undefined) : gate(queueOnPage(own.id)),
-          launch: gate(launchOf(target, own, turn, page.status)),
-        },
-        { concurrency: CODER.READ_CONCURRENCY },
-      );
+    const {
+      rows,
+      offered,
+      routing,
+      held,
+      delegations,
+      subagentTitles,
+      subagents,
+      queue,
+      launch,
+      switchReach,
+    } = yield* Effect.all(
+      {
+        rows: gate(turnUsagesOf(target.userId, target.conversationId)),
+        offered: catalog.read.pipe(Effect.orElseSucceed((): readonly OfferedModel[] => [])),
+        routing: gate(routingOf(target, own)),
+        held: gate(heldContextOf(target, own)),
+        delegations:
+          own !== undefined && agentAtWork(page.status)
+            ? gate(delegationsUnderWay(target, tools, turn))
+            : Effect.succeed<readonly AgentDelegationStart[]>([]),
+        subagentTitles:
+          own === undefined
+            ? Effect.succeed<readonly AgentSubagentTitle[]>([])
+            : gate(delegationTitlesOf(target)),
+        subagents:
+          own === undefined
+            ? Effect.succeed<readonly AgentSubagentStanding[]>([])
+            : gate(subagentStandingsOf(target)),
+        queue: own === undefined ? Effect.succeed(undefined) : gate(queueOnPage(own.id)),
+        launch: gate(launchOf(target, own, turn, page.status)),
+        switchReach: gate(switchReachOf(target, own)),
+      },
+      { concurrency: CODER.READ_CONCURRENCY },
+    );
 
     const launchUnstarted =
       launch !== undefined &&
@@ -493,6 +521,7 @@ const withUsage = (
       ...(queue === undefined ? undefined : { queue }),
       ...(launch === undefined ? undefined : { launch }),
       ...(launchUnstarted === undefined ? undefined : { launchUnstarted }),
+      ...(switchReach === undefined ? undefined : { switchReach }),
     };
   });
 

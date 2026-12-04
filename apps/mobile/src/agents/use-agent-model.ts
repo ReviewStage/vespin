@@ -12,11 +12,7 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  type FollowedAgent,
-  selectInboxReader,
-  selectWorkspaceExperiment,
-} from "@repo/host/app-state-reads";
+import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -80,7 +76,6 @@ export function useAgentModelPick(
   const listed = read?.models ?? NO_MODELS;
   const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const runtime = agent?.runtime;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const experimentSelect = useMemo(
     () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
@@ -100,24 +95,19 @@ export function useAgentModelPick(
     [transcriptRead, messages, older, runtime],
   );
 
-  const switches =
-    switchOn &&
-    readerId !== undefined &&
-    agent?.startedBy?.userId === readerId &&
-    goalRunning === false;
-
+  // Note that the switch offers what its starter's keys and Mac reach, as the transcript reads them, whoever reads it.
+  const reach = transcript?.word?.switchReach;
   const permissionMode = agent?.permissionMode;
-  const onMac = agent?.mac !== undefined;
-  const deviceId = agent?.mac?.deviceId;
-  const macs = read?.macs;
 
   const offered = useMemo(() => {
-    if (!switches) return runtimeModels(catalog, runtime);
-    const device = macs?.find((each) => each.deviceId === deviceId);
-    const macProviders = onMac ? (device?.providers ?? []) : undefined;
+    if (!switchOn || goalRunning !== false || reach === undefined) {
+      return runtimeModels(catalog, runtime);
+    }
 
-    return switchModels(catalog, runtime, { permissionMode, macProviders });
-  }, [switches, catalog, runtime, macs, onMac, deviceId, permissionMode]);
+    const { macProviders, paidProviders } = reach;
+
+    return switchModels(catalog, runtime, { permissionMode, macProviders, paidProviders });
+  }, [switchOn, goalRunning, reach, catalog, runtime, permissionMode]);
 
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 

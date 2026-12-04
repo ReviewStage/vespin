@@ -1104,7 +1104,14 @@ function useManagerChatBox({
     [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
   );
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
+  const box = useAgentBox({
+    agentId: agent.id,
+    agent,
+    agents: control,
+    goalRuns: goalRunning,
+    reach: transcript.switchReach,
+  });
+
   const pictures = useAgentPictureDoor(agent.id);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
@@ -1718,6 +1725,7 @@ const THREAD_USAGE = {
   usage: undefined,
   payer: undefined,
   payerSubscriptionId: undefined,
+  switchReach: undefined,
   context: undefined,
 } as const;
 

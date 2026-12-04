@@ -18,6 +18,7 @@ import {
   type AgentStandingCall,
   type AgentStatus,
   type AgentSubagentStanding,
+  type AgentSwitchReach,
   type AgentTranscriptMessage,
   type AgentUsage,
 } from "@repo/features/agent-wire";
@@ -69,6 +70,7 @@ export interface AgentTranscriptControl {
   usage: AgentUsage | undefined;
   payer: AgentPayer | undefined;
   payerSubscriptionId: string | undefined;
+  switchReach: AgentSwitchReach | undefined;
   context: AgentContext | undefined;
   runStartedAt: number | undefined;
   pageStatus: AgentStatus | undefined;
@@ -339,6 +341,7 @@ export function useAgentTranscript(input: {
     usage: word?.usage,
     payer: word?.payer,
     payerSubscriptionId: word?.payerSubscriptionId,
+    switchReach: word?.switchReach,
     context: word?.context,
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
