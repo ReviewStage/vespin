@@ -8,6 +8,7 @@ import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.
 const computerPermissionsSchema = EffectSchema.Struct({
   screenRecording: EffectSchema.Boolean,
   accessibility: EffectSchema.Boolean,
+  fullDiskAccess: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 const computerUseStatusSchema = EffectSchema.Struct({

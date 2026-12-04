@@ -333,7 +333,11 @@ const ACCOUNT_CHANGED: MachineCommandRefusal = {
     MACHINE_REFUSAL_NEXT.LATER,
 };
 
-const NO_PERMISSIONS: ComputerPermissions = { screenRecording: false, accessibility: false };
+const NO_PERMISSIONS: ComputerPermissions = {
+  screenRecording: false,
+  accessibility: false,
+  fullDiskAccess: false,
+};
 
 const APPS_OFF_WORDS =
   "the developer switched off Settings › Let agents use apps on this Mac, so no app can be used. " +
