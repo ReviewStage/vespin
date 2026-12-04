@@ -1473,17 +1473,8 @@ export interface ChangesReads {
   readonly viewedFiles: ViewedFiles;
 }
 
-/** What Files changed draws of its read. */
 type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
 
-/**
- * The changed files as the host holds them (`LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES`),
- * held from the tab's first showing: what the device kept drawn at once,
- * asked again as the head moves and on Try again, and a failed
- * refresh leaving what stands. Note that each answer is laid in the
- * window's own query too, which the people a pull request's row names read
- * (`changes-people.ts`).
- */
 function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead {
   const [asked, setAsked] = useState(false);
 
@@ -1558,27 +1549,13 @@ export interface ChangesBarHost {
   readonly view: HTMLElement | null;
 }
 
-/** How wide a file's fold stands in its header: its chevron's. */
 const CHANGES_SKELETON_FOLD = "var(--ui-space-16)";
 
-/**
- * The files a list of changes stands while it is read: each a card, its
- * header's fold and path over a few of its lines, as Pierre draws a list's
- * files, the widths those of a file's lines (`CODE_LINE_WIDTHS`).
- */
 const CHANGES_SKELETON_FILES = [
   { path: "44%", lines: CODE_LINE_WIDTHS.slice(0, 6) },
   { path: "32%", lines: CODE_LINE_WIDTHS.slice(5) },
 ] as const;
 
-/**
- * Files changed while its files are read (`label`, none where a region
- * around it says it): the bar the files' view stands under where `bar`, as
- * `FileViewBar` draws it, over the files' cards, so the list lands where
- * the blocks stood. Note that the cards wait the settle delay, because a
- * kept copy of the files loads from the device a moment after the tab opens,
- * while the read still stands never answered, and must not flash them.
- */
 export function ChangesSkeleton({
   label,
   bar,
@@ -1602,7 +1579,6 @@ export function ChangesSkeleton({
   );
 }
 
-/** The changed files' cards on their way, each its header over its lines. */
 function ChangedFilesSkeleton(): React.JSX.Element {
   return (
     <div className="changes-skeleton">
@@ -1906,13 +1882,11 @@ const UNANSWERED_TURN_CHANGES: AgentTurnChangesAnswerView = {
 
 const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
 
-/** What Turn changes draws of its read, however it is read: the answer, none while it is out, and its Try again. */
 interface TurnChangesRead {
   readonly answer: AgentTurnChangesAnswerView | undefined;
   readonly retry: () => void;
 }
 
-/** A turn's changed files read in the window's own query, asked as the tab shows while `on`, as before they were kept. */
 function useQueriedTurnChanges(
   agentId: string,
   messageId: string,
@@ -1933,12 +1907,6 @@ function useQueriedTurnChanges(
   };
 }
 
-/**
- * A turn's changed files as the host holds them (`LIVE_READ.AGENT_TURN_CHANGES`),
- * held from the tab's first showing while `on`: what the device kept drawn
- * at once after a relaunch, asked again as the window comes forward and on
- * Try again, and a failed refresh leaving the files drawn.
- */
 function useHeldTurnChanges(
   agentId: string,
   messageId: string,
@@ -1975,7 +1943,6 @@ export function TurnChangesTab({
   shown: boolean;
   tree: TreeShown;
 }): React.JSX.Element {
-  // Note that a tab restored after the account turned Turn changes off reads as before, so the service's refusal stands rather than files kept while it was on.
   const kept = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
   const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
   const held = useHeldTurnChanges(agentId, messageId, shown, kept);

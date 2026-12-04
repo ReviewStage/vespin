@@ -1,7 +1,3 @@
-/**
- * pending-manager-row.tsx -- a Manager still on its way, as the sidebar's Managers draw it: its face and name, Starting, with nothing to press or open, until the Manager it becomes lands in its slot (`desktop/pending-managers.ts`).
- */
-
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
@@ -19,7 +15,6 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { AgentGlyph } from "../tasks/tab-look.js";
 
-/** A Manager still on its way, in the sidebar: its face and name, Starting, with nothing to press or open. */
 export function PendingManagerRow({
   agent,
   place,

@@ -1,13 +1,7 @@
-/**
- * memory-kept.ts -- a held reads' store that keeps each read's last answer in memory, as the device's would across a launch.
- */
-
 import { Effect } from "effect";
 import type { HeldKeptStore } from "../held-kept.js";
 
-/** A store that keeps each read's last answer in memory, as the device's would across a launch. */
 export function memoryKept(): HeldKeptStore {
-  /** Each read's kept answers, by the read, then its key. */
   const kept = new Map<string, Map<string, string>>();
 
   const readOf = (read: string) => {

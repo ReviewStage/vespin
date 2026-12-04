@@ -49,84 +49,6 @@ import { SLIDER_LENGTH, Slider } from "../slider/slider.js";
 import { SPINNER_INK, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-/**
- * video-player.tsx -- a video an agent recorded of what it did, played where a picture of it would be drawn, in its transcript and its inbox item, and in the file viewer an Expand opens.
- *
- * The player is our own rather than the browser's: a bar along the
- * video's foot of the same icon buttons, glyphs, and slider the window draws
- * everywhere, with play and pause, a frame back and a frame on, how far it
- * has run of how long, a scrubber, its speed, Expand where the place has a
- * viewer to open, and Full screen; a narrow bar lets the frame steps and the
- * speed go, and the narrowest its playhead too, so Expand and Full screen
- * always stand in reach. A press on the video itself plays or
- * pauses it, and while focus is in the player its keys are the ones video
- * sites share: Space or K plays or pauses, the left and right arrows seek
- * five seconds, comma and period step a frame back or on, pausing first,
- * Home and End go to the start and the end, and < and > slow it or speed
- * it, all kept from the place around it, such as the viewer whose arrows
- * walk its files; a button's own Space presses the button. An arrow's jump
- * flashes on the side it went, as on the video sites, how far in seconds,
- * and presses in one direction while it stands add up ("10 seconds"); a
- * speed key flashes the speed in the middle, since the bar may stand faded.
- * The flash is the window's hint pill drawn in the veil's ink: it arrives as
- * a hint does, once for a run of presses, each press standing it again for
- * `--ui-flash-delay`, and leaves over the exit.
- *
- * A frame step lands in the middle of the frame it goes to, never on its
- * edge, so a time a hair off either way still shows that frame, and the
- * scrubber moves a frame at a time. How long a frame stands is read from
- * the WebM's header (`frameSecondsOf`), which every recorder of an agent's
- * states, at a constant rate. The bar stands while the
- * video is paused and, with a pointer, fades while it plays until the
- * pointer or the keyboard is in it; on a touch screen it always stands. Full
- * screen fills the screen with the frame, the bar with it, and Escape or its
- * button brings it back; where the browser fills it with nothing but a
- * video, as Safari on an iPhone, it opens the video in the browser's player. There is no Download, which the viewer's header has.
- *
- * An agent's recording of its screen has no sound, so a video plays muted
- * and its bar offers no sound control, unless its header names a sound
- * track (`recordingHasSound`), as a clip an agent made to be heard and drew
- * as a waveform does: then it plays with its sound, and a Mute button after
- * Play takes it away and gives it back. The choice holds for every player
- * drawn after it, as the video sites keep it, so a clip muted inline stays
- * muted in the viewer. There is no volume slider: the system's volume is the
- * one a reader already reaches for.
- *
- * Where a picture would be drawn, the video plays in place (`INLINE`), in a
- * frame that hugs it at its own shape up to its column's width. A place that
- * has a viewer to open hands `onExpand`: Expand pauses the video here and
- * opens the viewer, which grows from the frame as it grows from a picture's
- * tile. In the viewer (`VIEWER`) the video plays at once, as wide as the
- * place makes the player, unless motion is held still (`motionHeld`: reduced
- * motion or a capture run), where it waits on its first frame for Play; once
- * its size is read it says it as `--ui-video-natural-width` and
- * `--ui-video-natural-height`, plain numbers the place may fit it by.
- *
- * A recording keeps its place and its speed wherever it is drawn
- * (`useMediaPlace`, as a sound clip's does), so the same recording drawn
- * again, in the viewer an Expand opens or in a player drawn anew, starts
- * where it was left at the speed it played at, and a player played again
- * after another moved the same recording, as the inline one after the
- * viewer closes, goes on from there.
- *
- * Until its first frame's size is read, the frame holds the shape it will
- * take, its known size or a screenshot's (`LOADING_SIZE`), on the veil, the
- * window's ring turning in its middle once the wait has stood a moment, and
- * no bar, since a bar of "0:00 / 0:00" over an empty frame plays nothing.
- *
- * The bytes arrive as a picture's do, as a `data:` URL the window's picture
- * reads hold (`picture-read.ts`, the inbox's own), and play
- * from a `blob:` address made of them here and let go of as the player goes,
- * because neither window's content policy lets media load from a `data:`
- * address, where both allow `blob:`. The screen recording masks
- * the player's address, as it masks a picture's, so it draws empty there.
- *
- * It is drawn in Tailwind utilities over the theme, its inline frame a
- * `Card` (shadcn/ui's) and its controls `@repo/ui`'s own; shadcn/ui has no
- * player.
- */
-
-/** What the player and its controls are named for a reader. */
 const VIDEO_LABEL = {
   VIDEO: "Video",
   PLAYER: "Video player",
@@ -143,61 +65,37 @@ const VIDEO_LABEL = {
   EXIT_FULL_SCREEN: "Exit full screen",
 } as const;
 
-/**
- * The size a video whose size is not yet known holds while it loads: a
- * screenshot's shape, as the viewer guesses it (`attachment-viewer.css`).
- * Note that it is a size, not a shape alone, because a video with no frame
- * yet has no size of its own for a shape to stretch.
- */
 const LOADING_SIZE: VideoSize = { width: 640, height: 400 };
 
-/** The milliseconds in a second, for the player's playhead in the one clock a recording is told in. */
 const MS_PER_SECOND = 1_000;
 
-/** How long a frame stands, in seconds, where a video's header states no length: a thirtieth, a screen recorder's usual rate. */
 const FALLBACK_FRAME_S = 1 / 30;
 
-/** The nanoseconds in a second, the unit a WebM states a frame's length in. */
 const NS_PER_SECOND = 1_000_000_000;
 
-/** The shortest and longest frame a header is believed about, in seconds; past them it is read as no length at all. */
 const FRAME_S_BOUNDS = { MIN: 0.001, MAX: 1 } as const;
 
-/**
- * The EBML ids a frame's length is read between: a track's DefaultDuration,
- * and the first Cluster, where the header ends and the frames begin.
- */
 const WEBM_ID = {
   DEFAULT_DURATION: [0x23, 0xe3, 0x83],
   CLUSTER: [0x1f, 0x43, 0xb6, 0x75],
 } as const;
 
-/** How much of a `data:` URL's base64 holds a WebM's header, read for its frame length: twelve kilobytes, a whole number of base64's four-character groups. */
 const HEADER_BASE64_CHARS = 16_384;
 
-/**
- * How much of a `data:` URL's base64 is read for a sound track: 192
- * kilobytes, a whole number of base64's four-character groups, which holds a
- * WebM's tracks and a long MP4's index, each standing before its media.
- */
 const SOUND_HEAD_BASE64_CHARS = 262_144;
 
-/** The keyframes whose end takes the flash, its fade (`video-player.css`). */
 const FLASH_OUT = "ui-video-player-flash-out";
 
-/** Which way each key steps a frame while focus is in the player: comma back, period on, as on the video sites. */
 const FRAME_KEYS: ReadonlyMap<string, number> = new Map([
   [SHORTCUT_KEY.COMMA.key, -1],
   [SHORTCUT_KEY.PERIOD.key, 1],
 ]);
 
-/** The keys the frame buttons name in their hints, as the Keyboard shortcuts page lists them. */
 const FRAME_CHORD = {
   PREVIOUS: IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.VIDEO_FRAME_BACK].chord,
   NEXT: IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.VIDEO_FRAME_AHEAD].chord,
 } as const satisfies Record<string, ShortcutChord>;
 
-/** Where a video plays: in place of a picture, or in the file viewer. */
 export const VIDEO_PLAYER_PLACE = {
   INLINE: "inline",
   VIEWER: "viewer",
@@ -205,24 +103,17 @@ export const VIDEO_PLAYER_PLACE = {
 
 export type VideoPlayerPlace = (typeof VIDEO_PLAYER_PLACE)[keyof typeof VIDEO_PLAYER_PLACE];
 
-/**
- * The flash over the video: what it says, which run of presses it belongs
- * to, which arrives once, and which press stood it last, each standing it
- * again.
- */
 interface Flash {
   readonly ask: MediaKeyAct;
   readonly run: number;
   readonly press: number;
 }
 
-/** A video's size in pixels, as its file states it. */
 export interface VideoSize {
   readonly width: number;
   readonly height: number;
 }
 
-/** Where a video stands in its run, as the bar draws it. */
 interface Playback {
   readonly playing: boolean;
   readonly at: number;
@@ -230,25 +121,16 @@ interface Playback {
   readonly speed: number;
 }
 
-/** Whether the reader took the sound away last, which every player drawn after it starts by. */
 let soundOff = false;
 
-/** The media type a `data:` URL names, as the picture reads spell one. */
 export function dataUrlMediaType(dataUrl: string): string {
   return dataUrl.slice(dataUrl.indexOf(":") + 1, dataUrl.indexOf(";"));
 }
 
-/** Whether a `data:` URL a picture read answered holds a video, played rather than drawn. */
 export function isVideoDataUrl(dataUrl: string): boolean {
   return isVideoType(dataUrlMediaType(dataUrl));
 }
 
-/**
- * The bytes a `data:` URL holds. Note that they are copied into an array of
- * their own length one by one, because `Uint8Array.from` over the decoded
- * string first lists every character, tens of megabytes for a recording,
- * which a phone with several on screen runs out of room for.
- */
 export function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
   const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
   const bytes = new Uint8Array(binary.length);
@@ -258,16 +140,13 @@ export function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** A `blob:` address made of one `data:` URL, and how many draw it now. */
 interface HeldBlob {
   readonly url: string;
   holders: number;
 }
 
-/** The `blob:` addresses made, by the `data:` URL each was made of, one shared by everything drawing the same media. */
 const heldBlobs = new Map<string, HeldBlob>();
 
-/** The `blob:` address `dataUrl` plays from, made of its bytes only where none stands, and held until `letGoBlob`. */
 function holdBlob(dataUrl: string): string {
   const held = heldBlobs.get(dataUrl);
 
@@ -286,11 +165,6 @@ function holdBlob(dataUrl: string): string {
   return url;
 }
 
-/**
- * Lets go of one hold on `dataUrl`'s address, which is revoked once none
- * holds it after the work under way, so a player drawn anew in the same
- * commit, as a row moving between lists is, keeps it.
- */
 function letGoBlob(dataUrl: string): void {
   const held = heldBlobs.get(dataUrl);
 
@@ -304,15 +178,6 @@ function letGoBlob(dataUrl: string): void {
   });
 }
 
-/**
- * The `blob:` address a video's or a sound clip's `data:` URL plays from,
- * made from its bytes and let go of as what draws it goes, the player or a
- * thumb's still: neither window's policy lets media load from a `data:`
- * address, nor fetch one, where both allow `blob:`. Note that one address
- * is shared by everything drawing the same media at once, the player, its
- * thumb, and the viewer over them, because making one decodes and copies
- * the whole recording, tens of megabytes.
- */
 export function useBlobUrl(dataUrl: string): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -324,21 +189,10 @@ export function useBlobUrl(dataUrl: string): string | undefined {
   return url;
 }
 
-/** Whether the bytes of `head` at `at` are the EBML id `id`. */
 function idAt(head: string, at: number, id: readonly number[]): boolean {
   return id.every((byte, offset) => head.charCodeAt(at + offset) === byte);
 }
 
-/**
- * How long one frame of a WebM stands, in seconds, as its header states it
- * (a track's DefaultDuration, in nanoseconds), or a thirtieth of a second
- * where it states none. Note that the recorders behind an agent's
- * recordings (ffmpeg behind its browser's `record`, Playwright's screencast)
- * state one, at a constant rate, where a MediaRecorder states none; and that
- * the header alone is read, up to the first Cluster, so no frame's bytes are
- * taken for the id. The length's size is a one-byte EBML number, the only
- * one a muxer writes for a field of at most eight bytes.
- */
 function frameSecondsOf(dataUrl: string): number {
   const start = dataUrl.indexOf(",") + 1;
   const head = atob(dataUrl.slice(start, start + HEADER_BASE64_CHARS));
@@ -361,7 +215,6 @@ function frameSecondsOf(dataUrl: string): number {
   return FALLBACK_FRAME_S;
 }
 
-/** Whether a recording's `data:` URL names a sound track in its header. */
 function soundOf(dataUrl: string): boolean {
   const start = dataUrl.indexOf(",") + 1;
   const head = atob(dataUrl.slice(start, start + SOUND_HEAD_BASE64_CHARS));
@@ -372,17 +225,8 @@ function soundOf(dataUrl: string): boolean {
   return recordingHasSound(bytes);
 }
 
-/** A video as Safari draws one, which on a phone fills the screen only in Safari's own player. */
 type WebKitVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
-/**
- * Whether `frame` fills the screen, and the press that toggles it. Note that
- * the frame is what fills it, not the video, so the bar comes with it. Note
- * that a browser that fills the screen with no element, as Safari on an
- * iPhone, hands the video alone to its own player instead, because that is
- * the one full screen it offers; our bar stays behind, and the player's own
- * Done brings it back.
- */
 function useFullScreen(
   frame: RefObject<HTMLElement | null>,
   video: RefObject<WebKitVideo | null>,
@@ -414,36 +258,19 @@ function useFullScreen(
   return [full, toggle];
 }
 
-/**
- * Asks a video whose file states no length for it, once its metadata is in.
- * Note that a WebM a recorder wrote as it went states none, which the
- * browser reports as infinite, so it is sought past its end once, which
- * makes the browser read the length, and brought back to where it was left
- * as the length lands (`useMediaPlace`'s `resume`).
- */
 function probeLength(video: HTMLVideoElement): void {
   if (!Number.isFinite(video.duration)) video.currentTime = Number.MAX_SAFE_INTEGER;
 }
 
-/**
- * Pauses a video and steps it `by` frames of `frame` seconds, back or on,
- * to the middle of the frame it lands on, within its first and last.
- */
 function stepFrame(video: HTMLVideoElement, frame: number, by: number): void {
   video.pause();
   const end = endOf(video);
   const last = Math.max(0, Math.ceil(end / frame) - 1);
-  // Note that at its very end the time stands on the edge past the last frame, which is the one showing.
   const shown = Math.min(last, Math.floor(video.currentTime / frame));
   const next = Math.min(last, Math.max(0, shown + by));
   video.currentTime = Math.min(end, (next + 0.5) * frame);
 }
 
-/**
- * Answers a key pressed while focus is in the player: comma and period
- * step a frame, and the rest are every player's (`mediaKey`), a jump or a
- * speed flashing over the video.
- */
 function playerKey(
   event: React.KeyboardEvent<HTMLElement>,
   video: HTMLVideoElement | null,
@@ -462,7 +289,6 @@ function playerKey(
   claimKey(event);
 }
 
-/** One of the bar's buttons, its name its hint, with the key that reaches it where it has one. */
 function BarButton({
   label,
   icon,
@@ -481,11 +307,6 @@ function BarButton({
   );
 }
 
-/**
- * The flash `ask` makes on from `was`: one run with it where it says the
- * same kind of thing (a jump the same way, which it adds to, or a speed),
- * else a run of its own.
- */
 function flashOn(was: Flash | undefined, ask: MediaKeyAct): Flash {
   const press = (was?.press ?? 0) + 1;
 
@@ -508,15 +329,6 @@ function flashOn(was: Flash | undefined, ask: MediaKeyAct): Flash {
   return { ask, run: was.run + 1, press };
 }
 
-/**
- * The flash over the video a key gives: a jump on the side it went, its
- * glyph and how far, or a speed in the middle. It arrives as the window's
- * hint does, once a run, while each press stands it again by drawing its
- * pill anew (`video-player.css`), and is taken as its fade ends. Note that it
- * is hidden from a reader, because the scrubber and the speed button already
- * say where the video stands and how fast, and lets a press through to the
- * video under it.
- */
 function KeyFlash({ flash, onGone }: { flash: Flash; onGone: () => void }): React.JSX.Element {
   const { ask } = flash;
   const back = ask.kind === MEDIA_KEY_ACT.JUMP && ask.seconds < 0;
@@ -552,60 +364,27 @@ function KeyFlash({ flash, onGone }: { flash: Flash; onGone: () => void }): Reac
   );
 }
 
-/**
- * The bar along the video's foot, over a veil that keeps its words legible
- * on any frame, its scrubber a thin track in the bar's ink. With a pointer
- * it fades while the video plays and comes back while the pointer or the
- * keyboard is in the frame; on a touch screen it always stands, so a first
- * tap presses rather than being spent as a hover. It answers its own width
- * (`@container/video-bar`), the frame's, never its content's, since it
- * stands across the frame: narrow, it lets its extras go first and its
- * playhead after them (`BAR_EXTRA`, `BAR_TIME`), so Play, the scrubber,
- * Expand, and Full screen stay in reach on a phone-shaped video in a row of
- * them rather than running off its edge. The scrubber's track is centered
- * in the 16px it stands in, the press's room, on the row's line.
- */
 const BAR =
   "ui-video-player-bar @container/video-bar absolute right-0 bottom-0 left-0 flex items-center gap-ui-4 bg-[linear-gradient(transparent,var(--color-veil))] px-ui-6 pt-ui-24 pb-ui-4 text-on-veil transition-opacity duration-(--ui-duration-fast) ease-motion-exit " +
   "group-data-[playing=true]/video-frame:[@media(hover:hover)]:opacity-0 group-data-[playing=true]/video-frame:group-hover/video-frame:opacity-100 group-data-[playing=true]/video-frame:[@media(hover:hover)]:group-focus-within/video-frame:opacity-100 " +
   "[&_.ui-slider]:mx-ui-4 [&_.ui-slider]:h-ui-16 [&_.ui-slider>*]:h-full [&_.ui-slider]:accent-on-veil";
 
-/**
- * The bar's extras, a frame back and on and the speed, which a narrow bar
- * lets go, their keys still reaching them: off-scale, 480px, below which,
- * beside Mute, the playhead's longest "88:88 / 88:88", and the 44px
- * buttons, they would squeeze the scrubber under 64px.
- */
 const BAR_EXTRA = "contents @max-[480px]/video-bar:hidden";
 
-/** How far the video has run of how long, which a narrower bar lets go for the scrubber, at 360px off-scale by the same sum. */
 const BAR_TIME =
   "ui-video-player-time flex-none text-caption tabular-nums @max-[360px]/video-bar:hidden";
 
-/**
- * The frame the video and its bar stand in, on the veil while its first
- * frame loads. It takes focus only from a press, to hold the player's keys,
- * so it draws no ring of its own; its buttons draw theirs. Full screen, it
- * fills the screen and the video stands in it at its own shape. Note that
- * the frame stays a block there, because a grid's row is sized to its
- * content, so the video's full height would resolve as auto and the video
- * would fill the width and run off the screen's foot.
- */
 const FRAME =
   "ui-video-player-frame group/video-frame relative block max-h-[inherit] bg-veil focus:outline-none [&:fullscreen]:h-screen [&:fullscreen]:w-stage";
 
-/** The video at its own shape, as wide as its column and no taller than a picture, or the viewer's; filling the screen full screen. */
 const VIDEO =
   "ui-video-player-video block h-auto w-auto max-w-full cursor-press group-[:fullscreen]/video-frame:size-full group-[:fullscreen]/video-frame:max-h-none group-[:fullscreen]/video-frame:max-w-none group-[:fullscreen]/video-frame:object-contain";
 
-/** The wait over a frame still loading, its ring centered on the veil; a press goes through it to the video. */
 const LOADING =
   "ui-video-player-loading pointer-events-none absolute inset-0 flex items-center justify-center";
 
-/** The player as its place holds it: hugging the video at most its column's width, and in the viewer no taller than the card. */
 const PLAYER = "ui-video-player relative block w-fit max-w-full";
 
-/** The bar along a video's foot: play or pause, mute where it has sound, a frame back and on, how far of how long, the scrubber, the speed, Expand, and Full screen. */
 function VideoBar({
   playback,
   frame,
@@ -620,10 +399,8 @@ function VideoBar({
   onFullScreen,
 }: {
   playback: Playback;
-  /** How long a frame stands, in seconds, which the scrubber moves by. */
   frame: number;
   full: boolean;
-  /** Whether its sound is taken away, where it has sound; without any, the bar offers no Mute. */
   muted: boolean | undefined;
   onToggle: () => void;
   onMute: () => void;
@@ -688,7 +465,6 @@ function VideoBar({
   );
 }
 
-/** A video played in place of a picture or in the viewer, under our own bar. */
 export function VideoPlayer({
   dataUrl,
   label,
@@ -697,13 +473,9 @@ export function VideoPlayer({
   onExpand,
 }: {
   dataUrl: string;
-  /** What the video shows, in words: its caption, its alt text, or its file's name; empty where it has none. */
   label: string;
-  /** Its size in pixels, where the place drawing it knows it, so the frame holds its shape before its first frame. */
   size?: VideoSize | undefined;
-  /** Where it plays, which sets how large it stands and whether it starts at once. */
   place?: VideoPlayerPlace | undefined;
-  /** Opens the video in the viewer; without one, the bar offers no Expand. */
   onExpand?: (() => void) | undefined;
 }): React.JSX.Element {
   const url = useBlobUrl(dataUrl);
@@ -722,14 +494,11 @@ export function VideoPlayer({
   const sound = useMemo(() => soundOf(dataUrl), [dataUrl]);
   const [muted, setMuted] = useState(soundOff);
   const [flash, setFlash] = useState<Flash>();
-  // The video's own pixels once its size is read, which the viewer fits it by.
   const [natural, setNatural] = useState<VideoSize>();
-  // The address whose size has been read, so a video walked to waits afresh rather than standing on the last one's.
   const [readUrl, setReadUrl] = useState<string>();
   const loaded = url !== undefined && readUrl === url;
   const viewer = place === VIDEO_PLAYER_PLACE.VIEWER;
 
-  // Note that the wait's size is a style, because the video's own `w-auto` outweighs a `width` attribute; the viewer's width is its place's.
   const waiting =
     loaded || size !== undefined
       ? undefined
@@ -739,13 +508,10 @@ export function VideoPlayer({
         };
 
   const kept = useMediaPlace(dataUrl);
-  // Note that whether it starts is read once, as it mounts, because a video hears autoplay only then.
   const [starts] = useState(() => viewer && !motionHeld());
 
-  // Note that a read keeps the place unless `moved` says it moved nothing, as a change of speed, which keeps the speed alone so it claims no other player's place.
   const read = (shown: HTMLVideoElement, moved = true) => {
     const duration = Number.isFinite(shown.duration) ? shown.duration : 0;
-    // Note that the time is held within the length, because the seek that reads a length stands past it a moment.
     setPlayback({
       playing: !shown.paused,
       at: Math.min(shown.currentTime, duration),
@@ -757,7 +523,6 @@ export function VideoPlayer({
     else kept.keepSpeed(shown);
   };
 
-  // While it plays, its place is read on every frame, so the scrubber and the playhead glide rather than step at each `timeupdate`.
   usePlayingFrames(playback.playing, () => {
     if (video.current !== null) read(video.current);
   });
@@ -787,18 +552,13 @@ export function VideoPlayer({
       className={FRAME}
       data-playing={playback.playing}
       data-full={full}
-      // Note that the frame takes focus, so a press on the video leaves the keys with the player.
       tabIndex={-1}
       role="group"
       aria-label={VIDEO_LABEL.PLAYER}
-      // Note that the player hears a key before the control it lands on, because the scrubber's
-      // slider steps on an arrow itself and stands down only for a key already taken.
       onKeyDownCapture={(event) =>
         playerKey(event, video.current, frameSeconds, (ask) => setFlash((was) => flashOn(was, ask)))
       }
     >
-      {/* Note that the player carries no captions track, because no recorder of an agent's writes one. */}
-      {/* Note that the video stands before its address is made, so the frame holds its shape from the first paint. */}
       <video
         ref={video}
         className={`${VIDEO} ${viewer ? "w-full" : "max-h-video-player"}`}
@@ -820,10 +580,8 @@ export function VideoPlayer({
 
           if (viewer) setNatural({ width: shown.videoWidth, height: shown.videoHeight });
           setReadUrl(url);
-          // A new address is a new recording, whose place is taken up afresh.
           kept.forget();
           probeLength(shown);
-          // Once its length is known, the video goes to where it was left, which also ends the seek that read the length.
           kept.resume(shown);
           read(shown);
         }}
@@ -833,14 +591,12 @@ export function VideoPlayer({
         }}
         onTimeUpdate={(event) => read(event.currentTarget)}
         onPlay={(event) => {
-          // Played again after another player moved the same recording, it goes on from there.
           kept.rejoin(event.currentTarget);
           read(event.currentTarget);
         }}
         onPause={(event) => read(event.currentTarget)}
         onEnded={(event) => read(event.currentTarget)}
         onRateChange={(event) => read(event.currentTarget, false)}
-        // A new address resets the old one's time before its own loads, which is no place of the old recording's.
         onEmptied={kept.forget}
       />
       {flash === undefined ? null : <KeyFlash flash={flash} onGone={() => setFlash(undefined)} />}
@@ -875,7 +631,6 @@ export function VideoPlayer({
     </span>
   );
 
-  // In the viewer the card around it is the viewer's own.
   if (viewer) {
     return (
       <span
@@ -903,7 +658,6 @@ export function VideoPlayer({
       className={PLAYER}
       data-place={place}
     >
-      {/* Note that the video is clipped inside the card's edge, because a playing video and its bar drawn to the card's corners paint over its edge there. */}
       <EdgeClip as={EDGE_CLIP_ELEMENT.SPAN} layout={EDGE_CLIP_LAYOUT.BLOCK}>
         {player}
       </EdgeClip>

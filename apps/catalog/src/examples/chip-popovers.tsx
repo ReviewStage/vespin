@@ -19,23 +19,12 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * chip-popovers.tsx -- a toolbar chip whose press opens a popover of facts:
- * a cloud sandbox off, booting, and running, its state on the chip's dot
- * and in the popover's Status, one with a menu section under the facts,
- * the places to move its agent to, and one with no title and no facts, a
- * task's followers as a checklist: a press adds or removes someone, the
- * other members listed only once something is searched, and the reader's
- * switch pinned under them.
- */
-
 const STATES = [
   { id: "off", words: "Off", tone: STATUS_TONE.NEUTRAL },
   { id: "booting", words: "Booting", tone: STATUS_TONE.STARTING },
   { id: "running", words: "Running", tone: STATUS_TONE.COMPLETE },
 ] as const satisfies readonly { id: string; words: string; tone: StatusTone }[];
 
-/** A sandbox's facts in a state: its status, its processors, and its memory. */
 function sandboxFacts(words: string, tone: StatusTone): readonly ChipPopoverFact[] {
   return [
     {
@@ -48,7 +37,6 @@ function sandboxFacts(words: string, tone: StatusTone): readonly ChipPopoverFact
   ];
 }
 
-/** The cloud glyph wearing the state's dot. */
 function cloudGlyph(words: string, tone: StatusTone): React.JSX.Element {
   return (
     <StatusGlyph tone={tone} label={words} hinted={false}>
@@ -68,7 +56,6 @@ const PLACES: readonly MenuRow[] = [
   },
 ];
 
-/** The chip with Move to, its place kept in the cloud: a pick moves an agent elsewhere, which no example does. */
 function WithMoveTo(): React.JSX.Element {
   return (
     <ChipPopover
@@ -89,12 +76,10 @@ function WithMoveTo(): React.JSX.Element {
   );
 }
 
-/** A person's face at a menu row's size. */
 function face(id: string, name: string): React.JSX.Element {
   return <Avatar id={id} name={name} size={AVATAR_SIZE.INLINE} decorative />;
 }
 
-/** The workspace's members, the reader first, the assignee and whose machines agents may use marked. */
 const MEMBERS = [
   { id: "ada", name: "You", assignee: true, machines: true },
   { id: "manuel", name: "Manuel Ruiz", assignee: false, machines: true },
@@ -103,7 +88,6 @@ const MEMBERS = [
   { id: "tomas", name: "Tomás Silva", assignee: false, machines: false },
 ] as const;
 
-/** A member's row: their face, their name, and at its end a muted Assignee and a laptop where agents may use their machines; the assignee dimmed. */
 function memberRow(member: (typeof MEMBERS)[number]): MenuRow {
   return {
     id: member.id,
@@ -123,7 +107,6 @@ function memberRow(member: (typeof MEMBERS)[number]): MenuRow {
   };
 }
 
-/** A task's followers as a checklist: followers checked, the rest found by a search, a press adding or removing one, and the reader's switch pinned under them. */
 function Followers(): React.JSX.Element {
   const [machines, setMachines] = useState(true);
 
@@ -131,7 +114,6 @@ function Followers(): React.JSX.Element {
     new Set(["ada", "manuel", "charles"]),
   );
 
-  // Note that anyone pressed stays listed, unchecked where removed, as the task page keeps them until its popover closes.
   const [listed, setListed] = useState<ReadonlySet<string>>(following);
 
   const toggle = (id: string) => {

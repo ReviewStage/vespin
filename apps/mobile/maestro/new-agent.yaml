@@ -1,12 +1,5 @@
-# new-agent.yaml -- New agent on a task: its draft page pushed over the task page, its bar naming the task it starts on, the words typed in the agent page's own composer, the Machine in its + menu, the model picked in the sheet its chip opens, and the agent started from the composer's Send, its page opened.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, whose models are
-# staged and whose Start is answered with a new agent starting
-# (`@repo/host/fixture-inbox`), so nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -15,23 +8,15 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Home
-# Note that the row is reached through `open-row.yaml`, since an iPad's
-# Tasks list is a column beside the page and a scroll at the window's middle
-# never moves it, and the row stands below the column's fold.
 - runFlow:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-# Note that the page is waited for before the scroll, since a scroll that
-# finds nothing yet swipes, and that swipe flung the page past its Agents.
 - assertVisible: "Created by .*"
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
 - tapOn: "New agent"
-# The page is pushed on the task's own stack, as the desktop opens a New
-# agent tab inside its task: its bar names the task it starts on, and no
-# Start stands in it.
 - assertVisible: "Teammate invitations › New agent"
 - assertNotVisible: "Start"
 - assertVisible: "Ask to make changes"
@@ -39,37 +24,18 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-sheet
 - inputText: "Add a Resend button beside each pending invite."
-# The words in the agent page's own pill on the keyboard, its model chip,
-# Dictate, and Send, with the keyboard up.
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-typed
-# The keyboard is lowered by a drag on the page over the pill
-# (`ConversationStartPage`), a quarter of the way down the window, clear of
-# the pill.
 - swipe:
     start: "50%, 25%"
     end: "50%, 15%"
     duration: 400
 - waitForAnimationToEnd
-# The model's capsule says the model alone, "Opus 5.5", the fixture's first
-# model, its effort left to the sheet, and opens the model sheet: Effort and Fast lead it,
-# then the catalog, each model once under its harness, by the panel's name
-# for it ("Sonnet 5.5"); a pick keeps the effort it lists nearest the one
-# shown. Done closes the sheet; a regular window presents it as a popover
-# from the capsule, with no Done, which a tap off it closes.
 - tapOn: "Opus 5.5.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
-# A pick of GPT-6.1 Sol, which the fixture lists at a fast and an Ultrafast
-# version, stands Speed in Fast's place, as the panel's menu does; Sonnet,
-# which it lists no fast version of, grays Fast out with why. Note that a
-# compact window's sheet, which has Done, is drawn up to its full height
-# first, because at half height GPT-6.1 Sol stands below the iPhone's fold,
-# where the whole tree still counts it visible, and the tap there landed off
-# the sheet and closed it (run 46435564582). It is then scrolled to by what
-# stands on screen, which a short window needs.
 - runFlow:
     when:
       visible: "Done"
@@ -95,7 +61,6 @@ appId: dev.vespin.ios
 - tapOn: ".*Sonnet 5.5"
 - assertVisible: "No fast version of Sonnet 5.5"
 - waitForAnimationToEnd
-# Note that the popover's tap off comes first, so it never follows the sheet's Done and lands on the page behind.
 - runFlow:
     when:
       notVisible: "Done"
@@ -111,8 +76,6 @@ appId: dev.vespin.ios
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
-# The + holds Photos and the Machine the agent runs on, as an agent's page
-# holds its Machine there; a tap off it on the empty page puts it away.
 - tapOn:
     id: "new-agent-attach"
 - assertVisible: "Photos"

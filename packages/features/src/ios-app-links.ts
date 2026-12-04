@@ -192,7 +192,6 @@ function iosAutomationRoute(
     : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
 
-/** New agent's draft page, pushed over its task on the tab's own stack, as the desktop opens a New agent tab inside its task; its task and what it starts from ride as the route's params. */
 export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 
 export function iosAgentRoute(agentId: string): string {
@@ -357,7 +356,6 @@ export function iosRouteTab(route: string): IosTab | undefined {
   return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
-// Note that New agent is pushed on the stack it is pressed in, as a person's page is, so its back returns there in every window rather than to Tasks' split view.
 const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
 
 function splitViewLists(route: string): boolean {

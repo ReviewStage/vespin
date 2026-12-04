@@ -472,7 +472,6 @@ function usePlaceCommands(
 
   const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
 
-  // Note that ⌘N starts work where work starts, the Chief of Staff's composer, and focuses it once its chat stands.
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn
@@ -657,7 +656,7 @@ export function DesktopShell({
 }): React.JSX.Element {
   const { account } = settings;
   const shell = useRef<HTMLDivElement>(null);
-  const updateNeeded = useUpdateNeeded(tasks.workspace?.id);
+  const updateNeeded = useUpdateNeeded();
 
   const gated =
     !updateNeeded && gates.accountRequired && account.status !== ACCOUNT_STATUS.SIGNED_IN;

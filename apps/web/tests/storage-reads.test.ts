@@ -15,14 +15,6 @@ import { type ToolSet, tool } from "ai";
 import { afterAll, test } from "vitest";
 import { z } from "zod";
 
-/**
- * The conversation reads the brain and the voice make, against the real
- * migrations: each answers the rows it names typed by role, a row
- * naming a tool the catalog has retired reads back without that part, and a
- * row this build cannot read back — parts that are not a message's —
- * refuses the page rather than riding out in it.
- */
-
 const database = await openHostedStoreTestDatabase();
 
 afterAll(() => database.close());
@@ -96,7 +88,6 @@ function readRecords(read: MessageListRead): readonly StoredMessageRecord[] {
   return read.ok ? read.value : [];
 }
 
-/** A main conversation with three messages and the turn that wrote them. */
 async function populateMain(
   userId: string,
 ): Promise<{ main: string; turn: string; ids: string[] }> {
@@ -111,7 +102,6 @@ async function populateMain(
   return { main, turn, ids };
 }
 
-/** Every read this module answers, of one account's rows in one conversation, each as the ids it answered. */
 async function everyRead(userId: string, conversationId: string, rows: { readonly turn: string }) {
   const { messages, turns } = database.store;
   const recordIds = (read: MessageListRead) => readRecords(read).map((record) => record.id);

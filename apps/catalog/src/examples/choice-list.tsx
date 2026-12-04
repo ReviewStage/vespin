@@ -41,16 +41,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * choice-list.tsx -- a pick-one list with a recommended option and an
- * unavailable one, a pick-several list, both marked with their radios or
- * checkboxes and numbered, a yes and a no across, toned, pills, cards holding controls of their own, settings rows holding the same, rows with a mark before their words, an
- * unavailable list, a settled record of what was picked, a marked list
- * stepped back beside a step and its presses, as an ask taken back, a list
- * and its presses on a tint laid over the column's ground, as a post that
- * needs the reader draws its ask, and a narrow column of long words.
- */
-
 const RETRIES: readonly ChoiceOption<string>[] = [
   {
     value: "three",
@@ -132,7 +122,6 @@ const CREDENTIALS: readonly ChoiceOption<string>[] = [
   },
 ];
 
-/** A rows list's credentials, as Settings › Agents draws them: the plan connected, the key with its own Add key. */
 const CREDENTIAL_ROWS: readonly ChoiceOption<string>[] = [
   {
     value: "plan",
@@ -155,7 +144,6 @@ const CREDENTIAL_ROWS: readonly ChoiceOption<string>[] = [
   },
 ];
 
-/** A made-up screenshot `width` by `height`, its ground `fill`, with a bar and a block on it. */
 function shot(width: number, height: number, fill: string): string {
   const bar = Math.max(6, Math.round(height * 0.08));
 
@@ -166,7 +154,6 @@ function shot(width: number, height: number, fill: string): string {
 
 const PAGE = `data:text/html,${encodeURIComponent("<body style='margin:0;font:48px sans-serif;background:#fff;padding:32px'><h1>Directions</h1><p>Three ways a turn could end.</p>")}`;
 
-/** Repositories a workspace's GitHub App reaches: the owner as state, a Private badge after some. */
 const REPOSITORIES: readonly ChoiceOption<string>[] = [
   { value: "api", label: "api", state: "northwind", after: <Badge>Private</Badge> },
   { value: "web", label: "web", state: "northwind" },
@@ -174,10 +161,8 @@ const REPOSITORIES: readonly ChoiceOption<string>[] = [
   { value: "docs", label: "docs", state: "northwind-labs" },
 ];
 
-/** Nothing opens in the catalog. */
 const OPEN = () => undefined;
 
-/** A picture or a recording `width` by `height` as an option's tile, whole on its ground. */
 function filed(
   caption: string | undefined,
   width: number,
@@ -190,12 +175,6 @@ function filed(
   return { kind, caption, thumb, onOpen: OPEN };
 }
 
-/**
- * A choice between designs: each kind of media, then the shapes and the
- * states a tile meets (a tall phone shot, a wide banner, a small icon never
- * enlarged, no caption, a long one cut short, one still read, one gone),
- * an option with none, and None of these.
- */
 const DESIGNS: readonly ChoiceOption<string>[] = [
   {
     value: "kinds",

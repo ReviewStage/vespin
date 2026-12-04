@@ -30,10 +30,7 @@ import {
 import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import {
-  integrationConnectionNameSchema,
-  integrationConnectionOf,
-} from "@repo/features/integration-wire";
+import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
@@ -96,8 +93,10 @@ import {
   messageSenderSchema,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import {
   HANDED_SWITCH_KEY,
   keptSwitchKeys,
@@ -359,10 +358,9 @@ export function agentLineOf(agent: Agent): AgentLine {
 
 const DisabledServersColumnSchema = Schema.NullOr(Schema.Array(Schema.String)).pipe(
   Schema.decodeTo(
-    Schema.Array(integrationConnectionNameSchema),
+    Schema.Array(agentServerNameSchema),
     SchemaTransformation.transform({
-      decode: (stored): readonly string[] =>
-        (stored ?? []).filter((name) => integrationConnectionOf(name) !== undefined),
+      decode: (stored): readonly string[] => (stored ?? []).filter(agentServerNamed),
       encode: (servers): readonly string[] | null => servers,
     }),
   ),
@@ -593,8 +591,8 @@ const insertAgent = SqlSchema.findOne({
     prompt: Schema.NullOr(Schema.String),
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
     payer: Schema.NullOr(PayerColumnSchema),
     kind: Schema.Literals(Object.values(AGENT_KIND)),
@@ -690,7 +688,7 @@ const updateAgentServersRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   Result: CommittedAgentRowSchema,
   execute: ({ userId, agentId, disabledServers }) =>
@@ -782,7 +780,7 @@ const readReachableMentionedServers = SqlSchema.findOneOption({
 
 const MentionedServersChangeSchema = Schema.Struct({
   agentId: Schema.String,
-  names: Schema.Array(integrationConnectionNameSchema),
+  names: Schema.Array(agentServerNameSchema),
 });
 
 const ADDED_AFTER = 1_000_000;
@@ -818,7 +816,7 @@ const removeMentionedServers = SqlSchema.void({
 const setAgentMentionedServers = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   execute: ({ agentId, mentionedServers }) =>
     Database.use((db) =>
@@ -2333,17 +2331,15 @@ export function createAgent(
 }
 
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const [deleted] = yield* deleteAgentRow({ userId, agentId });
 
-        if (deleted === undefined) return false;
-        yield* deleteConversationRow(deleted.conversationId);
+      if (deleted === undefined) return false;
+      yield* deleteConversationRow(deleted.conversationId);
 
-        return true;
-      }),
-    ),
+      return true;
+    }),
   );
 }
 
@@ -2363,32 +2359,30 @@ export function deleteAgent<R = never>(
   StoreFailure | TaskAgentUnstopped,
   DatabaseServices | R
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const found = yield* findAgent({ userId, agentId });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const found = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(found)) return Option.none();
+      if (Option.isNone(found)) return Option.none();
 
-        const locked = yield* lockAgentConversation({
-          conversationId: found.value.conversationId,
-        });
+      const locked = yield* lockAgentConversation({
+        conversationId: found.value.conversationId,
+      });
 
-        if (Option.isNone(locked)) return Option.none();
-        const agent = yield* findAgent({ userId, agentId });
+      if (Option.isNone(locked)) return Option.none();
+      const agent = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(agent)) return Option.none();
+      if (Option.isNone(agent)) return Option.none();
 
-        if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
-        yield* guard.beforeDelete([agent.value.conversationId]);
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
+      yield* guard.beforeDelete([agent.value.conversationId]);
+      const [deleted] = yield* deletingAttachments(deleteAgentRow({ userId, agentId }));
 
-        if (deleted === undefined) return Option.none();
-        yield* deleteConversations([deleted.conversationId]);
+      if (deleted === undefined) return Option.none();
+      yield* deleteConversations([deleted.conversationId]);
 
-        return Option.some({ txid: deleted.txid });
-      }),
-    ),
+      return Option.some({ txid: deleted.txid });
+    }),
   );
 }
 

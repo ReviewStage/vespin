@@ -85,7 +85,6 @@ const automationRunsViewSchema = answerView(automationsContract.runs, {
 
 export type AutomationRunsView = typeof automationRunsViewSchema.Type;
 
-/** An automation's runs older than its window holds, asked of the host as a reader scrolls past them, in the workspace the automation stands in. */
 export const automationRunsOlderParamsSchema = EffectSchema.Struct({
   automationId: wireUuidSchema,
   workspaceId: EffectSchema.NonEmptyString,
@@ -93,7 +92,6 @@ export const automationRunsOlderParamsSchema = EffectSchema.Struct({
 
 export type AutomationRunsOlderParams = typeof automationRunsOlderParamsSchema.Type;
 
-/** What an older page of runs came to: whether older runs still stand to be read, none once the history's start is held, or why it was not read. */
 export const automationRunsOlderViewSchema = EffectSchema.Union([
   EffectSchema.Struct({ more: EffectSchema.Boolean }),
   automationRunsViewSchema.members[1],
@@ -107,7 +105,6 @@ const automationWorkspaceRunsViewSchema = answerView(automationsContract.workspa
 
 export type AutomationWorkspaceRunsView = typeof automationWorkspaceRunsViewSchema.Type;
 
-/** A workspace's runs older than its Runs tab holds, asked of the host as a reader scrolls past them. */
 export const automationWorkspaceRunsOlderParamsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
 });
@@ -115,7 +112,6 @@ export const automationWorkspaceRunsOlderParamsSchema = EffectSchema.Struct({
 export type AutomationWorkspaceRunsOlderParams =
   typeof automationWorkspaceRunsOlderParamsSchema.Type;
 
-/** What an older page of a workspace's runs came to, as an automation's does (`automationRunsOlderViewSchema`). */
 export const automationWorkspaceRunsOlderViewSchema = EffectSchema.Union([
   EffectSchema.Struct({ more: EffectSchema.Boolean }),
   automationWorkspaceRunsViewSchema.members[1],

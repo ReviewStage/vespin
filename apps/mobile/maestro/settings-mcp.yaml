@@ -1,7 +1,3 @@
-# settings-mcp.yaml -- Settings › Vespin MCP & CLI on the Inbox fixture: the apps the account allowed, each by its name and when it was last active, an app's own page with Disconnect asked first and canceled, and the CLI section's rows that copy its commands.
-#
-# Launched on the host's Inbox fixture, whose account allowed two apps
-# (`@repo/host/fixture-inbox`), so no server is reached.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -11,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -20,9 +16,6 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Vespin MCP & CLI"
-# Note that on an iPad the row can stand on screen below the form sheet's
-# foot, where a tap lands on the dimmed page behind it and puts Settings away
-# (run 46763338728), so there the sheet's list is drawn up inside the sheet.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -37,9 +30,6 @@ env:
 - assertVisible: "Claude Code"
 - assertVisible: "ChatGPT"
 - takeScreenshot: settings-mcp
-# An app's row opens its own page: where it signs in from, when it was
-# allowed and last active, and Disconnect in red, asked first. Note that the
-# row is one element, heard as its name and its line, so it's found by its name.
 - tapOn: "ChatGPT.*"
 - waitForAnimationToEnd
 - assertVisible: "Disconnect"
@@ -55,9 +45,6 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-# The CLI section under the apps: a row that copies the install's command,
-# and one the sign-in's while the command has none, the commands spelled out
-# in the section's footer.
 - scrollUntilVisible:
     element: "Copy install command"
     centerElement: true

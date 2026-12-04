@@ -1,4 +1,3 @@
-# VespinLiveActivity.podspec -- the app's Live Activity and Inbox widget module (`LiveActivityModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinLiveActivity'
   s.version        = '0.1.0'
@@ -12,7 +11,6 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  # The share sheet's access token, which an update token handed in the background is sent under.
   s.dependency 'VespinShareToken'
   s.frameworks = 'WidgetKit'
 

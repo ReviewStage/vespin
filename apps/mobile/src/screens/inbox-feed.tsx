@@ -186,12 +186,14 @@ function ManagerAskCardBox({
   askItemId,
   agentId,
   root,
+  slack,
   managerName,
   press,
 }: {
   readonly askItemId: string;
   readonly agentId: string;
   readonly root: string;
+  readonly slack: boolean;
   readonly managerName: string;
   readonly press: ReactNode;
 }) {
@@ -207,7 +209,7 @@ function ManagerAskCardBox({
 
   if (listed === undefined) return press;
 
-  if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
+  if (!asks) return <ChatThreadBox agentId={agentId} root={root} slack={slack} />;
 
   return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
@@ -591,7 +593,9 @@ function TaskThreadCard({
             onScreen={onScreen}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
-            box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
+            box={(press) => (
+              <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
+            )}
           />
         )}
         drawing={drawing}
@@ -1050,12 +1054,19 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press) =>
               asking === undefined ? (
-                <ChatThreadBox agentId={agentId} root={rootId} />
+                <ChatThreadBox
+                  key={rootId}
+                  agentId={agentId}
+                  root={rootId}
+                  slack={thread.root.slackMirrored === true}
+                />
               ) : (
                 <ManagerAskCardBox
+                  key={asking.id}
                   askItemId={asking.id}
                   agentId={agentId}
                   root={rootId}
+                  slack={thread.root.slackMirrored === true}
                   managerName={name}
                   press={press}
                 />
@@ -1278,7 +1289,6 @@ export function InboxFeedList({
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
-        key={entry.key}
         entry={entry}
         doors={{
           readerId,

@@ -1,20 +1,3 @@
-/**
- * invitation-store.ts -- a workspace's invitations read, made, and canceled on the organization plugin's own rows by the service.
- *
- * Better Auth's organization plugin takes only a session for
- * `createInvitation`, `listInvitations`, and `cancelInvitation` in 1.7.7,
- * so the service, which acts for an account by its OAuth token, reads and
- * writes the plugin's `invitation` rows here through Drizzle, as the
- * plugin's adapter does: an invitation made pending, by its inviter, until
- * the expiry given, and one canceled by its status alone, its row kept, so
- * the accept page still says it is spent (`invitation-offers.ts`). An
- * address is compared as the plugin compares it, lowercased, against an
- * account's address and an invitation's as stored.
- *
- * What may be invited, by whom, and for how long are the caller's to hold
- * (`packages/service/src/accounts/`); this module keeps only the rows.
- */
-
 import { randomUUID } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -22,7 +5,6 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { invitation, member, user } from "../schemas/auth.js";
 
-/** The plugin's words for an invitation's status that the service writes or reads: not yet accepted, rejected, or canceled; taken up by its invitee; and withdrawn by its workspace. */
 export const INVITATION_STATUS = {
   PENDING: "pending",
   ACCEPTED: "accepted",
@@ -31,7 +13,6 @@ export const INVITATION_STATUS = {
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** One invitation as the service reads it: its address, the role it hands, where any, its status, and when it expires. */
 const InvitationRowSchema = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
@@ -42,7 +23,6 @@ const InvitationRowSchema = Schema.Struct({
 
 export type InvitationRow = typeof InvitationRowSchema.Type;
 
-/** An invitation as it is made: the workspace, the address, the role, who invited, when, and until when. */
 const InvitationMadeSchema = Schema.Struct({
   id: Schema.String,
   organizationId: Schema.String,
@@ -138,14 +118,12 @@ const updateCanceled = SqlSchema.findAll({
     ),
 });
 
-/** Every invitation of the workspace, whatever its status, in no order. */
 export function listWorkspaceInvitations(
   organizationId: string,
 ): InvitationStoreEffect<readonly InvitationRow[]> {
   return findInvitations(organizationId);
 }
 
-/** The workspace's invitations still pending at `now`, in no order. */
 export function pendingWorkspaceInvitations(
   organizationId: string,
   now: Date,
@@ -153,7 +131,6 @@ export function pendingWorkspaceInvitations(
   return findPending({ organizationId, now });
 }
 
-/** Whether an account under the address, as given, is a member of the workspace. */
 export function isWorkspaceMemberAddress(
   organizationId: string,
   email: string,
@@ -161,17 +138,14 @@ export function isWorkspaceMemberAddress(
   return Effect.map(findMemberOfEmail({ organizationId, email }), Option.isSome);
 }
 
-/** The invitation made pending under a new id, answered as it stands. */
 export function createWorkspaceInvitation(
   made: InvitationMade,
 ): InvitationStoreEffect<InvitationRow> {
   return insertInvitation({ ...made, id: randomUUID() }).pipe(
-    // An insert that returned no row is the database breaking its own contract, not an outcome.
     Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );
 }
 
-/** The workspace's pending invitation canceled, whether one was; another workspace's, or one no longer pending, is left as it is. */
 export function cancelWorkspaceInvitation(
   organizationId: string,
   invitationId: string,

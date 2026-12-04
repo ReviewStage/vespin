@@ -1,4 +1,3 @@
-// cookie-account-source.test.ts -- a browser tab's account over the service's cookie session: read, signed into, signed out of, switched, lost on a refused call, recovered after a launch blip, and what settings key on.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
@@ -22,17 +21,10 @@ import { AccountSource } from "./effect/seams.js";
 import { runModeFor } from "./run-mode.js";
 import { SettingsStore } from "./settings-store.js";
 
-/**
- * The cookie source over a scripted service on the tab's own origin. A
- * synthetic account throughout; no request carries an `Authorization`,
- * since the cookie is the browser's and rides the request on its own.
- */
-
 const ORIGIN = "https://app.example.test";
 const ACCOUNT_BASE_URL = `${ORIGIN}/api/auth`;
 const PROVIDER_CONSENT = "https://github.com/login/oauth/authorize?state=state-1";
 
-/** A hosted route the account reaches, which refuses a request with no session behind it. */
 const HOSTED_ROUTE = HOSTED_SERVICE_PATH.ACCOUNT_ACCESS;
 
 const USER = {
@@ -45,25 +37,17 @@ const USER = {
 
 interface ServiceState {
   user: Record<string, string> | undefined;
-  /** The admin whose sign-in as the user the session is, where it is one. */
   impersonatedBy?: string;
-  /** How many session reads answer as an outage before the service answers again. */
   outages: number;
   experiments: Record<string, boolean>;
-  /** The preferences the account saved, and when; none for an account that saved none. */
   preferences: Record<string, string>;
   updatedAt?: number;
-  /** Where the account's app links open, a part of its own; none where it never chose. */
   linkOpen?: string;
-  /** Whether the service's sign-out is unreachable. */
   signOutDown?: boolean;
-  /** Holds the next session read's answer, as it stood when asked, until this settles. */
   heldRead?: Promise<void> | undefined;
-  /** Holds the next social sign-in's answer until this settles. */
   heldSignIn?: Promise<void> | undefined;
 }
 
-/** The service's routes over `state`, answered as Better Auth and our routes answer them. */
 function respond(
   state: ServiceState,
   request: Pick<RecordedRequest, "method" | "pathname" | "body">,
@@ -140,7 +124,6 @@ function respond(
   }
 }
 
-/** A scripted service, the tab's door, and what the account gate was asked to do. */
 function scene(initial: Partial<ServiceState> = {}) {
   const state: ServiceState = {
     user: { ...USER },
@@ -153,11 +136,8 @@ function scene(initial: Partial<ServiceState> = {}) {
   const service = recordingHttpClient((request) => respond(state, request));
   const navigated: string[] = [];
   const gate: string[] = [];
-  /** Held open where a test wants the gate's opening still under way. */
   let opening: Effect.Effect<void> = Effect.void;
-  /** Held open where a test wants the gate's closing still under way. */
   let closing: Effect.Effect<void> = Effect.void;
-  /** Held open where a test wants a departure's settings still being dropped. */
   let forgetting: Effect.Effect<void> = Effect.void;
   let revisitQueue: Queue.Queue<void> | undefined;
 
@@ -174,15 +154,12 @@ function scene(initial: Partial<ServiceState> = {}) {
     revisits: Stream.unwrap(Effect.map(revisits, Stream.fromQueue)),
   };
 
-  /** The person coming back to the tab. */
   const revisit = Effect.flatMap(revisits, (queue) => Queue.offer(queue, undefined));
 
   const host: AccountSourceHost = {
-    // The cookie source keeps no account in the settings file, so it never reads one.
     store: {
       readAccount: () => Effect.die("the cookie source reads no stored account"),
       setAccount: () => Effect.die("the cookie source stores no account"),
-      // A departure drops what the settings kept for the account.
       clearAccount: () =>
         Effect.suspend(() => forgetting).pipe(
           Effect.andThen(
@@ -194,7 +171,6 @@ function scene(initial: Partial<ServiceState> = {}) {
           ),
         ),
       accountSnapshot: () => Effect.die("the cookie source reads no stored account"),
-      // An arrival settles the settings on whoever arrives.
       settleSessionAccount: (email) => Effect.sync(() => void gate.push(`settle ${email}`)),
     },
     accountBaseUrl: ACCOUNT_BASE_URL,
@@ -258,7 +234,6 @@ describe("the cookie account source", () => {
       assert.deepEqual(account, { status: ACCOUNT_STATUS.SIGNED_OUT });
       assert.deepEqual(session.snapshot(), account);
       assert.equal(sent("/api/auth/sign-out")[0]?.method, HTTP_METHOD.POST);
-      // The settings are dropped before the gate's closing publishes them.
       assert.deepEqual(gate.slice(1), ["forget", "close"]);
       assert.equal(yield* session.token.readAccountKey?.() ?? Effect.void, undefined);
     }).pipe(Effect.scoped),
@@ -271,7 +246,6 @@ describe("the cookie account source", () => {
       yield* session.initialize;
       const call = accountCall({ baseUrl: ORIGIN, credential: session.credential });
 
-      // The session ends elsewhere, such as a sign-out in another tab.
       state.user = undefined;
 
       const answer = yield* Effect.provide(
@@ -282,7 +256,6 @@ describe("the cookie account source", () => {
       assert.ok("response" in answer);
       assert.equal(answer.response.status, HTTP_STATUS.UNAUTHORIZED);
       assert.deepEqual(session.snapshot(), { status: ACCOUNT_STATUS.SIGNED_OUT });
-      // Read once at launch and once more on the refusal; the refusal was not retried.
       assert.equal(sent("/api/auth/get-session").length, 2);
       assert.equal(sent(HOSTED_ROUTE).length, 1);
       assert.ok(service.requests.every((request) => request.authorization === undefined));
@@ -312,7 +285,6 @@ describe("the cookie account source", () => {
       const session = yield* open;
       yield* session.initialize;
 
-      // Another tab signs in as someone else.
       state.user = { ...USER, id: "user-2", email: "other@example.com" };
       yield* session.refreshOnce();
 
@@ -323,7 +295,6 @@ describe("the cookie account source", () => {
   );
 });
 
-/** Who a store's session names, moved by the test. */
 interface SignedIn {
   email: string | undefined;
 }
@@ -332,7 +303,6 @@ describe("a settings store that keeps no account of its own", () => {
   const ADA = "ada@example.com";
   const BOB = "bob@example.com";
 
-  /** A cipher-less store over `directory`, its session naming whoever `signedIn` holds. */
   const storeOver = (directory: string, signedIn: SignedIn) =>
     Effect.gen(function* () {
       return new SettingsStore({
@@ -354,16 +324,13 @@ describe("a settings store that keeps no account of its own", () => {
         yield* store.set("linkOpen", LINK_OPEN.MAC_APP);
         yield* store.setAccountPreferencesSyncBaseline(ADA, { linkOpen: LINK_OPEN.MAC_APP });
 
-        // The same person keeps their choices.
         yield* store.settleSessionAccount(ADA);
         assert.deepEqual(yield* store.accountPreferences(), { linkOpen: LINK_OPEN.MAC_APP });
 
-        // Another person on this browser starts from none of them.
         signedIn.email = BOB;
         yield* store.settleSessionAccount(BOB);
         assert.deepEqual(yield* store.accountPreferences(), {});
 
-        // A departure drops what was kept for the one leaving.
         yield* store.set("linkOpen", LINK_OPEN.BROWSER);
         yield* store.clearAccount();
         assert.deepEqual(yield* store.accountPreferences(), {});

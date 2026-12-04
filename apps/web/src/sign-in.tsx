@@ -8,7 +8,7 @@ import { useSocialSignIn } from "./sign-in-choices";
 import "./styles.css";
 import { APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM } from "@repo/features/link-open";
-import { previewSignInReturn } from "@repo/features/preview-sign-in";
+import { signInStepReturn } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { browserLinkPlatform } from "./link-platform";
@@ -30,7 +30,7 @@ function useMacAppLink(): string | undefined {
 
     const onlySignIn =
       !new URLSearchParams(search).has(AUTHORIZATION_PARAM) &&
-      previewSignInReturn(search) === undefined;
+      signInStepReturn(search) === undefined;
 
     if (onlySignIn && browserLinkPlatform() === LINK_PLATFORM.MAC) setLink(APP_HOME_LINK);
   }, []);
@@ -42,7 +42,7 @@ function SignIn(): React.JSX.Element {
   const [provider] = useState(providerHint);
 
   const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
-    callbackURL: () => previewSignInReturn(window.location.search),
+    callbackURL: () => signInStepReturn(window.location.search),
     onBegin: () => captureSiteEvent(SITE_EVENT.SIGN_IN_START),
   });
 

@@ -22,15 +22,6 @@ import {
   saveNotes,
 } from "./description-notes.js";
 
-/**
- * A description's history, through the description's one write and the store's reads:
- * every save that changes the description is kept under its writer, the same
- * writer's saves in a row are one revision, a description from before history keeps
- * what it held as its first revision, and the description names its newest
- * revision's writer as its last edit. Synthetic accounts and tasks throughout.
- */
-
-/** Notes that write a draft into a description, each in a section of its own. */
 const DRAFT_NOTES: readonly DescriptionNote[] = [
   added("Context", "A member cannot bring a teammate in without an admin."),
   added("Hard parts", "- A withdrawn invite's link never grants access."),
@@ -45,7 +36,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** The developer, as the writer of an edit the window sends. */
 const DEVELOPER: DescriptionWriter = { actor: DESCRIPTION_ACTOR.DEVELOPER };
 
 const openTask = Effect.gen(function* () {
@@ -55,7 +45,6 @@ const openTask = Effect.gen(function* () {
   return { userId, taskId: task.id, workspaceId: task.workspaceId };
 });
 
-/** The newest page of the description's history, which holds every revision a test here writes. */
 const revisionsOf = (userId: string, taskId: string) =>
   Effect.map(listRevisions(userId, taskId), (page) => page.revisions);
 
@@ -71,10 +60,6 @@ it.layer(getTestDB())("a description's history", (it) => {
     }),
   );
 
-  /**
-   * The developer's notes, each a revision of its own: the saves stand further apart than
-   * any join.
-   */
   const apart = (userId: string, taskId: string, notes: readonly (readonly [string, string])[]) =>
     Effect.forEach(
       notes,

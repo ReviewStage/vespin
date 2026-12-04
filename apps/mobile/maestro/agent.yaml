@@ -1,28 +1,9 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, the thread it posted whose ask waits on you as the ask's own card in the call's place, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that each wait for the screen to settle is capped at five seconds,
-# because the page draws its turn still running, whose mark never stops
-# moving, so an uncapped wait always ran to Maestro's fifteen.
-# Note too that on an iPad the transcript is scrolled well inside the detail
-# column (`BESIDE`), because a scroll at the window's middle lands on the
-# list column of a landscape window, and the page never moved
-# (`scroll-in.yaml`).
-# Note that an iPad stands in landscape, where its transcript stands in the
-# detail column beside the list, and that the window is turned back upright
-# however the flow ends, because a run left in landscape fails every flow
-# after it.
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, whose invitations agent holds a
-# transcript three turns long (`@repo/host/fixture-inbox`), and opened on its
-# page by `-agent <id>`, since the task's Overview that leads there is the
-# Tasks tab's; nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -33,52 +14,30 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
-# Note that the launch waits up to half a minute for its first words, as
-# `pull-request.yaml`'s do. Note too that it waits for the working line,
-# which stands at the transcript's newest end where the page opens, rather
-# than the account's sent line, which the iPhone Duo's short window on iOS
-# 27.2 stands above the window (run 46764063065).
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-latest
-# Its last call, the test run, is held for the account's answer, as Ask mode
-# holds a shell command: its line says so with Deny, Always allow and Allow
-# under it, its answer's only presses, Always allow naming the command's
-# first words it keeps for every agent, the working line says the agent
-# waits on you, and the composer says over its field that a message sent now
-# denies the call, as the panel's box says it.
 - assertVisible: "Sending a message denies the waiting approval\\."
 - assertVisible: "Waiting for approval"
 - assertVisible: "Always allow"
 - assertVisible: "Always allow won.t ask again for pnpm test \\* in any of your agents\\."
 - assertVisible: "Waiting on you · 1 approval"
 - takeScreenshot: agent-held
-# The file the account sent with that line stands as its chip over the
-# line's bubble, its kind and its count of lines under its name. Note that it
-# is scrolled to, since the page opens at its newest row's end, which a short
-# window such as the iPhone Duo's stands the chip above.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "expired-invites.csv.*3 lines"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
-# The thread a turn before them posted, asking whether to run the migration
-# on preview, waits on the account, so it stands as the ask's own card in the
-# call's place, answered there by its presses (round 4's chat), over the
-# account's lines.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Run the memberships migration on preview\\?"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
-# Note that the card is drawn on clear under the agent's name in the bar
-# (`scroll-to.yaml`'s `BELOW`), since a scroll that stops once it shows left
-# it under the bar's glass on an iPad.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -91,29 +50,17 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-ask-in-place
-# Note that a scroll to the chip is undone by Jump to latest, which stands only
-# once the page has moved off its end, so the calls below stand where the page
-# opened them rather than behind the composer.
 - tapOn:
     text: "Jump to latest"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
-# A call opens in place on its body: a command as a terminal, its prompt over
-# what it printed.
 - tapOn: "Edited.*"
 - assertVisible: "Input"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-call
 - tapOn: "Edited.*"
-# The second turn: the page it showed as a card, and its recording, read as
-# its MP4 copy, which the system's player plays in place.
-# Note that the card is scrolled to in short steps until it stands clear
-# under the agent's name in the bar (`scroll-to.yaml`'s `BELOW`), because a
-# scroll that stops once it shows leaves it under the bar, where the tap
-# lands on the status bar and scrolls the list to its top, and one that
-# centers it may leave it under the held call's banner.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -121,20 +68,6 @@ env:
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: agent-page-card
-# Note that the wait is long, because the first web view a freshly booted
-# simulator opens launches WebKit's processes, which has taken a loaded CI
-# runner 97 seconds (run 46538196256's iPhone 18 Pro, in light).
-# Note too that the page is opened again once, from the card, where its
-# words never came, because on GitHub's macOS runners the simulator's
-# plug-in daemon (pkd) stalls for up to some 80 seconds now and then, and
-# WebKit's GPU process waits on it for the system's audio units as it
-# first serves the page. WebKit ends that process as unresponsive after
-# three seconds, and after a third time in thirty seconds it ends the
-# page's own process with it (`GPUProcessCrashedTooManyTimes`), which
-# leaves the page blank for good, however long a wait; a fresh page once
-# pkd answers again draws (run 46538196256's iPhone 18 Pro in dark, and
-# its iPhone Duo in light). So the retry goes back to the card first,
-# where a page left blank stands over it.
 - retry:
     maxRetries: 1
     commands:
@@ -155,9 +88,6 @@ env:
       - extendedWaitUntil:
           visible: "Invites sent in the staging workspace.*"
           timeout: 90000
-# Note that the page's words are heard only once its loading ground, heard
-# as Loading while it stands, has faded from over them (`SealedPage`), so
-# the shot is taken once it has gone rather than of the ground.
 - extendedWaitUntil:
     notVisible: "Loading"
     timeout: 5000
@@ -165,12 +95,6 @@ env:
 - tapOn:
     id: "BackButton"
     optional: true
-# The recording under the card: the flow waits for the player to report it
-# can play the file, so a read that never lands, or a file it cannot play,
-# fails here rather than leaving a well with its spinner in the screenshot.
-# Note that the flow scrolls to the recording by its caption, which its well
-# and its player both carry, since the player is named only once it can play
-# and a scroll to that name would run past a recording still read.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -184,8 +108,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-recording
-# The first turn finished: its run of calls folded under one line, the
-# pictures it showed standing apart after it.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -193,7 +115,6 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: agent-pictures
-# The pull request it opened after them, as its card with Review.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -202,13 +123,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pull-request
-# Note that once the fold shows it is drawn on clear under the agent's name
-# in the bar (`scroll-to.yaml`'s `BELOW`), because a scroll that stops once
-# it shows can leave it under the bar, as the scrolls before it leave it on
-# an iPad, where the tap landed on the status bar and scrolled the list to
-# its top, leaving the fold shut (STAG-3807). So the iPad needs no turn
-# upright for the fold, and no second tap: a tap that misses here has landed
-# under the bar, which a scroll clear of it mends.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -226,12 +140,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fold
-# At the top, the page older than the transcript's first is read; the
-# fixture's first read is not heard back, so it offers Try again, and the
-# next lays the older turn before the first.
-# Note that the list is then pulled on to its top, because the notice is its
-# first row, which no scroll can center, and a scroll that stops once the
-# notice shows leaves Try again under the bar, where a press lands beside it.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -259,7 +167,6 @@ env:
     timeout: 5000
 - takeScreenshot: agent-older-failed
 - tapOn: "Try again"
-# The older page lands above the rows read, which hold their place as a chat list keeps it, so the flow scrolls up to its first message, which it finds only once the page is read and drawn.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -270,16 +177,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-older
-# Read back, the list offers to jump to the newest row, where the working
-# line stands.
 - tapOn: "Jump to latest"
 - assertVisible: "Waiting on you · 1 approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-jump
-# Deny asks why first, as the panel's Deny opens its note: the system's
-# alert with a field, Deny sending the words with the denial or none.
-# Cancel leaves the call waiting.
 - tapOn: "Deny"
 - extendedWaitUntil:
     visible: "Why you denied it"
@@ -288,7 +190,6 @@ env:
 - takeScreenshot: agent-deny-why
 - tapOn: "Cancel"
 - assertVisible: "Waiting for approval"
-# Allowed, the held call says so in a word, and the working line stops waiting.
 - tapOn: "Allow"
 - assertVisible: "Allowed"
 - assertNotVisible: "Waiting on you · 1 approval"
@@ -296,13 +197,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-allowed
-# The page's menu opens the options sheet, as the panel's chip and + open
-# their menus: the effort and Fast first, since the fixture's catalog lists
-# Opus's fast version, then each model its harness runs, Opus 5.5 to start; its permission mode, Ask for approval to start, each
-# mode with what it does; and the MCP servers it is handed, each connected
-# one with its switch. A change is drawn on the agent at once, as the fixture
-# lays it. Note that Pin and Archive stand in ⋯ in every window, so they are
-# found once it opens.
 - tapOn: "More"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
@@ -311,17 +205,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-menu
-# The model, its effort, Fast and the permission mode stand once, in the
-# model chip's sheet at the end of the composer's row, as the desktop's
-# model chip holds them; ⋯ no longer offers Options. Note that the menu is
-# let go first, by a tap on the transcript at the window's leading edge,
-# since on the iPhone the menu, which drops from ⋯ at the trailing edge,
-# reaches the middle of its top, where a tap opened Copy transcript.
-# Note that a menu or popover is put away by a tap off it at a point,
-# because iOS takes everything under it out of the accessibility tree, so no
-# named control behind it can be pressed (#10757's rig run); the flow then
-# asserts it gone and the page as it stood, so a tap that ever lands on a
-# live control fails here. Its wait is capped, as every wait on this page is.
 - tapOn:
     point: "4%, 50%"
 - waitForAnimationToEnd:
@@ -334,10 +217,6 @@ env:
 - assertVisible: "Effort"
 - assertVisible: ".*Opus 5.5.*"
 - assertVisible: "Fast"
-# Note that a compact window's sheet opens at half height, which on the
-# folded iPhone Duo leaves the permissions below the fold, so the mode is
-# looked for here only in a regular window's popover; the sheet's is reached
-# below, once it is drawn up.
 - runFlow:
     when:
       notVisible: "Done"
@@ -351,15 +230,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-fast
-# The models stand in the sheet under their harness, each a row of its own;
-# a pick of Sonnet, which the fixture's catalog lists no fast version of,
-# grays Fast out with why, as the panel's menu rests it. Note that the model is picked before the permissions are
-# scrolled to, while the sheet stands at its top: scrolled down, the search
-# field folds into the bar and Sonnet's row stands under the bar's glass,
-# which Maestro counts as visible, so a scroll back up stopped at once and
-# the tap landed on the bar. A window too short to show it at the sheet's
-# top scrolls down to it, which brings it up from the sheet's foot, clear of
-# the bar.
 - runFlow:
     when:
       notVisible: ".*Sonnet 5.5"
@@ -377,15 +247,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-model-picked
-# Note that the sheet is drawn up first, because its permissions and their
-# note stand below a short window's fold, and then scrolled to its other
-# modes. A regular window stands Options as a popover from the composer's
-# chip, with no Done, which a drag up the window would put away, so there
-# the popover is scrolled from inside it, from its own Ask for approval,
-# whatever Maestro reads: on a landscape iPad the popover clips Approve for
-# me at its foot, which Maestro still counts as visible, and a tap or swipe
-# at its middle lands past the popover's edge and does nothing (run
-# 46366945726).
 - runFlow:
     when:
       visible: "Done"
@@ -405,7 +266,6 @@ env:
           direction: UP
       - waitForAnimationToEnd
 - tapOn: "Approve for me.*"
-# Note that the sheet opens at half height in a compact window, so the permission section's footer may stand below the fold until scrolled to; a popover is scrolled from inside it, as above.
 - runFlow:
     when:
       visible: "Done"
@@ -427,14 +287,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-mode
-# A compact window's sheet closes on its Done; a regular window stands Model
-# as a popover from the composer's chip, as the panel's menu stands, which
-# has no Done and closes on a tap off it, at the window's leading edge, which
-# the popover from the chip at the composer's end never reaches. Note that
-# the popover is known by the permissions' note the flow just scrolled to,
-# not by Effort, because the scroll took Effort off its top: a close gated on
-# Effort was skipped, the popover stayed over the bar, and ⋯ was never found
-# (run 46376965990's iPad).
 - runFlow:
     when:
       visible: "Done"
@@ -442,11 +294,6 @@ env:
       - tapOn: "Done"
       - waitForAnimationToEnd:
           timeout: 5000
-# A compact window's sheet whose scroll took Done off with its bar, as the
-# folded iPhone Duo's half-height sheet does, is closed by a tap on the
-# dimmed page above it, since the popover's point at the window's middle
-# lands inside a sheet whose top stands at two fifths of the Duo's window
-# (run 46435564582).
 - runFlow:
     when:
       visible: "Takes effect from the next turn."
@@ -472,8 +319,6 @@ env:
     timeout: 5000
 - assertVisible:
     id: "agent-model-chip"
-# Rename asks for the name in the system's alert, holding the name as it
-# stands; the new one is drawn in the bar at once.
 - tapOn: "More"
 - tapOn: "Rename"
 - assertVisible: "Rename agent"
@@ -484,12 +329,6 @@ env:
 - inputText: "Invite by email"
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
-# Pinned, Unpin stands in its place. Note that Pin and Archive stand in the
-# page's ⋯ in every window, and that an iPad's sidebar and list lead their
-# Pinned groups with a glyph heard as "Pin" too, which stands above the ⋯'s
-# Archive as well in landscape, so there the ⋯'s Pin is found between its
-# Rename and its Archive, which only the ⋯ holds; a compact window's ⋯ holds
-# one "Pin" alone.
 - tapOn: "More"
 - runFlow:
     when:
@@ -513,11 +352,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Note that the ⋯ still stands open on Unpin; a tap off it at the window's
-# leading edge, which no menu reaches, puts it away, so the bar's own More can
-# be reached again. Note that the point is not dismiss.yaml's own near the
-# foot, because the folded Duo's short window stands the bar's ⋯ down to its
-# foot, where that tap pressed Permanently delete (run 46815630458).
 - runFlow:
     when:
       visible: "Permanently delete"
@@ -528,9 +362,6 @@ env:
             POINT: "4%, 50%"
 - assertNotVisible: "Permanently delete"
 - assertVisible: "Invite by email"
-# Archive asks first, in the panel's words, since the agent still works and
-# archiving it stops it; putting the question away (its Cancel, on the
-# iPhone's action sheet and the iPad's alert alike) leaves it.
 - tapOn: "More"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
@@ -543,19 +374,12 @@ env:
       QUESTION: "Archive agent?"
 - assertNotVisible: "Archive agent?"
 - assertVisible: "Invite by email"
-# Confirmed, the archive is taken, as the fixture takes it, with no refusal
-# said over the composer; launched straight onto the page, there is nothing
-# to go back to, so the page stays.
 - tapOn: "More"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"
 - assertNotVisible:
     id: "ask-note"
-# Its threads line stands over the box, as the panel's threads dock does:
-# the Inbox's glyph, and how many of the threads it posted wait on the
-# reader (the fixture's invitations agent posted several, some open). A
-# press opens the agent's own Inbox, listing the threads it posted alone.
 - launchApp:
     clearState: true
     arguments:
@@ -574,30 +398,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-threads-line-opened
-# The panel's message acts, launched afresh, since the agent was archived
-# above and an archived agent offers no rewind or fork. A long press on the
-# reader's own line of words alone offers Edit after Copy link, which lays
-# its words in the composer under "Editing message" with Cancel, and Cancel
-# gives the composer back what it held.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-# Note that the launch waits for the newest turn's waiting line, not the
-# reader's line, which the turn's call card and approval card stand above
-# the folded iPhone Duo's short window as the page opens (run 46871980527),
-# and that the page is let settle there before the line is held, because
-# Maestro aims a press where the screen read before its wait put the line,
-# and the line first shows at the window's foot, where the dock's chips
-# stand once the page settles, so a press there opened the queue rather than
-# the line's menu; and a press the moment the line first shows can land
-# before its long press menu's host stands, which opened no menu on the
-# iPhone now and then. Note too that the line is then scrolled clear under
-# the bar (`BELOW`), because the folded iPhone Duo's short window opens the
-# page with it under the bar's glass, where the whole tree still counts it
-# visible and the press landed on the bar, opening no menu (run
-# 46465495410).
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
@@ -622,8 +427,6 @@ env:
 - takeScreenshot: agent-edit
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-# The keyboard Edit raised goes down on a drag from the transcript into it,
-# as `compose.yaml` lowers it.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -642,18 +445,6 @@ env:
           duration: 600
 - waitForAnimationToEnd:
     timeout: 5000
-# Select text selects the reader's whole line in place at once, as Messages'
-# Select does: every word selected with the system's handles and its edit
-# menu standing over them, the line's own menu gone. Note that the edit menu
-# is found by its Look Up and the held menu's absence by its Select text,
-# since Copy and Copy message are the turn row's glyphs too. The tap on More
-# below, outside the words, lets the selection go as it presses. Note that
-# the page is first brought back to its newest row, since the drag that
-# lowered the keyboard left the line under the composer's dock, where the
-# press opened the turn above it instead.
-# It is then scrolled clear under the bar, as for Edit above, since the
-# folded iPhone Duo's newest row leaves it under the bar's glass (run
-# 46487530391).
 - tapOn:
     text: "Jump to latest"
     optional: true
@@ -672,21 +463,6 @@ env:
     timeout: 5000
 - assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
-# The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
-# new agent and Rewind conversation to here, since the teammate's line
-# follows it. Note that its ⋯ is found as the "More" under the turn's
-# "Worked for" line and beside its own Share…, because the page's own ⋯ is
-# "More" too: on the folded Duo it stands in the rail at the window's side,
-# right of the turn's words and under their top, and the press went to it
-# and opened the page's menu (#11984's run 46847184625; run 47004709431,
-# once the rail's ⋯ became UIKit's menu). Its footer does not rule the rail
-# out: once the page stands scrolled, the rail's ⋯ stood under the footer's
-# top too and came first (run 47092366571, light and dark), so a side rail's
-# turn ⋯ is held left of the rail's Back as well (`subflows/turn-more.yaml`).
-# Note too that the words are scrolled to clear under the bar (`BELOW`), so
-# the row of acts under them stands well above the dock; a centered scroll
-# left the row under the dock's chips on the dark iPhone, where the tap
-# opened the Inbox chip's thread.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -702,10 +478,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-turn-more
-# Rewind asks first, in the panel's words, its act in red; put away, it
-# drops nothing. On an iPhone it is UIKit's action sheet, which iOS 26
-# stands centered since no view of ours raised it: its act first and
-# Cancel set apart below it.
 - tapOn: "Rewind conversation to here"
 - assertVisible: "Rewind conversation to this message.*"
 - assertVisible: "Rewind conversation"
@@ -723,13 +495,6 @@ env:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Rewind conversation to this message.*"
-# Note that on the folded Duo's short window the teammate's line that follows
-# the turn stands below the window once the turn's words stand under the
-# bar, so it is scrolled to above the dock to be read (`scroll-to.yaml`'s
-# ABOVE, down the transcript), and the turn's words are then scrolled back to
-# under the bar for Fork's More (run 46962114116; a scroll up in run
-# 47041583909 ran to the transcript's top without it, both themes). The choice
-# is made once, since the line stands in view again by the end.
 - evalScript: ${output.digestScrolled = false}
 - runFlow:
     when:
@@ -750,9 +515,6 @@ env:
       ELEMENT: ".*71 of the 120 invites sent were accepted.*"
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-# Fork opens New agent as the panel's forked draft: headed by the agent and
-# the message's opening words, its composer's Send lit with the field
-# empty, which the fixture answers with a new agent starting.
 - runFlow:
     file: subflows/turn-more.yaml
     env:
@@ -762,11 +524,6 @@ env:
     visible: "Fork of .* at .*71 of the 120.*"
     timeout: 5000
 - assertVisible: "Ask to make changes"
-# The keyboard is lowered by a drag a quarter of the way down the window, as
-# `new-agent.yaml` lowers it on the same page, rather than at the middle,
-# where `lower-keyboard.yaml` drags, because on the folded iPhone Duo the
-# composer's model capsule stands there, and the drag opened the Model sheet
-# over Send (run 46507807247).
 - swipe:
     start: "50%, 25%"
     end: "50%, 15%"
@@ -783,10 +540,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork-started
-# An agent whose transcript is not read yet, or could not be: the fixture
-# holds none for this id, so the list stands empty and its empty state, which
-# is SwiftUI's, stands in the rows' place in a host of its own, rather than
-# crashing the app as it did mounted bare in the list.
 - launchApp:
     clearState: true
     arguments:

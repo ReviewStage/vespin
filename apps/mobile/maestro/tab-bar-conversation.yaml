@@ -1,24 +1,9 @@
-# tab-bar-conversation.yaml -- the tab bar stands aside for a conversation in a compact window: none under an agent's page opened at launch, none through a back swipe let go short of halfway, the bar again on the list Back returns to, none under a conversation a link opens over the Inbox list standing in Select mode, and none as Back returns to that list.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that an iPad stands no tabs, its places standing in the app's own
-# sidebar (`APP_SIDEBAR`), so there the flow takes the page's screenshot and
-# asserts nothing of a tab bar. It stands the iPad in landscape, as
-# `agent.yaml` does, where the page stands in the detail column beside the
-# list, and turns it back upright however the flow ends, because a run left in
-# landscape fails every flow after it.
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture and opened on its invitations agent's
-# page by `-agent <id>`, as `agent.yaml` is, so nothing reaches a server. Note
-# that the page is known by its composer, which stands at its foot on every
-# device, rather than by its task's words, which the Duo's narrow outer
-# display scrolls off as the page opens at its newest turn.
 - launchApp:
     clearState: true
     arguments:
@@ -40,10 +25,8 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      # At rest on the conversation, no tab stands under its composer.
       - assertNotVisible:
           id: "home-tab"
-      # A back swipe let go short of halfway cancels, and the bar stays aside.
       - swipe:
           start: "1%, 55%"
           end: "30%, 55%"
@@ -55,7 +38,6 @@ env:
       - assertNotVisible:
           id: "home-tab"
       - takeScreenshot: tab-bar-swipe-canceled
-      # Back returns to the list, where the bar stands again.
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
@@ -63,13 +45,6 @@ env:
             id: "home-tab"
           timeout: 10000
       - takeScreenshot: tab-bar-list
-      # Select mode on the Inbox list hides the bar; a conversation pushed
-      # onto the Inbox tab's own stack over it, as a notification pushes
-      # one, takes the list out of front, and the bar stays aside under the
-      # conversation rather than standing again as the list's Select mode
-      # stops counting. Note that the link names the Inbox tab's group,
-      # since an agent's own route opens on Home's stack
-      # (`+native-intent.tsx`), where Back would land on Home's list.
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -77,9 +52,6 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - tapOn: "More"
-      # Note that the menu settles before Select is tapped, because a tap while
-      # it still springs open lands on nothing, as it did on the iPhone Duo
-      # (as `select.yaml` waits since #11994).
       - waitForAnimationToEnd
       - tapOn: "Select"
       - waitForAnimationToEnd:
@@ -97,9 +69,6 @@ env:
       - assertNotVisible:
           id: "home-tab"
       - takeScreenshot: tab-bar-select-link
-      # Back returns to the Inbox list still in Select mode, known by its
-      # Done, whose own bar stands in the tab bar's place, so the tab bar stays
-      # aside through the pop.
       - tapOn:
           id: "BackButton"
       - waitForAnimationToEnd:

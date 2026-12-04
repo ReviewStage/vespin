@@ -56,6 +56,14 @@ function looksLikeCredential(line: string): boolean {
 
 const TOKEN_ECHO_CHARS = 12;
 
+export type McpCredential =
+  | { readonly header: string; readonly value: string; readonly secret: string }
+  | undefined;
+
+export function bearerCredential(token: string): McpCredential {
+  return { header: "authorization", value: `Bearer ${token}`, secret: token };
+}
+
 export const MCP_TOOLS_FAILURE = {
   UNREACHABLE: "unreachable",
   REFUSED: "refused",
@@ -204,15 +212,17 @@ export function credentialFreeLine(message: string | undefined): string | undefi
   return firstLine(line, MESSAGE_MAX_CHARS);
 }
 
-function keptMessage(message: string | undefined, token: string): string | undefined {
+function keptMessage(message: string | undefined, credential: McpCredential): string | undefined {
   const kept = credentialFreeLine(message);
 
-  return kept === undefined || echoesToken(kept, token) ? undefined : kept;
+  if (kept === undefined) return undefined;
+
+  return credential !== undefined && echoesToken(kept, credential.secret) ? undefined : kept;
 }
 
-function rpcFailure(error: typeof RpcError.Type, token: string): McpToolsFailure {
+function rpcFailure(error: typeof RpcError.Type, credential: McpCredential): McpToolsFailure {
   if (error.code === RPC_UNAUTHORIZED) return refused;
-  const serverMessage = keptMessage(error.message, token);
+  const serverMessage = keptMessage(error.message, credential);
 
   return new McpToolsFailure({
     reason: MCP_TOOLS_FAILURE.REJECTED,
@@ -227,9 +237,13 @@ type McpSend = (
   notification?: boolean,
 ) => Effect.Effect<unknown, McpToolsFailure>;
 
+function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
+  return credential === undefined ? {} : { [credential.header]: credential.value };
+}
+
 function inMcpSession<A>(
   url: string,
-  token: string,
+  credential: McpCredential,
   timeout: Duration.Input,
   body: (send: McpSend) => Effect.Effect<A, McpToolsFailure>,
 ): Effect.Effect<A, McpToolsFailure, HttpClient.HttpClient> {
@@ -245,7 +259,7 @@ function inMcpSession<A>(
 
         const request = HttpClientRequest.post(url).pipe(
           HttpClientRequest.setHeaders({
-            authorization: `Bearer ${token}`,
+            ...signedIn(credential),
             accept: "application/json, text/event-stream",
             ...(session !== undefined ? { [MCP_HEADER.SESSION]: session } : undefined),
             ...(opened ? { [MCP_HEADER.PROTOCOL]: PROTOCOL_VERSION } : undefined),
@@ -271,7 +285,7 @@ function inMcpSession<A>(
             (message) => message.error !== undefined,
           )?.error;
 
-          return yield* error === undefined ? unreachable : rpcFailure(error, token);
+          return yield* error === undefined ? unreachable : rpcFailure(error, credential);
         }
 
         session = Option.getOrElse(
@@ -288,7 +302,7 @@ function inMcpSession<A>(
 
         if (answer === undefined) return yield* unreadable;
 
-        if (answer.error !== undefined) return yield* rpcFailure(answer.error, token);
+        if (answer.error !== undefined) return yield* rpcFailure(answer.error, credential);
 
         return answer.result;
       });
@@ -313,7 +327,7 @@ function inMcpSession<A>(
               .execute(
                 HttpClientRequest.delete(url).pipe(
                   HttpClientRequest.setHeaders({
-                    authorization: `Bearer ${token}`,
+                    ...signedIn(credential),
                     [MCP_HEADER.SESSION]: session,
                   }),
                 ),
@@ -362,9 +376,9 @@ function toolSchema(tool: ListedTool): McpToolSchema {
 
 export const listMcpTools = /* @__PURE__ */ Effect.fn("web/listMcpTools")(function* (
   url: string,
-  token: string,
+  credential: McpCredential,
 ): Effect.fn.Return<readonly McpTool[], McpToolsFailure, HttpClient.HttpClient> {
-  const listed = yield* inMcpSession(url, token, READ_TIMEOUT, listedTools);
+  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, listedTools);
 
   return listed.map(
     (tool): McpTool => ({
@@ -376,20 +390,20 @@ export const listMcpTools = /* @__PURE__ */ Effect.fn("web/listMcpTools")(functi
 
 export const listMcpToolSchemas = /* @__PURE__ */ Effect.fn("web/listMcpToolSchemas")(function* (
   url: string,
-  token: string,
+  credential: McpCredential,
 ): Effect.fn.Return<readonly McpToolSchema[], McpToolsFailure, HttpClient.HttpClient> {
-  const listed = yield* inMcpSession(url, token, READ_TIMEOUT, listedTools);
+  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, listedTools);
 
   return listed.map(toolSchema);
 });
 
 export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function* (
   url: string,
-  token: string,
+  credential: McpCredential,
   name: string,
   input: WireRecord,
 ): Effect.fn.Return<McpToolCall, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, token, CALL_TIMEOUT, (send) =>
+  return yield* inMcpSession(url, credential, CALL_TIMEOUT, (send) =>
     Effect.gen(function* () {
       const tools = (yield* listedTools(send)).map(toolSchema);
       const tool = tools.find((each) => each.name === name);
@@ -423,12 +437,12 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
 
 export const readMcpTool = /* @__PURE__ */ Effect.fn("web/readMcpTool")(function* (
   url: string,
-  token: string,
+  credential: McpCredential,
   name: string,
   input: WireRecord,
   timeout: Duration.Input,
 ): Effect.fn.Return<WireValue, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, token, timeout, (send) =>
+  return yield* inMcpSession(url, credential, timeout, (send) =>
     Effect.gen(function* () {
       const result = yield* send(MCP_METHOD.TOOLS_CALL, { name, arguments: input });
       const answered = Option.getOrUndefined(decodeWireValue(result));

@@ -1,7 +1,3 @@
-/**
- * credential-shape.ts -- whether words look like a credential: the service refuses to keep a memory of them, and the host never draws them before the service answers.
- */
-
 const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/u,
@@ -19,7 +15,6 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
 
 const OPAQUE_RUN = /[A-Za-z0-9+/=_-]{32,}/gu;
 
-/** Whether `text` holds a provider's credential shape, or a long opaque run mixing cases and digits. */
 export function looksLikeCredential(text: string): boolean {
   if (CREDENTIAL_PATTERNS.some((pattern) => pattern.test(text))) return true;
 

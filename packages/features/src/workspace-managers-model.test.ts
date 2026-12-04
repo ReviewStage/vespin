@@ -5,7 +5,6 @@ import { managerChoicesOf, workspaceManagersOf } from "./workspace-managers-mode
 
 const WORKSPACE = "workspace-a";
 
-/** A Manager on no task of the workspace, started at `createdAt`. */
 function manager(id: string, createdAt: number) {
   return {
     id,

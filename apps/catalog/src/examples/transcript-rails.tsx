@@ -14,19 +14,8 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * transcript-rails.tsx -- the rail down a conversation's leading edge: one
- * gray line for each line sent in, a bubble round those standing in the
- * view, the rail opening into a list of them under the pointer, each under
- * its sender's face and name, and a press going to the line, said under the
- * frame. On a phone's room the rail is one
- * press listing every line in a sheet, each under its sender's face and
- * name, the reader's own badged, and its words on at most two lines.
- */
-
 const MINUTE = 60_000;
 
-/** Who sent each line, as the list's faces and names show them. */
 const AUTHORS = {
   YOU: { name: "Ada Lovelace", id: "user-ada" },
   GRACE: { name: "Grace Hopper", id: "user-grace" },
@@ -34,7 +23,6 @@ const AUTHORS = {
   GITHUB: { name: "review-bot", id: "github-review-bot" },
 } as const satisfies Record<string, CommentAuthor>;
 
-/** The lines sent into the agent, oldest first, with who sent each and how long ago. */
 const LINES = [
   {
     key: "ask",
@@ -80,11 +68,9 @@ const LINES = [
   },
 ] as const;
 
-/** The lines standing in the example's view, as a scrolled conversation would light them. */
 const SHOWN: ReadonlySet<string> = new Set(["agent", "conflict"]);
 
 function TranscriptRails(): React.JSX.Element {
-  // Note that the ages count from the catalog's own load, so each reads the same on every draw.
   const now = Date.now();
   const [went, setWent] = useState<string | undefined>(undefined);
 

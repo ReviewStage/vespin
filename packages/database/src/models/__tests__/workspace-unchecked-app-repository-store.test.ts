@@ -11,15 +11,6 @@ import {
   uncheckedAppRepositoryNames,
 } from "../workspace-unchecked-app-repository-store.js";
 
-/**
- * The App repositories a workspace's members uncheck, over a real dialect:
- * every member of the workspace reads them, an account outside it reads,
- * unchecks, and checks none, unchecking twice however the name is cased
- * keeps the first row, and checking one again deletes it whatever its case.
- *
- * Synthetic accounts, workspaces, and repositories throughout.
- */
-
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const id = `user-${randomUUID()}`;

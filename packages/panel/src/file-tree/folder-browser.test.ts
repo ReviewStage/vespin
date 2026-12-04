@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * folder-browser.test.ts -- a folder listed again as a live answer lands: what it gained added and what it lost taken away in place, the folders open staying open.
- */
-
 import assert from "node:assert/strict";
 import { FileTree } from "@pierre/trees";
 import { test } from "vitest";
@@ -13,7 +9,6 @@ import { browseFolders } from "./folder-browser.js";
 const file = (name: string): FolderEntry => ({ name, folder: false });
 const folder = (name: string): FolderEntry => ({ name, folder: true });
 
-/** Each folder's first listing, as the tab answers it. */
 const FIRST = new Map<string, readonly FolderEntry[]>([
   ["", [folder("src"), folder("docs"), file("README.md")]],
   ["src", [file("seats.ts")]],

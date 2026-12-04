@@ -37,6 +37,7 @@ export const MACHINES_READ = liveRead({
         computerUse: Schema.NullOr(Schema.Boolean),
         alwaysAllowedApps: Schema.NullOr(Schema.Array(Schema.String)),
         isDefault: Schema.Boolean,
+        agentsPaused: Schema.Boolean,
       }),
       key: "id",
       order: [
@@ -66,6 +67,7 @@ export interface MachineLine {
   readonly host: boolean;
   readonly listening: boolean;
   readonly isDefault: boolean;
+  readonly agentsPaused?: true;
   readonly settings?: MachineSettingsLine;
 }
 
@@ -98,6 +100,7 @@ export function machinesOfLiveRows(rows: readonly MachineLiveRow[]): readonly Ma
       host: row.host,
       listening: row.listening,
       isDefault: row.isDefault,
+      ...(row.agentsPaused ? { agentsPaused: true as const } : undefined),
       ...(settings === undefined ? undefined : { settings }),
     };
   });

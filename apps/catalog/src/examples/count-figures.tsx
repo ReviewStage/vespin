@@ -2,11 +2,6 @@ import { CountFigure, GAP, Inline, STATUS_TONE } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * count-figures.tsx -- a count's figure as every count draws it: a figure
- * up to 99 whole, one past it as 99+ with the whole number said to a reader.
- */
-
 function CountFigures(): React.JSX.Element {
   return (
     <CatalogSection

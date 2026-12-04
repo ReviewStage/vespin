@@ -1,11 +1,3 @@
-/**
- * task-change.ts -- a change to a task, as every door changes one: confirmed before anything is written, written, then followed through.
- *
- * The app's change (`tasks.update`) and an agent's or a member's
- * `update_task` go through the same three steps, so one rule holds for
- * each; each door reads its own input and answers in its own words.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { listAgents } from "@repo/database/models/agent-store";
 import {
@@ -38,19 +30,14 @@ import {
 } from "../http/http-effect.js";
 import { archiveAskedStatus } from "./archive-settle.js";
 
-/** Who stops the agents an archive stops: the service with every coder tool, as the window's Stop does. */
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
-/** A change as a door asks for it: the app's own, bar the place a released desktop still names, which goes nowhere. */
 export type TaskChangeRequest = Omit<TaskUpdateRequest, "runsOn"> & {
-  /** False for a tool's change, which assigns no one it does not name on a move into progress (`TaskChanges`); the app's leaves it out. */
   readonly assignsMover?: boolean;
 };
 
-/** A move the workspace's GitHub refused under the task's lock, carried out of the store's change as the refusal. */
 class MoveRefused extends Data.TaggedError("MoveRefused")<{ readonly refusal: HostedRefusal }> {}
 
-/** The move's guard: the workspace's GitHub reaches the repository the task names under its lock, so a move never strands one. */
 const movedRepositoryReached =
   (workspaceId: string, member: string) =>
   (
@@ -63,19 +50,12 @@ const movedRepositoryReached =
           Effect.mapError((refusal) => new MoveRefused({ refusal })),
         );
 
-/** A change confirmed: what the store writes, the guard a move holds under the task's lock, and the agents a confirmed Done or Canceled stopped. */
 export interface TaskChangeConfirmed {
   readonly changes: TaskChanges;
   readonly moveGuard: ReturnType<typeof movedRepositoryReached> | undefined;
   readonly stopped: ReadonlySet<string>;
 }
 
-/**
- * Every agent of the task stopped for good, its ids answered;
- * refused as not ready, every agent standing, where one cannot be stopped
- * yet, since every agent is read before any is stopped and a refusal
- * cancels no one's work.
- */
 const everyAgentStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   taskId: string,
@@ -91,20 +71,6 @@ const everyAgentStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   return new Set(agents.map((agent) => agent.id));
 });
 
-/**
- * The change `userId` asked of the task, confirmed before the row is
- * touched, so a refused one leaves the rest unchanged too: a move is the
- * owner's alone, into a workspace they are a member of; a repository is
- * reached in the workspace the task ends up in, a teammate's on the App
- * alone, since a task on a token is its owner's, and held to the task's
- * tree; a new assignee is a member; a new Manager is an unarchived one of
- * that workspace. Each is held again under the row's lock.
- * An archive an older desktop build asks for stops every agent of the
- * task, then settles the task, or puts it back to work for an unarchive (`archive-settle.ts`), as
- * a move to Done or Canceled with `stopAgents` does before its write
- * archives them; an agent no Stop can name yet refuses either as not ready,
- * every agent standing.
- */
 export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   taskId: string,
@@ -145,7 +111,6 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { assigneeId } = asked;
 
-  // Note that the assignee the task already names passes, since a member who left stays assigned until someone changes it.
   if (assigneeId !== undefined && assigneeId !== null && assigneeId !== header.value.assigneeId) {
     const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(assigneeId, workspaceId));
 
@@ -154,7 +119,6 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { managerAgentId } = asked;
 
-  // Note that the Manager the task already names in its own workspace passes, since one archived since stays on it.
   if (
     managerAgentId !== undefined &&
     (managerAgentId !== header.value.managerAgentId || workspaceId !== header.value.workspaceId)
@@ -168,7 +132,6 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  // Note that the name GitHub resolved is asked, not the one typed, so a renamed repository's old name is the one held.
   if (reached !== undefined) {
     yield* checkTreeRepository(userId, taskId, reached.repository).pipe(
       Effect.catchTag(
@@ -181,13 +144,11 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (asked.archived === true) yield* everyAgentStopped(userId, taskId);
 
-  // Note that a settle asked again of a task already there stops nothing, because a turn begun since was never confirmed.
   const stopped: ReadonlySet<string> =
     isTaskSettled(asked.status) && asked.status !== standing && asked.stopAgents === true
       ? yield* everyAgentStopped(userId, taskId)
       : new Set();
 
-  // Note that the archive stamp is never written, because a task is archived no longer.
   const status =
     asked.status !== undefined || asked.archived === undefined
       ? asked.status
@@ -215,13 +176,6 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/**
- * The change confirmed, written (`updateTaskCommitted`), a move to Done or
- * Canceled archiving the task's idle agents, and those its confirm stopped,
- * by `archivedBy` (`doneTaskArchive`);
- * none where the member reaches the task no more. Its refusals under the row's lock are answered
- * by name, as `taskChangeAsked` answers them.
- */
 export const taskChangeWritten = (
   userId: string,
   taskId: string,
@@ -246,7 +200,6 @@ export const taskChangeWritten = (
     ),
   );
 
-/** The change followed through once it commits: the agents its move to Done archived let go of as an archive by hand does, and a move to Done or Canceled counted. */
 export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   userId: string,

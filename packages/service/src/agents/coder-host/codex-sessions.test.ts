@@ -71,20 +71,7 @@ import { codexSessions } from "./codex-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A coding agent's sessions on Codex, against a fake of Vercel Sandbox's
- * REST API and of OpenAI's token endpoint, over a real store: on the plan,
- * the runner launched naming our token route and handed no token, the
- * account's token renewed first where less than forty-five minutes are left;
- * a local agent's launch on its Mac, sealed in its line with no token in it,
- * on the plan's route or on the Mac's own Codex sign-in; a stop and a reset; a
- * relaunch on Codex's thread after the sandbox stopped; and a sign-in OpenAI
- * signed out, or none at all, failing the launch with that refusal and
- * opening nothing. Synthetic accounts, tokens, and snapshot ids throughout.
- */
 
 const IMAGE = "agent-image:fixture";
 const EVENTS_URL = "https://app.test/api/agents/runner-events";
@@ -93,23 +80,18 @@ const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
 const PICTURES_URL = "https://app.test/api/agents/runner-pictures";
 const MCP_URL = "https://app.test/api/agents/mcp";
 
-/** The host every address the runner reaches us at names, which the firewall swaps its bearer in on. */
 const SERVICE_HOST = "app.test";
 
-/** The one integration the agent is handed, a server of its own. */
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const TOKEN_URL = "https://app.test/api/agents/runner-token";
 
-/** The query every URL a runner is handed names its launch by, here the agent's first. */
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MINUTE = 60 * 1000;
 
-/** The ChatGPT workspace a device-code login's ID token names. */
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-/** Codex's ChatGPT backend, where a sandbox's runner sends the plan's token itself. */
 const CODEX_BACKEND_HOST = "chatgpt.com";
 
 function ring(): KeyRing {
@@ -120,11 +102,6 @@ function ring(): KeyRing {
   return parsed.success;
 }
 
-/**
- * OpenAI's token endpoint as a renewal reaches it, in Codex's JSON: each
- * renewal rotates the refresh token and answers the next access token, good
- * for an hour.
- */
 function openAi() {
   const state = { renewals: 0 };
 
@@ -159,14 +136,12 @@ const NO_KEYS: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The agent's machine over the fake Vercel the client given answers as, its checkout run on this test's own runner. */
 function machineOver<E, R>(http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>) {
   return sandboxMachineLayer({
     run: (effect) => Effect.runPromise(effect),
   }).pipe(Layer.provide(http));
 }
 
-/** Everything but the store: Vercel and OpenAI behind one client, the agent's machine, and the image. */
 function services(
   api: ReturnType<typeof runnerSandboxApi>,
   openai: ReturnType<typeof openAi> = openAi(),
@@ -192,7 +167,6 @@ function services(
   );
 }
 
-/** An account with one GPT agent on a task with no repository. */
 const openAgent = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -216,7 +190,6 @@ const openAgent = Effect.gen(function* () {
   return { userId, agent: started.value.agent };
 });
 
-/** The account's plan connected through Codex's device-code login, its access token `access-0` good for the minutes given. */
 const signIn = (userId: string, minutesLeft: number) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -261,7 +234,6 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
   return codexSessions(options);
 }
 
-/** What the newest policy the sandbox's firewall was sent sets on the host given: OpenAI's API, unless another is named. */
 const openAiRules = (api: ReturnType<typeof runnerSandboxApi>, host = "api.openai.com") => {
   // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
   const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
@@ -269,7 +241,6 @@ const openAiRules = (api: ReturnType<typeof runnerSandboxApi>, host = "api.opena
   return policy?.allow?.[host];
 };
 
-/** The swap the firewall carries for a credential: its bearer set where a request carries the placeholder's. */
 const swapRule = (placeholder: string, credential: string) => ({
   match: {
     headers: [{ key: { exact: "authorization" }, value: { exact: `Bearer ${placeholder}` } }],
@@ -277,7 +248,6 @@ const swapRule = (placeholder: string, credential: string) => ({
   transform: [{ headers: { authorization: `Bearer ${credential}` } }],
 });
 
-/** The developer's words of a message line: what follows the turn's own words, which lead every message (`turn-message.ts`). */
 const developerContent = (line: InputLine | undefined) =>
   line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
 
@@ -288,7 +258,6 @@ const message = (agent: Agent, text: string, lineId?: string) => ({
   ...(lineId === undefined ? undefined : { lineId }),
 });
 
-/** A message written as the line awaiting the turn its send queues, as a steer's is (`steer.ts`), and handed on under its line id. */
 const writtenLine = (agent: Agent, text: string) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
@@ -302,12 +271,6 @@ const writtenLine = (agent: Agent, text: string) =>
     return message(agent, text, sentLineId(clientKey));
   });
 
-/**
- * A Start's open of its agent's session on the message given, whose line its
- * Start wrote awaiting the turn it queues (`writtenLine`), and that turn
- * delivered where the open took it, as the agent-turns consumer hands it
- * over (`turn-delivery.ts`), which opens the place and launches the runner.
- */
 const deliveredOpen = (
   sessions: Effect.Success<ReturnType<typeof sessionsFor>>,
   sent: Parameters<Effect.Success<ReturnType<typeof sessionsFor>>["open"]>[0],
@@ -365,10 +328,8 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           run: (effect) => Effect.runPromise(effect),
         }).pipe(Layer.provide(http));
 
-        /** The agent's launch, its line's row as stored and its secrets as the Mac's claim opens them. */
         const launched = (agent: Agent) =>
           Effect.gen(function* () {
-            // Note that the machines are provided innermost, so the Mac's machine answers rather than the fake sandbox's.
             const sessions = yield* sessionsFor(userId).pipe(
               Effect.provide(machines),
               Effect.provide(services(runnerSandboxApi())),
@@ -411,10 +372,8 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
             return { stored: JSON.stringify(row), secrets, config };
           });
 
-        // An agent recorded on the plan, as one started before every local agent ran on its machine's login, launches on that login.
         const onPlan = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
         const plan = yield* launched(onPlan);
-        // The runner is handed its bearer alone.
         assert.deepEqual(plan.secrets.env, {
           [RUNNER_ENV.BEARER]: plan.secrets.env[RUNNER_ENV.BEARER],
         });
@@ -425,12 +384,9 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(plan.config.executable, codexExecutable);
         assert.equal(plan.config.tokenUrl, `${TOKEN_URL}${FIRST_LAUNCH}`);
         const bearer = plan.secrets.env[RUNNER_ENV.BEARER] ?? "";
-        // A Mac has no firewall of ours, so its runner is handed the bearer itself.
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, onPlan.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
-        // The bearer is sealed in the row.
         assert.equal(plan.stored.includes(bearer), false, "a secret in the row in the clear");
-        // Nor does a Mac that never said its runner reads a mode run one that asks: it is refused by name rather than run with full access.
         const asking = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
         yield* updateAgentPermissionModeCommitted(userId, asking.id, AGENT_PERMISSION_MODE.ASK);
 
@@ -459,9 +415,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           "a launch queued for a runner that would run the mode unasked",
         );
 
-        // A Mac's threads are kept at the service, no Codex home named, since the runner mirrors them
-        // from Codex's own default under the machine's home. A host that says its runner reads a mode
-        // is handed one.
         yield* registerDevice(userId, {
           id: deviceId,
           name: "Studio",
@@ -472,7 +425,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         const onKept = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
         yield* updateAgentPermissionModeCommitted(userId, onKept.id, AGENT_PERMISSION_MODE.ASK);
         const kept = yield* launched(onKept);
-        // Its runner reads the mode, so it is handed one that asks.
         assert.equal(kept.config.permissionMode, PERMISSION_MODE.ASK);
         assert.deepEqual(
           [kept.config.transcriptsUrl, kept.secrets.env.CODEX_HOME],
@@ -502,7 +454,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.match(opened.sessionId, /^codex-[0-9a-f]{12}-[0-9a-f-]{36}$/u);
         const [sandbox] = api.sandboxes;
         assert.equal(sandbox?.tags.sessionId, opened.sessionId);
-        // A token with an hour left is launched on as it stands.
         assert.equal(openai.state.renewals, 0);
 
         const [command] = api.commands;
@@ -510,14 +461,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.user, "agent");
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
         assert.equal(command.env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        // The runner holds the placeholder, which the firewall standing as it started swaps on our
-        // host for the bearer whose digest the agent's row records.
         const placeholder = command.env[RUNNER_ENV.BEARER];
         const bearer = launchBearer(api, command, SERVICE_HOST);
         assert.ok(placeholder !== undefined && bearer !== undefined && bearer.length > 20);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
-        // The runner asks our route for the plan's tokens itself, so none is set at the firewall.
         assert.equal(openAiRules(api, CODEX_BACKEND_HOST), undefined);
         assert.equal(openAiRules(api), undefined);
 
@@ -550,7 +498,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
         assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
-        // No token anywhere in the command, the placeholder only in its environment, and the bearer nowhere in the sandbox.
         assert.equal(JSON.stringify(command).includes("access-0"), false);
 
         const visible = JSON.stringify([
@@ -611,7 +558,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           new Date(0),
         );
 
-        // No ChatGPT sign-in at all: an agent on its key never asks one, so OpenAI's token endpoint is never called.
         const api = runnerSandboxApi();
         const openai = openAi();
         const sessions = yield* sessionsFor(userId).pipe(Effect.provide(services(api, openai)));
@@ -628,7 +574,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(placeholder !== undefined && placeholder.length > 20);
         assert.deepEqual(openAiRules(api), [swapRule(placeholder, apiKey)]);
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
-        // An Ultrafast version runs its base model on Codex's ultrafast tier, and on its fast one where the runner predates it.
         const { config } = stdinRead(command, readCodexConfig);
         assert.equal(config.model, "gpt-6.1-sol");
         assert.deepEqual([config.fast, config.ultrafast], [true, true]);

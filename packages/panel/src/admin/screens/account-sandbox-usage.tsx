@@ -1,10 +1,3 @@
-/**
- * account-sandbox-usage.tsx -- an account's page's sandbox usage this UTC month, by the workspace each sandbox was charged to, each opening its workspace's page.
- *
- * Read from the usage ledger, as the Billing screen is: a workspace the
- * account has since left still stands here for what its sandboxes used.
- */
-
 import type {
   AdminAccountSandboxUsage,
   AdminAccountWorkspaceUsage,
@@ -23,10 +16,8 @@ import { useMemo } from "react";
 import { AdminSection } from "../charts/stat-card.js";
 import { WorkspaceCell } from "../workspace-cell.js";
 
-/** The section's heading, loading or loaded alike: the month is the current UTC one. */
 const USAGE_TITLE = "Sandbox usage this month";
 
-/** How many workspaces the table's skeleton stands a row for, about an account's few. */
 const USAGE_SKELETON_ROWS = 2;
 
 const USAGE_COLUMN = { WORKSPACE: "workspace", USAGE: "usage" } as const;
@@ -56,7 +47,6 @@ function usageColumns(
   ]);
 }
 
-/** The section, drawn from `usage` once it is read and as its skeleton until then. */
 export function AccountSandboxUsageSection({
   usage,
   onOpenWorkspace,

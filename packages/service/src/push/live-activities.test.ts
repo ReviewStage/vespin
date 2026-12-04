@@ -14,17 +14,20 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
-
-/**
- * A member's Live Activity, over a real store and the recording APNs sender:
- * one member's refresh never pushes another's phone. Synthetic accounts,
- * agents, and tokens throughout; the test clock starts at the epoch.
- */
+import { APNS_DELIVERY, APNS_LIVE_ACTIVITY_EVENT, type ApnsDelivery } from "./apns.js";
+import {
+  LIVE_ACTIVITY_CAUSE,
+  liveActivityDueCheck,
+  refreshLiveActivity,
+} from "./live-activities.js";
 
 const BUNDLE_ID = "dev.vespin.ios";
 
@@ -37,10 +40,8 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** A token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2);
 
-/** A phone of the member's that registered its push-to-start token; the tokens. */
 const phoneOf = (userId: string) =>
   Effect.gen(function* () {
     const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
@@ -51,13 +52,11 @@ const phoneOf = (userId: string) =>
     return { phone, startToken };
   });
 
-/** Where an agent stands toward a Manager: its task's Manager, and the agent that started it. */
 interface ManagedPlace {
   readonly managerAgentId?: string;
   readonly startedByAgentId?: string;
 }
 
-/** An agent of the member's titled as given, with a turn running from now, under the Manager its place names; its id and a door to settle the turn. */
 const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -120,4 +119,103 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       assert.deepEqual(sender.sent, []);
     }).pipe(Effect.provide(sender.layer));
   });
+
+  it.effect("an update the throttle held back goes out at the throttle's end", () => {
+    const sender = recordingApnsSender();
+
+    const events = () =>
+      sender.sent.map((notification) => {
+        const { aps } = notification.payload;
+
+        return [aps.event, aps["content-state"]?.running];
+      });
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      yield* runningAgent(owner, "First agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* runningAgent(owner, "Second agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
+
+      yield* TestClock.adjust(Duration.seconds(19));
+      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      assert.deepEqual(events(), [
+        [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+        [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          dueCheckListener,
+          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+        ),
+      ),
+    );
+  });
+
+  it.effect("while Apple keeps failing, a member's retries do not pile up", () => {
+    let delivery: ApnsDelivery = APNS_DELIVERY.DELIVERED;
+    const sender = recordingApnsSender(() => delivery);
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      yield* runningAgent(owner, "First agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* runningAgent(owner, "Second agent");
+      delivery = APNS_DELIVERY.FAILED;
+
+      const refreshedLater = Effect.andThen(
+        TestClock.adjust(Duration.seconds(45)),
+        refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE),
+      );
+
+      for (let refresh = 0; refresh < 12; refresh += 1) yield* refreshedLater;
+      const lastMinute = sender.sent.length;
+      yield* TestClock.adjust(Duration.minutes(1));
+      assert.equal(sender.sent.length - lastMinute, 1);
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          dueCheckListener,
+          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+        ),
+      ),
+    );
+  });
+
+  it.effect(
+    "the reconcile finds a member whose activity was due for rotation past the grace",
+    () => {
+      const sender = recordingApnsSender();
+      const rotatesAfter = Duration.toMillis(Duration.minutes(7 * 60 + 45));
+      const grace = Duration.toMillis(Duration.minutes(2));
+
+      const overdueOwned = (owner: string, now: number) =>
+        Effect.map(liveActivityDueCheck.overdue(now, grace, 1_000), (items) =>
+          items.filter((item) => item.id === owner),
+        );
+
+      return Effect.gen(function* () {
+        const rotation = (yield* Clock.currentTimeMillis) + rotatesAfter;
+        const owner = yield* openUser;
+        yield* phoneOf(owner);
+        yield* runningAgent(owner, "Long agent");
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+
+        assert.deepEqual(yield* overdueOwned(owner, rotation + grace - 1), []);
+        assert.deepEqual(yield* overdueOwned(owner, rotation + grace), [
+          { id: owner, dueAt: rotation },
+        ]);
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
 });

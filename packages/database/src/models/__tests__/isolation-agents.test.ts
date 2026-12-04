@@ -1,13 +1,3 @@
-/**
- * isolation-agents.test.ts -- an agent and its conversation, which no account outside its reach reads or writes.
- *
- * Over a real dialect, a workspace's agents, their tabs, followers, pull requests, sandboxes, and calls reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -147,7 +137,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A workspace the account is a member of, as the organization plugin would leave the rows. */
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -167,7 +156,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** An agent of the workspace, on a task of its own unless a task is given, on the repository and at the instant given where they are. */
       const workspaceAgent = (
         userId: string,
         organizationId: string,
@@ -477,7 +465,6 @@ it.layer(getTestDB())(
               ]);
               assert.deepEqual(yield* listWorkspaceAgents(outsider, workspace, { limit: 10 }), []);
 
-              // An agent on a plan is listed with the rest, and alone where its plan is named.
               const invitations = yield* createTask(teammate, {
                 organizationId: workspace,
                 name: "Teammate invitations",
@@ -823,17 +810,14 @@ it.layer(getTestDB())(
                 );
 
               assert.deepEqual(yield* found(owner, "night"), [automated.agentId]);
-              // A title names the agent in its automation's place.
               assert.deepEqual(yield* found(owner, "weekly"), []);
               assert.deepEqual(yield* found(owner, "invite"), [titled.agentId]);
               assert.deepEqual(yield* found(owner, "GPT 5.1 Codex"), [untitled.agentId]);
               assert.deepEqual(yield* found(owner, "invitations"), [onTask.agentId]);
-              // Each word is found in the name or in the task's name, whichever holds it.
               assert.deepEqual(yield* found(owner, "send  INVITATIONS"), [onTask.agentId]);
               assert.deepEqual(yield* found(owner, "invitations send"), [onTask.agentId]);
               assert.deepEqual(yield* found(owner, "reminder nothing"), []);
               assert.deepEqual(yield* found(owner, "send 100%"), []);
-              // A query of only whitespace narrows nothing.
               assert.equal((yield* found(owner, "  \t ")).length, 4);
               assert.deepEqual(yield* found(outsider, "invite"), []);
             }),
@@ -842,10 +826,6 @@ it.layer(getTestDB())(
     });
 
     describe("a coding agent's asks", () => {
-      /**
-       * A starter's coding agent on a task of a workspace a teammate shares, with
-       * a turn running, and an outsider in a workspace of their own.
-       */
       const openRunningAgent = Effect.gen(function* () {
         const [starter, teammate, outsider] = [
           yield* openAccount,
@@ -905,7 +885,6 @@ it.layer(getTestDB())(
         return { starter, teammate, outsider, agent, target, turnId: turn.id };
       });
 
-      /** A call of the agent's held for a member's answer, under the turn named, by the CLI's id given. */
       const asked = (conversationId: string, turnId: string, requestId: string) =>
         Effect.gen(function* () {
           return yield* recordApprovalAsked({
@@ -923,7 +902,6 @@ it.layer(getTestDB())(
           });
         });
 
-      /** How each of the conversation's asks stands, by the CLI's id, and what settled it. */
       const standingOf = (conversationId: string) =>
         Effect.map(
           Database.use((db) =>
@@ -967,7 +945,6 @@ it.layer(getTestDB())(
     });
 
     describe("an agent's Browser tabs", () => {
-      /** A starter's coding agent on the task named, its browser named by its own conversation. */
       const startAgent = (starter: string, taskId: string) =>
         Effect.map(
           createAgent(starter, {
@@ -983,7 +960,6 @@ it.layer(getTestDB())(
           (started) => Option.getOrThrow(started).agent,
         );
 
-      /** A starter's task in a workspace a teammate shares, and two coding agents on it. */
       const openTask = Effect.gen(function* () {
         const [starter, teammate, outsider] = [
           yield* openAccount,
@@ -1001,7 +977,6 @@ it.layer(getTestDB())(
         return { starter, teammate, outsider, taskId: started.id, agent, other };
       });
 
-      /** An agent's report of a page in a tab its browser names. */
       const action = (
         conversationId: string,
         targetId: string,
@@ -1079,7 +1054,6 @@ it.layer(getTestDB())(
     });
 
     describe("the members following a Manager", () => {
-      /** Charles's workspace with Dean a member of it and a Manager Charles started there, and Mallory's workspace beside it. */
       const openWorkspaces = Effect.gen(function* () {
         const charles = yield* openAccount;
         const dean = yield* openAccount;
@@ -1106,12 +1080,6 @@ it.layer(getTestDB())(
         return { charles, dean, mallory, workspace, managerId };
       });
 
-      /**
-       * Who follows the Manager, each by their id to whether they lend their
-       * machines, as the account reads it, which the test expects it to reach.
-       * Note that it is no list, because the test clock stands still, so every
-       * follower follows at one instant and their order says nothing.
-       */
       const followersOf = (userId: string, agentId: string) =>
         Effect.map(listAgentFollowers(userId, agentId), (read) =>
           Object.fromEntries(
@@ -1155,7 +1123,6 @@ it.layer(getTestDB())(
     });
 
     describe("the pull requests an agent opened", () => {
-      /** An agent of the account's on a task of its workspace, in `acme/api`; its id. */
       const openAgent = (userId: string, organizationId: string) =>
         Effect.gen(function* () {
           const { id: taskId } = yield* createTask(userId, { organizationId, name: "Invitations" });
@@ -1175,7 +1142,6 @@ it.layer(getTestDB())(
           return Option.getOrThrow(started).agent.id;
         });
 
-      /** A read of pull request `number` of `acme/api` from its own branch, in the state named. */
       const read = (number: number, state: PullRequestState) => ({
         repository: "acme/api",
         headBranch: `agent/${number}`,
@@ -1191,7 +1157,6 @@ it.layer(getTestDB())(
         },
       });
 
-      /** The agent's pull requests as the account reads them, by number and state, newest linked first. */
       const statesOf = (userId: string, agentId: string) =>
         Effect.map(readAgentPullRequests(userId, agentId), (rows) =>
           rows.map(({ pullRequest }) => [pullRequest.number, pullRequest.state]),
@@ -1216,7 +1181,6 @@ it.layer(getTestDB())(
     });
 
     describe("the repositories an agent works in", () => {
-      /** An agent of the account's on a task of its workspace, in the repository named and the extras beside it; its id. */
       const startedIn = (
         userId: string,
         organizationId: string,
@@ -1261,7 +1225,6 @@ it.layer(getTestDB())(
     describe("a cloud agent's runner record", () => {
       const SESSION = "claude-code-0000019a5c3e-session";
 
-      /** An account of its own with an agent of its own. */
       const openAgent = Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
@@ -1283,7 +1246,6 @@ it.layer(getTestDB())(
         return { userId, agentId: Option.getOrThrow(started).agent.id };
       });
 
-      /** A runner running in the sandbox named, launched at event 7. */
       const runningIn = (agentId: string, sandboxName: string): AgentRunnerRecord => ({
         agentId,
         sandboxName,
@@ -1315,7 +1277,6 @@ it.layer(getTestDB())(
       const SECONDS_LATER = new Date("2026-11-10T12:00:30Z");
       const MINUTES_LATER = new Date("2026-11-10T12:02:00Z");
 
-      /** A use at `at`, its cutoff a minute before it. */
       const useAt = (sandboxName: string, at: Date) => ({
         sandboxName,
         at,
@@ -1332,11 +1293,6 @@ it.layer(getTestDB())(
         return yield* openTaskAgent(userId, task.workspaceId, task.id);
       });
 
-      /**
-       * The agent's conversation given a session, and its sandbox opened at `at`
-       * under the name the service gives that session's sandbox: the prefix and
-       * the first 32 hex digits of the session id's SHA-256; the session's id.
-       */
       const sessionOpened = (agentId: string, at: Date) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1372,7 +1328,6 @@ it.layer(getTestDB())(
               .where(eq(agentTable.id, running));
 
             const organizationId = workspace?.organizationId ?? "";
-            // Note that each agent opened its own workspace, so the stopped one is moved into the running one's.
             yield* db.update(agentTable).set({ organizationId }).where(eq(agentTable.id, stopped));
 
             const session = yield* sessionOpened(running, MINUTES_LATER);
@@ -1463,7 +1418,6 @@ it.layer(getTestDB())(
     });
 
     describe("a run's agents", () => {
-      /** A workspace the account owns, as the organization plugin would leave the rows. */
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1539,7 +1493,6 @@ it.layer(getTestDB())(
             const first = yield* agentOf("Triage run", run);
             const second = yield* agentOf("Fix the flaky test", run);
             const elsewhere = yield* agentOf("Another run", otherRun);
-            // Each row gets a start instant of its own, so the order does not hang on the clock's resolution.
             const db = yield* Database;
 
             const startedAt = (agentId: string, createdAt: string) =>

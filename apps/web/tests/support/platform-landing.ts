@@ -1,13 +1,3 @@
-/**
- * platform-landing.ts -- a client's request as the platform and a grouped function hand it to a route, for the tests that hold a client's URL to the route it means.
- *
- * The platform's half is the server's own replay of the rewrite table
- * (`server/platform-landing.ts`), which the local server answers through as
- * well; the grouped function's half is its dispatcher. A request that
- * names no client is sent as a current build's (`hosted-client.ts`), since
- * the hosted router refuses one that names none.
- */
-
 import { join } from "node:path";
 import type { Route } from "@repo/service/route";
 import { namedAsClient } from "@repo/service/testing/hosted-client";
@@ -17,7 +7,6 @@ import { landed, landingRule } from "../../server/platform-landing";
 
 const WEB = join(import.meta.dirname, "..", "..");
 
-/** The client's request answered by the routes given, grouped as one function, after the platform landed it there. */
 export async function dispatched(
   request: Request,
   routes: ReadonlyMap<string, Route>,
@@ -25,7 +14,6 @@ export async function dispatched(
   return dispatchedBy(await readApiRewritesTable(WEB), request, routes);
 }
 
-/** The client's request answered by the routes given, after the platform landed it by the rewrites given rather than the committed table's. */
 function dispatchedBy(
   rewrites: readonly Rewrite[],
   request: Request,

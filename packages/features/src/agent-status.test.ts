@@ -1,4 +1,3 @@
-// agent-status.test.ts -- which agents offer Stop, steer a message into their turn, or send a queued one now.
 import { describe, expect, it } from "vitest";
 import { BOOT_PHASE } from "./agent-boot.js";
 import { offersStop, queuedMayGoNow, turnUnderWay } from "./agent-status.js";

@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * folder-follow.test.ts -- a file tree's folder: the listing kept from an earlier launch answers as soon as a launch lays it, and the host's answer that replaces it is told to the tree.
- */
-
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskTreeAnswer } from "@repo/features/task-wire";
@@ -21,7 +17,6 @@ const TASK_ID = "task-invites";
 
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
-/** The root folder listed, as the host answers it. */
 function rootListing(...names: string[]): TaskTreeAnswer {
   return {
     folder: {
@@ -34,7 +29,6 @@ function rootListing(...names: string[]): TaskTreeAnswer {
   };
 }
 
-/** The document with the task's root folder standing as `held`. */
 function withRoot(held: { readonly rows: TaskTreeAnswer; readonly kept?: true }) {
   return {
     ...document,

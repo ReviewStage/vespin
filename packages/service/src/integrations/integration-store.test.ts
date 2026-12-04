@@ -15,14 +15,6 @@ import {
   readIntegrationConnections,
 } from "./integration-store.js";
 
-/**
- * An account's integration rows over the real migration on PGlite: a
- * sign-in is found by its state alone and by no other account's, it settles
- * once, whether with a grant or without one, an account reads only its own
- * rows, and a disconnect or a racing sign-in never takes another account's
- * row.
- */
-
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
 it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the integration connection rows", (it) => {
@@ -45,7 +37,6 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the integration connection row
         theirRows.map((row) => [row.userId, row.status]),
         [[theirs, INTEGRATION_ROW_STATUS.PENDING]],
       );
-      // Only a connected row expires; a sign-in under way stands as it was.
       yield* expireIntegrationConnection(mine, LINEAR);
       yield* expireIntegrationConnection(theirs, LINEAR);
       assert.equal(

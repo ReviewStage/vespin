@@ -9,12 +9,10 @@ import {
 } from "@repo/features/sound-clip-wire";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_DEFAULTS,
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  EXPERIMENT,
   optionFromSetting,
   type SettingsRowsInput,
   settingFromOption,
@@ -47,7 +45,7 @@ import {
   COMPLETION_SOUND_GROUP_OF,
   type CompletionSoundGroup,
 } from "@repo/wire/app-settings";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
@@ -66,7 +64,6 @@ import {
   soundNameOfFile,
 } from "../sound-clip.js";
 import { showToast } from "../toast.js";
-import { appStateQuery } from "../use-app-state.js";
 import { MenuRow } from "./menu-row.js";
 import { useSettingRowWrite } from "./row-write.js";
 import type { ChoiceMenu } from "./schema-rows.js";
@@ -83,7 +80,6 @@ const SOUND_WORDS = {
   THING: "Sound",
   NAME_LABEL: "Name",
   NAME_TITLE: "Name this sound",
-  RENAME_TITLE: "Rename sound",
   SAVE: "Save",
   SAVING: "Saving",
   DELETE_TITLE: "Delete this sound?",
@@ -96,16 +92,6 @@ const SOUND_WORDS = {
   NOT_RENAMED: "Your sound could not be renamed.",
   NOT_CHOSEN: "Your sound could not be chosen.",
 } as const;
-
-const SELECT_UNIFIED_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.UNIFIED_SURFACES);
-
-const NO_RENAMES: RenameWrite = {
-  run: () => undefined,
-  asked: undefined,
-  pending: false,
-  refused: false,
-  reset: () => undefined,
-};
 
 const SOUND_ACT = {
   RENAME: "rename",
@@ -149,9 +135,10 @@ function sectionOf(token: string): string | undefined {
   return group === undefined ? undefined : COMPLETION_SOUND_GROUP_LABEL[group];
 }
 
-type Naming =
-  | { readonly slot: SoundClipSlot; readonly read: Extract<ClipRead, { clip: string }> }
-  | { readonly sound: Sound };
+interface Naming {
+  readonly slot: SoundClipSlot;
+  readonly read: Extract<ClipRead, { clip: string }>;
+}
 
 interface SoundManage {
   readonly rename: (sound: Sound) => void;
@@ -258,7 +245,6 @@ function useNameDialog(
   const [name, setName] = useState("");
   const field = useRef<HTMLInputElement | null>(null);
   const { mutate: sendAdd } = useMutation(pressMutation(ACT_KIND.SOUND_ADD));
-  const { mutate: sendRename } = useMutation(pressMutation(ACT_KIND.SOUND_RENAME));
   const trimmed = name.trim();
   const valid = trimmed.length > 0 && trimmed.length <= SOUND_CLIP_BOUNDS.MAX_NAME_CHARS;
 
@@ -266,19 +252,6 @@ function useNameDialog(
     { subject: naming !== undefined, surfaceOpen: true },
     neverBusyAct(() => {
       if (naming === undefined) return;
-
-      if ("sound" in naming) {
-        sendRename(
-          { id: naming.sound.id, name: trimmed },
-          {
-            onSuccess: (answer) => {
-              if ("failure" in answer) toastRefused(SOUND_WORDS.NOT_RENAMED, answer);
-            },
-          },
-        );
-
-        return;
-      }
 
       const { slot, read } = naming;
       sendAdd(
@@ -300,7 +273,7 @@ function useNameDialog(
     naming === undefined ? null : (
       <Dialog
         open={form.open}
-        title={"sound" in naming ? SOUND_WORDS.RENAME_TITLE : SOUND_WORDS.NAME_TITLE}
+        title={SOUND_WORDS.NAME_TITLE}
         replayUnmasked
         busy={form.settling}
         initialFocus={field}
@@ -379,11 +352,11 @@ function SoundRow({
   onRemove,
 }: {
   sound: Sound;
-  inline: InlineSoundRename | undefined;
+  inline: InlineSoundRename;
   onRename: (sound: Sound) => void;
   onRemove: (sound: Sound) => void;
 }): React.JSX.Element {
-  const rename = useInlineRename(sound.id, inline?.renames ?? NO_RENAMES);
+  const rename = useInlineRename(sound.id, inline.renames);
   const saved = soundSaved(sound);
 
   return (
@@ -410,21 +383,17 @@ function SoundRow({
         leading: <PlaySound sound={sound} />,
         label: (
           <ReplayMask>
-            {inline === undefined ? (
-              sound.name
-            ) : (
-              <RenamableName
-                value={rename.asked ?? sound.name}
-                label={SOUND_WORDS.NAME_LABEL}
-                editing={rename.editing || inline.opened === sound.id}
-                onBegin={saved ? () => onRename(sound) : undefined}
-                maxLength={SOUND_CLIP_BOUNDS.MAX_NAME_CHARS}
-                onEnd={({ value }) => {
-                  inline.onEnded();
-                  rename.end(value);
-                }}
-              />
-            )}
+            <RenamableName
+              value={rename.asked ?? sound.name}
+              label={SOUND_WORDS.NAME_LABEL}
+              editing={rename.editing || inline.opened === sound.id}
+              onBegin={saved ? () => onRename(sound) : undefined}
+              maxLength={SOUND_CLIP_BOUNDS.MAX_NAME_CHARS}
+              onEnd={({ value }) => {
+                inline.onEnded();
+                rename.end(value);
+              }}
+            />
           </ReplayMask>
         ),
       }}
@@ -439,7 +408,7 @@ function SoundList({
   onRemove,
 }: {
   sounds: readonly Sound[];
-  inline: InlineSoundRename | undefined;
+  inline: InlineSoundRename;
   onRename: (sound: Sound) => void;
   onRemove: (sound: Sound) => void;
 }): React.JSX.Element {
@@ -502,7 +471,6 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     picker.open();
   };
 
-  const unified = useQuery({ ...appStateQuery, select: SELECT_UNIFIED_ANYWHERE }).data === true;
   const renaming = useMutation(pressMutation(ACT_KIND.SOUND_RENAME));
   const [opened, setOpened] = useState<string>();
 
@@ -515,14 +483,11 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     },
   });
 
-  const inline: InlineSoundRename | undefined = unified
-    ? { renames, opened, onEnded: () => setOpened(undefined) }
-    : undefined;
+  const inline: InlineSoundRename = { renames, opened, onEnded: () => setOpened(undefined) };
 
   const manage: SoundManage = { rename: askRename, remove: askRemove };
 
   function askRename(sound: Sound) {
-    if (!unified) return naming.ask({ sound }, sound.name);
     renames.reset();
     setOpened(sound.id);
   }

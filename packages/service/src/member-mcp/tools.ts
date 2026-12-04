@@ -549,10 +549,9 @@ const readAsMember = <R, RRead>(
   });
 
 const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.flatMap(readPageById(userId, pageId, undefined), (found) =>
-    Option.isNone(found)
-      ? Effect.succeed(Option.none<string>())
-      : readTaskWorkspace(userId, found.value.taskId),
+  Effect.map(
+    readPageById(userId, pageId, undefined),
+    Option.map((found) => found.workspaceId),
   );
 
 function keyWithoutWorkspaceRefusal(opening: string): string {
@@ -903,11 +902,11 @@ const ReadPageInputSchema = Schema.Struct({
 const MEMBER_READ_PAGE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_PAGE,
   description:
-    "Read a page an agent showed, by the page's id, on a task the member can open, in " +
+    "Read a page an agent showed, by the page's id, in " +
     "whichever of the member's workspaces it stands: its " +
     `title, the version read (the one you name, by its number or "${READ_PAGE_VERSION.NEWEST}") ` +
     "and the newest there is, its " +
-    `task, and its HTML as it stands, cut on a line at ${READ_PAGE_CHARS} characters with ` +
+    `task, or the agent it stands on where it was shown on none, and its HTML as it stands, cut on a line at ${READ_PAGE_CHARS} characters with ` +
     "how many were left out.",
   input: ReadPageInputSchema,
   annotations: READ_ONLY,
