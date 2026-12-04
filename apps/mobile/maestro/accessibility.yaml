@@ -137,29 +137,13 @@ env:
     visible: "Ada Lovelace, Personal workspace"
     timeout: 10000
 - runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "(?-i:Settings)"
-          direction: DOWN
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true'}
-    commands:
-      - repeat:
-          times: 6
-          while:
-            notVisible: "(?-i:Settings)"
-          commands:
-            - swipe:
-                start: "20%, 45%"
-                end: "20%, 18%"
-                duration: 1000
-- runFlow:
     file: subflows/account-settings.yaml
+    env:
+      MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "settings-workspace"
 - takeScreenshot: accessibility-settings
 - launchApp:
     arguments:
@@ -172,6 +156,8 @@ env:
     file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
+    env:
+      MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - tapOn:
@@ -193,6 +179,8 @@ env:
     file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
+    env:
+      MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
@@ -213,6 +201,8 @@ env:
     file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
+    env:
+      MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:

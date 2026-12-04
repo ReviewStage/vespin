@@ -44,13 +44,11 @@ export function descriptionsDatedFrom(
 export interface ExperimentsOn {
   readonly replyButtonsOn: boolean;
   readonly inboxOn: boolean;
-  readonly customMcpServersOn: boolean;
 }
 
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
   replyButtonsOn: false,
   inboxOn: false,
-  customMcpServersOn: false,
 };
 
 export interface ExperimentsOf {
@@ -94,7 +92,6 @@ export function experimentsReadIn(
       return Option.some({
         replyButtonsOn: on(EXPERIMENT.REPLY_BUTTONS),
         inboxOn: Option.getOrElse(assignee, () => starter)?.preferences.inbox ?? true,
-        customMcpServersOn: on(EXPERIMENT.CUSTOM_MCP_SERVERS),
       });
     }),
     Effect.tapError(logStoreFailure),

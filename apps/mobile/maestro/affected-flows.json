@@ -92,6 +92,7 @@
         "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
         "paths": [
           "apps/mobile/src/agents/chief-ask.ts",
+          "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/failure-notice.yaml",

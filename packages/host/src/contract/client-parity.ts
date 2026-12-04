@@ -124,9 +124,6 @@ const IOS = {
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
-  MENTION_APPS: notYet(
-    "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
-  ),
   BILLING: byDesign("iOS v1 leaves billing to the desktop and the web"),
   MENU_BAR: byDesign("iOS has no menu bar to dim"),
   NOTIFICATIONS: byDesign("iOS's Settings screen opens the system's settings itself"),
@@ -277,7 +274,7 @@ export const CLIENT_PARITY = {
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
-  [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: panel(IOS.MENTION_APPS),
+  [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_APP_ICON]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
@@ -661,7 +658,6 @@ export const CLIENT_PARITY = {
 const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
   [EXPERIMENT.GEMINI]: EVERYWHERE,
-  [EXPERIMENT.CUSTOM_MCP_SERVERS]: panel(IOS.CUSTOM_MCP_SERVERS),
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",

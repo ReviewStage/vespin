@@ -8,7 +8,6 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -22,7 +21,6 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Layer, Logger, Option, Result } from "effect";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
@@ -206,81 +204,47 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect(
-    "a member's own server is called with its header at the service, and only while the experiment is on in the agent's workspace",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* memberWithLinear;
-        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-        const serverId = randomUUID();
-        const owner = { userId: member.userId, serverId };
-        const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
+  it.effect("a member's own server is called with its header at the service", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWithLinear;
+      const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+      const serverId = randomUUID();
+      const owner = { userId: member.userId, serverId };
+      const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-        yield* addCustomMcpServer({
-          id: serverId,
-          userId: member.userId,
-          name: "tracker",
-          url: TRACKER,
-          auth: CUSTOM_MCP_AUTH.HEADER,
-          status: CUSTOM_MCP_STATUS.CONNECTED,
-          sealed: sealCredential(ring, owner, header),
-          tools: [],
-          at: new Date(0),
-        });
+      yield* addCustomMcpServer({
+        id: serverId,
+        userId: member.userId,
+        name: "tracker",
+        url: TRACKER,
+        auth: CUSTOM_MCP_AUTH.HEADER,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: sealCredential(ring, owner, header),
+        tools: [],
+        at: new Date(0),
+      });
 
-        const keys: string[] = [];
+      const keys: string[] = [];
 
-        const services = Layer.mergeAll(
-          doorServices(linearTokenOf(member.userId), hearing(), []),
-          Layer.succeed(MemberServerFetch, trackerFetch(keys)),
-        );
+      const services = Layer.mergeAll(
+        doorServices(linearTokenOf(member.userId), hearing(), []),
+        Layer.succeed(MemberServerFetch, trackerFetch(keys)),
+      );
 
-        const off = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
-          Effect.provide(services),
-        );
+      const called = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
+        Effect.provide(services),
+      );
 
-        assert.deepEqual(
-          off,
-          Result.fail({
-            status: "rejected",
-            error: 'Connection "tracker" is not available to this agent.',
-          }),
-        );
+      const listed = yield* listConnectionTools(member.admitted, "tracker").pipe(
+        Effect.provide(services),
+      );
 
-        yield* setWorkspaceExperiment({
-          organizationId: member.workspaceId,
-          experiment: EXPERIMENT.CUSTOM_MCP_SERVERS,
-          on: true,
-          by: member.userId,
-        });
-
-        const called = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
-          Effect.provide(services),
-        );
-
-        const listed = yield* listConnectionTools(member.admitted, "tracker").pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "found" }] }));
-        assert.deepEqual(
-          listed.map((tool) => tool.name),
-          ["search"],
-        );
-        assert.ok(keys.length > 0 && keys.every((key) => key === TRACKER_KEY));
-
-        yield* setWorkspaceExperiment({
-          organizationId: member.workspaceId,
-          experiment: EXPERIMENT.CUSTOM_MCP_SERVERS,
-          on: false,
-          by: member.userId,
-        });
-
-        const offAgain = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(offAgain, off);
-      }),
+      assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "found" }] }));
+      assert.deepEqual(
+        listed.map((tool) => tool.name),
+        ["search"],
+      );
+      assert.ok(keys.length > 0 && keys.every((key) => key === TRACKER_KEY));
+    }),
   );
 });

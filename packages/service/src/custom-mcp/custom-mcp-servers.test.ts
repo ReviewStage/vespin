@@ -6,16 +6,14 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB } from "@repo/database/testing";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
 } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -47,19 +45,6 @@ const openAccount = Effect.gen(function* () {
   yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
 
   return id;
-});
-
-const openWithExperiment = Effect.gen(function* () {
-  const member = yield* openAccount;
-  const organizationId = yield* openWorkspace(member);
-  yield* setWorkspaceExperiment({
-    organizationId,
-    experiment: EXPERIMENT.CUSTOM_MCP_SERVERS,
-    on: true,
-    by: member,
-  });
-
-  return member;
 });
 
 const TOOLS = [
@@ -160,7 +145,7 @@ function withKey(name: string, headerValue: string) {
 it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("is saved only once it lists its tools under the header it was given", () =>
     Effect.gen(function* () {
-      const member = yield* openWithExperiment;
+      const member = yield* openAccount;
 
       assert.deepEqual(
         yield* addCustomMcpServer(ring, member, withKey("tracker", "wrong"), SERVICE),
@@ -186,15 +171,9 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     }).pipe(Effect.provide(keyedServer)),
   );
 
-  it.effect("sends nothing with the experiment off or to an address that is not public", () =>
+  it.effect("sends nothing to an address that is not public", () =>
     Effect.gen(function* () {
-      const outside = yield* openAccount;
-      const member = yield* openWithExperiment;
-
-      assert.deepEqual(yield* addCustomMcpServer(ring, outside, withKey("tracker", KEY), SERVICE), {
-        added: false,
-        reason: CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF,
-      });
+      const member = yield* openAccount;
 
       for (const url of ["https://10.0.0.7/mcp", "https://[::1]/mcp", "http://93.184.215.14/mcp"]) {
         assert.deepEqual(
@@ -218,8 +197,8 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     "connects an OAuth server once its own member's browser brings the code back, and no one else's",
     () =>
       Effect.gen(function* () {
-        const member = yield* openWithExperiment;
-        const stranger = yield* openWithExperiment;
+        const member = yield* openAccount;
+        const stranger = yield* openAccount;
 
         const added = yield* addCustomMcpServer(
           ring,
@@ -297,7 +276,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   );
   it.effect("an agent's draft is kept once, at a public address alone", () =>
     Effect.gen(function* () {
-      const member = yield* openWithExperiment;
+      const member = yield* openAccount;
       const call = memberCall(member);
 
       const drafted = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
@@ -319,8 +298,8 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
   it.effect("a member's add under a draft's name replaces their own draft and no one else's", () =>
     Effect.gen(function* () {
-      const member = yield* openWithExperiment;
-      const other = yield* openWithExperiment;
+      const member = yield* openAccount;
+      const other = yield* openAccount;
       yield* runDraftMcpServer(memberCall(member), { name: "tracker", url: SERVER_URL });
       yield* runDraftMcpServer(memberCall(other), { name: "tracker", url: SERVER_URL });
 

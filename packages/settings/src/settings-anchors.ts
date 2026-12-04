@@ -61,5 +61,4 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.CURSOR]: "experiment-cursor",
   [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
   [EXPERIMENT.GEMINI]: "experiment-gemini",
-  [EXPERIMENT.CUSTOM_MCP_SERVERS]: "experiment-custom-mcp-servers",
 } as const satisfies Record<Experiment, string>;
