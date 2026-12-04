@@ -110,7 +110,15 @@ export const webServices = Layer.mergeAll(
   sandboxReleasesFromEnvironment,
   agentWakeupsFromEnvironment,
   dueChecksFromEnvironment,
-  dueCheckListener.pipe(Layer.provide(webSqlClient)),
+  dueCheckListener.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        webSqlClient,
+        FetchHttpClient.layer,
+        Layer.effect(Sandbox, Effect.service(Sandbox)),
+      ),
+    ),
+  ),
   workspaceDriveBuildsFromEnvironment,
   managerDriveFillLayer,
   githubDeliveryReadsFromEnvironment,

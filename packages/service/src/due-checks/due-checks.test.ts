@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { getTestDB } from "@repo/database/testing";
-import { Clock, Duration, Effect } from "effect";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { noNetwork } from "@repo/wire/testing";
+import { Clock, Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import {
   DUE_CHECK_ACTED,
@@ -56,6 +58,7 @@ const withRows = <A, E, R>(test: (rows: FakeRows) => Effect.Effect<A, E, R>) => 
 
   return test(rows).pipe(
     Effect.provideService(DueCheckRegistry, { [TEST_KIND]: handlerOver(rows) }),
+    Effect.provide(Layer.merge(noNetwork, memorySandbox().layer)),
   );
 };
 

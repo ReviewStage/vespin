@@ -25,6 +25,7 @@ import {
   resumeInLock,
   underAgentQueueLock,
 } from "./agent-queue-store.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type AgentBootEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -75,6 +76,14 @@ function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
 
 const deadlineFrom = (at: Date, bound: number = BOOT_BOUNDS.DEADLINE_MS) =>
   new Date(at.getTime() + bound);
+
+const armedBootDeadline = (agentId: string, deadlineAt: Date) =>
+  armDueCheck({ kind: DUE_CHECK_KIND.AGENT_BOOT, id: agentId, dueAt: deadlineAt.getTime() });
+
+const armedIfMoved = (moved: Option.Option<AgentBootRow>) =>
+  Option.isSome(moved)
+    ? armedBootDeadline(moved.value.agentId, moved.value.deadlineAt)
+    : Effect.void;
 
 const movedSince = (now: Date) => new Date(now.getTime() - BOOT_BOUNDS.DEADLINE_MS);
 
@@ -152,6 +161,14 @@ const deleteReady = SqlSchema.void({
     ),
 });
 
+function lapsedAt(now: Date) {
+  return and(
+    inArray(agentBootTable.phase, UNSETTLED_PHASES),
+    lte(agentBootTable.deadlineAt, now),
+    sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
+  );
+}
+
 const findLapsed = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, limit: Schema.Number }),
   Result: BootRowSchema,
@@ -160,15 +177,21 @@ const findLapsed = SqlSchema.findAll({
       db
         .select(BOOT_COLUMNS)
         .from(agentBootTable)
-        .where(
-          and(
-            inArray(agentBootTable.phase, UNSETTLED_PHASES),
-            lte(agentBootTable.deadlineAt, now),
-            sql`not (${agentBootTable.phase} = ${BOOT_PHASE.HANDING_OFF} and coalesce((select ${queuedMessage.editing} or ${queuedMessage.updatedAt} > ${movedSince(now).toISOString()}::timestamptz from ${queuedMessage} where ${queuedMessage.agentId} = ${agentBootTable.agentId} order by ${queuedMessage.position} asc limit 1), false))`,
-          ),
-        )
+        .where(lapsedAt(now))
         .orderBy(asc(agentBootTable.deadlineAt))
         .limit(limit),
+    ),
+});
+
+const findLapsedOf = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
+  Result: BootRowSchema,
+  execute: ({ agentId, now }) =>
+    Database.use((db) =>
+      db
+        .select(BOOT_COLUMNS)
+        .from(agentBootTable)
+        .where(and(eq(agentBootTable.agentId, agentId), lapsedAt(now))),
     ),
 });
 
@@ -270,7 +293,7 @@ export function beginAgentBoot(
 ): AgentBootEffect<void> {
   let inserted = false;
 
-  return Effect.asVoid(
+  return Effect.andThen(
     underAgentQueueLock(
       agentId,
       Effect.gen(function* () {
@@ -282,6 +305,7 @@ export function beginAgentBoot(
       }),
       () => inserted,
     ),
+    armedBootDeadline(agentId, deadlineFrom(at)),
   );
 }
 
@@ -341,7 +365,7 @@ export function agentBootBuilt(
       keepsPhaseAt: true,
     }),
     () => false,
-  );
+  ).pipe(Effect.tap(armedIfMoved));
 }
 
 export function buildingAgentBootsOf(
@@ -431,7 +455,7 @@ export function rebootAgent(
       return boot;
     }),
     () => resumed,
-  );
+  ).pipe(Effect.tap(armedIfMoved));
 }
 
 export function lapsedAgentBoots(
@@ -439,6 +463,17 @@ export function lapsedAgentBoots(
   limit: number,
 ): AgentBootEffect<readonly AgentBootRow[]> {
   return Effect.map(findLapsed({ now, limit }), (rows) => rows.map(bootOf));
+}
+
+export function lapsedAgentBoot(
+  agentId: string,
+  now: Date,
+): AgentBootEffect<Option.Option<AgentBootRow>> {
+  return Effect.map(findLapsedOf({ agentId, now }), Option.map(bootOf));
+}
+
+export function agentBootSettled(boot: Pick<AgentBootRow, "phase">): boolean {
+  return !UNSETTLED_PHASES.includes(boot.phase);
 }
 
 export function endAgentBoot(agentId: string): AgentBootEffect<void> {
