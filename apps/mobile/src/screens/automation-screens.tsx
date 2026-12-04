@@ -108,7 +108,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -224,6 +224,8 @@ export function AutomationsScreen() {
 function AutomationsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+
+  useListOverEmptyPage(true);
 
   return (
     <>

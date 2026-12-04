@@ -157,8 +157,10 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
 
   useFocusEffect(
     useCallback(() => {
-      if (handing && id !== undefined)
-        router.dismissTo({ pathname: tab, params: { selected: id } });
+      if (!handing || id === undefined) return;
+
+      router.dismissTo({ pathname: tab, params: { selected: id } });
+      showPickedPage();
     }, [handing, router, tab, id]),
   );
 
