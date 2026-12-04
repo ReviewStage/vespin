@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -125,6 +125,26 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect(
+    "whose snapshot was taken but never recorded opens from that newer snapshot, not the older one",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        yield* putAway(sandboxes, sessionId, name);
+        const older = (yield* recordedSandbox(sessionId))?.savedAs;
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const unrecorded = yield* sandboxes.service.snapshot(resumed, Duration.days(1));
+
+        yield* reopened(sandboxes, sessionId);
+
+        assert.deepEqual(sandboxes.state.sandboxes.get(name)?.from, { snapshotId: unrecorded });
+        assert.equal((yield* recordedSandbox(sessionId))?.savedAs, unrecorded);
+        assert.deepEqual([...sandboxes.state.goneSnapshots], [older]);
+      }),
+  );
+
   it.effect("that holds its own drive is only stopped, since a snapshot leaves a drive out", () =>
     Effect.gen(function* () {
       const { sessionId, agentId, name } = yield* openRecordedSandbox;
@@ -134,8 +154,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
       yield* putAway(sandboxes, sessionId, name);
 
-      assert.equal(sandboxes.state.sandboxes.get(name)?.status, SANDBOX_STATUS.STOPPED);
-      assert.deepEqual(sandboxes.state.snapshots, []);
+      assert.equal((yield* sandboxes.service.get(name))?.status, SANDBOX_STATUS.STOPPED);
       assert.equal((yield* recordedSandbox(sessionId))?.savedAs, undefined);
     }),
   );

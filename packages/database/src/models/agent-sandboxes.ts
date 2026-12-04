@@ -356,6 +356,10 @@ const findIdle = SqlSchema.findAll({
             isNull(agentSandboxTable.bootingSince),
             lte(agentSandboxTable.usedAt, usedBy),
             gt(agentSandboxTable.usedAt, usedAfter),
+            or(
+              isNull(agentSessionSandboxTable.snapshotAt),
+              lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
+            ),
           ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))

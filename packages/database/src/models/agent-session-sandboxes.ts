@@ -108,6 +108,7 @@ const upsertSessionSandbox = SqlSchema.void({
             provider: record.provider,
             instanceId: record.instanceId,
             snapshotId: null,
+            snapshotAt: null,
             recordedAt: record.recordedAt,
           },
         }),
@@ -144,16 +145,17 @@ const SnapshotWriteSchema = Schema.Struct({
   sessionId: Schema.String,
   instanceId: Schema.String,
   snapshotId: Schema.String,
+  at: Schema.Date,
 });
 
 const updateSessionSnapshot = SqlSchema.findAll({
   Request: SnapshotWriteSchema,
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ sessionId, instanceId, snapshotId }) =>
+  execute: ({ sessionId, instanceId, snapshotId, at }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ snapshotId })
+        .set({ snapshotId, snapshotAt: at })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -170,7 +172,7 @@ const clearSessionSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ snapshotId: null })
+        .set({ snapshotId: null, snapshotAt: null })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -268,9 +270,10 @@ export function recordSessionSnapshot(
   sessionId: string,
   instanceId: string,
   snapshotId: string,
+  at: Date,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    updateSessionSnapshot({ sessionId, instanceId, snapshotId }),
+    updateSessionSnapshot({ sessionId, instanceId, snapshotId, at }),
     (rows) => rows.length > 0,
   );
 }

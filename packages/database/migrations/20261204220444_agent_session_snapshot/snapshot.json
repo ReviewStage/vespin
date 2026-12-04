@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "1bc676da-db80-4d97-969f-5c57bc0c9f0d",
+  "id": "d4ca73d2-c35b-4e96-a081-d73bbeef60ad",
   "prevIds": ["c7c71283-47f2-4f10-896e-9c1e8f965fd7"],
   "ddl": [
     {
@@ -3703,6 +3703,19 @@
       "generated": null,
       "identity": null,
       "name": "snapshot_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_session_sandbox"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "snapshot_at",
       "entityType": "columns",
       "schema": "public",
       "table": "agent_session_sandbox"
