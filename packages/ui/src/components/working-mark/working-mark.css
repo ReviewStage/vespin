@@ -2,7 +2,7 @@
   @container style(--ui-loop-motion: running) {
     .ui-working-mark {
       background-color: currentColor;
-      mask: var(--ui-working-lap-frames) center / 100% 100% no-repeat;
+      mask: var(--ui-working-breath-frames) center / 100% 100% no-repeat;
       will-change: transform;
       contain: paint;
     }

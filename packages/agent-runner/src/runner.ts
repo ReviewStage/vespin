@@ -110,7 +110,6 @@ import { transcriptStore } from "./transcripts.js";
 
 const CLAUDE_CODE_MCP_STARTUP_WAIT = "CLAUDE_CODE_MCP_STARTUP_WAIT_MS";
 
-/** Claude Code's switch that keeps Anthropic's credentials out of the commands, hooks, and stdio servers it starts. */
 const CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 const PROMPT_CACHE_TTL = {
@@ -296,8 +295,6 @@ function queryOptions(
     cwd: config.cwd,
     pathToClaudeCodeExecutable: config.executable,
     model: config.model,
-    // Note that the prompt is rendered afresh on every request rather than recorded once (`snapshot`), because a
-    // resumed session would otherwise keep the instructions it opened with until it compacts, whatever `append` says now.
     systemPrompt: { type: "preset", preset: "claude_code", append: config.append, snapshot: false },
     settingSources: ["project"],
     ...permissionsOf(mode, listed, approvals, config.allowedCommands ?? []),
@@ -308,7 +305,6 @@ function queryOptions(
       ...toolEnvOf(env),
       [RUNNER_ENV.BEARER]: undefined,
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
-      // Note that a credential handed on a host is the real one, with no firewall to swap it in, so the agent's own commands never inherit it.
       ...(handedOnHost(env) ? { [CLAUDE_CODE_SUBPROCESS_ENV_SCRUB]: "1" } : undefined),
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,

@@ -183,7 +183,6 @@ const findHeldLive = SqlSchema.findAll({
     ),
 });
 
-/** Whether the beat was written: at most once a beat interval for each holder, and only for a sandbox on record. */
 export function recordAgentSandboxBeat(
   sandboxName: string,
   beat: AgentSandboxBeat,

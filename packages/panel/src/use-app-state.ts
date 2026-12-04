@@ -39,6 +39,7 @@ export {
   selectInboxWaiting,
   selectMachineCommandDevice,
   selectMachineCommands,
+  selectManagerChat,
   selectManagerChatAsks,
   selectManagerChatThread,
   selectMirrors,

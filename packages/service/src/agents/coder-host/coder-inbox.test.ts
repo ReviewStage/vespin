@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
+import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -12,6 +13,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -21,8 +23,9 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -45,18 +48,6 @@ import {
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { KEPT_PICTURE_REFUSAL } from "./inbox-kept-picture.js";
 
-/**
- * The coding agent's inbox tools, through their public functions against a
- * real dialect: a first post under a key opens a thread the task's inbox
- * reads, a later one adds a message, its ask replacing the open one, the
- * pictures its body draws are read from the sandbox and kept, a withdrawal
- * settles the open ask with why, and every call answers the agent's whole
- * inbox, each thread's messages with their asks and answers. Nothing of
- * another account's agent is read or written.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -65,7 +56,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent the account starts on the task, in its repository. */
 const agentOn = (userId: string, task: { readonly id: string; readonly workspaceId: string }) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {
@@ -92,7 +82,6 @@ const agentOn = (userId: string, task: { readonly id: string; readonly workspace
     return { ...agent, workspaceId: task.workspaceId };
   });
 
-/** An account with one task and one agent started on it, in its repository. */
 const openAgent = Effect.gen(function* () {
   const userId = yield* openUser;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -121,18 +110,12 @@ const SETTINGS = {
   },
 };
 
-/** The account's agent's own transcript. */
 const conversationOf = (agent: Pick<ThreadPoster, "userId" | "agentId">) =>
   Effect.map(readAgent(agent.userId, agent.agentId), (read) => ({
     userId: agent.userId,
     conversationId: Option.getOrThrow(read).conversationId,
   }));
 
-/**
- * A picture kept beside the agent's transcript, its id; and, where `shown`,
- * the agent's `show_media` call that answered it, as its journal stores one.
- * One not shown stands as a browser's screenshot or a line's file does.
- */
 const keptBeside = (
   agent: Pick<ThreadPoster, "userId" | "agentId">,
   bytes: Uint8Array,
@@ -168,21 +151,16 @@ const keptBeside = (
     return kept.id;
   });
 
-/** A tool's input as a harness hands it over. */
 const input = (value: WireBoundaryInput) => unparsedWire(value);
 
-/** A sandbox door no post with words alone opens: one that fails if it is. */
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/** A member's mention link, as `to` takes it. */
 const person = (id: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: id }, { workspace: "acme", repository: null })})`;
 
-/** A post run as the tool runs one, over the sandbox given, addressed to the agent's starter where it names no `to`. */
 const post = (agent: ThreadPoster, value: Record<string, WireBoundaryInput>, sandbox = noSandbox) =>
   postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox);
 
-/** The one thread of the agent's task, as the task's inbox reads it. */
 const onlyItem = (agent: Pick<InboxAgent, "userId"> & { readonly taskId: string }) =>
   Effect.map(taskInboxItems(agent.userId, agent.taskId), (items) => {
     assert.equal(items.length, 1, "one thread per key");
@@ -192,28 +170,24 @@ const onlyItem = (agent: Pick<InboxAgent, "userId"> & { readonly taskId: string 
     return item;
   });
 
-/** The lines a list accepted, failing where it refused. */
 function acceptedList(result: InboxListResult) {
   assert.ok("threads" in result, "the list was accepted");
 
   return result.threads;
 }
 
-/** The thread a read accepted, failing where it refused. */
 function acceptedRead(result: InboxReadResult) {
   assert.ok("thread" in result, "the read was accepted");
 
   return result.thread;
 }
 
-/** The refusal a call answered, or a failure where it was taken. */
 function refusalOf(result: { readonly status: string; readonly reason?: string }): string {
   assert.equal(result.status, ACTION_RESULT_STATUS.REJECTED);
 
   return result.reason ?? "";
 }
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it) => {
@@ -294,6 +268,66 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           read.map((file) => ({ path: file.path, bytes: new Uint8Array(file.bytes) })),
           [{ path: ownId, bytes: window }],
         );
+      }),
+  );
+
+  it.effect(
+    "a decide option carries a page of another task of its workspace, and refuses one shown on no task, whose link goes in the body instead",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, ...agent } = yield* openAgent;
+
+        const otherTask = yield* createTask(agent.userId, {
+          name: "Billing export",
+          organizationId: workspaceId,
+        });
+
+        const { workspaceId: _shared, ...other } = yield* agentOn(agent.userId, otherTask);
+        const manager = yield* openManagerAgent(agent.userId, workspaceId);
+
+        const taskPage = Option.getOrThrow(
+          yield* writePage(
+            agent.userId,
+            taskPageOwner(otherTask.id),
+            { title: "Export", html: "<h1>Export</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: other.agentId },
+          ),
+        );
+
+        const managerPage = Option.getOrThrow(
+          yield* writePage(
+            agent.userId,
+            agentPageOwner(manager.id),
+            { title: "Plan", html: "<h1>Plan</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+          ),
+        );
+
+        const decide = (page: string) => ({
+          ...QUEUE,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "This one", media: [{ page, version: 1 }] }, { label: "Neither" }],
+          },
+        });
+
+        const taskless = yield* post(agent, decide(managerPage.id));
+        assert.equal(refusalOf(taskless), INBOX_REFUSAL.TASKLESS_PAGE);
+
+        const posted = yield* post(agent, decide(taskPage.id));
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const item = yield* onlyItem(agent);
+        const ask = item.thread?.at(-1)?.ask;
+        assert.ok(ask?.type === INBOX_ASK.DECIDE && "options" in ask, JSON.stringify(item));
+        assert.deepEqual(ask.options[0]?.media, [
+          {
+            type: INBOX_OPTION_MEDIA.PAGE,
+            pageId: taskPage.id,
+            version: 1,
+            title: "Export",
+            place: { taskId: otherTask.id },
+          },
+        ]);
       }),
   );
 
@@ -379,7 +413,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const { workspaceId, ...agent } = yield* openAgent;
         const db = yield* Database;
 
-        // A task and its agent of the developer's own token, in a repository no teammate's token was answered with.
         const tokenTask = yield* createTask(agent.userId, {
           name: "Acquisition talks",
           organizationId: workspaceId,
@@ -404,7 +437,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         assert.deepEqual(acceptedList(byTask), []);
         assert.equal(refusalOf(read), INBOX_REFUSAL.NO_THREAD);
 
-        // An agent reached through the App stands on that task too, so its threads are as hidden.
         const { workspaceId: _app, ...onTask } = yield* agentOn(agent.userId, tokenTask);
         yield* post(onTask, SETTINGS);
 
@@ -415,7 +447,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           [],
         );
 
-        // A sibling on the same token's repository is read by the same readers.
         const { workspaceId: _sibling, ...sibling } = yield* agentOn(agent.userId, tokenTask);
         yield* db
           .update(agentTable)

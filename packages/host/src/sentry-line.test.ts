@@ -1,13 +1,8 @@
-/**
- * sentry-line.test.ts -- a reported line reaches Sentry at the level its words and its try call for, as our own words alone.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { ReportAttributes } from "./effect/seams.js";
 import { type SentryLineSink, sendLineToSentry } from "./sentry-line.js";
 
-/** What a fake Sentry was sent, by the call it was sent through. */
 const sentTo = (message: string, attributes?: ReportAttributes) => {
   const sent: { call: string; message: string; data: ReportAttributes }[] = [];
 

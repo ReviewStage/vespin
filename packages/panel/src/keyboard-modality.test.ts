@@ -6,11 +6,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { useKeyboardModality } from "./keyboard-modality.js";
 
-/**
- * keyboard-modality.test.ts -- a keydown with no `key`, which Chrome fires when autofill
- * fills a field, moves nothing and throws nothing.
- */
-
 function Probe() {
   useKeyboardModality();
 
@@ -31,7 +26,6 @@ test("a keydown without a key marks no keyboard modality and does not throw", as
   const input = document.createElement("input");
   document.body.append(input);
 
-  // A listener's throw is reported on the window, not out of dispatchEvent.
   const thrown: unknown[] = [];
 
   const noteError = (event: ErrorEvent) => {

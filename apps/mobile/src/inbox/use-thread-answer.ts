@@ -359,17 +359,10 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
   }, [groups, store, starts, reader]);
 }
 
-/** A thread start on its way, drawn as a reply on its way is. */
 type StartSending = Extract<InboxSending, { readonly kind: typeof INBOX_SENDING.REPLY }>;
 
 const NO_STARTS: ReadonlyMap<string, readonly StartSending[]> = new Map();
 
-/**
- * The thread starts the host holds on their way, by the item each was
- * started from, as that item draws them, Sending at its thread's end, as a
- * reply on its way: the host keeps a start until the service answers it,
- * across a relaunch too (`inbox-starts.ts`).
- */
 function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
 
@@ -395,16 +388,8 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   }, [data]);
 }
 
-/** The refused starts this app kept as Not delivered, by key, so one deleted since is never kept again. */
 const refusedStartsKept = new Set<string>();
 
-/**
- * Keeps each start the host says the service refused as it was sent again
- * from a launch before as Not delivered on the item it was started from,
- * under the task it was started in, with why, once, since no box is left
- * waiting on its answer. The app's root holds it, so it is kept whatever
- * screen stands.
- */
 export function useRefusedStartsKept(): void {
   const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
   const refused = data?.refused;
@@ -431,7 +416,6 @@ export function useRefusedStartsKept(): void {
   }, [readerId, refused]);
 }
 
-/** What `itemId` has on its way: the sends this app holds for it, then the thread starts the host holds. */
 function sendingOn(
   store: ReturnType<typeof sends.read>,
   starts: ReadonlyMap<string, readonly InboxSending[]>,
@@ -842,7 +826,6 @@ export function useThreadAnswer(
     let startedId: string | undefined;
     let heard = true;
 
-    // Note that the host draws the start at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`useStartsOut`).
     const from =
       workspaceId !== undefined
         ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
@@ -907,7 +890,6 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
-      // Note that a start let go of Send as new as the box gave up its words, so a choice made since stands.
       hold(itemId, ({ started: _sent, ...was }) => was);
       onStarted?.(startedId);
     });

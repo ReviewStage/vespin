@@ -479,9 +479,8 @@ export function inboxEntries(
 
 export function newAgentStarts(
   main: MainTabsControl,
-  agents: Pick<AgentsControl, "onUnarchive" | "start" | "onNewDraft">,
+  agents: Pick<AgentsControl, "start" | "onNewDraft">,
 ): MenuAction[] {
-  if (agents.onUnarchive !== undefined) return [];
   const reason = agents.start.busy ? NEW_AGENT_STARTING : undefined;
 
   return [

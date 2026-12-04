@@ -101,14 +101,12 @@ export function useAgentsSelection(
   const [stopping, setStopping] = useState<readonly string[]>([]);
 
   const asking = useMutation(agents.archiveAgents);
-  // Note that each question goes as it is pressed, the agents already drawn archived or gone, and a refusal, the agents back, is said in a toast.
   const archiveRefusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE);
 
   const archiveAct = useConfirmAct(
     asking,
     {
       send: async () => {
-        // Note that a write drawn at once lets the selection go as it is pressed, so one the reader makes meanwhile stands.
         onClear();
 
         return firstRefusal(

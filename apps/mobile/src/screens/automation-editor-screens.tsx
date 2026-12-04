@@ -901,7 +901,6 @@ function EditorForm({
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const write = useWrite();
 
-  // Note that the sheet takes a beat to go once left, so a second tap meanwhile is held here rather than saving twice.
   const sentAtOnce = useRef(false);
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -992,12 +991,10 @@ function EditorForm({
           })
         : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
 
-    // Note that a save that may mint a webhook's secret still waits, since the secret is shown once, in the sheet that minted it.
     const mints =
       draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK &&
       saved?.triggerKind !== AUTOMATION_TRIGGER.WEBHOOK;
 
-    // Note that the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
     if (!mints) {
       if (sentAtOnce.current) return;
       sentAtOnce.current = true;

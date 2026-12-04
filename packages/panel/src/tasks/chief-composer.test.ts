@@ -6,13 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { askChiefComposer, useChiefAsks } from "./chief-composer.js";
 
-/**
- * chief-composer.test.ts -- an ask for the Chief of Staff's box as the chat's
- * page hears it: one made by the move that mounts the page, as ⌘N's or
- * Create with an agent's, is heard as the page stands, so a chat that reopens
- * on another of its tabs turns to its messages.
- */
-
 const roots: Root[] = [];
 
 afterEach(() => {

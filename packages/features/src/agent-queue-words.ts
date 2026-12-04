@@ -31,7 +31,6 @@ export const QUEUE_REFUSED_WORDS: Readonly<Partial<Record<AgentQueueChange["chan
   [QUEUE_CHANGE.RESUME]: "Could not resume the queue.",
 };
 
-/** Why a member other than an agent's starter may not queue to it, as the service refuses one (`controlsQueue`), in a clause every client's refusal ends with. */
 export const STARTER_ONLY_WORDS =
   "only the member who started an agent can message it where it runs on their own Mac or GitHub token, or on a plan only they write to";
 

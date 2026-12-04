@@ -1,5 +1,4 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markSessionsForResume } from "@repo/database/models/claude-session-entries";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
@@ -19,16 +18,10 @@ import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js
 import { releaseHeldPushes } from "../push/inbox-pushes.js";
 import { refreshLiveActivities } from "../push/live-activities.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { moveAttachmentsToBlob } from "../storage/attachment-blob-backfill.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
-import { moveJournalImages } from "../storage/journal-image-move.js";
 import { type LateCatches, lateAmong } from "./late-catch.js";
-import {
-  MAINTENANCE_SWEEP,
-  MAINTENANCE_SWEEP_PATH,
-  TRANSCRIPT_MARK_BACKFILL,
-} from "./maintenance-bounds.js";
+import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
 const SWEEP_MONITOR: CronMonitor = {
@@ -39,7 +32,6 @@ const SWEEP_MONITOR: CronMonitor = {
   failuresBeforeIssue: 3,
 };
 
-// Note that a device is due away once its last beat is a fresh window old.
 const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
   Effect.map(Clock.currentTimeMillis, (read) => {
     late.add(
@@ -74,7 +66,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     resumeWaitedTurns,
     releaseHeldPushes,
-    refreshLiveActivities: () => refreshLiveActivities(),
+    refreshLiveActivities: (_now, late) => refreshLiveActivities(late),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
         Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
@@ -85,15 +77,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
-    purgeAttachmentBlobs: () => Effect.provideService(purgeAttachmentBlobs(), BlobStore, blobs),
-    moveAttachmentsToBlob: () => Effect.provideService(moveAttachmentsToBlob(), BlobStore, blobs),
-    moveJournalImages: () => Effect.provideService(moveJournalImages(), BlobStore, blobs),
-    markTranscriptsForResume: () =>
-      markSessionsForResume({
-        sessionsPerSweep: TRANSCRIPT_MARK_BACKFILL.SESSIONS_PER_SWEEP,
-        rowsPerSweep: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_SWEEP,
-        rowsPerBatch: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_BATCH,
-      }),
+    purgeAttachmentBlobs: (_now, late) =>
+      Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
   });
 });
 

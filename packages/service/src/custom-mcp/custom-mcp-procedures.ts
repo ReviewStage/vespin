@@ -1,12 +1,12 @@
-import { Effect } from "effect";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import {
   addCustomMcpServer,
   deleteCustomMcpServer,
   listCustomMcpServersAnswer,
+  signInCustomMcpServer,
 } from "./custom-mcp-servers.js";
-import { publicHttpClient } from "./public-fetch.js";
+import { onPublicFetch } from "./public-fetch.js";
 
 export interface CustomMcpProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -21,12 +21,16 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
       return yield* listCustomMcpServersAnswer(userId);
     }),
 
-    add: keyed.add.effect(function* ({ input, context: { userId, ring } }) {
-      return yield* addCustomMcpServer(ring, userId, input).pipe(Effect.provide(publicHttpClient));
+    add: keyed.add.effect(function* ({ input, context: { userId, ring, request } }) {
+      return yield* onPublicFetch(addCustomMcpServer(ring, userId, input, request.url));
     }),
 
     delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {
       return yield* deleteCustomMcpServer(userId, input.name);
+    }),
+
+    signIn: keyed.signIn.effect(function* ({ input, context: { userId, ring, request } }) {
+      return yield* onPublicFetch(signInCustomMcpServer(ring, userId, input.name, request.url));
     }),
   };
 }

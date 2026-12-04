@@ -1,23 +1,3 @@
-/**
- * inbox-older-kept.ts -- the pages of the account's older Inbox items All read, kept so the next launch draws them at once and pages on past them, with the tasks and agents that hold them.
- *
- * All reads the account's settled items older than its feed holds a page at
- * a time (`compose-agents.ts`'s `olderPage`), and the session holds them in
- * memory (`inbox-older-items.ts`). The pages read are held as well as a log of their own (`kept-older-pages.ts`), and the
- * newest of them a bound allows are kept on the account's disk
- * (`keptInboxOlder`), each item as the session holds it, each write the
- * service answered taken into it, beside the rows of the tasks and agents
- * it stands on, which its group is drawn under.
- *
- * All asking for its newest page draws what was kept at once, marked kept,
- * its holders drawn into the task list as cold ones, and reads the kept
- * span again fresh before it answers: an item it no longer holds is let go,
- * and the next page is read below where the fresh span ends, so the reader
- * pages on past what was drawn, never through it again. An older page is
- * laid below the pages held, as the session laid it before anything was
- * kept.
- */
-
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { TASK_PAGE_READ, type TaskListLiveRows } from "@repo/features/task-list-live";
 import { Effect, Schema } from "effect";
@@ -33,23 +13,18 @@ import {
   withPageRead,
 } from "./kept-older-pages.js";
 
-/** The most characters of item JSON the older pages keep beyond their newest page, which stands whole. */
 const KEPT_ITEMS_ROOM = 192 * 1024;
 
-/** The most characters one account's kept older pages come to, holders with them; one past it is not kept. */
 const KEPT_CHARACTERS = 512 * 1024;
 
-/** The tasks and agents a page's items stand on, as the page answered them. */
 type Holders = typeof TASK_PAGE_READ.rows.Type;
 
-/** A page of older items as All read it: its items, each on its plan, newest first as the service answered them, what holds them, and the cursor the page after it is read below, none after the last. */
 export interface OlderPageRead {
   readonly items: readonly PlacedInboxItem[];
   readonly holders: Holders;
   readonly next?: string | undefined;
 }
 
-/** What one account's older pages keep across a launch: the items, oldest first, where older than them is read, where each page began, and what holds them. */
 const keptInboxOlderSchema = Schema.Struct({
   rows: Schema.Array(placedInboxItemSchema),
   before: Schema.optionalKey(Schema.String),
@@ -61,38 +36,30 @@ const keptInboxOlderSchema = Schema.Struct({
 
 type KeptInboxOlder = typeof keptInboxOlderSchema.Type;
 
-/** The older pages a page's items laid, oldest first. */
 type OlderWindow = LogWindow<PlacedInboxItem, string>;
 
-/** Where All's older pages stand as a page is answered: the cursor the next is read below, none after the last, or that the service did not answer. */
 type OlderPageAnswer =
   | { readonly next?: string }
   | { readonly failure: typeof AGENT_CALL_FAILURE.UNANSWERED };
 
 export interface InboxOlderKeep {
-  /** Answers All's page below `before` for `userId`, read through `read`, which draws each page's holders; the newest drawing what was kept first, its holders through `drawHolders`, then reading the span held again. */
   readonly page: (
     userId: string,
     before: string | undefined,
     read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
   ) => Effect.Effect<OlderPageAnswer>;
-  /** Lets go of the pages held, as a sign-out does. */
   readonly clear: () => void;
 }
 
 interface InboxOlderKeepDependencies {
-  /** The session's older items, which every page's items are drawn on. */
   readonly older: OlderInboxItems;
-  /** Where the pages are kept across a launch; none keeps nothing. */
   readonly kept: HeldKept<string, KeptInboxOlder> | undefined;
-  /** Whether the account still reaches a workspace, whose items alone are kept and drawn back. */
   readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** An account's older pages kept in `store`, one account's at a time, at a version a change to what is kept bumps. */
 export function keptInboxOlder(store: HeldKeptStore): HeldKept<string, KeptInboxOlder> {
   return keptHeld(store, {
     read: "inbox-older",
@@ -106,14 +73,12 @@ export function keptInboxOlder(store: HeldKeptStore): HeldKept<string, KeptInbox
   });
 }
 
-/** `read`'s items as a log's page, oldest first, read below where it says. */
 function pageOf(read: OlderPageRead): LogPage<PlacedInboxItem, string> {
   const rows = read.items.toReversed();
 
   return read.next === undefined ? { rows } : { rows, before: read.next };
 }
 
-/** The holders `rows` stand on among `holders`: each item's task, and each agent on one of them or holding an item itself. */
 function holdersOf(rows: readonly PlacedInboxItem[], holders: Holders): Holders {
   const taskIds = new Set(rows.flatMap((row) => (row.taskId === null ? [] : [row.taskId])));
   const agentIds = new Set(rows.map((row) => row.agentId));
@@ -126,7 +91,6 @@ function holdersOf(rows: readonly PlacedInboxItem[], holders: Holders): Holders 
   };
 }
 
-/** Each holder of `more` laid over `held`'s by its id, each task's agents those `more` answered in place of those held, since a page answers every agent of each task it holds. */
 function holdersWith(held: Holders, more: Holders): Holders {
   const tasks = new Map([...held.tasks, ...more.tasks].map((task) => [task.id, task]));
   const answered = new Set(more.tasks.map((task) => task.id));
@@ -140,12 +104,10 @@ function holdersWith(held: Holders, more: Holders): Holders {
   return { tasks: [...tasks.values()], agents: [...agents.values()] };
 }
 
-/** When `item` last moved, as the older pages order it. */
 function movedAt(item: PlacedInboxItem): number {
   return item.updatedAt;
 }
 
-/** `window` with only the rows `stands` keeps, each as it gives it, and the starts whose row still stands. */
 function windowOfStanding(
   window: OlderWindow,
   stands: (row: PlacedInboxItem) => PlacedInboxItem | undefined,
@@ -166,22 +128,18 @@ function windowOfStanding(
   };
 }
 
-/** One account's older pages as the session holds them: the log they laid, none before one is read, the holders read beside them, and the items a launch before kept that drew and no page read since has said of (`reconciled`). */
 interface Holding {
   readonly userId: string;
   window: OlderWindow | undefined;
   holders: Holders;
   unverified: readonly PlacedInboxItem[];
-  /** The items a read again that did not finish drew, which no window holds, said of as a later page reaches past them. */
   apart: readonly PlacedInboxItem[];
 }
 
-/** An account's older pages held and kept, none held until All reads one. */
 export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxOlderKeep {
   const { older, kept } = dependencies;
   let holding: Holding | undefined;
 
-  /** Whether `row` stands in a workspace the account still reaches, as `holders` place it. */
   const reachedRow = (row: PlacedInboxItem, holders: Holders) => {
     const task =
       row.taskId === null ? undefined : holders.tasks.find((each) => each.id === row.taskId);
@@ -192,7 +150,6 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     return workspaceId !== undefined && dependencies.reachesWorkspace(workspaceId);
   };
 
-  // Note that only a holding still the session's is kept, so a page answering after a sign-out keeps nothing.
   const keepNow = (held: Holding): Effect.Effect<void> =>
     Effect.suspend(() => {
       const { window, holders } = held;
@@ -208,7 +165,6 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       return kept.keep(held.userId, { ...run, holders: holdersOf(run.rows, holders) });
     });
 
-  /** Draws what was kept for `held`'s account, where anything was, and holds it as its window. */
   const drawKept = (held: Holding, drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>) =>
     Effect.gen(function* () {
       const stored = kept === undefined ? undefined : yield* kept.loaded(held.userId);
@@ -227,7 +183,6 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       held.unverified = drawn.rows;
     });
 
-  /** Reads the page below `before` through `read`, its holders taken beside those `held` holds. */
   const readInto = (
     held: Holding,
     read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
@@ -236,10 +191,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     Effect.map(read(before), (landed) => {
       if (landed === undefined) return landed;
       held.holders = holdersWith(held.holders, landed.holders);
-      // Note that an item a page answered is the service's again as it lands, so a workspace turned off lets go of none of them.
       const answered = new Set(landed.items.map((item) => item.id));
       held.unverified = held.unverified.filter((item) => !answered.has(item.id));
-      // Note that the fresh copies are drawn as they land too, so no item no longer unverified is drawn as a launch before kept it.
       older.took(landed.items, held.unverified.length > 0);
 
       return landed;
@@ -267,7 +220,6 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         const page = pageOf(landed);
         const laid = withPageRead(below, before, page);
 
-        // Note that a page laid below the window says only of the items older than those it held, since it answers none above its cursor.
         if (below !== undefined && laid !== undefined) {
           const unverified = reconciledBelow(held.unverified, page, below.rows, movedAt);
           const apart = reconciledBelow(held.apart, page, below.rows, movedAt);
@@ -284,7 +236,6 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         return landed.next === undefined ? {} : { next: landed.next };
       }
 
-      // Note that a window never read this session draws what a launch before kept, before the service answers.
       if (held.window === undefined) yield* drawKept(held, drawHolders);
       const stood = held.window;
 
@@ -314,14 +265,12 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         movedAt,
       );
 
-      // Note that what a read again that did not finish drew stands apart from the window, said of by the next.
       if (span === undefined || holding !== held) {
         if (holding === held) held.apart = rowsJoined(landedRows, held.apart);
 
         return UNANSWERED;
       }
 
-      // Note that an item the span did not reach stays drawn but unverified, said of as All pages down to it.
       const unverified = new Set(held.unverified.map((item) => item.id));
       const apart = new Set(held.apart.map((item) => item.id));
       older.gone(span.gone);

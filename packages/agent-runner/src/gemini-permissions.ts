@@ -47,10 +47,8 @@ const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 
 const LONGEST_PATH = 4096;
 
-/** A `rawInput` key naming a path, as agy's tools spell them (`AbsolutePath`, `TargetFile`, `Cwd`). */
 const PATH_KEY = /path|file|dir|cwd|uri/iu;
 
-/** ACP's `ToolCallUpdate`: every field but `toolCallId` may be absent or `null`. */
 export const AgyToolCallSchema = Schema.Struct({
   toolCallId: Schema.String,
   name: Schema.optionalKey(Schema.String),
@@ -95,7 +93,6 @@ function toolNameOf(call: AgyToolCall): string | undefined {
     : undefined;
 }
 
-/** agy's tool that calls a lazily loaded MCP tool, naming its server in `ServerName` (`agy-mcp.ts`). */
 const CALL_MCP_TOOL = "call_mcp_tool";
 
 function callsOurServer(call: AgyToolCall, servers: readonly string[]): boolean {
@@ -192,11 +189,6 @@ function expanded(path: string, home: string): string {
   return path.replace(HOME_PREFIX, () => home);
 }
 
-/**
- * Note that we read `rawInput` only under keys naming a path, because agy's tools name their
- * path under keys of their own; an edit's body is never read, so writing a file whose words
- * name the token, even as its one line, is not refused.
- */
 function pathsOf(call: AgyToolCall, home: string): string[] {
   const located = (call.locations ?? []).map((location) => location.path);
 

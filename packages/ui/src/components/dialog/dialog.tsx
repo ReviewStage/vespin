@@ -1,4 +1,5 @@
 import type { DialogRoot } from "@base-ui/react/dialog";
+import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
   type Ref,
@@ -34,6 +35,8 @@ import { closesCard } from "./close-chord.js";
 import {
   DIALOG_ANSWERS,
   DIALOG_FOOT,
+  type DialogChordAct,
+  DialogChordContext,
   type DialogFoot,
   DialogFootContext,
   DialogReplayUnmasked,
@@ -459,6 +462,7 @@ export function Dialog({
   }, [open]);
   useEffect(() => () => heldSaid.current(), []);
 
+  const chordAct = useRef<DialogChordAct["current"]>(undefined);
   const handBackFocus = useInvokerFocus(open, restoreTo, card, invoker);
   const { foot, claimed, asker, setSlot } = useFootClaim();
   const still = busy || claimed?.busy === true;
@@ -543,6 +547,20 @@ export function Dialog({
     }
 
     if (event.key === "Escape") return;
+    const chorded = chordAct.current;
+
+    if (
+      chorded !== undefined &&
+      !still &&
+      !event.defaultPrevented &&
+      shortcutMatches(chorded.chord, event)
+    ) {
+      event.preventDefault();
+      chorded.press();
+
+      return;
+    }
+
     onKeyDown?.(event);
   };
 
@@ -625,7 +643,9 @@ export function Dialog({
           <div className={DIALOG_FOOT}>
             {actionsStart}
             <div className={DIALOG_ANSWERS}>
-              <DialogReplayUnmasked value={replayUnmasked}>{actions}</DialogReplayUnmasked>
+              <DialogReplayUnmasked value={replayUnmasked}>
+                <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
+              </DialogReplayUnmasked>
             </div>
           </div>
         )}

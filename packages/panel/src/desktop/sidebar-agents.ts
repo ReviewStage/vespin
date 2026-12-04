@@ -163,7 +163,6 @@ export function useSidebarAgents({
     return counted;
   }, [inbox]);
 
-  // Note that the reader's own Chief of Staff heads the list, so the agents under it nest there as under any Manager, though the workspace's Managers leave it out.
   const managerIds = useMemo(
     () =>
       new Set([

@@ -334,14 +334,6 @@ export function chatThreadReplies<
   };
 }
 
-/**
- * A thread's replies as the row it stands on summarizes them where its
- * replies are not read (`ManagerChatThreadSummary`): the summary's count,
- * time, and repliers, with the answers and resolves given in the Inbox to
- * the asks it carries beside them, which are no chat rows, each replier
- * once in the order they first replied, as `chatThreadReplies` counts them
- * where the replies are read.
- */
 export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
   summary: ManagerChatThreadSummary,
   asks: readonly ChatThreadAsk<Item>[],
@@ -475,13 +467,6 @@ export function askSeededChat<Page extends ManagerChatPageView>(
   };
 }
 
-/**
- * `page` with a thread read on its own laid among its messages: the thread's
- * root and its replies, each once, newest first as a page holds them, so a
- * chat whose pages hold its replies among its messages draws a thread whose
- * root stands below its newest page without reading the pages above it. A
- * message the page holds keeps the page's copy, the newer read of it.
- */
 export function threadSeededChat<Page extends ManagerChatPageView>(
   page: Page,
   thread: {
@@ -500,19 +485,11 @@ export function threadSeededChat<Page extends ManagerChatPageView>(
   return { ...page, messages: [...page.messages, ...laid].toSorted((a, b) => b.seq - a.seq) };
 }
 
-/** A thread's replies a reader draws and the cursor its next older page is read before. */
 export interface ThreadReplies {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number | undefined;
 }
 
-/**
- * A thread's replies as a reader without gaps draws them: those held over
- * its newest gap, a run with no reply missing, and the cursor its next older
- * page is read before, that gap's `above`, whose page the host lays into
- * the gap; the replies held under it stand once the gap closes. Where none
- * stands, the replies and their cursor as held.
- */
 export function threadAboveGaps(thread: {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number | undefined;

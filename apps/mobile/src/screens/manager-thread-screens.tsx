@@ -11,17 +11,21 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
+  ARCHIVED_SEND_LABEL,
+  archivedChip,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
   ComposerInCard,
   composerHead,
+  DockChips,
   GLYPH,
   GlassDock,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
   ownLinesSince,
+  StackSubtitle,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -33,6 +37,8 @@ import {
   type UndeliveredLine,
   UndeliveredReply,
   useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -103,22 +109,24 @@ function ChatThreadComposer({
   inCard = false,
   replies,
   onUnarchive,
+  slack = false,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
-  readonly onUnarchive?: (() => void) | undefined;
+  readonly onUnarchive?: (() => Promise<boolean>) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
   readonly inCard?: boolean | undefined;
+  readonly slack?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
 
   const head = composerHead({
     lead: replies,
-    onUnarchive,
     skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
+    slack,
   });
 
   const props = {
@@ -126,12 +134,18 @@ function ChatThreadComposer({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
-    onSend: composer.send,
+    onSend:
+      onUnarchive === undefined
+        ? composer.send
+        : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     onAdd: composer.attach,
     dictation: dictated.dictation,
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     head,
+    above:
+      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
     focusAsk: composer.focusAsk,
     pills: composer.pills,
   };
@@ -144,9 +158,11 @@ function ChatThreadComposer({
 export function ChatThreadBox({
   agentId,
   root,
+  slack,
 }: {
   readonly agentId: string;
   readonly root: string;
+  readonly slack: boolean;
 }) {
   const agent = useFollowedAgent(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -182,6 +198,7 @@ export function ChatThreadBox({
       inCard
       replies={refused.length === 0 ? undefined : refused}
       onUnarchive={onUnarchive}
+      slack={slack}
     />
   );
 }
@@ -190,11 +207,14 @@ export function ManagerThread({
   id,
   root: named,
   message,
+  subtitled = false,
 }: {
   readonly id: string;
   readonly root: string;
   readonly message?: string | undefined;
+  readonly subtitled?: boolean | undefined;
 }) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const agent = useFollowedAgent(id);
@@ -209,7 +229,6 @@ export function ManagerThread({
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
 
-  // Note that a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
   const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
@@ -220,7 +239,6 @@ export function ManagerThread({
   const threadRead = apart ? heldValue(threadHeld) : undefined;
   const retryThread = useManagerChatThreadRetry(id, named);
 
-  // Note that the replies under a gap the thread holds stand only once its page is read, so none are skipped between those drawn (`threadAboveGaps`).
   const thread = useMemo(
     () =>
       threadRead === undefined
@@ -234,7 +252,6 @@ export function ManagerThread({
     [kept, thread],
   );
 
-  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message; it stands under the root that read found, since the route may name the ask's own reply in the root's place.
   const seeded = useMemo(
     () =>
       (live && !apart) || askRow === undefined
@@ -254,6 +271,11 @@ export function ManagerThread({
     seeded?.root ??
     chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
     named;
+
+  const rootMessage =
+    thread?.root?.id === root
+      ? thread.root
+      : chatPage?.messages.find((each) => each.id === root && each.threadRoot === null);
 
   useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
@@ -502,7 +524,12 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
+          <ChatThreadComposer
+            composer={composer}
+            note={undefined}
+            onUnarchive={onUnarchive}
+            slack={rootMessage?.slackMirrored === true}
+          />
         ) : (
           <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )
@@ -548,6 +575,12 @@ export function ManagerThread({
         />
       </PicturesProvider>
       {reminders.sheet}
+      {subtitled ? (
+        <StackSubtitle
+          words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
+          leading={regular}
+        />
+      ) : null}
     </GlassDock>
   );
 }
@@ -573,7 +606,7 @@ export function ManagerThreadScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <ManagerThread id={id} root={root} message={message} />
+      <ManagerThread id={id} root={root} message={message} subtitled />
     </>
   );
 }

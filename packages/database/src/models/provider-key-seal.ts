@@ -521,6 +521,24 @@ export function sealCustomMcpCredential(
   return { ...wrapped, sealedCredential: sealed };
 }
 
+export function openCustomMcpCredential(
+  ring: KeyRing,
+  owner: CustomMcpCredentialOwner,
+  sealed: SealedCustomMcpCredential,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const credential = openSecret(
+    ring,
+    SEAL_PURPOSE.CUSTOM_MCP_SERVER,
+    [owner.userId, owner.serverId],
+    sealed,
+    sealed.sealedCredential,
+  );
+
+  return credential === undefined
+    ? Result.fail(PROVIDER_KEY_UNREADABLE)
+    : Result.succeed(credential);
+}
+
 export function sealSlackBotToken(
   ring: KeyRing,
   owner: SlackBotTokenOwner,

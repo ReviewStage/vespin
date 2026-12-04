@@ -195,7 +195,6 @@ test(
   GIT_DEADLINE,
 );
 
-/** An origin holding no branch, its HEAD naming `initial`, and the launch of an agent's worktree of it at `main`. */
 async function emptyOrigin(t: Parameters<typeof temporaryDirectory>[0], initial: string) {
   const scratch = await temporaryDirectory(t, "open-on-mac-empty-");
   const origin = path.join(scratch, "origin");

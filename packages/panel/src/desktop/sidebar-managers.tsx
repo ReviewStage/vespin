@@ -254,13 +254,6 @@ export function SidebarManagers({
 
 const CHIEF_OF_STAFF_HEAD = "Chief of Staff";
 
-/**
- * The reader's own Chief of Staff, heading the list below the places as a
- * Manager's row with the agents under it nested beneath, as any Manager's
- * are; nothing while the live list carries none. It is never pinned or put
- * in a section, so an agent of its own carried out is dropped where it lands,
- * and it itself is dropped nowhere.
- */
 export function ChiefOfStaffGroup({
   chief,
   tasks,

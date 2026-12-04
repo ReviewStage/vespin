@@ -4,7 +4,6 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox-large
-      inboxFeed: "true"
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000

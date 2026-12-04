@@ -39,6 +39,7 @@ export const device = pgTable(
     alwaysAllowedApps: jsonb("always_allowed_apps").$type<readonly string[]>(),
     computerUse: boolean("computer_use"),
     isDefault: boolean("is_default").notNull().default(false),
+    agentsPausedAt: timestamptz("agents_paused_at"),
     commandsAwayAt: timestamptz("commands_away_at"),
     allowedAppLooks: jsonb("allowed_app_looks").$type<readonly AllowedAppLook[]>(),
     secretHash: text("secret_hash"),

@@ -27,25 +27,6 @@ import {
   type WorkspaceMembersAnswer,
 } from "./workspace-wire.js";
 
-/**
- * workspace-live.ts -- the account's workspaces, and one workspace's people and pending invitations, as the desktop follows them over Neon Realtime: the reads declared, and what the desktop reads of their rows.
- *
- * Neon's guide is followed as `live-wire.ts` follows it: the service builds
- * each statement with the account's id in it and seals it, and the desktop
- * subscribes to the statements, renews them, and decodes their rows here.
- * The rows are the wire's own values, each column under the key the wire
- * reads it by and each instant as epoch milliseconds; Realtime keeps no
- * order, so the reader orders them as the held read does.
- */
-
-/**
- * The account's workspaces as the desktop follows them: three parts, its
- * workspaces, the GitHub installations connected to them, and the
- * experiments chosen for them, which the held read reads apart too, since a
- * workspace holding several would otherwise be a row for each. Its own first workspace stands first, the
- * rest by name, then by id; a workspace's installations by when they were
- * first linked, then by id.
- */
 export const WORKSPACES_READ = liveRead({
   name: "workspaces",
   path: HOSTED_SERVICE_PATH.LIVE_WORKSPACES,
@@ -57,18 +38,15 @@ export const WORKSPACES_READ = liveRead({
         id: Schema.String,
         name: Schema.String,
         slug: Schema.String,
-        /** Whether it is the reader's own first workspace. */
         own: Schema.Boolean,
-        /** Whether it is anyone's first workspace. */
         personal: Schema.Boolean,
-        /** The plugin's role text, which may list several roles comma-separated. */
         role: Schema.String,
         memberCount: countedNumber,
         photoVersion: Schema.NullOr(Schema.String),
-        /** The reader's own sign-in picture on their own first workspace, else null. */
         ownerImage: Schema.NullOr(Schema.String),
-        /** The slugs it stood under before, a space between each, empty for none; absent from a service before slugs could change. */
         formerSlugs: Schema.optionalKey(Schema.String),
+        /** Who invited the reader into it, by the name they go by now, while they are still a member of it; null otherwise, and absent from a service before it. */
+        inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }),
       key: "id",
       order: [
@@ -83,7 +61,6 @@ export const WORKSPACES_READ = liveRead({
         installationId: countedNumber,
         login: Schema.String,
         active: Schema.Boolean,
-        /** When it was first linked, which orders a workspace's installations. */
         linkedAt: countedNumber,
       }),
       key: "installationId",
@@ -95,15 +72,12 @@ export const WORKSPACES_READ = liveRead({
     experiments: liveRows({
       row: Schema.Struct({
         workspaceId: Schema.String,
-        /** The experiment's key, read by `@repo/settings`, which names the experiments. */
         experiment: Schema.String,
         on: Schema.Boolean,
-        /** Who changed it last and their name now; null where that account is gone. */
         changedById: Schema.NullOr(Schema.String),
         changedByName: Schema.NullOr(Schema.String),
         changedAt: countedNumber,
       }),
-      // Note that a workspace holds one row per experiment, and this snapshot read keys no row to diff it.
       key: "workspaceId",
       order: [
         ["workspaceId", ORDER.ASC],
@@ -115,18 +89,12 @@ export const WORKSPACES_READ = liveRead({
 
 export type WorkspacesLiveAnswer = LiveReadAnswer<typeof WORKSPACES_READ>;
 
-/** The workspaces' rows as Realtime delivers them. */
 type WorkspacesLiveRows = typeof WORKSPACES_READ.rows.Type;
 
 type WorkspaceInstallationLiveRow = LiveRowOf<typeof WORKSPACES_READ.parts.installations>;
 
 type WorkspaceExperimentLiveRow = LiveRowOf<typeof WORKSPACES_READ.parts.experiments>;
 
-/**
- * A row as the wire carries its workspace, as the held read writes it: every
- * installation, the first linked first, and again the first still active,
- * else the first, as the one a desktop from before several reads.
- */
 function workspaceOfLiveRow(
   row: LiveRowOf<typeof WORKSPACES_READ.parts.workspaces>,
   installations: readonly WorkspaceInstallationLiveRow[],
@@ -138,6 +106,8 @@ function workspaceOfLiveRow(
   ).map(({ installationId, login, active }) => ({ installationId, login, active }));
 
   const first = githubInstallations.find((one) => one.active) ?? githubInstallations[0];
+
+  const inviterName = row.inviterName ?? null;
 
   const pictureUrl =
     row.photoVersion === null && row.own ? pinnedPictureUrl(row.ownerImage) : undefined;
@@ -154,6 +124,7 @@ function workspaceOfLiveRow(
     ...(row.photoVersion === null ? undefined : { photoVersion: row.photoVersion }),
     ...(pictureUrl === undefined ? undefined : { pictureUrl }),
     ...(row.personal ? { personal: true } : undefined),
+    ...(inviterName === null ? undefined : { invitedBy: { name: inviterName } }),
     ...(experiments.length === 0
       ? undefined
       : {
@@ -172,7 +143,6 @@ function workspaceOfLiveRow(
   };
 }
 
-/** The account's workspaces as the held read answers them: its own first one first, the rest by name, then by id. */
 export function workspacesOfLiveRows(rows: WorkspacesLiveRows): readonly Workspace[] {
   const installations = new Map<string, WorkspaceInstallationLiveRow[]>();
 
@@ -191,14 +161,6 @@ export function workspacesOfLiveRows(rows: WorkspacesLiveRows): readonly Workspa
   );
 }
 
-/**
- * One workspace's people as the desktop follows them, read for the account
- * asking: two parts, its members, each by their membership, and who its work
- * names but left, by account, each by name, then by id. Past a sync id it
- * answers what moved alone (`LIVE_MODE.DELTA`), and a reader that names none
- * is answered whole, as a snapshot's is. The service answers `not-found` for
- * a workspace the account is not a member of.
- */
 export const WORKSPACE_MEMBERS_READ = liveRead({
   name: LIVE_READ.WORKSPACE_MEMBERS,
   path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMBERS,
@@ -207,14 +169,11 @@ export const WORKSPACE_MEMBERS_READ = liveRead({
   parts: {
     members: liveRows({
       row: Schema.Struct({
-        /** The membership's id, one per workspace and account, which a delta answers a member who left gone by. */
         id: Schema.String,
         userId: Schema.String,
         name: Schema.String,
         email: Schema.String,
-        /** The plugin's role text, which may list several roles comma-separated. */
         role: Schema.String,
-        /** The sign-in picture as the account holds it, null for none. */
         image: Schema.NullOr(Schema.String),
       }),
       key: "id",
@@ -241,11 +200,6 @@ export const WORKSPACE_MEMBERS_READ = liveRead({
 
 export type WorkspaceMembersLiveAnswer = LiveReadAnswer<typeof WORKSPACE_MEMBERS_READ>;
 
-/**
- * A workspace's people as the held read answers them: the members owners
- * first, then admins, then members, each by name, and who left by name,
- * absent where nobody did.
- */
 export function workspaceMembersOfLiveRows(
   rows: typeof WORKSPACE_MEMBERS_READ.rows.Type,
 ): WorkspaceMembersAnswer {
@@ -267,14 +221,6 @@ export function workspaceMembersOfLiveRows(
   };
 }
 
-/**
- * One workspace's pending invitations as the desktop follows them, for an
- * owner or an admin of it: one part, its pending invitations, expired ones
- * among them, soonest to expire first, and the service's own origin each
- * accept link is built on beside it. The service answers `not-found` for a
- * workspace the account is not in and `not-permitted` for one it neither
- * owns nor administers.
- */
 export const WORKSPACE_INVITATIONS_READ = liveRead({
   name: LIVE_READ.WORKSPACE_INVITATIONS,
   path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_INVITATIONS,
@@ -285,7 +231,6 @@ export const WORKSPACE_INVITATIONS_READ = liveRead({
       row: Schema.Struct({
         id: Schema.String,
         email: Schema.String,
-        /** The plugin's role text, null where it holds none. */
         role: Schema.NullOr(Schema.String),
         expiresAt: countedNumber,
       }),
@@ -299,15 +244,8 @@ export const WORKSPACE_INVITATIONS_READ = liveRead({
 
 export type WorkspaceInvitationsLiveAnswer = LiveReadAnswer<typeof WORKSPACE_INVITATIONS_READ>;
 
-/** A workspace's pending invitations as their rows deliver them. */
 type WorkspaceInvitationsLiveRows = typeof WORKSPACE_INVITATIONS_READ.rows.Type;
 
-/**
- * The pending invitations as the held read answers them at `now`: those not
- * yet expired, which the live statement cannot bound, of a role an
- * invitation may carry, soonest to expire first, each with its accept link
- * on the service's `origin`.
- */
 export function workspaceInvitationsOfLiveRows(
   rows: WorkspaceInvitationsLiveRows,
   origin: string,
@@ -332,11 +270,6 @@ export function workspaceInvitationsOfLiveRows(
     });
 }
 
-/**
- * The instant after `now` the soonest pending invitation expires at, where
- * one does, which is when the held read built from `rows` next leaves one
- * out with no row moving; none where every one has expired.
- */
 export function nextInvitationExpiry(
   rows: WorkspaceInvitationsLiveRows,
   now: number,

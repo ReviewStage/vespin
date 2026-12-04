@@ -76,6 +76,8 @@ export const FIND_PAGE = {
   VERSION_HISTORY: "version-history",
   PERSON: "person",
   ADMIN: "admin",
+  MANAGER_INBOX: "manager-inbox",
+  MANAGER_OVERVIEW: "manager-overview",
 } as const;
 
 type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];

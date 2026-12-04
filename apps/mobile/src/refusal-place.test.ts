@@ -1,5 +1,3 @@
-// refusal-place.test.ts -- a refusal a closed sheet held in place reaches the notice instead.
-
 import { describe, expect, it } from "vitest";
 import { heldNote, saidInPlace } from "./refusal-place.js";
 

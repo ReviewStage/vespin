@@ -255,12 +255,10 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   }
 }
 
-export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
-  const registered = yield* devicesSeenSince(userId, new Date(0));
+const runsAgentsWhenPicked = (device: Device): boolean => device.agentsPausedAt === null;
 
-  return registered.map((device) => ({
+function offerOf(device: Device): MacOffer {
+  return {
     deviceId: device.id,
     name: device.name,
     providers: MAC_PROVIDERS.filter((provider) => macRunsProvider(device, provider)),
@@ -271,7 +269,14 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(device.setupFailure === null ? undefined : { setupFailure: device.setupFailure }),
     ...(device.machineId === null ? undefined : { machineId: device.machineId }),
     ...(device.model === null ? undefined : { model: device.model }),
-  }));
+    ...(runsAgentsWhenPicked(device) ? undefined : { paused: true }),
+  };
+}
+
+export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
+  return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
 });
 
 const MISSING_HARNESS_REFUSAL = {
@@ -286,17 +291,15 @@ const SETUP_REFUSAL = {
   [DEVICE_SETUP.FAILED]: LOCAL_AGENT_REFUSAL.SETUP_FAILED,
 } as const satisfies Record<DeviceSetup, LocalAgentRefusal>;
 
-const freshOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
+const freshDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   deviceId: string | null | undefined,
-): Effect.fn.Return<MacOffer | undefined, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<Device | undefined, StoreFailure, DatabaseServices> {
   if (deviceId === null || deviceId === undefined) return undefined;
   const now = yield* Clock.currentTimeMillis;
-  const since = now - Duration.toMillis(THIS_MAC.FRESH);
+  const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
 
-  return (yield* macOffers(userId)).find(
-    (each) => each.deviceId === deviceId && (each.seenAt ?? 0) >= since,
-  );
+  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === deviceId);
 });
 
 export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -309,11 +312,17 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   inRepository: boolean,
 ): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
   if (asked.machine !== AGENT_MACHINE.DEVICE) return IN_A_SANDBOX;
-  const offer = yield* freshOffer(userId, asked.deviceId);
+  const device = yield* freshDevice(userId, asked.deviceId);
 
-  if (offer === undefined) {
+  if (device === undefined) {
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.MAC_AWAY });
   }
+
+  if (!runsAgentsWhenPicked(device)) {
+    return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.PAUSED });
+  }
+
+  const offer = offerOf(device);
 
   if (offer.setup !== undefined) {
     return yield* new LocalAgentRefused({ reason: SETUP_REFUSAL[offer.setup] });

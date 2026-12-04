@@ -27,22 +27,12 @@ import {
 } from "./slack-bot.js";
 import { disconnectSlackBot, readSlackBot, updateSlackBot } from "./slack-bot-operations.js";
 
-/**
- * Our Slack bot, over a real store and a fake Slack: each workspace's calls
- * are made on the token its own install granted, and one that holds none
- * writes nothing. Only an owner or admin moves the bot or disconnects it.
- *
- * Synthetic accounts, workspaces, and Slack ids throughout.
- */
-
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
 const CONTENT = { text: "A thread needs you", blocks: [] };
 
-/** The deployment's key ring as its variable spells it: one fresh key. */
 const RING_VARIABLE = `1:${randomBytes(32).toString("base64")}`;
 
-/** A Slack that knows one member, by `KNOWN_EMAIL`, answers a member's own account as the user its subject names in the team, and posts every message it is handed. */
 const fakeSlack: SlackWebApi = (method, args, memberSubject) => {
   switch (method) {
     case "auth.test":
@@ -73,7 +63,6 @@ const openAccount = (email: string) =>
     return id;
   });
 
-/** The account made a member of the workspace. */
 const joinWorkspace = (organizationId: string, userId: string) =>
   Effect.gen(function* () {
     yield* (yield* Database).insert(member).values({
@@ -84,7 +73,6 @@ const joinWorkspace = (organizationId: string, userId: string) =>
     });
   });
 
-/** A workspace whose bot is connected, by the member given. */
 const openConnectedWorkspace = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;

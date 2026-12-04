@@ -7,11 +7,6 @@ import {
   RUNNER_ENV,
 } from "./protocol.js";
 
-/**
- * How long one call of our servers runs where the config names no bound:
- * a service from before it handed one (`mcpToolTimeoutSeconds`), which held
- * its MCP function to this.
- */
 const UNNAMED_TOOL_TIMEOUT_SECONDS = 800;
 
 const INTEGRATION_STARTUP_TIMEOUT_SECONDS = 20;

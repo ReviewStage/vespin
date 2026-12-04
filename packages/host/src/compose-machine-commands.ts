@@ -184,9 +184,7 @@ export interface MachineCommandsDependencies {
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
   device?: MachineCommandsDevice;
-  /** The windows coming forward, on which computer use is read again where Settings holds it. */
   focus: WindowFocus;
-  /** Where the account keeps computer use last read across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
 }
 

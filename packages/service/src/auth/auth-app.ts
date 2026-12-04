@@ -56,7 +56,6 @@ function workspaceOfSignUp(
 ): Effect.Effect<void, never, DatabaseServices> {
   if (count.name !== SERVER_EVENT.ACCOUNT_SIGN_UP) return Effect.void;
 
-  // Note that its Chief of Staff is not made here but once setup is behind it (`chief-of-staff.ts`), when it can run its introduction.
   return catchAllButInterrupt(
     Effect.asVoid(ensurePersonalWorkspace(count.actor.userId, workspaces)),
     (cause) => Effect.logWarning(`Workspace not made at sign-up: ${causeKind(cause)}`),

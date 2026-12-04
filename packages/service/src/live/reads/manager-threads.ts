@@ -36,7 +36,7 @@ import {
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
-import { managerChatMessageColumns } from "../manager-chat-rows.js";
+import { managerChatMessageColumns, SLACK_MIRRORED } from "../manager-chat-rows.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -123,7 +123,10 @@ function messagesStatement(userId: string, before: string) {
 
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
-    { columns: { agentId: managerChatMessage.agentId, ...columns }, instants },
+    {
+      columns: { agentId: managerChatMessage.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      instants,
+    },
     (selection) =>
       queryBuilder
         .select(selection)

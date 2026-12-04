@@ -110,29 +110,21 @@ type ByKind<Value> = Readonly<Record<AutomationFollow["kind"], Value>>;
 
 type Waits = ByKind<Map<string, TxWait>>;
 
-/** An automation's runs as its window holds them once an older page was read, oldest first (`kept-log.ts`), each page below the run it names. */
 type RunsWindow = LogWindow<AutomationRunSummary, string>;
 
-/** A workspace's runs as its window holds them, oldest first, each page below the run it names. */
 type WorkspaceRunsWindow = LogWindow<AutomationWorkspaceRun, string>;
 
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
   readonly windows: Map<string, RunsWindow>;
-  /** The automations an older page of runs was laid on, which their live read's newest page is joined on to. */
   readonly paged: Set<string>;
-  /** The runs each automation's held read draws, which an older page is laid on apart from its follow. */
   readonly runRows: HeldRows<string, readonly AutomationRunSummary[]>;
-  /** Each workspace's runs as its window holds them, by workspace. */
   readonly workspaceWindows: Map<string, WorkspaceRunsWindow>;
-  /** The runs each workspace's held read draws, which an older page is laid on apart from its follow. */
   readonly workspaceRunRows: HeldRows<string, readonly AutomationWorkspaceRun[]>;
-  /** How many times each workspace's runs held past its live page were let go to be paged again, which an older page out meanwhile is laid on none of. */
   readonly workspaceResets: Map<string, number>;
   readonly refusedHere: Set<string>;
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
-  /** Each automation's Run now presses still standing, by the press's key: the run drawn queued until the service answers, then the run it made until its runs' read carries it. */
   readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
 }
 
@@ -171,18 +163,8 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
   });
 }
 
-/** How much of a workspace's runs past its newest page a launch keeps, in characters of JSON, a whole page at a time, so the kept copy stays well inside its read's room (`HELD_KEPT_CHARACTERS_EACH`). */
 const KEPT_OLDER_WORKSPACE_RUNS = 96 * 1024;
 
-/**
- * The runs of a workspace a launch keeps, newest first: its newest page
- * whole, then each page older than it whole while the older pages come to
- * no more than `KEPT_OLDER_WORKSPACE_RUNS`. Note that a run's id is where
- * the runs older than it are read, so the window a launch lays the kept runs
- * back as reads on below the oldest kept (`workspaceRunsWindow`), and that
- * the runs a reader scrolled to are otherwise kept whole, which past the
- * read's room keeps none of them at all.
- */
 function keptWorkspaceRunsOf(
   newestFirst: readonly AutomationWorkspaceRun[],
 ): readonly AutomationWorkspaceRun[] {
@@ -201,7 +183,6 @@ function keptWorkspaceRunsOf(
   return newestFirst.slice(0, end);
 }
 
-/** A workspace's runs kept across a launch, trimmed to their newest pages (`keptWorkspaceRunsOf`). */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
   refusedHere: ReadonlySet<string>,
@@ -229,11 +210,6 @@ function keptWorkspaceRuns(
   };
 }
 
-/**
- * The runs a page answered, newest first, as a page of the log, oldest
- * first: one as long as a page may be is read below its oldest run, and a
- * shorter one reached the history's start.
- */
 function runsPage<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
   size: number = AUTOMATION_BOUNDS.RUNS_PAGE,
@@ -246,7 +222,6 @@ function runsPage<Run extends AutomationRunSummary>(
     : { rows };
 }
 
-/** `runs` with each run a Run now still stands as atop them, newest pressed first, but where they carry it already, so a read that lands first never takes a pressed run away. */
 function withRunsOut(
   runs: readonly AppAutomationRun[],
   out: ReadonlyMap<string, AppAutomationRun> | undefined,
@@ -258,13 +233,11 @@ function withRunsOut(
   return standing.length === 0 ? runs : [...standing, ...runs];
 }
 
-/** A workspace's runs a page answered as a page of its log, as `runsPage` reads an automation's. */
 const workspaceRunsPage = (
   newestFirst: readonly AutomationWorkspaceRun[],
 ): LogPage<AutomationWorkspaceRun, string> =>
   runsPage(newestFirst, AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE);
 
-/** Each run held that a page carries, kept as the run held where nothing in it changed, then the page's runs held nowhere. */
 function applyRuns<Run extends AutomationRunSummary>(
   held: readonly Run[],
   page: readonly Run[],
@@ -281,36 +254,21 @@ function applyRuns<Run extends AutomationRunSummary>(
   return [...laid, ...page.filter((run) => !ids.has(run.id))];
 }
 
-/**
- * How the newest page the runs' live read answers is joined on: rows held
- * newer than it let go, as its snapshot is the newest there is, and a page
- * meeting none held taken in their place, since no client draws a gap in a
- * run history.
- */
 const NEWEST_RUNS: NewestLay<AutomationRunSummary> = {
   apply: applyRuns,
   dropsNewer: true,
   drawsGaps: false,
 };
 
-/** How the newest page a workspace's runs' live read answers is joined on, as an automation's is (`NEWEST_RUNS`). */
 const NEWEST_WORKSPACE_RUNS: NewestLay<AutomationWorkspaceRun> = {
   apply: applyRuns,
   dropsNewer: true,
   drawsGaps: false,
 };
 
-/** `rows` drawn as a window of a workspace's runs, where none was kept of them: the page they stand for, read below their oldest where they fill one. */
 const workspaceRunsWindow = (newestFirst: readonly AutomationWorkspaceRun[]): WorkspaceRunsWindow =>
   withNewestPage(undefined, workspaceRunsPage(newestFirst), NEWEST_WORKSPACE_RUNS);
 
-/**
- * Whether `window` holds a run past the live page whose automation the
- * workspace's list, as the service answered it this session, no longer
- * reads: one its owner made personal, or deleted. Note that a run on the
- * live page stands, as one of an automation the list has not caught up with
- * yet.
- */
 function holdsUnread(
   window: WorkspaceRunsWindow,
   list: AutomationListCollections | undefined,
@@ -321,7 +279,6 @@ function holdsUnread(
   return window.rows.some((run) => !live.has(run.id) && !list.holds(run.automation.id));
 }
 
-/** A workspace's live page as a window of its own, the runs held past it let go, read below its oldest where it fills a page. */
 function livePageWindow(
   window: WorkspaceRunsWindow,
   live: ReadonlySet<string>,
@@ -329,7 +286,6 @@ function livePageWindow(
   return workspaceRunsWindow(window.rows.filter((run) => live.has(run.id)).toReversed());
 }
 
-/** `newestFirst` with each run of `older`, newest first, it does not hold laid under them. */
 function laidUnder<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
   older: readonly Run[],
@@ -343,13 +299,6 @@ const NO_OLDER_RUNS = { more: false } as const;
 
 const NONE_DROPPED: ReadonlySet<string> = new Set();
 
-/**
- * The runs drawn newest first, each whose agent a newer run drawn above it
- * took on drawn as that agent's earlier work, completed, as the live read
- * draws such a run within its page (`automationRunsOfLiveRows`). Note that
- * this holds across pages, since a page read below the newest answers each
- * run's agent as it stands now, the newest run's work among it.
- */
 function handedOnAcross<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
 ): readonly Run[] {
@@ -424,19 +373,9 @@ function automationFollows(
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
-  /** The runs each workspace's live read's newest page carried last, which stand whatever its list holds. */
   const workspaceLive = new Map<string, ReadonlySet<string>>();
-  /** The automations each workspace's list, as the service answered it, held last. */
   const workspaceListed = new Map<string, ReadonlySet<string>>();
 
-  /**
-   * The workspace's runs held past its live page let go, the live page
-   * standing alone, so the reader pages them again below it. Note that this
-   * is how a change in which automations the account reads there is met,
-   * one made personal or shared again: what was read past the page no longer
-   * stands for what the reader may read, and paging again reads it as it
-   * stands now.
-   */
   const pagedAgain = (workspaceId: string) => {
     const window = workspaceWindows.get(workspaceId);
     const answers = workspaceRunsHeld.get(workspaceId);
@@ -449,13 +388,6 @@ function automationFollows(
     answers.answered(handedOnAcross(standing.rows.toReversed()));
   };
 
-  /**
-   * Whether the list, as the service answers it now, moved which of the
-   * workspace's automations made before its live page's oldest run the
-   * account reads: one it reads no longer that a run held past the page is
-   * of, or one it reads now and did not, whose runs may stand among those
-   * held.
-   */
   const readsOtherwise = (workspaceId: string, rows: AutomationsLiveRows) => {
     const was = workspaceListed.get(workspaceId);
     workspaceListed.set(workspaceId, new Set(rows.automations.map((each) => each.id)));
@@ -529,7 +461,6 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.RUNS], automationId);
 
-      // Note that the runs stand as the live read answers them, its page standing as the window an older page is read below, until an older page is laid: then each newest page is joined on by id, the service's own page alone kept.
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
 
@@ -595,7 +526,6 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
-      // Note that each answer is joined by id onto the runs drawn, from those a launch before kept, so no run drawn moves or goes as newer runs push it off the service's page, and an older page laid under them stays.
       const draw = (runs: readonly AutomationWorkspaceRun[]) => {
         if (runs.some((run) => refusedHere.has(run.automation.id))) return answers.refused();
 
@@ -608,7 +538,6 @@ function automationFollows(
         const live = new Set(runs.map((run) => run.id));
         const joined = withNewestPage(stood, workspaceRunsPage(runs), NEWEST_WORKSPACE_RUNS);
 
-        // Note that runs a launch before kept, or read before the list said their automation is no longer read, are paged again below the live page.
         const unread = holdsUnread(joined, lists.get(workspaceId), live);
         const window = unread ? livePageWindow(joined, live) : joined;
 
@@ -772,21 +701,12 @@ function composed(
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
-  /**
-   * The page of an automation's runs below those its window holds, laid
-   * under them. Note that the window is the one its live read's last answer
-   * left, or the runs drawn where it has not answered yet, so a page landing once a newer answer moved where the window is
-   * read below lays nothing, rather than lay what it read over runs since
-   * drawn; and that a read whose runs reached the history's start, or that
-   * has not answered, or was let go or refused, reads or lays nothing.
-   */
   const olderRuns = ({
     automationId,
   }: AutomationRunsOlderParams): Effect.Effect<AutomationRunsOlderView> =>
     Effect.gen(function* () {
       const drawn = runRows.rowsOf(automationId);
 
-      // Note that runs a launch before kept stand as the window until the live read first answers.
       const held =
         windows.get(automationId) ??
         (drawn === undefined ? undefined : withNewestPage(undefined, runsPage(drawn), NEWEST_RUNS));
@@ -810,16 +730,6 @@ function composed(
       return { more: laid.before !== undefined };
     });
 
-  /**
-   * The page of a workspace's runs below those its window holds, laid under
-   * them as the read's own page (`paged`), so the device keeps it with them.
-   * Note that, as an automation's older runs are (`olderRuns`), the
-   * window is the one its live read's last answer left, or the runs drawn
-   * where it has not answered yet, so a page landing once a newer answer
-   * moved where the window is read below lays nothing; and that a read
-   * whose runs reached the start of the workspace's, or that has not
-   * answered, or was let go or refused, reads or lays nothing.
-   */
   const olderWorkspaceRuns = ({
     workspaceId,
   }: AutomationWorkspaceRunsOlderParams): Effect.Effect<AutomationWorkspaceRunsOlderView> =>
@@ -839,7 +749,6 @@ function composed(
       const standing = workspaceWindows.get(workspaceId) ?? held;
       const list = lists.get(workspaceId);
 
-      // Note that a page out as the runs past the live page were let go, or carrying a run of an automation made personal while it was out, lays nothing, and says older runs still stand, so the next ask reads it again as the account reads it now.
       if (
         workspaceResets.get(workspaceId) !== resets ||
         (list?.served() === true && answer.runs.some((run) => !list.holds(run.automation.id)))
@@ -945,12 +854,6 @@ function composed(
       ),
   };
 
-  /**
-   * A Run now as the automation's row draws it: its last run queued under
-   * the press's key at once, then the run the service made until the list
-   * carries it, and taken back where the service refused it. Note that a
-   * row whose read carries a run fired since leaves it alone.
-   */
   const ran: WriteDeclaration<
     AutomationRow,
     FieldChange<AutomationRow>,
@@ -975,7 +878,6 @@ function composed(
       }),
   };
 
-  /** The runs drawn for `automationId` laid again with its presses standing atop them, those `dropping` names let go; nothing where its runs' read has not answered. */
   const relaidRuns = (automationId: string, dropping: ReadonlySet<string>) => {
     const drawn = runRows.rowsOf(automationId);
 
@@ -985,7 +887,6 @@ function composed(
     runRows.lay(automationId, withRunsOut(kept, out));
   };
 
-  /** The press `key` standing on `automationId`'s runs as `run`, or let go where `run` is none, laid at once. */
   const standRun = (
     automationId: string,
     key: string,
@@ -1002,11 +903,6 @@ function composed(
     relaidRuns(automationId, dropping);
   };
 
-  /**
-   * Run now: drawn at once as a queued run on its row and atop its runs, under the press's key,
-   * the run the service made standing in its place until the runs' read
-   * carries it, and taken back on a refusal, which its caller says.
-   */
   const instantRun = (run: AutomationRunParams) =>
     Effect.gen(function* () {
       const { automationId, idempotencyKey: key } = run;

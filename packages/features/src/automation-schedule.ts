@@ -27,7 +27,6 @@ type Schedule =
   | { readonly cron: string; readonly timezone: string }
   | { readonly at: string; readonly timezone: string };
 
-/** A once-run's wall time as stored: `YYYY-MM-DDTHH:MM`, read into year, month, day, hour and minute. */
 export const ONCE_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
 
 const CRON_FIELDS = 5;

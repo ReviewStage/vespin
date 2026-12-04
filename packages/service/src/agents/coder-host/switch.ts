@@ -341,7 +341,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return yield* refused(SERVER_SWITCH_REFUSAL.GOAL_RUNNING, HOSTED_REFUSAL.AGENT_NOT_READY);
   }
 
-  const pending: PendingSwitch = { to, choice, account, olderSteps: 0 };
+  const pending: PendingSwitch = { to, choice, account };
 
   const kept = writePending(pending);
 

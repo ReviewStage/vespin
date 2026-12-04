@@ -53,7 +53,6 @@ export interface InstalledSkillsDependencies {
   client: InstalledSkillsClient;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
-  /** The windows coming forward, on which each skill View holds is read again. */
   focus: WindowFocus;
 }
 
@@ -74,13 +73,11 @@ interface Unmade {
   readonly failure: string;
 }
 
-/** Which skill one read whole is: the workspace View stands in, and the skill. */
 class SkillContentKey extends Data.Class<{
   readonly workspaceId: string;
   readonly skillId: string;
 }> {}
 
-/** What a skill read whole holds after an ask: the answer, but a failure over an answer it held leaves that answer standing, and a skill gone takes its place. */
 function contentOver(
   answer: InstalledSkillContentView,
   held: InstalledSkillContentView | undefined,
@@ -129,7 +126,6 @@ export function composeInstalledSkills(
     });
 
     const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
-      // Note that a skill read whole is held for the session alone and never kept on the device: a skill's own words may carry a credential the service's check does not catch.
       kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, skillId }) => [workspaceId, skillId],
@@ -193,7 +189,6 @@ function composed(
 
   const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
 
-  // Note that a skill no read holds has nothing to draw over, so its save waits on the service.
   const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
 
   const acts: InstalledSkillsComposer["acts"] = {
@@ -201,7 +196,6 @@ function composed(
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
     INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
-    // Note that a skill saved is read whole again wherever View holds it, so its words are never the ones from before the save.
     INSTALLED_SKILLS_UPDATE: (update) =>
       Effect.tap(
         Effect.suspend(() =>

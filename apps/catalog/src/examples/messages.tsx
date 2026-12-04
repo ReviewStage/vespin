@@ -29,6 +29,8 @@ import {
   ReminderGlyph,
   ReminderMark,
   RetryIcon,
+  SlackThreadMark,
+  SlackThreadNote,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -417,6 +419,34 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-slack-thread"
+        title="A thread a Slack thread mirrors: Slack's mark in its root's header, and the line over its reply box saying a reply there is posted to Slack too"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Release manager"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            mark={<SlackThreadMark />}
+            under={
+              <>
+                <ThreadReplies
+                  count={2}
+                  faces={[
+                    <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+                  ]}
+                  lastAt={SENT_AT}
+                  onOpen={() => {}}
+                />
+              </>
+            }
+          >
+            <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
+          </ChannelMessage>
+          <SlackThreadNote />
         </div>
       </CatalogSection>
     </>

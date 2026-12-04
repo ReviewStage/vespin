@@ -2,6 +2,8 @@ import { LEGACY_APP_WORD } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { dateLabel, isDateMoment, isDateRange } from "./date-mention.js";
 import {
+  agentServerNamed,
+  agentServerNameSchema,
   INTEGRATION_NAME,
   integrationConnectionNameSchema,
   integrationConnectionOf,
@@ -153,6 +155,15 @@ const linkUrlSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(MENTION_BOUNDS.MAX_URL_CHARS),
 );
 
+const toolNameSchema = EffectSchema.String.check(
+  EffectSchema.isPattern(TOOL_NAME),
+  EffectSchema.makeFilter((name) => !DOT_STEPS.has(name)),
+);
+
+const customServerNameSchema = agentServerNameSchema.check(
+  EffectSchema.makeFilter((name) => integrationConnectionOf(name) === undefined),
+);
+
 const mentionSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.TASK),
@@ -178,13 +189,19 @@ const mentionSchema = EffectSchema.Union([
     connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
   }),
   EffectSchema.Struct({
+    kind: EffectSchema.Literal(MENTION_KIND.SERVER),
+    server: customServerNameSchema,
+  }),
+  EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.TOOL),
     provider: integrationProviderSchema,
     connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
-    tool: EffectSchema.String.check(
-      EffectSchema.isPattern(TOOL_NAME),
-      EffectSchema.makeFilter((name) => !DOT_STEPS.has(name)),
-    ),
+    tool: toolNameSchema,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MENTION_KIND.TOOL),
+    server: customServerNameSchema,
+    tool: toolNameSchema,
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.LINK),
@@ -300,10 +317,20 @@ function headingAnchor(heading: string): string {
   return heading.toLowerCase().replace(ANCHOR_DROPPED, "").replace(/ /gu, "-");
 }
 
+export type ServerOrToolMention = Extract<
+  Mention,
+  { readonly kind: typeof MENTION_KIND.SERVER | typeof MENTION_KIND.TOOL }
+>;
+
+export function mentionedServerName(mention: ServerOrToolMention): string {
+  return "server" in mention ? mention.server : (mention.connection ?? mention.provider);
+}
+
 function serverOfSegment(segment: string) {
   const account = integrationConnectionOf(segment);
 
-  if (account === undefined) return { provider: segment };
+  if (account === undefined)
+    return agentServerNamed(segment) ? { server: segment } : { provider: segment };
 
   return account.place === 1
     ? { provider: account.provider }
@@ -654,11 +681,11 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
         workspace,
       );
     case MENTION_KIND.SERVER:
-      return schemeLinkOf(SCHEME_LINK_HOST.MCP, mention.connection ?? mention.provider);
+      return schemeLinkOf(SCHEME_LINK_HOST.MCP, mentionedServerName(mention));
     case MENTION_KIND.TOOL:
       return schemeLinkOf(
         SCHEME_LINK_HOST.MCP,
-        `${mention.connection ?? mention.provider}/${encodedStep(mention.tool)}`,
+        `${mentionedServerName(mention)}/${encodedStep(mention.tool)}`,
       );
     case MENTION_KIND.LINK:
       return linkTarget(mention.url);
@@ -787,7 +814,7 @@ function bareName(mention: Mention): string {
     case MENTION_KIND.FOLDER:
       return mention.path.split("/").at(-1) ?? mention.path;
     case MENTION_KIND.SERVER:
-      return INTEGRATION_NAME[mention.provider];
+      return "server" in mention ? mention.server : INTEGRATION_NAME[mention.provider];
     case MENTION_KIND.TOOL:
       return mention.tool;
     case MENTION_KIND.LINK:
@@ -888,14 +915,6 @@ export function mentionChipLabel(mention: Mention, name: string): string {
   return key.length < name.length && key.endsWith(`#${page.number}`) ? key : name;
 }
 
-/**
- * The title a pull request's link was written with, which its chip leaves
- * out for its key (`mentionChipLabel`): "Fix the refresh" of
- * `[relay#131 Fix the refresh](…)`, or the whole label where it leads with
- * no key, `[Fix the refresh](…)`; none for a label of its key alone, or for
- * any other mention. Note that a label spelling out the address is the
- * caller's to leave out, since it reads as no key either.
- */
 export function mentionWrittenTitle(mention: Mention, name: string): string | undefined {
   if (mention.kind !== MENTION_KIND.LINK) return undefined;
   const page = readGitHubPage(mention.url);

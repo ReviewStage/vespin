@@ -9,13 +9,6 @@ import { createRoot } from "react-dom/client";
 import { test } from "vitest";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "./confirm-act.js";
 
-/**
- * A question over an act the host draws at once: it
- * goes as it is pressed rather than waiting on the service, and a refusal
- * the service answers later is said where the question says, since the
- * question has gone by then.
- */
-
 const REFUSED: ActionResult = { status: ACTION_RESULT_STATUS.REJECTED, reason: "Not yours." };
 
 test("a question drawn at once goes as it is pressed, and says a later refusal once it lands", async () => {

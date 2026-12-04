@@ -1,0 +1,55 @@
+import { Schema as EffectSchema } from "effect";
+import { customMcpServersContract } from "./contract/custom-mcp-servers.js";
+import {
+  customMcpAddAnswerSchema,
+  customMcpAddRequestSchema,
+  customMcpDeleteRequestSchema,
+  customMcpServersAnswerSchema,
+  customMcpSignInAnswerSchema,
+  customMcpSignInRequestSchema,
+} from "./custom-mcp-wire.js";
+import { failureFactsSchema } from "./failure-facts.js";
+import { answerView, failureSetOf } from "./hosted-failure.js";
+
+export const CUSTOM_MCP_CALL_FAILURE = {
+  ...failureSetOf(customMcpServersContract),
+  NOT_OPENED: "not-opened",
+} as const;
+
+const failedViewSchema = EffectSchema.Struct({
+  failure: EffectSchema.Literals(Object.values(CUSTOM_MCP_CALL_FAILURE)),
+  cause: EffectSchema.optionalKey(failureFactsSchema),
+});
+
+export const customMcpServersViewSchema = answerView(customMcpServersContract.list);
+
+export type CustomMcpServersView = typeof customMcpServersViewSchema.Type;
+
+export const customMcpAddViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    added: EffectSchema.Literal(true),
+    servers: customMcpServersAnswerSchema.fields.servers,
+  }),
+  customMcpAddAnswerSchema.members[1],
+  failedViewSchema,
+]);
+
+export type CustomMcpAddView = typeof customMcpAddViewSchema.Type;
+
+export const customMcpAddParamsSchema = customMcpAddRequestSchema;
+
+export type CustomMcpAddParams = typeof customMcpAddParamsSchema.Type;
+
+export const customMcpRemoveParamsSchema = customMcpDeleteRequestSchema;
+
+export type CustomMcpRemoveParams = typeof customMcpRemoveParamsSchema.Type;
+
+export const customMcpSignInParamsSchema = customMcpSignInRequestSchema;
+
+export type CustomMcpSignInParams = typeof customMcpSignInParamsSchema.Type;
+
+export const customMcpSignInViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({ started: EffectSchema.Literal(true) }),
+  customMcpSignInAnswerSchema.members[1],
+  failedViewSchema,
+]);
