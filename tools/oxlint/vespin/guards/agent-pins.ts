@@ -7,7 +7,7 @@ import { loadModule, type RepositoryGuard, readJson, record, text } from "./guar
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
-const DOCKERFILE = "apps/web/agent-image/Dockerfile";
+const PROVISION = "apps/web/agent-image/provision.sh";
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
@@ -16,7 +16,7 @@ const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
   ["AGY_PIN.BUILDS.arm64", "linux-arm/cli_linux_arm64.tar.gz"],
 ]);
 
-const IMAGE_ARGS = {
+const PROVISION_PINS = {
   CLAUDE_AGENT_SDK_VERSION: "CLAUDE_CODE_PIN.SDK_VERSION",
   CLAUDE_CODE_VERSION: "CLAUDE_CODE_PIN.VERSION",
   CODEX_VERSION: "CODEX_PIN.VERSION",
@@ -45,7 +45,7 @@ interface AgentPins {
   readonly pinnedCursorSdk: string;
   readonly pinnedPlaywright: string;
   readonly agyBuilds: readonly HostCliPin[];
-  readonly imageArgs: Readonly<Record<string, string>>;
+  readonly provisionPins: Readonly<Record<string, string>>;
 }
 
 function pinProblems(pins: AgentPins): readonly string[] {
@@ -96,28 +96,30 @@ function pinProblems(pins: AgentPins): readonly string[] {
       );
     }
   }
-  const pinned: Record<keyof typeof IMAGE_ARGS, string> = {
+  const pinned: Record<keyof typeof PROVISION_PINS, string> = {
     CLAUDE_AGENT_SDK_VERSION: pins.pinnedSdk,
     CLAUDE_CODE_VERSION: pins.pinnedClaude,
     CODEX_VERSION: pins.pinnedCodex,
     CURSOR_SDK_VERSION: pins.pinnedCursorSdk,
     PLAYWRIGHT_VERSION: pins.pinnedPlaywright,
   };
-  for (const [arg, pin] of Object.entries(IMAGE_ARGS) as [keyof typeof IMAGE_ARGS, string][]) {
-    differ(`${DOCKERFILE}'s ${arg} against ${pin}`, pins.imageArgs[arg], pinned[arg]);
+  for (const [name, pin] of Object.entries(PROVISION_PINS) as [
+    keyof typeof PROVISION_PINS,
+    string,
+  ][]) {
+    differ(`${PROVISION}'s ${name} against ${pin}`, pins.provisionPins[name], pinned[name]);
   }
   return problems;
 }
 
-function dockerfileArgs(root: string): Record<string, string> {
-  const args: Record<string, string> = {};
-  for (const [, name = "", value = ""] of readFileSync(
-    path.join(root, DOCKERFILE),
-    "utf8",
-  ).matchAll(/^ARG ([A-Z_]+)=(\S+)$/gmu)) {
-    args[name] = value;
+function provisionPins(root: string): Record<string, string> {
+  const pins: Record<string, string> = {};
+  for (const [, name = "", value = ""] of readFileSync(path.join(root, PROVISION), "utf8").matchAll(
+    /^readonly ([A-Z_]+)=(\S+)$/gmu,
+  )) {
+    pins[name] = value;
   }
-  return args;
+  return pins;
 }
 
 function installedManifest(root: string, workspace: string, name: string): Record<string, unknown> {
@@ -202,7 +204,7 @@ async function readPins(root: string): Promise<AgentPins> {
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
     agyBuilds: agyBuilds(pins),
-    imageArgs: dockerfileArgs(root),
+    provisionPins: provisionPins(root),
   };
 }
 

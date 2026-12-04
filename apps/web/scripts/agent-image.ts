@@ -15,7 +15,7 @@ const WEB = join(import.meta.dirname, "..");
 
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
-  COMMITTED: ["Dockerfile", "tmux.conf"],
+  COMMITTED: ["Dockerfile", "provision.sh", "tmux.conf"],
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
