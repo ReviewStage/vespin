@@ -14,6 +14,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { teammateStarter } from "@repo/features/agent-starter";
 import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
@@ -286,8 +287,19 @@ export function useAgentComposer(
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
 
-  const session = thread === undefined && !chat && suggested === undefined && agent !== undefined;
-  const reachesModel = openModels !== undefined;
+  const [clearing, setClearing] = useState(false);
+  const editingLine = editing !== undefined || rewriting !== undefined;
+  const teammate = teammateStarter(agent?.startedBy, readerId) !== undefined;
+
+  const session =
+    thread === undefined &&
+    !chat &&
+    suggested === undefined &&
+    agent?.runtime !== undefined &&
+    !teammate &&
+    !editingLine;
+
+  const reachesModel = openModels !== undefined && !editingLine;
   const reachesGoal = runsGoal(agent?.runtime) && session;
 
   const commands = useMemo(
@@ -298,7 +310,8 @@ export function useAgentComposer(
 
         if (name !== SLASH_COMMAND.CLEAR && name !== SLASH_COMMAND.NEW) return;
         setNote(undefined);
-        write(() => acts[ACT_KIND.AGENTS_CLEAR]({ agentId }), {
+        setClearing(true);
+        write(() => acts[ACT_KIND.AGENTS_CLEAR]({ agentId }).finally(() => setClearing(false)), {
           went: BUZZ.SUCCESS,
           refused: (answer) =>
             "failure" in answer ? messageFailureWords(answer.failure) : undefined,
@@ -371,6 +384,8 @@ export function useAgentComposer(
 
   const send = (typed: string): boolean => {
     if (editing !== undefined) return sendEdit(QUEUE_EDIT_SEND.SAVE, typed);
+
+    if (clearing) return false;
 
     if (rewriting === undefined && ranTypedCommand(typed, commands)) return true;
 
@@ -893,7 +908,7 @@ export function useAgentComposer(
       setWords(typed);
       setNote(undefined);
     },
-    sendable: pictures.files !== undefined,
+    sendable: pictures.files !== undefined && !clearing,
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
