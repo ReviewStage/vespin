@@ -17,7 +17,9 @@ import { markMachineListening } from "@repo/database/models/machine-command-stor
 import { DEVICE_LAYOUT, getTestDB, openAccounts } from "@repo/database/testing";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { Clock, Duration, Effect, Option } from "effect";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { noNetwork } from "@repo/wire/testing";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "./due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
@@ -30,6 +32,7 @@ const withArmed = <A, E, R>(test: (armed: DueCheck[]) => Effect.Effect<A, E, R>)
     Effect.provideService(DueCheckListener, {
       heard: (check) => Effect.sync(() => void armed.push(check)),
     }),
+    Effect.provide(Layer.merge(noNetwork, memorySandbox().layer)),
   );
 };
 
