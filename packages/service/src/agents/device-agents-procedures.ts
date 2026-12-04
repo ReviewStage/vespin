@@ -133,13 +133,6 @@ const followed = (caller: DeviceCaller, deviceId: string) =>
     }
   });
 
-/**
- * How long past a step its Mac reports of a launch the agent's queued turn
- * may still await its runner: the Mac's whole bound on making the worktree
- * and a pickup past it while it fetches, and a pickup once it starts the
- * runner, so a first clone slower than a pickup is not failed as a line no
- * runner took while the Mac still makes it.
- */
 const STEP_PICKUP_MS: Partial<Record<DeviceLaunchStep, number>> = {
   [DEVICE_LAUNCH_STEP.FETCHING]: DEVICE_AGENT_BOUNDS.WORKTREE_MS + TURN_DEADLINE.PICKUP_MS,
   [DEVICE_LAUNCH_STEP.STARTING]: TURN_DEADLINE.PICKUP_MS,
@@ -375,7 +368,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         stepDeviceAgentLaunch(context.userId, input.deviceId, input.id, input.step),
       );
 
-      // Note that only a step that moved the launch on pushes its turn's pickup, and before the report is answered, so a late or repeated report renews nothing.
       if (Option.isSome(stepped) && stepped.value.advanced) {
         yield* hostedStoreOrUnavailable(
           pickupPushed(context.userId, stepped.value.agentId, input.step),

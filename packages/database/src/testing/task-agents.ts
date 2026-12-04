@@ -20,17 +20,6 @@ import { conversations } from "../schemas/storage.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../storage-vocabulary.js";
 import { openWorkspace } from "./workspaces.js";
 
-/**
- * task-agents.ts -- a coding agent on a test's task, a Manager on none, a member's Chief of Staff, and an inbox item it holds open, written beneath the store.
- *
- * A test about a task's work or its inbox that wants an agent on the task,
- * or an item of that agent's waiting on the developer, writes the rows here
- * rather than starting a session: an agent of the member's, with its own
- * conversation, and an item open under a fresh key, holding its message's
- * ask open, or open as a notice whose message asks nothing.
- */
-
-/** An agent of the member's on the task, with its own conversation; its id. */
 export const openTaskAgent = (userId: string, organizationId: string, taskId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -54,7 +43,6 @@ export const openTaskAgent = (userId: string, organizationId: string, taskId: st
     return id;
   });
 
-/** An agent of the member's on a task of its own in the workspace, with its own conversation; its id. */
 export const openAgentOnOwnTask = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
     const { id: taskId } = yield* createTask(userId, { organizationId, name: "Flaky tests" });
@@ -62,7 +50,6 @@ export const openAgentOnOwnTask = (userId: string, organizationId: string) =>
     return yield* openTaskAgent(userId, organizationId, taskId);
   });
 
-/** The conversation of a new agent of the member's on a task of its own in the workspace, the one its Browser tabs are kept under; its id. */
 export const openAgentConversation = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
     const agentId = yield* openAgentOnOwnTask(userId, organizationId);
@@ -79,7 +66,6 @@ export const openAgentConversation = (userId: string, organizationId: string) =>
     return row.conversationId;
   });
 
-/** A Manager of the member's, standing on no task in the workspace named, else a workspace of their own, started as the store starts one; the agent. */
 export const openManagerAgent = (userId: string, workspace?: string) =>
   Effect.gen(function* () {
     const workspaceId = workspace ?? (yield* openWorkspace(userId));
@@ -100,7 +86,6 @@ export const openManagerAgent = (userId: string, workspace?: string) =>
     return Option.getOrThrow(started).agent;
   });
 
-/** The member's Chief of Staff in the workspace: a Manager on no task, started as the store starts one, serving them; the agent. */
 export const openChiefOfStaff = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {
@@ -120,13 +105,6 @@ export const openChiefOfStaff = (userId: string, workspaceId: string) =>
     return { ...Option.getOrThrow(started).agent, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
   });
 
-/**
- * The agent made its owner's Chief of Staff in place, as the conversion made
- * two before an agent's part was fixed at its insert
- * (`20261202024301_chief_of_staff_conversion`): the guard that now refuses
- * the write (`agent_role_fixed`) is off for it alone, for a test of a row
- * that stands so.
- */
 export const madeChiefOfStaffInPlace = (agentId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -137,7 +115,6 @@ export const madeChiefOfStaffInPlace = (agentId: string) =>
     );
   });
 
-/** An inbox item of the task's agent, open and holding its message's ask open, or open as a notice, its message asking nothing, where `asking` is false; its id. The task is null only for a migration's test on a database from before every item stood on one. */
 export const openInboxItem = (
   userId: string,
   organizationId: string,
@@ -149,7 +126,6 @@ export const openInboxItem = (
     const db = yield* Database;
     const id = randomUUID();
     const now = new Date(yield* Clock.currentTimeMillis);
-    // Note that the item and its message are written naming only their columns, because a migration's test writes them on a database migrated short of today's.
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into inbox_item (id, user_id, task_id, organization_id, agent_id, key, revision, version, title, needs_reply, status, posted_at, updated_at)
       values (${id}, ${userId}, ${taskId}, ${organizationId}, ${agentId}, ${randomUUID()}, 1, 5, 'Which base?', ${asking}, ${INBOX_STATUS.OPEN}, ${now}, ${now})`;
@@ -166,7 +142,6 @@ export const openInboxItem = (
       values (${id}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Rebase onto main?', ${asking ? JSON.stringify(ask) : null}::jsonb, ${now})
       returning id`;
 
-    // A notice's message asks nothing, so the item names no open ask.
     if (asking) {
       yield* db
         .update(inboxItem)

@@ -1,5 +1,3 @@
-// remind-sheet.tsx -- the sheet Remind me's "Pick a date and time…" opens on an Inbox thread: the system's calendar and clock under the sheet's title, with Cancel and Done in its bar, as Mail's Remind Me Later… stands.
-
 import {
   BottomSheet,
   DatePicker,
@@ -27,35 +25,19 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { useEffect, useState } from "react";
 import { useColors } from "./tokens/colors.js";
 
-/** What closes the sheet without setting a time, and what sets the one picked. */
 const PICK_WORDS = { CANCEL: "Cancel", DONE: "Done" } as const;
 
 type RemindPickSheetProps = {
   readonly presented: boolean;
-  /** The moment the picker opens on, tomorrow at 9 AM, and the earliest it lets the reader pick, now. */
   readonly pick: { readonly opensAt: number; readonly earliest: number };
-  /** Sets the reminder for the instant picked, as Done is pressed. */
   readonly onPick: (at: number) => void;
-  /** Called as the sheet goes, by Done, Cancel, or a drag down. */
   readonly onDismiss: () => void;
 };
 
-/**
- * A day and time of the reader's own for Remind me, as a sheet: titled as
- * the menu that opened it, the system's calendar and clock from now on,
- * Cancel at its leading edge and Done at its trailing edge, which alone sets
- * the time, as the panel's picker sets it only from its own act. The menu's
- * times set themselves where they stand (`useRemind`), so the sheet is only
- * ever this one face. It stands on the sidebar's ground with the picker on
- * the surface, as Settings' form does, and in a host of its own, the size
- * of nothing, beside its screen rather than inside it, as every ask does.
- */
 export function RemindPickSheet({ presented, pick, onPick, onDismiss }: RemindPickSheetProps) {
-  // Note that the sheet stands over the window, so in dark it draws on the lifted ground, as iOS lifts what it presents.
   const colors = useColors(true);
   const [picked, setPicked] = useState(() => new Date(pick.opensAt));
 
-  // Note that each opening starts again from its own opening moment, so an earlier pick that was canceled doesn't stand.
   useEffect(() => {
     if (presented) setPicked(new Date(pick.opensAt));
   }, [presented, pick.opensAt]);

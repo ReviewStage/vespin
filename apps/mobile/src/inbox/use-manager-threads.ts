@@ -62,31 +62,17 @@ export function threadRootOf(
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
 export interface ManagerThreadsPaged {
-  /** The threads a list of them draws: every page read. */
   readonly threads: readonly ManagerThreadView[];
-  /** Told whether the list's end stands on the screen, which reads the next older page; none where none is read. */
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  /** Reads the older page whose read failed again; none while none failed, as where the end stands with nothing to draw it shows no way on otherwise. */
   readonly retryOlder: (() => void) | undefined;
 }
 
-/**
- * The account's Manager threads as a list of them in `workspaceId` draws
- * them, and the read of threads older than those held as the reader
- * reaches the list's end (`AGENTS_MANAGER_THREADS_OLDER`), which the host
- * lays below the threads it holds, so the counts and reminders read from
- * them reach those threads too. Note that each cursor is asked once while
- * the end stands, and one that failed only once the reader leaves the end
- * and reaches it anew, or asks again (`retryOlder`), since the end is told
- * again on every draw while it stands.
- */
 export function useManagerThreadsPaged(
   page: ManagerThreadsPageView | undefined,
 ): ManagerThreadsPaged {
   const acts = useHostActs();
   const before = page?.before;
   const asked = useRef<number | undefined>(undefined);
-  // Note that a failure is held by the cursor it failed at, so it stands only while the threads still end there.
   const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
 
   const threads = page?.threads ?? NO_THREADS;

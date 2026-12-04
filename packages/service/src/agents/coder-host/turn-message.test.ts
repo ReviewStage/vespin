@@ -24,6 +24,7 @@ import {
   unparsedWire,
   type WireRecord,
 } from "../../core.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
@@ -40,41 +41,14 @@ import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { coderTurnMessage } from "./turn-message.js";
 
-/**
- * turn-message.test.ts -- the message a coding agent's turn opens with: the call's words let go after a spoken turn, and its task handed again once another writer saved the description.
- *
- * Over the real migrations on PGlite, an agent on a task, admitted as the
- * MCP door admits it, its turns written through the store writer as a
- * native harness's are: the turn after a spoken one says the call's words
- * no longer hold, as after a compaction that kept only that, and the next
- * says nothing of them; and a typed turn hands the task once after the
- * agent's first turn, then only where someone other than the agent saved
- * the description after its previous turn started, never on its first turn or for
- * its own notes; and an agent's first turn alone, with Memory on, is handed
- * the memories of its own workspace its task's words find; and a turn whose
- * request names no zone reads the developer's day in the zone their account
- * keeps, and in UTC, said to be so, only where it keeps none; and a
- * Manager's spoken turn is told to answer in plain text, and its
- * `chat_send` refused, until the typed turn after it, whose message is
- * written to the chat under the id it answers, though a spoken turn may
- * still send a message carrying an ask. Synthetic accounts, tasks,
- * and words throughout.
- */
-
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
-/** When the agent's first turn starts, which a test reads against its own clock, which starts at nothing. */
 const TURN_STARTS_AT = 10 * 60_000;
 
-/** A sandbox door no call of notes alone opens: one that fails if it is. */
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/**
- * Task descriptions as a workspace turned it on while it was an experiment,
- * at the clock's now, kept as an older build stored it. Note that the test
- * clock starts long before the graduation, so a workspace with no such row
- * dates every description it writes as stale.
- */
+const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
+
 const descriptionsTurnedOn = (organizationId: string, by: string) =>
   Effect.gen(function* () {
     const changedAt = yield* DateTime.nowAsDate;
@@ -87,7 +61,6 @@ const descriptionsTurnedOn = (organizationId: string, by: string) =>
     );
   });
 
-/** An account with one agent on Claude Code on a task, admitted as the MCP door admits it, its workspace having turned Task descriptions on. */
 const openAgent = Effect.gen(function* () {
   const userId = yield* openGithubUser();
   const task = yield* startTask(userId, { name: "Teammate invitations", repository: "acme/relay" });
@@ -117,7 +90,6 @@ const openAgent = Effect.gen(function* () {
   return { userId, agent, admitted };
 });
 
-/** An account with a Manager, standing on no task, admitted as the MCP door admits it. */
 const openManager = Effect.gen(function* () {
   const userId = yield* openGithubUser();
 
@@ -146,7 +118,6 @@ const openManager = Effect.gen(function* () {
   return { userId, agent, admitted };
 });
 
-/** The agent's turn, started at the instant given and ended, as a native harness's runner reports one. */
 const ranTurn = (admitted: AdmittedConversation, turnId: string, at: number) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
@@ -174,7 +145,6 @@ const ranTurn = (admitted: AdmittedConversation, turnId: string, at: number) =>
     });
   });
 
-/** The id of the memory a keep wrote. */
 function keptId(outcome: MemoryOutcome): string {
   assert.ok("memory" in outcome, `nothing was written: ${outcome.kind}`);
 
@@ -191,7 +161,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const { agent } = opened;
         const now = new Date(yield* Clock.currentTimeMillis);
 
-        // A person's message at the chat's top, as their send writes it.
         yield* writeManagerChatMessage(opened.userId, {
           agentId: agent.id,
           id: "p1",
@@ -225,14 +194,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
             noSandbox,
-          );
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        // Note that a session from before STAG-6962 may still send reply_broadcast, which is taken and ignored.
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
         assert.equal(reply.thread_ts, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
 
-        // A reply's id posts in its parent's thread, as Slack takes it.
         const again = yield* sent(agent, { thread_ts: reply.message_id });
         assert.equal(again.thread_ts, "p1");
 
@@ -247,7 +214,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
               )
             : [];
 
-        // The chat's top holds the person's message alone, the reply sent with reply_broadcast standing in its thread.
         const top = yield* runReadChatMessages(callOf(agent), unparsedWire({}));
         assert.deepEqual(idsOf(top), [["p1", null]]);
 
@@ -275,7 +241,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           [again.message_id, reply.message_id],
         );
 
-        // Newest first pages through every match, a page at a time.
         const firstPage = yield* runSearchChat(
           callOf(agent),
           unparsedWire({ keywords: "nightly", sort: "timestamp", limit: 1 }),
@@ -303,7 +268,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         );
         assert.equal(secondPage.next_cursor, undefined);
 
-        // A reaction shows on its message in every read, as Slack's do, given twice standing once, until it is taken off.
         const reactionsOn = (answer: WireRecord) =>
           Array.isArray(answer.messages)
             ? answer.messages.flatMap((message) =>
@@ -317,7 +281,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         );
 
         yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: "thumbsup" }));
-        // Note that any emoji is given by a name Slack gives it, its colons or none.
         yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: ":tada:" }));
 
         const unnamed = yield* runReactChat(
@@ -346,7 +309,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           [null],
         );
 
-        // Another Manager's chat holds none of it, its sends reach none of it, and nor do its reactions.
         const strangerReaction = yield* runReactChat(
           callOf(other.agent),
           unparsedWire({ message_id: "p1", name: "thumbsup" }),
@@ -413,7 +375,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.ok(first.includes("Invitation emails go out through the mail queue."), first);
         assert.ok(!first.includes("Eastern time"), first);
         assert.ok(!first.includes("other workspace"), first);
-        // The memory the turn was handed is logged as recalled, and only it.
         assert.deepEqual(yield* recalls, [1, 0]);
 
         yield* ranTurn(admitted, firstTurn, TURN_STARTS_AT);

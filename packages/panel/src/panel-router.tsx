@@ -1,33 +1,3 @@
-/**
- * panel-router.tsx -- the panel's route tree: one typed route per address a link of ours names, under a root that draws `App`.
- *
- * Every path is the one `linkOf` (`@repo/features/link-grammar`) writes
- * under its workspace, `/<workspace>/task/<id>` and the rest, a pairing's
- * `/connect/<code>`, and the bare `/app`, the address of a place with no
- * link (`@repo/features/link-home`'s `PANEL_PATH`), so a link written
- * before the router stood reads the same through it; Settings stands at
- * `/app/settings` too, while the window lists no workspace, and the
- * Automations pages hold the places no link names, their Runs tab, a new
- * automation's page, and an automation's runs alone, as a version history
- * holds its own: its list, a version's sections, and one of them. A place's leaf
- * is an index route under the path it shares with the places beneath it,
- * so `/task/<id>` and `/task/<id>/agent/<id>` are both a route of their own.
- *
- * The root draws `App`, whose shell draws the route standing through its
- * `Outlet` (`desktop-shell.tsx`). Every place but Settings and a version history stands beside the
- * sidebar, under the pathless `places` layout, which stays drawn as the
- * window moves between them, and a task's version history takes the whole
- * window as Settings does. Home, Settings, Admin, a workspace's Board, a
- * person's page, an agent's own page, the Automations pages, a task's version history, the Inbox, and a workspace's address naming none of the reader's, not found, are routed places: the router alone says the window stands
- * on them, their routes draw them, as lazy routes but for Home and an agent's page, drawn at once, and the Inbox, kept drawn beside them all, and each gate is a
- * `beforeLoad` over a predicate the window's Back and Forward ask too
- * (`route-gates.ts`), but for an agent's page, which stands at any address
- * as it always has. A task's own place is declared beside them
- * (`ROUTED_PLACE.TASK`), its step holding what its panes show in typed
- * history state, though its routes still draw the window's state through
- * one component (`StatePlace`), as a pairing's link does.
- */
-
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { ReloadState } from "@repo/ui/error-boundary";
@@ -74,19 +44,16 @@ import {
   workspaceRouteStands,
 } from "./route-gates.js";
 
-/** A task's link naming one of its comment threads, `?comment=<threadId>`; every other key the address carries is left as it stands. */
 const taskSearchSchema = Schema.toStandardSchemaV1(
   Schema.StructWithRest(Schema.Struct({ comment: Schema.optionalKey(Schema.String) }), [
     Schema.Record(Schema.String, Schema.String),
   ]),
 );
 
-/** Note that a query is read as `URLSearchParams` reads it, every value the string it is, because the router's default reading makes an all-digit id a number and JSON-quotes what it writes back. */
 function readSearch(search: string): Record<string, string> {
   return Object.fromEntries(new URLSearchParams(search));
 }
 
-/** A query written as `linkOf` writes one, through `URLSearchParams`, with its `?` where it holds anything. */
 function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): string {
   const written = new URLSearchParams(
     Object.entries(search).flatMap(([key, value]) =>
@@ -97,25 +64,15 @@ function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): strin
   return written === "" ? "" : `?${written}`;
 }
 
-/** What every route reads from the router's `context`: the window's one TanStack Query client (`query-client.tsx`), and the access its gates read (`route-gates.ts`), which `PanelRouterProvider` hands it as it moves. */
 export interface PanelRouterContext {
   readonly queryClient: QueryClient;
   readonly access: RouteAccess;
 }
 
-/** The window's own reload: its document read again from the start, every chunk among it. */
 function reloadDocument(): void {
   location.reload();
 }
 
-/**
- * What a lazy route stands where it failed: `ReloadState`, whose Reload
- * reloads the window where the route's chunk failed to load, because
- * Chromium keeps a module whose fetch failed in the document's module map
- * and answers every later import of it with the same failure, and
- * otherwise, a route that landed and threw while drawing, draws it again in
- * place.
- */
 function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
   const router = useRouter();
   const loadFailed = useMatch({ strict: false, select: (match) => match.status === "error" });
@@ -134,7 +91,6 @@ function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
   return <ReloadState onReload={reload} />;
 }
 
-/** A lazy route's options: its own frame stands at once while its chunk loads, as the `Suspense` it replaces did, and `RouteFailed` where it fails. */
 const LAZY_ROUTE = {
   pendingMs: 0,
   pendingMinMs: 0,
@@ -143,26 +99,14 @@ const LAZY_ROUTE = {
 
 const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: App });
 
-/**
- * The window's places beside the sidebar, every one but Settings, which
- * takes the whole window: a pathless layout, so the shell they share stays
- * drawn as the window moves between them, its content slot the `Outlet`
- * the place standing draws in.
- */
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "places",
   component: ShellPlaces,
 });
 
-/**
- * Home while the window lists no workspace, the address a fresh window
- * opens on, which takes the listed workspace's Home in its place once one
- * is (`ROUTED_PLACE.HOME`).
- */
 const appRoute = createRoute({
   getParentRoute: () => placesRoute,
-  // Note that the path is the literal its route's type is read from, held to the panel's own path, so the two cannot part.
   path: "/app" satisfies typeof PANEL_PATH,
   component: HomePlace,
 });
@@ -175,13 +119,6 @@ const connectRoute = createRoute({
 
 const workspaceRoute = createRoute({ getParentRoute: () => placesRoute, path: "/$workspace" });
 
-/**
- * A workspace's Home, the page of no task bound (`ROUTED_PLACE.HOME`), of
- * one of the reader's workspaces (`workspaceRouteStands`): an address
- * naming none of theirs is not found, its page saying the workspace is not
- * there for them and drawing nothing of it, at its own address
- * (`ROUTED_PLACE.UNKNOWN_WORKSPACE`).
- */
 const homeRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/",
@@ -193,14 +130,6 @@ const homeRoute = createRoute({
   notFoundComponent: UnknownWorkspacePlace,
 });
 
-/**
- * A workspace's Board, the Tasks page, of one of the reader's workspaces
- * (`workspaceRouteStands`): an address naming none of theirs gives way to
- * that address's Home, which is not found. Its
- * page is a chunk of its own, read ahead as the pointer comes to its row,
- * and once the signed-in window is idle; what stands while it loads is the
- * page's own frame.
- */
 const boardRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "tasks",
@@ -212,15 +141,6 @@ const boardRoute = createRoute({
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/board-route.lazy.js").then((loaded) => loaded.boardLazyRoute));
 
-/**
- * A task's own place (`ROUTED_PLACE.TASK`), which the window's state draws
- * (`StatePlace`). A link to it is opened once the account's workspaces are
- * read, its slug read against them (`app.tsx`), the task's loading frame
- * standing at its address meanwhile as it does for any task on its way.
- * Note that it waits on no `loader`, because a move from one task to another
- * is a new match of the route, whose pending frame would stand in for the
- * task's page and draw it anew on every move.
- */
 const taskRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "task/$taskId",
@@ -266,13 +186,6 @@ const taskAgentMessageRoute = createRoute({
   path: "message/$messageId",
 });
 
-/**
- * An agent's own address, under the workspace it names, which opens the
- * agent on its task once read (`AgentPlace`). The places under it, a worker, its Changes, a
- * message, a page, or an Inbox item of it, are what a link to them names,
- * and what a step on a task's tab is written at, so they draw the place the
- * window's state says, as every route not yet moved does.
- */
 const agentRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "agent/$agentId",
@@ -304,23 +217,12 @@ const agentInboxItemRoute = createRoute({
   path: "inbox/$itemId",
 });
 
-/**
- * The Inbox of one of the reader's workspaces: its list, `/inbox`, the list
- * narrowed to one task's items, `/inbox/task/<taskId>`, and an item chosen
- * in it, `/inbox/<itemId>`, whose `?task=<taskId>` keeps the task the list
- * it was chosen in was narrowed to. An address naming none of the reader's
- * workspaces opens the same place under the workspace listed, as a link to
- * it does. The Inbox itself is kept drawn beside every place's route
- * (`ShellPlaces`), so its rows, scroll, and search stand as they were left;
- * its route draws nothing of its own (`InboxPlace`).
- */
 const inboxRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "inbox",
   beforeLoad: ({ context, params, location }) => {
     const { listed } = context.access;
 
-    // Note that an account that turned its Inbox off lands on its workspace's Home instead.
     if (!context.access.inbox) {
       throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
     }
@@ -338,11 +240,8 @@ const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/
 
 const inboxTaskRoute = createRoute({ getParentRoute: () => inboxRoute, path: "task/$taskId" });
 
-/** An Inbox item's address: `?task=<taskId>`, the task the list it was chosen in was narrowed to; every other key the address carries is left as it stands. */
 const inboxItemSearchSchema = Schema.toStandardSchemaV1(
-  Schema.StructWithRest(Schema.Struct({ task: Schema.optionalKey(Schema.String) }), [
-    Schema.Record(Schema.String, Schema.String),
-  ]),
+  Schema.Record(Schema.String, Schema.String),
 );
 
 const inboxItemRoute = createRoute({
@@ -351,16 +250,6 @@ const inboxItemRoute = createRoute({
   validateSearch: inboxItemSearchSchema,
 });
 
-/**
- * The Automations pages of one of the reader's workspaces: the list, its
- * Runs tab, a new automation's page, and an automation's, its runs alone
- * where a narrow room stands them apart, or one of its runs. One layout
- * draws them all, so the new page's editor stands on as the automation it
- * made takes its step, and moving between them draws no new page. An
- * address naming none of the reader's workspaces opens the same page under
- * the workspace listed, as a link to it does. Its pages are a chunk of
- * their own, opened seldom, whose list's frame stands while it loads.
- */
 const automationPagesRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   id: "automation-pages",
@@ -385,7 +274,6 @@ const automationsIndexRoute = createRoute({ getParentRoute: () => automationsRou
 
 const automationsRunsRoute = createRoute({ getParentRoute: () => automationsRoute, path: "runs" });
 
-/** A new automation's address names the suggestion it was opened from, if any, as `?preset=`, and the agent its runs go to, if any, as `?target=`. */
 const automationsNewSearchSchema = Schema.toStandardSchemaV1(
   Schema.StructWithRest(
     Schema.Struct({
@@ -416,12 +304,6 @@ const automationRunRoute = createRoute({
   path: "run/$runId",
 });
 
-/**
- * A person's page in one of the reader's workspaces: an address naming none
- * of theirs opens the same person under the workspace listed, as a link to
- * them does. Its page is a chunk of its own, read ahead as the pointer comes
- * to a person's name, its frame standing while it loads.
- */
 const personRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "person/$userId",
@@ -439,13 +321,6 @@ const personRoute = createRoute({
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/person-route.lazy.js").then((loaded) => loaded.personLazyRoute));
 
-/**
- * Admin, an admin's alone (`adminRouteStands`): an address of it loaded or
- * landed on by any other account gives way to the workspace's Home. Its
- * screens are a chunk of their own, which carries its charts, so an account
- * that is no admin never reads it; what stands while it loads is the
- * place's own frame.
- */
 const adminRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "admin",
@@ -470,15 +345,6 @@ const adminWorkspaceRoute = createRoute({
 
 const adminDayRoute = createRoute({ getParentRoute: () => adminRoute, path: "day/$day" });
 
-/**
- * Settings, over the whole window rather than beside the sidebar, under the
- * workspace whose Workspace page it shows, or under `/app` while the window
- * lists none. Its list is the index, which a narrow room stands alone, and
- * each page a `$page`. A page an experiment holds stands only while it is
- * on, the account's own or the workspace's (`settingsPageRouteStands`), and gives way to Profile
- * otherwise. Its pages are a chunk of their own, opened seldom, whose frame
- * stands while it loads.
- */
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$workspace/settings",
@@ -503,12 +369,6 @@ const settingsPageRoute = createRoute({
   },
 });
 
-/**
- * A page of a Settings page's own, as Workspace's GitHub, at
- * `/<workspace>/settings/<page>/<sub>`, which gives way to its page where
- * that page holds none by its name, and to Profile where the page itself
- * does not stand.
- */
 const settingsSubPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page/$sub",
@@ -530,16 +390,6 @@ const settingsSubPageRoute = createRoute({
   },
 });
 
-/**
- * A task's version history, over the whole window as Settings is, its
- * versions listed where the sidebar stood: following the newest at
- * `/<workspace>/task/<id>/versions`, which a narrow room stands as the list
- * alone, a version chosen at `/version/<revision>`, its sections listed at
- * `/version/<revision>/sections`, and one of them at
- * `/version/<revision>/section/<heading>`. One layout draws every page of it, so moving between them draws no new
- * history; its chunk is its own, opened seldom, whose frame stands while it
- * loads.
- */
 const versionHistoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "version-history",
@@ -573,7 +423,6 @@ const taskVersionSectionRoute = createRoute({
   path: "section/$heading",
 });
 
-/** Settings while the window lists no workspace, as the desktop's does with no account. */
 const appSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/app/settings" satisfies `${typeof PANEL_PATH}/settings`,
@@ -598,7 +447,6 @@ const appSettingsPageRoute = createRoute({
   },
 });
 
-/** A page of a Settings page's own while the window lists no workspace. */
 const appSettingsSubPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page/$sub",
@@ -616,10 +464,6 @@ const appSettingsSubPageRoute = createRoute({
   },
 });
 
-/**
- * An address naming no place of the panel's, as a tab opened at the site's
- * root, opens Home in its place, as a window resting nowhere always has.
- */
 const nowhereRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "$",
@@ -694,12 +538,6 @@ const routeTree = rootRoute.addChildren([
   nowhereRoute,
 ]);
 
-/**
- * The panel's router over `history`, a window's own, which its root makes, one per window, its routes handed the window's `queryClient`.
- * Note that it starts on the unread access and reads no state, because the desktop's entry makes it as the module loads, before
- * its root installs the bridge, and a read then would keep the bridge's absence as the window's first read; `PanelRouterProvider`
- * hands it the window's access as it draws, before the router first loads.
- */
 export function createPanelRouter(history: RouterHistory, queryClient: QueryClient) {
   const router = createRouter({
     routeTree,
@@ -707,13 +545,10 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
-    // Every scroller stands where it stood as the window comes back to a step, as TanStack Router's docs set it up.
     scrollRestoration: true,
   });
 
   const commit = router.commitLocation;
-  // Note that a move to the place standing moves nowhere, as the router means it to, though the entry holds the window's
-  // step and the move names none (`movesNowhere`), so pressing the page shown is never one more step to go back through.
   router.commitLocation = (next) =>
     commit(
       movesNowhere(router.latestLocation, next)
@@ -724,15 +559,8 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
   return router;
 }
 
-/** The router the panel's hooks and links are typed against. */
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
-/**
- * The window's router, drawn as its root mounts it, handed the account's
- * access as it moves, so a gate (`route-gates.ts`) reads what the window
- * draws by; the routes standing are asked again as it moves, so a place a
- * gate no longer lets stand gives way.
- */
 export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
   const access = useRouteAccess();
   const asked = useRef(access);

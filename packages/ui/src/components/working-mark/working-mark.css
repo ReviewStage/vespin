@@ -1,25 +1,8 @@
-/* working-mark.css -- the working mark's lap, played on every mark while endless loops run.
-
-   Every mark's cells draw its still frame, the two pixels mid-lap. While
-   --ui-loop-motion runs, each mark hides them and draws itself instead
-   through the lap's frames (`--ui-working-lap-frames`, an animated image
-   the compositor steps two and a half times a second), a mask over the ink
-   around it. Note that the loop is an image rather than keyframes, because
-   Chromium ticks a running keyframe animation on every vsync and an image
-   only on its frames, every copy in lockstep, and stops a copy scrolled out
-   of view (`scripts/loop-frames.ts`). Note too that each mark laps on a
-   layer of its own (`will-change`, with its paint contained), because each
-   frame redraws every copy's box in the layer it is painted into: marks
-   sharing a list's layer redrew the list's whole span, as the Inbox feed's
-   did (#11757). Reduced motion, a capture run, and a hidden page pause the
-   loop, and a browser that cannot query a custom property keeps the still
-   frame. */
-
 @layer components {
   @container style(--ui-loop-motion: running) {
     .ui-working-mark {
       background-color: currentColor;
-      mask: var(--ui-working-lap-frames) center / 100% 100% no-repeat;
+      mask: var(--ui-working-breath-frames) center / 100% 100% no-repeat;
       will-change: transform;
       contain: paint;
     }

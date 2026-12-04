@@ -7,28 +7,11 @@ import { accountGeminiPlanLogin } from "../schemas/account-provider-key.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
-/**
- * gemini-plan-login-store.ts -- an account's pending connection of a Google AI plan through `agy`'s own login in a sandbox of its own: begun, checked under its row's lock, moved on, settled, and dropped.
- *
- * An account holds one pending login: a start drops every other the
- * account holds and answers their sandboxes, for the caller to delete. Every
- * read and write names the account and the login together, so no account
- * reaches another's login. A check runs under the row's lock
- * (`withGeminiPlanLoginLocked`), so two polls at once run one after the
- * other and the second reads how the first settled it. A settled login
- * keeps its outcome, so a poll after the one that settled it answers the
- * same. The row holds no secret: the code goes to `agy` alone and what `agy`
- * writes is sealed onto the account's plan, never here. Every function is
- * an effect over the ambient `SqlClient`.
- */
-
-/** One login of one account, as every read and write names it. */
 export interface GeminiPlanLoginOwner {
   readonly userId: string;
   readonly loginId: string;
 }
 
-/** The key an account's login lock is taken under beside its id, apart from every other lock an id is hashed for. */
 const LOGIN_LOCK = 53;
 
 const SettledSchema = Schema.Literals([
@@ -49,10 +32,8 @@ const LoginRowSchema = Schema.Struct({
   expiresAt: InstantColumnSchema,
 });
 
-/** A pending login as its row holds it: where it runs, where its plan lands, whether its code went to `agy`, how it settled, and when it lapses. */
 export type GeminiPlanLoginRow = typeof LoginRowSchema.Type;
 
-/** The account's login of this id, where it is still the account's one. */
 const ownLogin = (owner: GeminiPlanLoginOwner) =>
   and(
     eq(accountGeminiPlanLogin.userId, owner.userId),
@@ -199,20 +180,11 @@ const deleteLogin = SqlSchema.findAll({
     ),
 });
 
-/** Where the plan a login connects lands: added at the bottom of the account's order, in place of the plan of this id, or, naming neither, in place of its first. */
 export interface GeminiPlanLanding {
   readonly add?: boolean;
   readonly subscriptionId?: string;
 }
 
-/**
- * Keeps the account's new pending login, run in the sandbox named, its plan
- * to land where `landing` says, and
- * drops every other login the account held, answering their sandboxes for
- * the caller to delete. Note that the two run in one transaction under the
- * account's own lock, because two starts at once would each drop the
- * other's row and leave neither login standing.
- */
 export function beginGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   sandboxName: string,
@@ -240,12 +212,6 @@ export function beginGeminiPlanLogin(
   );
 }
 
-/**
- * Runs `body` on the account's login of this id, or on none where it holds
- * none by that id, in one transaction with its row locked, so two checks of
- * one login run one after the other and the second reads how the first
- * moved it on.
- */
 export function withGeminiPlanLoginLocked<A, E, R>(
   owner: GeminiPlanLoginOwner,
   body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, R>,
@@ -257,7 +223,6 @@ export function withGeminiPlanLoginLocked<A, E, R>(
   );
 }
 
-/** Records `agy`'s login command for the account's login of this id, once it started in its sandbox; false where the login no longer stands pending, as a later start or a cancel dropped it or it settled meanwhile. */
 export function recordGeminiPlanLoginCommand(
   owner: GeminiPlanLoginOwner,
   commandId: string,
@@ -265,7 +230,6 @@ export function recordGeminiPlanLoginCommand(
   return Effect.map(writeCommand({ ...owner, commandId }), (rows) => rows.length > 0);
 }
 
-/** Records that the code went to `agy` for the account's login of this id. */
 export function recordGeminiPlanLoginCodeSent(
   owner: GeminiPlanLoginOwner,
   now: Date,
@@ -273,7 +237,6 @@ export function recordGeminiPlanLoginCodeSent(
   return writeCodeSent({ ...owner, now });
 }
 
-/** Settles the account's login of this id at `outcome`, where it is still pending: a login settled once keeps how it settled. */
 export function settleGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   outcome: GeminiPlanLoginSettled,
@@ -281,7 +244,6 @@ export function settleGeminiPlanLogin(
   return settleLogin({ ...owner, outcome });
 }
 
-/** Drops the account's login of this id, answering its sandbox where it still held it. */
 export function dropGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
 ): TaskStoreEffect<Option.Option<string>> {
@@ -290,14 +252,6 @@ export function dropGeminiPlanLogin(
   );
 }
 
-/**
- * Drops the account's logins that would connect in place of the plan of
- * this id, answering their sandboxes for the caller to delete: what
- * disconnecting that plan does, so no login still standing connects it
- * again. A login that names it, and one that names no plan and adds none
- * (which replaces the first), go; one adding a plan, or reconnecting
- * another, stands. Naming no plan drops every login the account holds.
- */
 export function dropGeminiPlanLogins(
   userId: string,
   subscriptionId?: string,

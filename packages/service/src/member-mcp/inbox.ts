@@ -1,37 +1,3 @@
-/**
- * inbox.ts -- the member's inbox as an outside agent acting for them works it: the threads of a workspace they may read, and an ask answered, a message written, a thread closed or started, or their read state and reminders set, each as the member through the window's own doors.
- *
- * The threads are the member's own read of one workspace's inbox
- * (`workspaceInboxItems`), every item they may read whichever member's
- * agent posted it, never an agent's read of its own threads: each open
- * thread whole, then the latest settled ones by the messages that say what
- * came of them, as an agent's own read keeps a settled thread
- * (`settledMessages`), with each ask as an agent reads one back
- * (`askLineOf`). They are ordered by what waits: the threads whose ask
- * waits on the member (`threadNeedsReader`), then every other open ask,
- * then the notices still open, then the settled ones, each the latest
- * changed first.
- *
- * An answer, a Got it on a notice, a message, a close, and a new thread
- * are the window's own (`inbox/inbox-procedures.ts`'s `answerAsMember`,
- * `acknowledgeAsMember`, `messageAsMember`, `closeAsMember`, and
- * `startAsMember`), so each is written as the
- * member's and handed to the thread's agent through the one steer path,
- * which wakes an idle agent as a message typed in its tab does, and a
- * hand-off that fails takes the write back. The member's own read state,
- * a thread marked read or unread, every thread marked read, and a
- * reminder, is theirs alone and tells no agent (`markReadAsMember`,
- * `markInboxAndThreadsRead`, and `remindAsMember`). Each is made under a key of its own, since an outside agent
- * names none, so a call made again is a second answer, which an ask no
- * longer open refuses, or a second message. A refusal is told in words the
- * outside agent can act on: an answer that does not fit its ask in the
- * check's own words. A call that would reach an archived agent, which the
- * window's own doors bring back first, or hand a line to an agent whose
- * task stands done or canceled, whose turn would reopen the task, is
- * refused before anything is written (`unlessUnreachable`), since a tool
- * does only what it names.
- */
-
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
@@ -70,7 +36,6 @@ import { INBOX_ASK_ANSWER, readInboxItem, workspaceInboxItems } from "../inbox/i
 import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 
-/** The inbox tools by name, each the name a model calls it by. */
 const MEMBER_INBOX_TOOL = {
   READ: MEMBER_MCP_TOOL.READ_INBOX,
   ANSWER: MEMBER_MCP_TOOL.ANSWER_ASK,
@@ -83,7 +48,6 @@ const MEMBER_INBOX_TOOL = {
   START: MEMBER_MCP_TOOL.START_THREAD,
 } as const;
 
-/** Why a call wrote nothing, in words the outside agent can act on. */
 const MEMBER_INBOX_REFUSAL = {
   NO_THREAD: `Not done: the member reaches no such thread, or its agent no longer stands to hear it; ${MEMBER_INBOX_TOOL.READ} names their threads.`,
   NOT_OPEN: `Not answered: that ask no longer stands open, since it was answered, replaced by a newer ask, or withdrawn; ${MEMBER_INBOX_TOOL.READ} reads the thread as it stands.`,
@@ -103,10 +67,8 @@ const MEMBER_INBOX_REFUSAL = {
   PAST: "Not set: that time is not after now; name a time to come, or null to end the reminder.",
 } as const;
 
-/** The writer a hand-off writes the member's line into the agent's conversation with, as the window's doors write it. */
 const WRITER = storeWriter({ tools: CODER_TOOL_SET });
 
-/** The order threads are read in: what waits on the member first, and what is settled last. */
 const THREAD_ORDER = {
   NEEDS_MEMBER: 0,
   ASKING: 1,
@@ -116,7 +78,6 @@ const THREAD_ORDER = {
 
 type ThreadOrder = (typeof THREAD_ORDER)[keyof typeof THREAD_ORDER];
 
-/** Who wrote a message, as the outside agent reads it: the thread's agent, `you` for the member it acts for, another member by name, or a former member whose account is gone. */
 function writerOf(message: InboxMessage, userId: string): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return "agent";
 
@@ -125,7 +86,6 @@ function writerOf(message: InboxMessage, userId: string): string {
   return message.member.userId === userId ? "you" : message.member.name;
 }
 
-/** Where a thread stands in what waits on the member. */
 function orderOf(item: InboxItem, userId: string): ThreadOrder {
   if (item.status !== INBOX_STATUS.OPEN) return THREAD_ORDER.SETTLED;
 
@@ -134,14 +94,6 @@ function orderOf(item: InboxItem, userId: string): ThreadOrder {
   return openAskOf(item.thread ?? []) === undefined ? THREAD_ORDER.NOTICE : THREAD_ORDER.ASKING;
 }
 
-/**
- * A thread as the outside agent reads it: its id, which the other tools
- * take, where it stands and its revision, which a close names, its agent,
- * who it waits on and whether that is the member, the id of the message
- * whose ask stands open, which an answer names, and its messages in order,
- * an open thread's whole and a settled one's as `settledMessages` keeps
- * them, with how many that leaves out and who settled it.
- */
 function threadOf(item: InboxItem, userId: string): WireRecord {
   const messages = item.thread ?? [];
   const open = item.status === INBOX_STATUS.OPEN;
@@ -172,28 +124,15 @@ function threadOf(item: InboxItem, userId: string): WireRecord {
   };
 }
 
-/** What a write answers once it is taken: the thread as it then stands. */
 function accepted(item: InboxItem, userId: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, thread: threadOf(item, userId) };
 }
 
-/** The agent a call reaches, which the window's doors bring back first where it stands archived, and whether the call hands it a line, which wakes it. */
 interface ReachedAgent {
   readonly agentId: string;
   readonly wakes: boolean;
 }
 
-/**
- * The call made unless the agent it reaches stands archived, refused in
- * words naming `unarchive_agent`, since the window's own doors bring an
- * archived agent back and a tool does only what it names; or unless it
- * would wake an agent whose task stands done or canceled, refused in
- * `settledTaskRefusal`'s words, since a tool never reopens a task. Note
- * that the settled task is told first, because moving it off Done brings
- * its agents back too. Only a call that reaches an agent is held, the agent
- * `reached` names; a thread or an agent the member does not reach is left
- * to the call, which refuses it in its own words.
- */
 function unlessUnreachable<R>(
   userId: string,
   reached: Effect.Effect<Option.Option<ReachedAgent>, StoreFailure, DatabaseServices>,
@@ -220,7 +159,6 @@ function unlessUnreachable<R>(
   );
 }
 
-/** The agent of the thread, where the member reaches it and the call reaches that agent (`reaches`), and whether it hands it a line (`wakes`). */
 function threadAgent(
   userId: string,
   threadId: string,
@@ -235,13 +173,10 @@ function threadAgent(
   );
 }
 
-/** Whether a nod or a close without words reaches the thread's agent: only where it waits on the member's answer (`inboxAnswerHeard`). */
 const heardBare = (item: InboxItem) => inboxAnswerHeard(item, { reply: INBOX_REPLY.ACKNOWLEDGED });
 
-/** A message on a thread reaches its agent whatever the thread holds, as an answer does, which brings the agent back before it is taken. */
 const always = () => true;
 
-/** A hand-off's refusal in the outside agent's words: a thread the member does not reach, an agent only its starter reaches, or one that could not be told now. */
 function refusedAs(refusal: HostedRefusal): WireRecord {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -253,7 +188,6 @@ function refusedAs(refusal: HostedRefusal): WireRecord {
   }
 }
 
-/** A read-state write's refusal in the outside agent's words: a thread the member does not reach, or one not written now. */
 function unmarkedAs(refusal: HostedRefusal): WireRecord {
   return agentToolRejected(
     refusal.error === HOSTED_API_ERROR.NOT_FOUND
@@ -262,7 +196,6 @@ function unmarkedAs(refusal: HostedRefusal): WireRecord {
   );
 }
 
-/** The member's threads of the workspace, by what waits on them first. */
 export function readMemberInbox(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(workspaceInboxItems(userId, workspaceId), (items) => {
@@ -279,7 +212,6 @@ export function readMemberInbox(userId: string, workspaceId: string) {
   );
 }
 
-/** The member's answer to a thread's open ask, with their words, handed to the agent that asked; refused where the ask stands open no longer or the answer does not fit it. */
 export function answerAskAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly note: string; readonly answers: InboxAnswers },
@@ -312,7 +244,6 @@ export function answerAskAsMember(
   return unlessUnreachable(userId, threadAgent(userId, asked.threadId, always, wakes), answered);
 }
 
-/** The member's Got it on an open thread that holds no ask, at the revision read, handed to its agent where the notice asks to be heard back; refused where the thread holds an ask or moved on since. */
 export function acknowledgeThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly revision: number },
@@ -339,7 +270,6 @@ export function acknowledgeThreadAsMember(
   );
 }
 
-/** The member's message on a thread, open or settled, handed to its agent; it answers no ask. */
 export function replyAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly text: string },
@@ -354,7 +284,6 @@ export function replyAsMember(
   return unlessUnreachable(userId, threadAgent(userId, asked.threadId, always, always), replied);
 }
 
-/** The member's close of an open thread without an answer, at the revision read, handed to its agent where it waits on one; refused where the thread moved on since. */
 export function closeThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly revision: number },
@@ -375,7 +304,6 @@ export function closeThreadAsMember(
   );
 }
 
-/** A new thread the member starts with an agent they may message, its first message handed to the agent; its subject, where they name none, stands for the message's first line until it is titled. */
 export function startThreadAsMember(
   userId: string,
   asked: { readonly agentId: string; readonly title?: string; readonly text: string },
@@ -407,7 +335,6 @@ export function startThreadAsMember(
   );
 }
 
-/** The member's own read of a thread written: read, or unread until they read it again; no agent hears of it. */
 export function markThreadReadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly read: boolean },
@@ -424,7 +351,6 @@ export function markThreadReadAsMember(
   );
 }
 
-/** Every thread of the workspace marked read for the member, open or settled: how many were unread. */
 export function markInboxReadAsMember(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(
@@ -434,7 +360,6 @@ export function markInboxReadAsMember(userId: string, workspaceId: string) {
   );
 }
 
-/** The member's reminder on a thread set for an instant, in epoch milliseconds, which keeps it out of their inbox until then, or ended where none is named. */
 export function remindThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly at: number | null },
@@ -451,7 +376,6 @@ export function remindThreadAsMember(
     Effect.catch((refusal) => Effect.succeed(unmarkedAs(refusal))),
   );
 
-  // Note that a time already past is refused, as the window's picker does, since it would end a reminder still pending.
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     asked.at !== null && asked.at <= now
       ? Effect.succeed(agentToolRejected(MEMBER_INBOX_REFUSAL.PAST))

@@ -834,7 +834,6 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
-/** The page of one thread of a Manager's chat before the `seq` named, by the agent and the message the thread stands on. */
 export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   root: EffectSchema.NonEmptyString,
@@ -985,7 +984,6 @@ export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
 
-/** One thread of a Manager's chat, by the agent and the id of the message it stands on. */
 export const managerChatThreadParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   root: EffectSchema.NonEmptyString,
@@ -1175,7 +1173,6 @@ export const agentInboxMessagedViewSchema = factsUnheard(answerView(inboxContrac
 
 export type AgentInboxMessagedView = typeof agentInboxMessagedViewSchema.Type;
 
-/** The item a new thread was started from, by its box, the workspace it stands in, where the start is drawn beside it while it is out, and the task its Inbox was opened under, which a refused start is kept as Not delivered under. */
 export const agentInboxStartFromSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   workspaceId: EffectSchema.NonEmptyString,
@@ -1184,7 +1181,6 @@ export const agentInboxStartFromSchema = EffectSchema.Struct({
 
 export type AgentInboxStartFrom = typeof agentInboxStartFromSchema.Type;
 
-/** A new thread as a window asks the host to start it: the service's request, and the item it was started from where a box started it; the host sends the request alone. */
 export const agentInboxStartParamsSchema = EffectSchema.Struct({
   ...inboxStartRequestSchema.fields,
   from: EffectSchema.optionalKey(agentInboxStartFromSchema),
@@ -1248,23 +1244,18 @@ export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
 
 export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
 
-/** A thread's messages older than one of them, as a thread asks for them as the reader nears its earliest drawn. */
 export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   before: EffectSchema.NonEmptyString,
-  /** The thread's workspace, whose held pages (`LIVE_READ.INBOX_THREAD_OLDER`) the page is laid on; none reads it account-wide and lays it nowhere, as a build before the pages were held asks. */
   workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
-  /** The top of the held pages the page continues below as the window drew them, which says it continues them from their oldest rather than starting them afresh, so a late copy of a page another window already laid lays nothing; none starts the pages afresh below `before`. */
   continues: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
-/** A thread's earlier pages as a window holds them: its workspace and the thread. */
 export const agentInboxThreadOlderKeySchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   itemId: EffectSchema.NonEmptyString,
 });
 
-/** The messages a thread's carried run let go as it slid on (`inboxThreadOlderSlid`), laid among its held earlier pages where they still stand below `from`, which `top` then takes the place of. */
 export const agentInboxThreadOlderSlidParamsSchema = EffectSchema.Struct({
   ...agentInboxThreadOlderKeySchema.fields,
   from: EffectSchema.NonEmptyString,
@@ -1272,7 +1263,6 @@ export const agentInboxThreadOlderSlidParamsSchema = EffectSchema.Struct({
   messages: EffectSchema.Array(inboxMessageSchema),
 });
 
-/** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
 export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     messages: EffectSchema.Array(inboxMessageSchema),
@@ -1284,7 +1274,6 @@ export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...accountInboxAnswerSchema.fields,
-    /** Whether the answer is the last one the device kept, laid before the service answers this follow, rather than the service's own. */
     kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   }),
   failed,

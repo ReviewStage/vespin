@@ -8,7 +8,13 @@ import {
   selectModels,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { SETUP_GATE, type SetupGate, setupGate, setupPlaceFrom } from "@repo/settings";
+import {
+  SETUP_GATE,
+  type SetupGate,
+  setupGate,
+  setupInvitedOf,
+  setupPlaceFrom,
+} from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -49,12 +55,7 @@ export function useSetupGate(signedIn: boolean): SetupGate {
   const fresh =
     accountId !== undefined && listRead && !listed && (taskWorkspaces ?? []).length === 0;
 
-  const invited =
-    workspaces.length === 0
-      ? workspacesFailed
-        ? false
-        : undefined
-      : workspaces.some((workspace) => workspace.personal !== true);
+  const invited = setupInvitedOf(workspaces, workspacesFailed);
 
   const agent =
     models?.rows !== undefined

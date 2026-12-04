@@ -1,39 +1,3 @@
-/**
- * local-server.ts -- the hosted routes served from this machine as Vercel serves them, over a local database, with the site's pages beside them.
- *
- *   DATABASE_URL=postgres://…@127.0.0.1:5432/luke DATABASE_URL_UNPOOLED=… \
- *   BETTER_AUTH_SECRET=… CRON_SECRET=… \
- *     pnpm --filter @repo/web local-server --port 5173
- *
- * It refuses to start beside any `VERCEL*` variable or over a database off
- * this machine's loopback (`@repo/service/local/local-server-guard`), and it
- * imports no route until it has, because the auth service reads the
- * environment as it loads (`@repo/service/auth/auth`). Where
- * `BETTER_AUTH_URL` names no address, the server names its own there first,
- * so Better Auth's base URL and the cookie origin guard both call it by the
- * address it listens at.
- *
- * Every path a rewrite of the committed table takes is the deployment's,
- * answered by the function the rewrite lands it on
- * (`server/local-deployment.ts`); every other path is the site's, which Vite
- * serves in middleware mode as `pnpm dev` would. With `--built-pages` (or
- * `LOCAL_SERVER_BUILT_PAGES=true`) it runs `vite build` first and serves the
- * pages it wrote instead, through the same page table, while the routes are
- * still imported from source, as close to the deployment as this machine
- * can come: a function's bundle does not run here. An upgrade at the live
- * reads' socket goes to the server that function exports, so a page's live
- * reads run over one WebSocket as they do deployed. It listens on 127.0.0.1
- * alone, on `--port`, `PORT`, or Vite's own port, and calls the scheduled
- * sweep on the cron's cadence under `CRON_SECRET`, as Vercel's cron does.
- *
- * `@vercel/functions` does nothing here. `waitUntil` hands its promise to
- * the request context Vercel puts on `globalThis`, which this process has
- * none of, so the work runs on as any promise in a live process would;
- * every caller hands one that settles. `attachDatabasePool` arms its idle
- * wait only where `VERCEL_URL` and `VERCEL_REGION` are set, which the guard
- * refuses.
- */
-
 import { readFileSync } from "node:fs";
 import { createServer, IncomingMessage, type Server } from "node:http";
 import { createRequire, registerHooks } from "node:module";
@@ -49,6 +13,8 @@ import { AUTH_DEPLOYMENT_ENVIRONMENT } from "@repo/service/auth/auth-deployment"
 import { localServerRefusal } from "@repo/service/local/local-server-guard";
 import {
   CRON_ENVIRONMENT,
+  MAINTENANCE_RECONCILE,
+  MAINTENANCE_RECONCILE_PATH,
   MAINTENANCE_SWEEP,
   MAINTENANCE_SWEEP_PATH,
 } from "@repo/service/maintenance/maintenance-bounds";
@@ -79,10 +45,8 @@ import type { LocalDeployment } from "../server/local-deployment.js";
 
 const WEB = join(import.meta.dirname, "..");
 
-/** The one address the server listens at: this machine's loopback, never a network's. */
 const LOOPBACK = "127.0.0.1";
 
-/** Vite's own port, where neither the flag nor the variable names one. */
 const DEFAULT_PORT = 5173;
 
 const PORT_FLAG = "--port";
@@ -98,54 +62,30 @@ const ENV = {
 
 const STATUS = { NOT_FOUND: 404, SERVER_ERROR: 500 } as const;
 
-/** The query a module is imported under to be its file's text, as Vite spells it. */
 const RAW_QUERY = "?raw";
 
-/** The extension of a WebAssembly module a route imports as its bytes. */
 const WASM_EXTENSION = ".wasm";
 
-/** How long a stop waits on the connections still open, a page's held reads among them, before it closes them. */
 const SHUTDOWN_GRACE = Duration.seconds(1);
 
-/**
- * How Vite loads `vite.config.ts`, as `package.json`'s scripts load it: through
- * its module runner. Note that its default loader bundles the config but leaves
- * the workspace's packages to Node, which cannot follow their `.js` exports to
- * the `.ts` files they name, so a package the config imports that imports
- * another fails the load.
- */
 const CONFIG_LOADER = "runner";
 
-/**
- * The site as `pnpm dev` serves it, in middleware mode under this server.
- * Note that Vite's HMR socket is left off, because the Effect server answers
- * every upgrade on this server but the deployment's own sockets itself, and
- * a socket of Vite's own would be a second port: an edit shows on the page's
- * next load.
- */
 const VITE: InlineConfig = {
   root: WEB,
   configLoader: CONFIG_LOADER,
   server: { middlewareMode: true, ws: false },
 };
 
-/**
- * Where the built pages are written: the repository's scratch, so a
- * `pnpm build`'s own `dist`, prerendered pages and all, is never overwritten.
- */
 const BUILT_PAGES = join(WEB, ".build", "local-pages");
 
-/** Vite's command line, run by this Node rather than through a package manager. */
 const VITE_BIN = join(
   dirname(createRequire(import.meta.url).resolve("vite/package.json")),
   "bin",
   "vite.js",
 );
 
-/** The heap the build runs in: Vite's build of the app runs out of Node's default on a small machine. */
 const BUILD_HEAP = "--max-old-space-size=4096";
 
-/** The page a directory is served as, and the one a path no file answers is, as Vercel serves the build. */
 const PAGE = { INDEX: "index.html", NOT_FOUND: "404.html" } as const;
 
 class LocalServerRefused extends Schema.TaggedError<LocalServerRefused>()("LocalServerRefused", {
@@ -156,7 +96,6 @@ class LocalServerRefused extends Schema.TaggedError<LocalServerRefused>()("Local
   }
 }
 
-/** The command line's flags as the variables they stand in for, read ahead of the environment's own. */
 function flagsProvider(argv: readonly string[]): ConfigProvider.ConfigProvider {
   const flag = argv.indexOf(PORT_FLAG);
   const port = flag === -1 ? undefined : argv[flag + 1];
@@ -170,12 +109,6 @@ function flagsProvider(argv: readonly string[]): ConfigProvider.ConfigProvider {
   return ConfigProvider.fromEnvRecord(flags);
 }
 
-/**
- * Answers a file a route imports `?raw` with its text, and a WebAssembly
- * module with its bytes, as the function's bundle inlines them
- * (`server/function-bundles.ts`), since Node knows no such import: the host's
- * install script, and resvg's module, which draws a Manager's face.
- */
 function answerRawImports(): void {
   registerHooks({
     load(url, context, nextLoad) {
@@ -201,16 +134,6 @@ function answerRawImports(): void {
   });
 }
 
-/**
- * The routes this server answers ahead of the deployment's and the pages,
- * by the path each answers: where a local-only route mounts. The demo's
- * sign-in answers `/sign-in` in the page's place, as the member the
- * demo seed writes, or the one a bare `?member=` names
- * (`server/local-sign-in.ts`). None ever stands under
- * `server/routes/`, so no function a deploy carries reaches one. Read once
- * the environment is settled, as the deployment's routes are, since what
- * they import may read it as it loads.
- */
 async function localRoutes(): Promise<ReadonlyMap<string, Route>> {
   const [{ auth }, { DEMO_DEAN }, { LOCAL_SIGN_IN_PATH, localSignIn }] = await Promise.all([
     import("@repo/service/auth/auth"),
@@ -221,12 +144,6 @@ async function localRoutes(): Promise<ReadonlyMap<string, Route>> {
   return new Map([[LOCAL_SIGN_IN_PATH, localSignIn(auth, DEMO_DEAN.id)]]);
 }
 
-/**
- * A page's request, handed to Vite as the Node request and response it came
- * as, addressed to the page it is served from; Vite writes the answer, so the
- * empty response returned is never written. The browser keeps the address it
- * asked for, which the app reads its link from.
- */
 function page(
   vite: ViteDevServer,
   request: HttpServerRequest.HttpServerRequest,
@@ -244,10 +161,6 @@ function page(
   });
 }
 
-/**
- * The file of the build a page's path names, under the build's folder alone:
- * the file itself, or a folder's index page, or none.
- */
 const builtFile = Effect.fnUntraced(function* (directory: string, pathname: string) {
   const fs = yield* FileSystem.FileSystem;
   const decoded = Option.liftThrowable(decodeURIComponent)(pathname);
@@ -271,7 +184,6 @@ const builtFile = Effect.fnUntraced(function* (directory: string, pathname: stri
   return Option.isSome(found) && found.value.type === "File" ? Option.some(file) : Option.none();
 });
 
-/** A page's request answered from the build at `directory`, or its 404 page where no file answers the path. */
 function builtPage(directory: string, served: URL) {
   return Effect.flatMap(builtFile(directory, served.pathname), (file) =>
     Option.isSome(file)
@@ -280,7 +192,6 @@ function builtPage(directory: string, served: URL) {
   );
 }
 
-/** The site's pages written afresh by `vite build`, in its own process for the heap it takes, which the server answers from. */
 const buildPages = Effect.fnUntraced(function* (directory: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -308,7 +219,6 @@ const buildPages = Effect.fnUntraced(function* (directory: string) {
   }
 });
 
-/** How a page's request, addressed to the page it is served from, is answered: by Vite, or from the build. */
 type Pages = (
   request: HttpServerRequest.HttpServerRequest,
   served: URL,
@@ -318,7 +228,6 @@ type Pages = (
   FileSystem.FileSystem | HttpPlatform.HttpPlatform
 >;
 
-/** The site's pages as the server was asked to serve them: built by `vite build` before it listens, or by Vite in middleware mode as they are asked for. */
 function sitePages(built: boolean) {
   if (built) {
     const fromBuild: Pages = (_request, served) => builtPage(BUILT_PAGES, served);
@@ -337,7 +246,6 @@ function sitePages(built: boolean) {
   );
 }
 
-/** What a request is answered by: a local-only route, the deployment's routes, or the page a path of the site is served from. */
 interface LocalSite {
   readonly local: ReadonlyMap<string, Route>;
   readonly deployment: LocalDeployment;
@@ -345,7 +253,6 @@ interface LocalSite {
   readonly pages: Pages;
 }
 
-/** Every request as this server answers it: a local-only route's, the deployment's, or a page's, in that order. */
 function answer(origin: string, site: LocalSite) {
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -365,14 +272,6 @@ function answer(origin: string, site: LocalSite) {
   });
 }
 
-/**
- * The server the routes listen on, whose upgrades at a path the deployment
- * serves a WebSocket function at go to that function's own server, as Vercel
- * upgrades into it, and every other upgrade to the Effect server's handler.
- * Note that the upgrade is taken where the server emits it, because the
- * Effect server (`NodeHttpServer`) answers every upgrade it hears, so a
- * listener beside its own would see the socket answered twice.
- */
 function routingUpgrades(upgrades: ReadonlyMap<string, Server>): Server {
   const server = createServer();
   const emit = server.emit.bind(server);
@@ -394,11 +293,15 @@ function routingUpgrades(upgrades: ReadonlyMap<string, Server>): Server {
   return server;
 }
 
-/** The scheduled sweep as Vercel's cron calls it, under the cron secret, on the cadence the root `vercel.json` gives it, answered in process. */
-function sweepOnSchedule(deployment: LocalDeployment, origin: string, secret: Redacted.Redacted) {
+function calledOnSchedule(
+  deployment: LocalDeployment,
+  origin: string,
+  secret: Redacted.Redacted,
+  scheduled: { readonly path: string; readonly crontab: string },
+) {
   const sweep = Effect.tryPromise(async () => {
     const answered = await deployment.fetch(
-      new Request(new URL(MAINTENANCE_SWEEP_PATH, origin), {
+      new Request(new URL(scheduled.path, origin), {
         headers: { authorization: `Bearer ${Redacted.value(secret)}` },
       }),
     );
@@ -408,12 +311,14 @@ function sweepOnSchedule(deployment: LocalDeployment, origin: string, secret: Re
     return answered.status;
   }).pipe(
     Effect.flatMap((status) =>
-      status < 300 ? Effect.void : Effect.logWarning(`The scheduled sweep answered ${status}`),
+      status < 300
+        ? Effect.void
+        : Effect.logWarning(`The scheduled ${scheduled.path} answered ${status}`),
     ),
-    Effect.catch((error) => Effect.logWarning("The scheduled sweep failed", error)),
+    Effect.catch((error) => Effect.logWarning(`The scheduled ${scheduled.path} failed`, error)),
   );
 
-  return Effect.repeat(sweep, Schedule.cron(MAINTENANCE_SWEEP.CRONTAB)).pipe(Effect.orDie);
+  return Effect.repeat(sweep, Schedule.cron(scheduled.crontab)).pipe(Effect.orDie);
 }
 
 const program = Effect.gen(function* () {
@@ -424,7 +329,6 @@ const program = Effect.gen(function* () {
   const built = yield* Config.Boolean(ENV.BUILT_PAGES).pipe(Config.withDefault(false));
   const cronSecret = yield* Config.option(Config.Redacted(ENV.CRON_SECRET));
   const origin = `http://${LOOPBACK}:${port}`;
-  // Note that the address is settled before any route is imported, because the services read the environment as they are built.
   yield* Effect.sync(() => {
     if (!process.env[ENV.AUTH_URL]?.trim()) process.env[ENV.AUTH_URL] = origin;
   });
@@ -441,9 +345,23 @@ const program = Effect.gen(function* () {
   const pages = yield* sitePages(built);
 
   if (Option.isSome(cronSecret)) {
-    yield* Effect.forkScoped(sweepOnSchedule(deployment, origin, cronSecret.value));
+    yield* Effect.forkScoped(
+      calledOnSchedule(deployment, origin, cronSecret.value, {
+        path: MAINTENANCE_SWEEP_PATH,
+        crontab: MAINTENANCE_SWEEP.CRONTAB,
+      }),
+    );
+
+    yield* Effect.forkScoped(
+      calledOnSchedule(deployment, origin, cronSecret.value, {
+        path: MAINTENANCE_RECONCILE_PATH,
+        crontab: MAINTENANCE_RECONCILE.CRONTAB,
+      }),
+    );
   } else {
-    yield* Effect.logWarning(`${ENV.CRON_SECRET} is not set, so the scheduled sweep does not run`);
+    yield* Effect.logWarning(
+      `${ENV.CRON_SECRET} is not set, so the scheduled sweep and reconcile do not run`,
+    );
   }
 
   const listening = NodeHttpServer.layer(() => routingUpgrades(deployment.upgrades), {

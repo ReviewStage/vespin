@@ -19,22 +19,8 @@ import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SoundsSection } from "./sounds-section.js";
 
-/**
- * preferences-page.tsx -- Settings › Preferences: how the app works for the account wherever it signs in, beside the Account page that holds the account itself.
- *
- * Three groups, each the schema's rows for its section, drawn by
- * `SchemaSettingRows` like every stored setting, so the settings search finds
- * them too: General, where links and new tasks open; Agents, how an agent's
- * message box sends while its turn runs and who authors its commits; and
- * Notifications, the sounds, the system's notification, and the reader's own
- * Slack notifications (`sounds-section.tsx`). Note that a group of one row
- * would only repeat that row under a heading, so none stands alone.
- */
-
-/** The product as GitHub shows its App's bot. */
 const APP_ON_GITHUB: Actor = { kind: ACTOR_KIND.APP, onGitHub: true };
 
-/** The faces a commit author choice's commits show on GitHub, the author's first; none for a token no choice stores. */
 function facesOf(member: Actor, token: string): readonly Actor[] {
   if (!isCommitAuthor(token)) return [];
   const [author, other] = appAuthors(token) ? [APP_ON_GITHUB, member] : [member, APP_ON_GITHUB];
@@ -42,13 +28,6 @@ function facesOf(member: Actor, token: string): readonly Actor[] {
   return coAuthorCredited(token) ? [author, other] : [author];
 }
 
-/**
- * The Agents group. Each commit author choice wears the faces GitHub shows
- * on such a commit, the author's first and the co-author's over it: the
- * member by the face the window draws them with everywhere else
- * (`accountActor`), so the Account page and these choices show one person
- * alike, and the product as GitHub shows its App's bot.
- */
 function AgentsSection({
   view,
   account,
@@ -85,7 +64,6 @@ export function PreferencesPage({
   view: SettingsRowsInput;
   account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
   notifications: NotificationsControl;
-  /** The account's workspaces, whose Slack bots decide whether Slack notifications stand. */
   workspaces: readonly Workspace[];
 }): React.JSX.Element {
   return (

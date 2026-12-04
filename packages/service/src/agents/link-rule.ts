@@ -8,7 +8,8 @@ export function linkRuleWords(home: string): string {
     `name in quotes or a bare id: an agent \`${home}/agent/<agent-id>\`, a task ` +
     `\`${home}/task/<task-id>\`, an automation \`${home}/automation/<automation-id>\`, a member ` +
     `\`${home}/person/<user-id>\`, a thread \`${home}/inbox/<item-id>\`, and a page under the ` +
-    `task it was shown on, \`${home}/task/<task-id>/page/<page-id>\`; such as ` +
+    `task it was shown on, \`${home}/task/<task-id>/page/<page-id>\`, or, for one shown on no ` +
+    `task, under the agent it stands on, \`${home}/agent/<agent-id>/page/<page-id>\`; such as ` +
     `\`[@Nightly triage](${home}/automation/<automation-id>)\`. Write one only once the tool ` +
     "that answers its id has answered, never with a placeholder for the id, so a thing you " +
     "start is linked only in a call after the one that starts it."

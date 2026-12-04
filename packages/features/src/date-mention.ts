@@ -58,8 +58,6 @@ const RANGE_JOIN = / (?:to|until|-|–|→) | ?→ ?/u;
 
 const CLOCK_WORDS = /^(?:(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?|(noon|midnight))$/iu;
 
-// Note that a bare hour is left out here, because at the end of a date's words
-// it is the day of the month ("Dec 9"), never a time.
 const TRAILING_TIME =
   /(?:^| )(?:at )?(\d{1,2}(?::\d{2})? ?[ap]\.?(?:m\.?)?|\d{1,2}:\d{2}|noon|midnight)$/u;
 
@@ -280,11 +278,6 @@ function clockOf(hour: number, minute: number, half: string | undefined): Clock 
   return { hour: (hour % 12) + (pm ? 12 : 0), minute };
 }
 
-/**
- * The time of day a person typed: `9`, `21:30`, `9am`, `9:30 p.m.`, `9 PM`,
- * `noon` or `midnight`. The one reading of a typed clock, for a date's words
- * and the automation editor's Time field alike.
- */
 export function clockOfWords(text: string): Clock | undefined {
   const typed = CLOCK_WORDS.exec(text.trim());
 

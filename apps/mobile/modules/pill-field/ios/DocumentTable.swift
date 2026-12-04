@@ -1,18 +1,6 @@
-// DocumentTable.swift -- a table a document's field does not edit, drawn across its line as the description's read rows draw it: inside a rounded hairline, its header on the well, each column as wide as its widest cell within the read rows' bounds, scrolling sideways where it is wider than the line.
-//
-// The table is one character in its line, an attachment whose view TextKit 2
-// lays out with the words, as the field's cards stand, and it is written
-// back as the source it was handed, untouched. Its grid is measured once for
-// each text size, every cell's words drawn at their own width held to the
-// column's bounds (`markdown.tsx`'s `COLUMN_WIDTH`), so the line the
-// attachment stands in knows its height before any view is made.
-
 import ExpoModulesCore
 import UIKit
 
-// MARK: - What JavaScript hands
-
-/// A run of a cell: words with their looks and the address they link to.
 struct TableRunRecord: Record {
   @Field var text: String = ""
   @Field var marks: [String] = []
@@ -27,14 +15,12 @@ struct TableRowRecord: Record {
   @Field var cells: [TableCellRecord] = []
 }
 
-/// A table: the source it is written back as, each column's alignment, and its rows, the header first.
 struct TableRecord: Record {
   @Field var source: String = ""
   @Field var align: [String] = []
   @Field var rows: [TableRowRecord] = []
 }
 
-/// The read rows' table, in points: a column's bounds before the reader's text size scales them, a cell's room around its words, and the box's corner.
 private enum TableSpace {
   static let leastColumn: CGFloat = 48
   static let mostColumn: CGFloat = 260
@@ -43,21 +29,16 @@ private enum TableSpace {
   static let radius: CGFloat = 10
 }
 
-/// A cell's words, the subheadline's face, as the read rows' cells read.
 private func cellFont() -> UIFont {
   .preferredFont(forTextStyle: .subheadline)
 }
 
-// MARK: - The table
-
-/// A run of a cell as the view holds it.
 struct TableRun: Equatable {
   let text: String
   let marks: [String]
   let link: String?
 }
 
-/// A table as a line holds it: the source it is written back as, each column's alignment as JavaScript names it, and its rows' cells' runs, the header first.
 struct TableModel: Equatable {
   let source: String
   let align: [String]
@@ -72,7 +53,6 @@ struct TableModel: Equatable {
   }
 }
 
-/// A column's alignment as JavaScript names it (`COLUMN_ALIGN`).
 private func cellAlignment(_ align: String) -> NSTextAlignment {
   switch align {
   case "center": return .center
@@ -81,7 +61,6 @@ private func cellAlignment(_ align: String) -> NSTextAlignment {
   }
 }
 
-/// A table's cells as they are drawn, in the field's look, and the grid they were last measured into.
 final class TableGrid {
   let align: [NSTextAlignment]
   let rows: [[NSAttributedString]]
@@ -94,7 +73,6 @@ final class TableGrid {
     }
   }
 
-  /// Each column's width and each row's height at the reader's text size, measured once for each size.
   func grid() -> (columns: [CGFloat], rows: [CGFloat]) {
     let size = UIApplication.shared.preferredContentSizeCategory
     if let measured, measured.size == size { return (measured.columns, measured.rows) }
@@ -124,14 +102,11 @@ final class TableGrid {
     return (columns, heights)
   }
 
-  /// How tall the table stands, its hairline box included.
   func height() -> CGFloat {
     ceil(grid().rows.reduce(0, +)) + 1
   }
 }
 
-/// A cell's words with their looks, a header's in its weight, as the read rows' cell draws them.
-/// Where a cell's linked words go, kept on them so a press at rest opens it.
 let cellLinkKey = NSAttributedString.Key("VespinCellLink")
 
 private func cellWords(_ runs: [TableRun], header: Bool, look: Look) -> NSAttributedString {
@@ -157,14 +132,10 @@ private func cellWords(_ runs: [TableRun], header: Bool, look: Look) -> NSAttrib
   return words
 }
 
-// MARK: - The attachment
-
-/// A table drawn as its grid, as one character across its line.
 final class TableAttachment: NSTextAttachment {
   let table: TableModel
   let grid: TableGrid
   let look: Look
-  /// The views the field reaches as elements beside its words, which the table's view joins, so VoiceOver reads its cells.
   weak var standing: NSHashTable<UIView>?
 
   init(table: TableModel, look: Look, standing: NSHashTable<UIView>) {
@@ -197,7 +168,6 @@ final class TableAttachment: NSTextAttachment {
   }
 }
 
-/// Stands the table across its line, at its grid's height and a gap below it.
 final class TableViewProvider: NSTextAttachmentViewProvider {
   override func loadView() {
     guard let attachment = textAttachment as? TableAttachment else { return }
@@ -220,9 +190,6 @@ final class TableViewProvider: NSTextAttachmentViewProvider {
   }
 }
 
-// MARK: - The view
-
-/// The table's grid inside its rounded hairline, scrolling sideways where it is wider than its line, its header on the well and a hairline between its rows.
 final class TableView: UIView {
   private let table: TableGrid
   private let look: Look
@@ -300,7 +267,6 @@ final class TableView: UIView {
 
       for columnAt in row.indices {
         let width = grid.columns[columnAt]
-        // Note that a cell's words stand at its row's top, as the read rows' cells do, rather than centered down a taller row.
         let inner = width - TableSpace.cellAcross * 2
         let words = cells[at].sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
         cells[at].frame = CGRect(x: x + TableSpace.cellAcross, y: y + TableSpace.cellDown, width: inner, height: min(words, height - TableSpace.cellDown * 2))

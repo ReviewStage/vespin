@@ -24,6 +24,7 @@ import {
   type MachineMention,
   MENTION_KIND,
   type Mention,
+  mentionedServerName,
   mentionName,
   type NumberedTaskIdOf,
   type PersonMention,
@@ -172,6 +173,7 @@ interface NumberedTask {
 type Handed =
   | DescriptionMention
   | ServerMention
+  | CustomServerMention
   | LinesMention
   | TaskMention
   | PersonMention
@@ -279,6 +281,19 @@ function numberedTaskNoteOf({ taskId, link }: NumberedTask): string {
   return `The link ${link} names the task whose id is \`${taskId}\`, which \`${AGENT_TOOL.READ_TASK}\` and the other task tools take.`;
 }
 
+type CustomServerMention = Extract<Mention, { readonly server: string }>;
+
+function customNoteOf(mention: CustomServerMention): string {
+  const server = `the member's own MCP server \`${mention.server}\``;
+  const joins = "If that server is not among yours in this turn, it joins at your next.";
+
+  if (mention.kind === MENTION_KIND.SERVER) {
+    return `The developer pointed you at ${server} for this message: use that server's tools before reaching for anything else. ${joins}`;
+  }
+
+  return `The developer pointed you at the tool \`${mention.tool}\` of ${server} for this message: run it in preference to other tools. ${joins}`;
+}
+
 function noteOf(mention: ServerMention): string {
   const connection =
     mention.kind === MENTION_KIND.LINK
@@ -379,14 +394,12 @@ function sameMention(first: Handed, second: Handed): boolean {
     case MENTION_KIND.SERVER:
       return (
         second.kind === MENTION_KIND.SERVER &&
-        first.provider === second.provider &&
-        first.connection === second.connection
+        mentionedServerName(first) === mentionedServerName(second)
       );
     case MENTION_KIND.TOOL:
       return (
         second.kind === MENTION_KIND.TOOL &&
-        first.provider === second.provider &&
-        first.connection === second.connection &&
+        mentionedServerName(first) === mentionedServerName(second) &&
         first.tool === second.tool
       );
     case MENTION_KIND.LINK:
@@ -434,6 +447,7 @@ function handedAs(
       return linesNoteOf(mention);
     case MENTION_KIND.SERVER:
     case MENTION_KIND.TOOL:
+      return "server" in mention ? customNoteOf(mention) : noteOf(mention);
     case MENTION_KIND.LINK:
       return noteOf(mention);
     case MENTION_KIND.MAC_APP:
@@ -477,7 +491,7 @@ export function mentionedIds(
 export function mentionedServers(words: string, repository: string | null): readonly string[] {
   const connections = handedMentionsIn(words, repository).flatMap(({ mention }) => {
     if (mention.kind === MENTION_KIND.SERVER || mention.kind === MENTION_KIND.TOOL) {
-      return [mention.connection ?? mention.provider];
+      return [mentionedServerName(mention)];
     }
 
     if (mention.kind !== MENTION_KIND.LINK) return [];

@@ -14,7 +14,6 @@ import { SKELETON_KIND, Skeleton, SkeletonRegion } from "../skeleton/skeleton.js
 
 export const COLLECTION_STATE = {
   LOADING: "loading",
-  /** The device holds the rows and is still drawing them, a moment at launch: the page draws its frame alone, no skeleton and no notice, until they land. */
   KEPT: "kept",
   EMPTY: "empty",
   ERROR: "error",

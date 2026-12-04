@@ -14,7 +14,6 @@ export const GITHUB_INSTALL_STATUS = {
   CONNECTED: "connected",
   ALREADY_CONNECTED: "already-connected",
   EXPIRED: "expired",
-  /** The member who began the install no longer manages the workspace. */
   NOT_PERMITTED: "not-permitted",
 } as const;
 

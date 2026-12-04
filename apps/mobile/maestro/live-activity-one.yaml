@@ -1,13 +1,3 @@
-# live-activity-one.yaml -- the Live Activity of the member's running agents with one agent working and no ask waiting: the Lock Screen's presentation as Notification Center shows it, and the Dynamic Island's compact and expanded presentations.
-#
-# The same steps as `live-activity.yaml`, launched on the fixture run's
-# one-agent activity (`-liveActivity one`, `src/live-activity/`), so its
-# shots show a lone row, the header without its asks, and the compact
-# island's count in place of the Inbox glyph. An iPad has no Live
-# Activities, so its shots show the Home Screen and it asserts none of the
-# activity's words; a device with no Dynamic Island, an iPhone with a notch
-# or the folded iPhone Duo (`DYNAMIC_ISLAND` false), has no island to shoot
-# or press, so it shoots and requires only the Lock Screen.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -16,22 +6,16 @@ appId: dev.vespin.ios
       fixture: inbox
       liveActivity: "one"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - pressKey: Home
 - waitForAnimationToEnd
-# A swipe down from the top's left opens Notification Center, which draws the
-# Lock Screen's presentation. iOS asks there, under the app's first activity,
-# whether to allow its Live Activities; allowed here, the prompt is gone from
-# the shot and the activity stands for every later run of this flow.
 - swipe:
     start: "20%,1%"
     end: "20%,60%"
 - tapOn:
     text: "Allow"
     optional: true
-# Note that iOS may ask again later whether to continue to allow them,
-# drawn over the activity, which only "Always Allow" clears.
 - tapOn:
     text: "Always Allow"
     optional: true
@@ -47,10 +31,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-one-lock-screen
 - pressKey: Home
-# The island draws the app's activity once the app is in the background,
-# after its own animation in. Note that the compact island says no words
-# to wait on, only the count and a timer, so it waits for the island to settle.
-# A long press on the island expands it.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
@@ -66,11 +46,9 @@ appId: dev.vespin.ios
       - assertNotVisible: "1 needs you"
       - takeScreenshot: live-activity-one-expanded
       - pressKey: Home
-# Launched again without the argument, the fixture run ends its activity, so
-# no other flow draws it.
 - launchApp:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000

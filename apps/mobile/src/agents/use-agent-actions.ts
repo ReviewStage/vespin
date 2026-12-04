@@ -159,7 +159,6 @@ export interface AgentActions {
   readonly remove: (onDeleted: () => void) => void;
   readonly note: string | undefined;
   readonly clearNote: () => void;
-  /** The screen commits to closing, so a refusal from here on is said in the app's notice. */
   readonly leaving: () => void;
 }
 
@@ -176,7 +175,6 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     if (broughtBack && listedBack) setBroughtBack(false);
   }, [broughtBack, listedBack]);
   const archiveAsk = useArchiveAsk(agentId);
-  // Note that a refusal landing after the screen that holds the note closed, as the Manager settings sheet's Done closes it, is said in the app's notice instead, never silently.
   const [heldOwnNote] = useState(() => heldNote(setNote));
   useEffect(() => {
     heldOwnNote.hold();

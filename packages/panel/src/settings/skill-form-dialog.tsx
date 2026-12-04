@@ -79,30 +79,8 @@ import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.j
 import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
-/**
- * skill-form-dialog.tsx -- Settings › Skills' Create skill and Edit skill: one form of a skill's name, its description, whether agents use it on their own, and its instructions in Markdown, which a source's Fill or a pasted SKILL.md fills in.
- *
- * New skill opens it empty, for the people of the group whose New skill
- * opened it; a row's Edit opens it filled from the skill's `SKILL.md`, read
- * as it opens, and says what saving drops where the skill holds files
- * beside it. The box at its head takes an `npx skills add` line or a
- * GitHub link, and its Fill asks the service to draft it
- * (`skill-form-model.ts`), a source of several skills listing them under
- * the box to choose one from, and the draft fills the fields below and
- * says so where it left a skill's scripts out. Pasting a `SKILL.md` into
- * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
- * Preview. Create or Save waits for a name by the rule and some
- * instructions. Save puts the card away at once,
- * the host drawing the skill's new fields, and a refusal is said in a toast.
- * Create does too, the skill standing in the list as Saving… until the
- * service answers (`pending-skills.ts`), and a refusal's toast offers Edit,
- * which opens the form again as it was left.
- */
-
-/** A refused create's toast action, which opens the form again as it was left. */
 const EDIT_AGAIN = "Edit";
 
-/** Whether the instructions are being written or read as drawn. */
 const INSTRUCTIONS_TAB = {
   WRITE: "write",
   PREVIEW: "preview",
@@ -115,21 +93,17 @@ const TABS = [
   { value: INSTRUCTIONS_TAB.PREVIEW, label: SKILLS_LINE.PREVIEW_TAB },
 ] as const;
 
-/** A source's skills as they list before one is chosen. */
 const NONE_CHOSEN: readonly string[] = [];
 
-/** What the form makes: a new skill for the people of a scope, its fields as a refused create left them where Edit opened it again, or a skill the account manages, changed. */
 export type SkillFormSubject =
   | { readonly scope: InstalledSkillScope; readonly left?: SkillForm | undefined }
   | { readonly skill: InstalledSkillSummary };
 
-/** A pasted source asked of the service, and the skill of it chosen, where one was. */
 interface Drafting {
   readonly text: string;
   readonly skill?: string;
 }
 
-/** A skill read whole, asked as View or Edit opens and again on Try again: answered at once on a failure, never tried again on its own. */
 function installedSkillQueryOptions(skillId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.INSTALLED_SKILL, skillId],
@@ -138,7 +112,6 @@ function installedSkillQueryOptions(skillId: string) {
   });
 }
 
-/** A pasted source drafted, asked once and again on Retry: answered at once on a failure, never tried again on its own. */
 function skillDraftQueryOptions(workspaceId: string, drafting: Drafting | undefined) {
   return queryOptions({
     queryKey: [QUERY_ROOT.INSTALLED_SKILL_DRAFT, workspaceId, drafting?.text, drafting?.skill],
@@ -153,7 +126,6 @@ function skillDraftQueryOptions(workspaceId: string, drafting: Drafting | undefi
   });
 }
 
-/** A draft's answer as the form reads it: none while it is out, and a call with no answer as a failed draft. */
 function draftView(
   drafted: UseQueryResult<InstalledSkillDraftView>,
 ): InstalledSkillDraftView | undefined {
@@ -164,7 +136,6 @@ function draftView(
   return drafted.data;
 }
 
-/** A line the form says of a paste, announced as it lands: an alert where it needs a hand. */
 function FormLine({ text, attention }: { text: string; attention: boolean }): React.JSX.Element {
   useAnnounceShown(attention ? ANNOUNCE.ALERT : ANNOUNCE.POLITE, text);
 
@@ -178,7 +149,6 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
   );
 }
 
-/** Where a pasted source's draft stands, under the instructions: its wait, why it failed, or its skills to choose one from. */
 function DraftShown({
   state,
   onRetry,
@@ -225,7 +195,6 @@ function DraftShown({
   }
 }
 
-/** The instructions as written, or drawn as Markdown. */
 function Instructions({
   field,
   form,
@@ -277,7 +246,6 @@ function Instructions({
   );
 }
 
-/** The dialog New skill and a row's Edit open, over the workspace the page shows. */
 export function SkillFormDialog({
   open,
   workspace,
@@ -288,20 +256,15 @@ export function SkillFormDialog({
   onClose,
   onExited,
 }: {
-  /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
   workspace: Workspace;
-  /** The signed-in account's id, whose own a create drawn at once is; none draws it, and the create waits. */
   readerId?: string | undefined;
   subject: SkillFormSubject;
-  /** The skill the form created or changed. */
   onWritten: (skill: InstalledSkillSummary) => void;
-  /** Opens the form again on a create refused after it closed, its fields as they were left. */
   onEditAgain?:
     | ((left: { readonly scope: InstalledSkillScope; readonly form: SkillForm }) => void)
     | undefined;
   onClose: () => void;
-  /** Its fade has run and it is gone, which its owner takes it out on. */
   onExited: () => void;
 }): React.JSX.Element {
   const editing = "skill" in subject ? subject.skill : undefined;
@@ -331,8 +294,6 @@ export function SkillFormDialog({
   const nameField = useRef<HTMLInputElement | null>(null);
   const scopes = installScopes(workspace);
 
-  // An installed skill is read as Edit opens, and fills the form once, as React's guide adjusts state to a prop that changed.
-  // Note that the skill is read afresh each time Edit opens, and the form waits for that read, since one held from before a save would write the old words back.
   const content = useQuery({
     ...installedSkillQueryOptions(editing?.id ?? ""),
     enabled: editing !== undefined,
@@ -344,7 +305,6 @@ export function SkillFormDialog({
       ? content.data
       : undefined;
 
-  // Note that the form is filled from the first fresh read and kept through later ones, so a read asked again while the card stands never takes the form from under what is typed.
   const [filled, setFilled] = useState<InstalledSkillContent | undefined>(undefined);
 
   if (editing !== undefined && read !== undefined && filled === undefined) {
@@ -352,7 +312,6 @@ export function SkillFormDialog({
     setForm(formOfInstalled(editing, read));
   }
 
-  // A source's draft, asked by Fill, fills the form as it lands, once.
   const drafted = useQuery(skillDraftQueryOptions(workspace.id, drafting));
   const state = drafting === undefined ? undefined : draftState(draftView(drafted));
 
@@ -363,7 +322,6 @@ export function SkillFormDialog({
   }
 
   const busy = writing.running;
-  // Note that only a draft still being read holds the form back, so one that failed or lists skills to choose leaves it the member's to finish by hand.
   const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
   const leftOutWords = leftOutLine(leftOut);
   const drops = filled === undefined ? undefined : dropsLine(filled);
@@ -395,12 +353,6 @@ export function SkillFormDialog({
     setDrafting({ text: source.trim() });
   };
 
-  /**
-   * Creates the skill with the card gone at once: it stands in the list as
-   * Saving… under a key of its own until the list carries the skill the
-   * service made, and a refusal lets it go and says why in a toast whose
-   * Edit opens the form again as it was left.
-   */
   const createAtOnce = (accountId: string, sent: SkillForm, left: SkillForm) => {
     const key = crypto.randomUUID();
     const { name, description } = skillListFields(sent);
@@ -415,7 +367,6 @@ export function SkillFormDialog({
       at: Date.now(),
     });
 
-    // Note that a refusal is said in the app's own words for it and reported by its reason alone, never the skill's name the service may name.
     const refusedWith = (words: string, cause: unknown) => {
       skillLetGo(key);
       toast({
@@ -454,10 +405,8 @@ export function SkillFormDialog({
   const send = () => {
     if (!sendable) return;
     const sent = sentForm(form);
-    // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
 
-    // Note that the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's.
     if (editing !== undefined) {
       onClose();
       void sendUpdate({ skillId: editing.id, form: sent })
@@ -475,7 +424,6 @@ export function SkillFormDialog({
       return;
     }
 
-    // Note that a create's skill stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service.
     if (readerId !== undefined && skillDrawsAtOnce(sent)) {
       createAtOnce(readerId, sent, form);
 
@@ -500,7 +448,6 @@ export function SkillFormDialog({
       open={open}
       title={editing === undefined ? SKILLS_LINE.CREATE_SKILL : SKILLS_LINE.EDIT_SKILL}
       size={DIALOG_SIZE.WIDE}
-      // Note that its own words show in a screen recording, but the skill's words, the workspace's name, and a refusal stay masked.
       replayUnmasked
       busy={busy}
       holding={form.name !== "" || form.instructions !== ""}

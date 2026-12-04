@@ -1,51 +1,25 @@
-# accessibility-ax3.yaml -- the main reading screens, an iPhone's and an iPad's, whose sidebar and list column widen there so their words wrap whole, at the third accessibility text size (AX3, Accessibility Extra Large), where a row's parts are wide enough to crowd but not yet the AX5 that `accessibility.yaml` shoots: the Inbox's rows, a do ask's Mark done and Couldn't do it one to a line in the box under its thread, a task page's agent rows with their state and pull request one under another, an agent's page and its dock, a `/`'s skills wrapping and standing whole, and Settings' rows, each shot to check that words wrap and parts stack rather than cut or overlap, as Mail and Settings stand large text.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that each screen is reached by a launch of its own, as in
-# `accessibility.yaml`, and that each wait for the screen to settle is capped
-# at five seconds, since an agent's page draws its turn still running.
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# The Inbox on the host's Inbox fixture, so no server is reached. Note that
-# the Inbox is known by its first row, the do ask under Pinned, because the
-# pinned tasks' threads stand first, and at this size they push every other
-# row below the window's foot.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-inbox
-# A do ask: its steps, then Mark done and Couldn't do it, one to a line.
-# Note that the swipe stands in the list's own column: on a portrait iPad the
-# screen's center, where `scrollUntilVisible` swipes, is the empty detail
-# column, so the list never moved. A bounded loop with an assert after it
-# fails a row that never appears rather than looping on.
-- repeat:
-    times: 8
-    while:
-      notVisible: "Verify the digest's sender domain"
-    commands:
-      - swipe:
-          start: "15%, 80%"
-          end: "15%, 40%"
-- assertVisible: "Verify the digest's sender domain"
-- tapOn: "Verify the digest's sender domain"
-# Note that the steps and their presses stand in the box's head, which scrolls in place once tall, so the head is dragged from a step until Mark done shows; a swipe at the window's middle would scroll the thread instead. Note too that a step is found by its own opening words, never by the domain alone, because the thread's message names the domain too and stands first in the tree, so on an iPad, where that message is in sight, the drag scrolled the thread (b0fff41fb3's iPad lane).
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - extendedWaitUntil:
     visible: "Open the task.*"
     timeout: 5000
-# Note that the steps stand tall at this size, so the head is drawn up to
-# fourteen times; after six the folded Duo's head stood at 53% with Mark
-# done still past it (run 46871980527, both themes).
 - repeat:
     times: 14
     while:
@@ -59,10 +33,6 @@ env:
                 from:
                   text: "Open the task.*|.*registrar.*|.*spread.*"
                 direction: UP
-      # Note that a phone's head is drawn up at its middle rather than from a
-      # step, because the first step matched is the one scrolled away above
-      # the head, so its center stood over the thread, which took the drag,
-      # and the head never moved (run 46763338728, iPhone 18 Pro and Duo).
       - runFlow:
           when:
             true: ${FLOATING_TABS != 'true'}
@@ -75,8 +45,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-thread-do
-# A task's page and its agents, each agent's state and pull request under
-# its name rather than squeezed beside each other.
 - launchApp:
     arguments:
       fixture: inbox
@@ -90,7 +58,6 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-# Note that on an iPad the page is scrolled well inside its trailing side (`BESIDE`), since at this size the list column widens past the window's middle, where a scroll moved the list instead.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -99,14 +66,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-task-agents
-# An agent's page and its dock.
 - launchApp:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
-# At AX3 the dock's chips scroll sideways and "2 queued" stands off-screen,
-# so the page is known by its composer.
 - extendedWaitUntil:
     visible:
       id: "composer-field"
@@ -114,8 +78,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-agent
-# A `/` typed: each skill's name and line wrap, and the list stands whole
-# rather than in a scroller that showed about two rows.
 - tapOn:
     id: "composer-field"
 - inputText: "/"
@@ -123,18 +85,12 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-agent-skills
-# Settings by its own link. Note that at AX3 the switcher's menu ends at
-# the account section's heading, and its Settings row stands under the
-# menu's own scroll, where a tap by its words lands on the Inbox behind the
-# menu, and a drag to scroll the menu would choose the row it ends on. So
-# Settings opens by its link, as the system asks before a custom scheme
-# opens the app, and is known by its account row.
 - launchApp:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml

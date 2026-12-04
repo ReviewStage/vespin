@@ -1,5 +1,3 @@
-// memory.tsx -- Settings' Memory page for the workspace the app works in: the facts and conventions its agents kept, most recalled first, searched from the bar, added from the bar's +, and edited with a press or deleted with a swipe, asked first, where the reader may.
-
 import {
   ADD_MEMORY,
   forgetQuestion,
@@ -38,23 +36,18 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The glyph a page of memories stands under, the panel's brain. */
 const MEMORY_SYMBOL = GLYPH.MEMORY;
 
-/** What a memory kept by an account since deleted names its keeper as. */
 const FORMER_KEEPER = "Former member";
 
-/** Says on the console a read asked again that did not go; the page still says the read failed. */
 function retryLost(cause: unknown): void {
   console.error("Reading the memories again did not go.", cause);
 }
 
-/** Whose words a memory holds, as the search reads them. */
 function keeperOf(memory: MemorySummary): string {
   return memory.keptBy?.name ?? FORMER_KEEPER;
 }
 
-/** The line under a memory's words, one plain phrase: who kept it and when. Note that how often agents recalled it orders the list rather than standing in the line, as iOS Settings keeps a row's line to one fact. */
 function memoryLine(memory: MemorySummary, now: number): string {
   return `Kept by ${keeperOf(memory)} ${agoText(memory.updatedAt, now)}`;
 }
@@ -65,7 +58,6 @@ export default function MemoryScreen() {
 
   if (chosen === undefined) return null;
 
-  // Note that the page is drawn anew for each workspace, so a search or a question never carries into another.
   return <MemoryPage key={chosen.id} workspace={chosen} />;
 }
 

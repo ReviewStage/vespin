@@ -29,25 +29,10 @@ import {
 } from "../../testing/github-app-fake.js";
 import { openPullRequest } from "./pull-request.js";
 
-/**
- * A coding agent's pull request, opened by the service: as the developer it
- * writes as, on their own token, in one call on the agent's repository; as
- * the App where it writes as the App; and as the App in the developer's
- * place where GitHub refuses their token, the agent's row recording why;
- * and on its starter's own token alone where that is its credential. A
- * Manager's agent opens as its own account, never its task's assignee, and
- * a Manager's own pull request as the member who asked for its turn, as the
- * App naming them where GitHub refuses their token.
- * A refusal of the pull request itself opens nothing and moves nothing.
- * GitHub is a script and the store PGlite; synthetic accounts and tokens
- * throughout.
- */
-
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 const PULLS = `/repos/${RELAY_FULL_NAME}/pulls`;
 
-/** The token the developer's GitHub sign-in left on their row (`standingGithubRow`). */
 const DEVELOPER_TOKEN = "ghu_standing";
 
 const INPUT = {
@@ -59,7 +44,6 @@ const INPUT = {
   draft: false,
 };
 
-/** How GitHub answers an opening, by the bearer it came on. */
 type Opening = (bearer: string) => Response;
 
 const opened = () =>
@@ -68,7 +52,6 @@ const opened = () =>
     { status: 201 },
   );
 
-/** GitHub answering a pull request's opening as given, every opening written down. */
 function repository(answer: Opening) {
   const openings: SentToGitHub[] = [];
 
@@ -82,7 +65,6 @@ function repository(answer: Opening) {
   return { openings, script };
 }
 
-/** Opens the agent's pull request against the GitHub given. */
 const open = (
   opened: {
     readonly installation: InstallationFixture;
@@ -104,10 +86,8 @@ const open = (
     return { result, openings: github.openings, author: row.author, branch: row.branch };
   });
 
-/** The token the teammate's own GitHub sign-in left on their row. */
 const TEAMMATE_TOKEN = "ghu_teammate";
 
-/** A signed-in account renamed as given, so a line naming it reads it apart. */
 const openNamedGithubUser = (name: string, row?: GitHubAccountRow) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser(row);
@@ -117,7 +97,6 @@ const openNamedGithubUser = (name: string, row?: GitHubAccountRow) =>
     return userId;
   });
 
-/** A coder a Manager of the owner's started, writing as the owner, on a task assigned to a signed-in teammate. */
 const openManagersAgent = (installationId: number) =>
   Effect.gen(function* () {
     const installation: InstallationFixture = {

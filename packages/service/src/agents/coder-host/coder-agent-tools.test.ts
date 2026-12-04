@@ -7,6 +7,7 @@ import {
   createAgent,
   fillAgentTitle,
   readAgent,
+  readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -16,6 +17,7 @@ import {
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice } from "@repo/database/models/device-store";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listMemories } from "@repo/database/models/memory-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -170,39 +172,16 @@ import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/**
- * A coding agent's tools about the other agents of its workspace, through
- * the coding-agent host as the agent's own session calls them, over the real
- * migrations on PGlite and the native harnesses scripted at their sessions'
- * seam (`NativeAgentSessions`): a list names every other agent of the caller's workspace, on any
- * plan and by any member, archived ones marked, and none of another
- * workspace's; a message reaches another member's agent on another plan as
- * the deployment acting for the caller's starter, once under the call's
- * key, opening with who sent it and kept under the sending agent's name; an
- * archived agent, an agent of another workspace, and the caller itself take
- * nothing, and a deployment with no secret sends nothing. An archive takes an
- * idle agent of the workspace, a teammate's among them, for the caller's
- * starter, recording the caller and its reason, once, and an unarchive
- * brings it back; a working agent, the caller itself, and an agent of
- * another workspace are not archived. A stop takes a teammate's running
- * agent's turn by the Stop button's own cancel, once, and the list then reads
- * it canceled; an idle agent is answered as idle, and the caller itself, an
- * archived agent, and an agent of another workspace are not stopped.
- * Synthetic accounts, plans, and words throughout.
- */
-
 const NOW = 1_800_000_000_000;
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-/** What every agent the suite starts runs on and works in. */
 const AGENT_CHOICE = {
   model: "anthropic/claude-opus-5.5",
   effort: "high",
   repository: RELAY_FULL_NAME,
 } as const;
 
-/** The name an untitled agent on that model goes by, as its tab names it. */
 const AGENT_CHOICE_NAME = "Opus 5.5";
 const NOTE = "I renamed InviteToken to InvitationToken on main; rebase before you push.";
 const CALLER_TITLE = "Invite expiry";
@@ -211,23 +190,17 @@ const OPUS_FAST = "anthropic/claude-opus-5.5-fast";
 const SOL = "openai/gpt-6.1-sol";
 const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
-/** The permission mode every start names. */
 const MODE = { permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS } as const;
 
-/** The model, effort, and mode a start names where its test is about none of them. */
 const CHOSEN = { model: OPUS, effort: "low", ...MODE } as const;
 
-/** The model the agents run on, as the catalog offers it. */
-/** What the agents' tools counted, across the file; a test reads its own account's, from where it began. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The properties of each of one event the account was counted for, in order. */
 const countedWith = (userId: string, name: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === name)
     .map((event) => event.properties);
 
-/** How many tasks the account was counted as making. */
 const tasksCounted = (userId: string) => countedWith(userId, SERVER_EVENT.TASK_CREATE).length;
 
 const CATALOG: readonly OfferedModel[] = [
@@ -239,16 +212,13 @@ const CATALOG: readonly OfferedModel[] = [
   },
 ];
 
-/** The branch of the repository a stacked agent starts on, and the commit GitHub says it stands at. */
 const STACKED_BRANCH = "luke/invitation-expiry";
 
-/** The repository's default branch, which GitHub always holds and a fresh start names. */
 const DEFAULT_BRANCH = "main";
 const BRANCH_COMMIT = "89abcdef0123456789abcdef0123456789abcdef";
 
 const database = await openHostedStoreTestDatabase();
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 afterAll(() => database.close());
@@ -258,14 +228,12 @@ const writer = await database.run(storeWriter({ tools: CODER_TOOL_SET }));
 let minted = 0;
 let installations = 0;
 
-/** A Claude Code session's id, as every agent the suite starts runs on that harness. */
 function sessionId(): string {
   minted += 1;
 
   return `${NATIVE_SESSION_PREFIX.claude_code}${String(minted).padStart(22, "0")}`;
 }
 
-/** The agent tools' seams over the suite's store, its summaries written on the model given. */
 function hostOf(summaryModel?: SummaryModelOf): AgentDoorSeams {
   return {
     writer: () => Effect.succeed(writer),
@@ -273,7 +241,6 @@ function hostOf(summaryModel?: SummaryModelOf): AgentDoorSeams {
   };
 }
 
-/** The agent's own conversation as the MCP door admits its runner's bearer: its starter's, on the session it recorded. */
 function admittedOf(agent: CallingAgent): AdmittedConversation {
   return {
     caller: agent.userId,
@@ -283,19 +250,15 @@ function admittedOf(agent: CallingAgent): AdmittedConversation {
   };
 }
 
-/** An agent whose own session a call is made from: a task's agent or a Manager on none. */
 type CallingAgent = Pick<StartedAgent, "userId" | "conversationId" | "sessionId">;
 
 interface StartedAgent extends ConversationTarget {
   readonly id: string;
-  /** The name the agent goes by in every answer and mention: its title, or its model before it has one. */
   readonly name: string;
   readonly sessionId: string;
-  /** The task it works on, which a start beside it, or from it, names as its taskId. */
   readonly taskId: string;
 }
 
-/** An agent started by the account on the plan, its session recorded as the store hook records it; it belongs to the run named, or to none. */
 async function agentOn(
   userId: string,
   taskId: string,
@@ -312,11 +275,6 @@ async function agentOn(
   });
 }
 
-/**
- * An agent started by the account on the task under the id named, so two
- * ids may open alike: the id column's default is that id for the start
- * alone, so every row the start writes beside the agent names it.
- */
 async function agentUnderId(userId: string, taskId: string, id: string): Promise<StartedAgent> {
   const defaultTo = (value: string) =>
     database.run(
@@ -334,7 +292,6 @@ async function agentUnderId(userId: string, taskId: string, id: string): Promise
   }
 }
 
-/** `count` runs, fired by hand a minute apart, of an automation the account makes in the workspace: their ids in the order fired, and the automation's. */
 async function automationRunsOf(
   userId: string,
   workspaceId: string,
@@ -371,12 +328,10 @@ async function automationRunsOf(
   return { runIds, automationId: automation.id };
 }
 
-/** The agent the start made, its session recorded as the store hook records it. */
 async function claimed(
   userId: string,
   start: Parameters<typeof createAgent>[1],
 ): Promise<StartedAgent> {
-  // An agent starts on its starter's API key, as a Start's would, on the harness its start names.
   const started = await database.run(
     createAgent(userId, {
       payer: AGENT_PAYER.API_KEY,
@@ -398,13 +353,6 @@ async function claimed(
   };
 }
 
-/**
- * The native harnesses as a script beside the fake GitHub, whose
- * installation reaching the repository is connected to the workspace:
- * every message to a session answered taken, or refused as a session its harness
- * no longer runs where `retired` says or once `retire` is called, every
- * cancel answered as `cancelStatus` says, and each written down.
- */
 async function fakeCoderSessions(
   workspaceId: string,
   branches: readonly string[] = [],
@@ -429,8 +377,6 @@ async function fakeCoderSessions(
 
   const github = githubReaching([installation], undefined, undefined, async (request) => {
     const { pathname } = new URL(request.url);
-    // The repository holds the branches given, each at a commit; any other is GitHub's not found.
-    // Note that the ref is one path segment, its slashes encoded, as Octokit sends it.
     const ref = decodeURIComponent(pathname.slice(`/repos/${RELAY_FULL_NAME}/git/ref/`.length));
     const branch = ref.slice("heads/".length);
 
@@ -457,23 +403,15 @@ async function fakeCoderSessions(
   };
 }
 
-/** Where the suite's harness files each call it is made, and the headers it names the call's account, conversation, and turn under. */
 const SESSIONS_PATH = "/sessions";
 const HEADER = { ACCOUNT: "account", CONVERSATION: "conversation", TURN: "turn" } as const;
 
-/** One call a harness was made, as the suite reads it back. */
 interface SentCall {
   readonly path: string;
   readonly headers: Headers;
   readonly body: string;
 }
 
-/**
- * The native harnesses as the suite's script answers them, acting for the
- * agent's starter, each call written down beside every other: an open takes
- * a new session and claims the record for it, a message is retired once the script says so, and a cancel
- * answers the status the script names.
- */
 function harnessRecording(
   sent: SentCall[],
   retired: () => boolean,
@@ -498,7 +436,6 @@ function harnessRecording(
 
   const sessionsOf = (account: string): AgentSessions =>
     openedOnBoot({
-      // An open claims the conversation's record for the session it takes, as the harness does (`runner-sessions.ts`).
       open: (message) =>
         Effect.promise(async () => {
           recorded(SESSIONS_PATH, account, message, { message: message.message });
@@ -537,7 +474,6 @@ function harnessRecording(
   return Layer.succeed(NativeAgentSessions, scriptedHarness(sessionsOf));
 }
 
-/** Our Sentry integration as a deployment that configures it holds it. */
 const SENTRY_CONFIGURED = Layer.succeed(
   SentryApp,
   sentryAppService(
@@ -546,10 +482,8 @@ const SENTRY_CONFIGURED = Layer.succeed(
   ),
 );
 
-/** A sandbox no agent tool opens, since none reads a file the agent names. */
 const NO_SANDBOX: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/** What the catalog's call runs against beside the suite's, none of which an agent tool reaches: an agent browser, its sandbox, and the integrations, whose every ask dies, page links with no page sandbox, and an environment. */
 const UNREACHED = Layer.mergeAll(
   blobs.layer,
   Layer.mock(AgentBrowser)({}),
@@ -560,19 +494,15 @@ const UNREACHED = Layer.mergeAll(
   Layer.succeed(SlackBot, slackBotOver(undefined)),
 );
 
-/**
- * One call of an agent tool from the agent's own session, through the
- * catalog as the MCP server's `tools/call` runs it (`callTool`), under the
- * call id given as its key and the seams given; answers the tool's own result.
- */
 function callAsAgent(
   host: AgentDoorSeams,
   agent: CallingAgent,
   tool: ServedTool,
   input: WireBoundaryInput,
   callId: string,
+  sandbox: InboxSandboxDoor,
 ) {
-  const context = { sandbox: NO_SANDBOX, callKey: Effect.succeed(callId), seams: host };
+  const context = { sandbox, callKey: Effect.succeed(callId), seams: host };
 
   return Effect.map(callTool(admittedOf(agent), tool, unparsedWire(input), context), (answer) => {
     const result = unparsedWire(answer.result);
@@ -581,7 +511,6 @@ function callAsAgent(
   });
 }
 
-/** A caller of the agent tools from the agent's own session, as the MCP server runs them through the catalog under the seams given, over the suite's catalog and a configured Sentry integration unless others are given. */
 async function peerCaller(
   host: AgentDoorSeams,
   agent: CallingAgent,
@@ -589,9 +518,14 @@ async function peerCaller(
   catalog: Layer.Layer<ModelCatalog> = modelCatalogOf(CATALOG),
   sentry: Layer.Layer<SentryApp> = SENTRY_CONFIGURED,
 ) {
-  return (tool: ServedTool, input: WireBoundaryInput, callId = "call-1"): Promise<WireRecord> =>
+  return (
+    tool: ServedTool,
+    input: WireBoundaryInput,
+    callId = "call-1",
+    sandbox = NO_SANDBOX,
+  ): Promise<WireRecord> =>
     database.run(
-      callAsAgent(host, agent, tool, input, callId).pipe(
+      callAsAgent(host, agent, tool, input, callId, sandbox).pipe(
         Effect.provide(
           Layer.mergeAll(
             services,
@@ -606,7 +540,6 @@ async function peerCaller(
     );
 }
 
-/** The words a message the harness was sent opens with: the message where it is words alone, or its first part's where it carries what its words mention. */
 function sentWords(body: string | undefined): string {
   const message: unknown = JSON.parse(body ?? "").message;
 
@@ -616,11 +549,6 @@ function sentWords(body: string | undefined): string {
   return isRecord(first) && Predicate.isString(first.text) ? first.text : "";
 }
 
-/**
- * The agent's own `message_agent` to another agent, run through the catalog
- * as the MCP server runs it, which is how one agent messages
- * another; answers what the tool answers.
- */
 async function directMessage(
   host: AgentDoorSeams,
   from: StartedAgent,
@@ -629,7 +557,14 @@ async function directMessage(
   callId = "call-1",
 ): Promise<WireRecord> {
   return database.run(
-    callAsAgent(host, from, AGENT_TOOL.MESSAGE_AGENT, { agentId: to.id, text: NOTE }, callId).pipe(
+    callAsAgent(
+      host,
+      from,
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: to.id, text: NOTE },
+      callId,
+      NO_SANDBOX,
+    ).pipe(
       Effect.provide(
         Layer.mergeAll(
           services,
@@ -644,7 +579,6 @@ async function directMessage(
   );
 }
 
-/** A turn of the agent's, begun as the store writer begins one and ended where `ended` says, so the agent reads as working or as idle; answers the turn's id. */
 async function turnOn(agent: StartedAgent, ended: boolean): Promise<string> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const turnId = randomUUID();
@@ -680,7 +614,6 @@ async function turnOn(agent: StartedAgent, ended: boolean): Promise<string> {
   return turnId;
 }
 
-/** A turn of the agent's that ended on the answer given, journaled as the relay journals one. */
 async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuilder): Promise<void> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const turnId = randomUUID();
@@ -718,7 +651,6 @@ async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuild
   );
 }
 
-/** The page of a transcript a read answered, each entry as the record it is. */
 function tailOf(read: WireRecord): readonly WireRecord[] {
   assert.ok(Array.isArray(read.transcript), JSON.stringify(read));
 
@@ -727,23 +659,16 @@ function tailOf(read: WireRecord): readonly WireRecord[] {
   );
 }
 
-/** What each entry of a read's page says. */
 function tailTexts(read: WireRecord): readonly unknown[] {
   return tailOf(read).map((entry) => entry.text);
 }
 
-/** The message each entry of a read's tail stands in. */
 function tailMessageIds(read: WireRecord): readonly string[] {
   return tailOf(read).map((entry) =>
     isWireString(entry.messageId) ? entry.messageId : assert.fail(JSON.stringify(entry)),
   );
 }
 
-/**
- * One workspace with the caller's agent on one plan, a teammate's agent on
- * another plan, and an archived agent; a second workspace the caller's
- * starter is also in, with an agent of its own; and a stranger's workspace.
- */
 async function openWorkspaces() {
   const alice = await database.createUser();
   await database.run(connectAgentApiKeys(alice));
@@ -795,7 +720,6 @@ async function openWorkspaces() {
     workspaceId,
     elsewhere,
     plans: { invitations: invitations.id, billing: billing.id, elsewhere: elsewhereTask.id },
-    // The workspace counts its tasks from one in the order they were made, which their links name them by.
     numbers: { invitations: 1, billing: 2 },
     agents: { caller, teammates, archived, otherWorkspaces, strangers },
   };
@@ -854,7 +778,6 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
 
-  // The teammate's final report runs past the short entry the app summarizes aloud.
   const report = Array.from(
     { length: 10 },
     () => "The invitations backfill stalls on rows whose inviter left the workspace.",
@@ -884,12 +807,10 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
     tailTexts(await call(AGENT_TOOL.READ_AGENT, { agentId: agents.teammates.id, entries: 1 })),
     [`Said: ${report}`],
   );
-  // Each entry names the message it stands in, one turn's entries one message, which a fork names.
   const [firstTurn] = tailMessageIds(read);
   assert.ok(firstTurn !== undefined);
   assert.deepEqual(tailMessageIds(read), [firstTurn, firstTurn]);
 
-  // A tail longer than the newest turns hold reaches back into older ones.
   for (const turn of [2, 3, 4]) {
     const later = new AssistantMessageBuilder();
     later.stepStart();
@@ -911,7 +832,6 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
     "each turn's journal is a message of its own",
   );
 
-  // A member's line reads under their name, and a page reads on from the place the last one answered.
   await database.run(
     writer.writeAwaitingLine(
       { userId: agents.teammates.userId, conversationId: agents.teammates.conversationId },
@@ -942,7 +862,6 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   ]);
   assert.equal(rest.newer, undefined);
 
-  // A page holds entries cut to their bound until its budget of characters, and leaves the rest to the next.
   const long = new AssistantMessageBuilder();
 
   for (const each of ["1", "2", "3", "4", "5"]) {
@@ -959,7 +878,6 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   );
   assert.ok(full.older !== undefined, "the entry that did not fit is the next page's");
 
-  // A page that reaches a message that does not read is refused, rather than passing for the transcript's end.
   await database.run(
     Database.use((db) =>
       db.insert(messages).values({
@@ -980,7 +898,6 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TRANSCRIPT,
   });
 
-  // An agent of another workspace is none of the caller's, even one its starter is also in.
   for (const other of [agents.otherWorkspaces, agents.strangers]) {
     assert.deepEqual(await call(AGENT_TOOL.READ_AGENT, { agentId: other.id }), {
       status: ACTION_RESULT_STATUS.REJECTED,
@@ -1000,7 +917,6 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   const resetsAt = Date.parse("2027-01-15T14:00:00.000Z");
   const held = "Claude usage limit reached; resumes at 2027-01-15T14:00:00.000Z";
 
-  // The runner's turn hit its harness's limit, so the turn is held open until the reset, as the runner's events hold it.
   const turnId = await turnOn(teammates, false);
   await database.run(
     Effect.gen(function* () {
@@ -1029,7 +945,6 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.deepEqual(tailTexts(read), [held]);
 });
 
-/** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */
 async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
@@ -1057,7 +972,6 @@ test("start_agent from a Manager starts the agent as the member whose line opene
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const asker = agents.teammates.userId;
-  // A member whose only key is OpenAI's, so nothing of theirs pays for Opus while the owner's would.
   const keyless = await database.createUser();
   await database.run(connectAgentApiKeys(keyless, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] }));
   await database.run(joinWorkspace(workspaceId, keyless));
@@ -1150,7 +1064,6 @@ test("start_agent naming another member's device is refused in words that name w
 
   assert.deepEqual([stored.machine, stored.deviceId ?? null], [AGENT_MACHINE.VERCEL, null]);
   assert.equal(agentSessions.sent.length, 1);
-  // The place a tool's call names runs that agent alone: the member's next start by hand offers no pick of it.
   assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
 });
 
@@ -1174,7 +1087,6 @@ test("start_agent naming a device by its name runs on the caller's member's own 
         [laptop, "Laptop"],
         [oldLaptop, "laptop"],
       ] as const) {
-        // Note that each host works in every repository on its own GitHub sign-in, as every host registers it now.
         yield* registerDevice(agents.caller.userId, {
           id,
           name,
@@ -1183,7 +1095,6 @@ test("start_agent naming a device by its name runs on the caller's member's own 
         });
       }
 
-      // The laptops last beat an hour and a day ago, so they read away, the latest first.
       const db = yield* Database;
 
       for (const [id, ago] of [
@@ -1284,7 +1195,6 @@ test("message_agent refuses an id's start that opens several agents' ids, naming
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
-  // A head of the test's own, since the file's tests share one database.
   const head = randomUUID().slice(0, 8);
   const bob = agents.teammates.userId;
   const first = await agentUnderId(bob, tasks.billing, `${head}-0000-4000-8000-000000000001`);
@@ -1301,7 +1211,6 @@ test("message_agent refuses an id's start that opens several agents' ids, naming
   assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
 });
 
-/** An agent's turn that ended on the words given, so the agent reads as done and has a message to fork at. */
 async function saidTurnOn(agent: StartedAgent, words: string): Promise<void> {
   const answer = new AssistantMessageBuilder();
   answer.stepStart();
@@ -1309,7 +1218,6 @@ async function saidTurnOn(agent: StartedAgent, words: string): Promise<void> {
   await answeredTurnOn(agent, answer);
 }
 
-/** The agent a start answered, as the store holds it. */
 async function storedStart(userId: string, started: WireRecord) {
   assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
   assert.ok(isRecord(started.agent) && isWireString(started.agent.id));
@@ -1349,7 +1257,6 @@ test("start_agent from another agent refuses, in words the model acts on and sta
   );
   const elsewhere = { agentId: teammates.id, mode: "fork", messageId: randomUUID() };
   await refused({ taskId: teammates.taskId, from: elsewhere }, R.NO_MESSAGE);
-  // A from must say how it takes the agent over, and a fork where.
   await refused({ taskId: teammates.taskId, from: { agentId: teammates.id } }, R.FROM_UNREADABLE);
   const forkNowhere = { agentId: teammates.id, mode: "fork" };
   await refused({ taskId: teammates.taskId, from: forkNowhere }, R.FROM_UNREADABLE);
@@ -1359,12 +1266,10 @@ test("start_agent from another agent refuses, in words the model acts on and sta
     { taskId: caller.taskId, from: { agentId: caller.id, mode: "continue" } },
     R.SELF_CONTINUE,
   );
-  // A teammate's agent with no turn yet is still starting, and one whose turn runs is working.
   await refused(theirs, R.SOURCE_RUNNING);
   await turnOn(teammates, false);
   await refused(theirs, R.SOURCE_RUNNING);
   await saidTurnOn(teammates, "Stopped for the day.");
-  // A start names its task, from another agent as on its own, rather than landing on the caller's.
   await refused({ from: { agentId: teammates.id, mode: "continue" } }, R.NO_TASK);
   await refused({ prompt: "Do it again.", branch: DEFAULT_BRANCH }, R.NO_TASK);
   await refused(
@@ -1404,7 +1309,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
     ],
   );
 
-  // Narrowed by words of a name, whatever their case, and paged by an offset.
   const billing = await call(AGENT_TOOL.LIST_TASKS, { nameContains: "BILL" });
   assert.deepEqual(
     Array.isArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
@@ -1437,7 +1341,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
   assert.equal(started.agent.onYourTask, false, "an agent started on another task is said to be");
   assert.equal(agentSessions.sent.length, 1);
 
-  // The same call run again answers the agent it made, and starts nothing.
   const again = await call(
     AGENT_TOOL.START_AGENT,
     {
@@ -1452,8 +1355,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 
   assert.ok(isRecord(again.agent), JSON.stringify(again));
   assert.equal(again.agent.id, started.agent.id);
-  // Once its task has moved to another workspace, its agents with it as a move takes them, the call
-  // tells nothing of that agent and still starts none.
   await database.run(
     Effect.flatMap(Database, (db) =>
       Effect.andThen(
@@ -1509,7 +1410,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
     return [made.taskId, made.organizationId, made.repository, made.automationRunId];
   };
 
-  // A run's agent on the task its run made starts one beside itself there, which belongs to its run too.
   const runAgent = await agentOn(caller.userId, taskIds.invitations, run);
   const fromRunTask = await peerCaller(hostOf(), runAgent, agentSessions.services);
   assert.deepEqual(
@@ -1529,8 +1429,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
     [taskIds.invitations, workspaceId, RELAY_FULL_NAME, run],
   );
 
-  // A later run handed to the same agent, as a same-agent automation hands each run, owns the
-  // agents it starts from then on, from the run's claim on, before the run holds the agent.
   assert.ok(await database.run(claimAutomationRun(later, runAgent.id)));
   assert.deepEqual(
     await placeOf(
@@ -1551,7 +1449,6 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
   assert.equal(agentSessions.sent.length, 3);
 });
 
-/** The ids of the tasks of the workspace the account reads under the name, newest first. */
 async function tasksNamed(userId: string, workspaceId: string, name: string): Promise<string[]> {
   const listed = await database.run(listTasks(userId));
 
@@ -1562,13 +1459,11 @@ async function tasksNamed(userId: string, workspaceId: string, name: string): Pr
 
 test("create_task makes a task in the caller's workspace for the member the agent acts for, on the repository named or none, refusing one that names no repository or status, with the brief and description given and no agent on it, once under the call's key; start_agent then starts on it by its id", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
-  // Bob's agent on Alice's task: the task it makes is Bob's, not the owner's of the task it works on.
   const bob = agents.teammates.userId;
   const caller = await agentOn(bob, tasks.invitations);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
   const name = "Invite expiry migration";
-  // A description handed with its # title keeps its body alone, the task's name standing for the title.
   const body = "## Goal\n\nAdd the invitation's expiry.";
   const description = `# ${name}\n\n${body}`;
   const countedBefore = tasksCounted(bob);
@@ -1603,21 +1498,17 @@ test("create_task makes a task in the caller's workspace for the member the agen
     [stored.ownerId, stored.task.workspaceId, stored.task.repository, stored.text, stored.brief],
     [bob, workspaceId, RELAY_FULL_NAME, body, "Invites should lapse after a week."],
   );
-  // Its description's first revision is the calling agent's, as its history shows it.
   const history = await database.run(listRevisions(bob, taskId));
   assert.deepEqual(
     history.revisions.map((revision) => revision.agentId),
     [caller.id],
   );
-  // It names the agent that made it for Bob, which the window draws apart from a task Bob made by hand.
   assert.deepEqual(stored.task.origin, { actor: DESCRIPTION_ACTOR.AGENT, agentId: caller.id });
   assert.equal(agentSessions.sent.length, 0, "a task is made with no agent on it");
-  // It stands in the workspace's list as any task does, for a teammate too, and in no other workspace.
   const alice = agents.caller.userId;
   assert.deepEqual(await tasksNamed(alice, workspaceId, name), [taskId]);
   assert.deepEqual(await tasksNamed(alice, elsewhere, name), []);
 
-  // A call naming the field as it was named before the rename makes nothing, and says what it is named now.
   const retired = await call(
     AGENT_TOOL.CREATE_TASK,
     { name: "Seats", status: TASK_STATUS.TODO, plan: "## Goal" },
@@ -1627,7 +1518,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.equal(retired.status, ACTION_RESULT_STATUS.REJECTED);
   assert.equal(retired.reason, CREATE_TASK_REFUSAL.RENAMED_DESCRIPTION);
 
-  // A title in a description written with CRLF line ends is dropped as well.
   const crlf = await call(
     AGENT_TOOL.CREATE_TASK,
     {
@@ -1645,7 +1535,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     "## Goal\r\n\r\nBill by seat.",
   );
 
-  // A line opening on # that is no Markdown title is the description's own, and stays.
   const kept = await call(
     AGENT_TOOL.CREATE_TASK,
     {
@@ -1663,7 +1552,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     "#define MAX 10\n\n## Goal\n\nUpdate limits.",
   );
 
-  // The same call run again, even twice at once, answers the task it made, and makes no second.
   const sameAsked = { name, repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO };
 
   const again = await Promise.all([
@@ -1688,7 +1576,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.deepEqual(await tasksNamed(bob, workspaceId, name), [taskId]);
   assert.equal(tasksCounted(bob), countedBefore + 4, "each task is counted once, as Bob's");
 
-  // A start on it by its id, as any other task of the workspace.
   const started = await call(
     AGENT_TOOL.START_AGENT,
     {
@@ -1707,7 +1594,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     taskId,
   );
 
-  // None names no repository, and one the installation does not reach makes nothing.
   const bare = await call(
     AGENT_TOOL.CREATE_TASK,
     { name: "Bare", repository: null, status: TASK_STATUS.TODO },
@@ -1726,7 +1612,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
   assert.deepEqual(await tasksNamed(bob, workspaceId, "Away"), []);
 
-  // A make that names no repository is refused, rather than given the one the agent works in, as is one that names no status.
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,
@@ -1754,7 +1639,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     });
   }
 
-  // A start naming a key the tool's earlier words taught is refused with the key it meant.
   assert.deepEqual(
     await call(
       AGENT_TOOL.START_AGENT,
@@ -1777,7 +1661,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.deepEqual(await tasksNamed(bob, workspaceId, "Old way"), []);
   assert.equal(agentSessions.sent.length, 1, "a refused start starts nothing");
 
-  // An agent on no task has none to start beside, so a start naming no task is refused rather than made one.
   await database.run(
     Effect.flatMap(Database, (db) =>
       db.update(agentTable).set({ taskId: null }).where(eq(agentTable.id, caller.id)),
@@ -1817,7 +1700,6 @@ test("an agent whose starter has left the workspace reaches no other agent", asy
   const call = await peerCaller(host, agents.teammates, agentSessions.services);
   await database.run(leaveWorkspace(workspaceId, agents.teammates.userId));
 
-  // Its own agent is read on the same standing, so the call is refused as one that is no agent's.
   assert.deepEqual(await call(AGENT_TOOL.LIST_AGENTS, {}), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: CODER_REFUSAL.NO_AGENT,
@@ -1834,7 +1716,6 @@ test("an agent whose starter no longer sees its task keeps its own tools: it rea
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
   const onBilling = await agentOn(agents.caller.userId, tasks.billing);
-  // The task moves onto its owner's own token, which the caller's starter keeps none to read through.
   await database.run(
     Effect.flatMap(Database, (db) =>
       db.update(task).set({ githubAccess: GITHUB_ACCESS.TOKEN }).where(eq(task.id, tasks.billing)),
@@ -1933,7 +1814,6 @@ test("update_task refuses a task of another workspace its starter is also in, a 
     await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.billing }),
     rejected(UPDATE_TASK_REFUSAL.UNREADABLE),
   );
-  // A session offered the tool's earlier words may still send archived, which is refused rather than dropped.
   assert.deepEqual(
     await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.invitations, archived: true }),
     rejected(UPDATE_TASK_REFUSAL.ARCHIVED),
@@ -2094,7 +1974,6 @@ test("message_agent hands another agent of the workspace the words under the sen
   );
   assert.ok(words.endsWith(`${NOTE}\n\n${agentMessageReplyLine(agents.caller.id)}`), words);
 
-  // The other agent's row says another agent wrote it, so its window draws it as the sender's and no title is named from it.
   const [line] = await database.run(
     Database.use((db) =>
       db
@@ -2120,7 +1999,6 @@ test("message_agent hands another agent of the workspace the words under the sen
     },
   );
 
-  // An agent of another workspace is none of the caller's, even one its starter is also in.
   const sentBefore = agentSessions.sent.length;
 
   for (const other of [agents.otherWorkspaces, agents.strangers]) {
@@ -2192,6 +2070,95 @@ test("stop_agent answers an idle agent, or one still starting, as it stands and 
   );
 });
 
+function sandboxHolding(path: string, text: string): InboxSandboxDoor {
+  const checkout = "/vercel/sandbox/repository";
+
+  return () =>
+    Promise.resolve({
+      checkout,
+      readFile: ({ path: asked }: { readonly path: string }) =>
+        Promise.resolve(
+          asked === `${checkout}/${path}`
+            ? new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode(text));
+                  controller.close();
+                },
+              })
+            : null,
+        ),
+    });
+}
+
+test("show_page from a Manager stands the page on the Manager and lands its link in the chat as a row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const sandbox = sandboxHolding("plan.html", "<h1>Plan</h1>");
+
+  const shown = await call(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan", path: "plan.html" },
+    "call-show",
+    sandbox,
+  );
+
+  assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
+  const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
+  assert.deepEqual([page.version, page.agentId, page.taskId], [1, managerId, undefined]);
+
+  const chat = await database.run(
+    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+  );
+
+  const row = chat.find((message) => message.id === shown.message_id);
+  assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
+  assert.match(
+    row.text,
+    new RegExp(`^\\[@Plan\\]\\(.+/agent/${managerId}/page/${String(page.id)}\\)$`, "u"),
+  );
+
+  const read = await coder(AGENT_TOOL.READ_PAGE, { pageId: String(page.id), version: "newest" });
+  assert.deepEqual(
+    isRecord(read.page) ? [read.page.title, read.page.version, read.page.agent] : [],
+    ["Plan", 1, { id: managerId }],
+  );
+
+  const revised = await coder(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan, revised", path: "plan.html", page: String(page.id) },
+    "call-revise",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    isRecord(revised.page)
+      ? [revised.page.id, revised.page.version, revised.page.agentId, revised.message_id]
+      : [],
+    [page.id, 2, managerId, undefined],
+  );
+
+  const coded = await coder(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Seats", path: "plan.html" },
+    "call-coder",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    [coded.status, isRecord(coded.page) ? coded.page.taskId : undefined, coded.message_id],
+    [ACTION_RESULT_STATUS.ACCEPTED, agents.caller.taskId, undefined],
+  );
+});
+
 test("read_page reads a page a teammate showed on another task of the caller's workspace, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -2249,7 +2216,6 @@ test("read_page reads a page a teammate showed on another task of the caller's w
 
   const refused = { status: ACTION_RESULT_STATUS.REJECTED, reason: READ_PAGE_REFUSAL.NO_PAGE };
   assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: 3 }), refused);
-  // The caller's starter is a member of the other workspace too, but the caller is not of it.
   assert.deepEqual(
     await call(AGENT_TOOL.READ_PAGE, { pageId: elsewhere.id, version: "newest" }),
     refused,
@@ -2283,7 +2249,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   assert.ok(isRecord(made.section) && isWireString(made.section.id));
   const growth = made.section.id;
   assert.equal(made.section.title, "Growth");
-  // The same call run again names the section it made, as it was made, and makes no second one.
   assert.deepEqual(await call(AGENT_TOOL.CREATE_SECTION, { title: "Billing" }, "call-1"), made);
   const kept = await sectionsOf(caller.userId, workspaceId);
   assert.deepEqual(
@@ -2295,7 +2260,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     reason: TASK_SECTION_TOOL_REFUSAL.UNREADABLE_CREATE,
   });
 
-  // A teammate's task moves into it, which list_tasks then names, and the teammate's own sidebar wears nothing.
   const move = (taskId: string, sectionId: string | null, callId?: string) =>
     call(AGENT_TOOL.UPDATE_TASK, { taskId, sectionId }, callId);
 
@@ -2306,7 +2270,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     [moved.task.name, moved.task.section, moved.already],
     ["Billing", { id: growth, title: "Growth" }, false],
   );
-  // A move to where it already stands is done.
   assert.equal((await move(taskIds.billing, growth, "call-again")).already, true);
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
   assert.deepEqual(listed.sections, [{ id: growth, title: "Growth" }]);
@@ -2319,7 +2282,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   );
   assert.deepEqual((await sectionsOf(teammates.userId, workspaceId)).sections, []);
 
-  // A section or a task of another workspace the starter is also in is none of the caller's.
   const theirs = randomUUID();
 
   const madeElsewhere = await database.run(
@@ -2348,7 +2310,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   ]);
   assert.equal((await sectionsOf(caller.userId, elsewhere)).sections.length, 1);
 
-  // Moved out under null, it stands under Tasks again; moved back in beside a rename, a delete puts it there too.
   const out = await move(taskIds.billing, null);
   assert.equal(isRecord(out.task) && out.task.section, null, JSON.stringify(out));
   assert.deepEqual((await sectionsOf(caller.userId, workspaceId)).entries, []);
@@ -2376,7 +2337,6 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
 test("update_agent renames a teammate's agent on the retired runtime, moves it to a model the catalog offers as the catalog reads the choice, and switches its servers, pins an agent on a task, refuses a model the catalog refuses with nothing written, changes no agent of another workspace, and changes a Manager's face but refuses a coder one", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, otherWorkspaces } = agents;
-  // Note that only an agent on the retired runtime moves to another provider's model and takes a window, so the teammate's is one.
   const teammates = await retiredAgentOn(agents.teammates.userId, tasks.billing);
   const agentSessions = await fakeCoderSessions(workspaceId);
 
@@ -2404,14 +2364,12 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
     [changed.agent.title, changed.agent.model, changed.agent.modelName, changed.agent.effort],
     ["Billing export", SOL, "GPT-6.1 Sol", "low"],
   );
-  // A model with one window runs on its whole one.
   const after = await stored();
   assert.deepEqual(
     [after.title, after.model, after.effort, after.contextWindow, after.disabledServers],
     ["Billing export", SOL, "low", "long", ["notion"]],
   );
 
-  // A pin is the caller's developer's alone, on a task's agent as on one with none.
   const pinnedBy = async (agentId: string) =>
     (
       await database.run(
@@ -2428,7 +2386,6 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.equal(onTask.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(onTask));
   assert.deepEqual(await pinnedBy(teammates.id), [caller.userId]);
 
-  // A refused model is said with the choices, and nothing else asked beside it is written.
   const refused = await call(AGENT_TOOL.UPDATE_AGENT, {
     agentId: teammates.id,
     title: "Not this",
@@ -2444,7 +2401,6 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.ok(String(refused.reason).includes(`${SOL} (low, high)`), String(refused.reason));
   assert.equal((await stored()).title, "Billing export");
 
-  // An empty title clears it, so the tab falls back to the model's name.
   const cleared = await call(AGENT_TOOL.UPDATE_AGENT, { agentId: teammates.id, title: "" });
   assert.equal(isRecord(cleared.agent) && cleared.agent.title, SOL);
   assert.equal((await stored()).title, null);
@@ -2475,7 +2431,6 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
 
   assert.equal(theirs.title, null);
 
-  // A Manager's face is changed as its Settings change it, and a coder asked for one is refused with nothing written.
   const manager = await managerOn(teammates.userId, workspaceId);
 
   const face = {
@@ -2506,7 +2461,6 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.equal((await stored()).title, null);
 });
 
-/** An agent of the account's on the task on the retired runtime, as a row from before the native harnesses still reads. */
 async function retiredAgentOn(userId: string, taskId: string): Promise<StartedAgent> {
   return claimed(userId, {
     ...AGENT_CHOICE,
@@ -2552,7 +2506,6 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
     ],
   );
 
-  // A key of another prefix names another workspace's task by its number, so it is refused, naming the caller's.
   const [prefix, number] = billing.split("-");
   const otherPrefix = prefix === "ZZZZ" ? "YYYY" : "ZZZZ";
   assert.deepEqual(
@@ -2581,7 +2534,6 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const read = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
   assert.equal(read.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(read));
   assert.ok(isRecord(read.task) && isRecord(read.description));
-  // Bob made the Billing task, so it is answered as his, by the account his link names him by.
   assert.deepEqual(
     [read.task.name, read.task.isYourTask, read.task.startedByUserId],
     ["Billing", false, teammates.userId],
@@ -2590,11 +2542,9 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const own = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.invitations });
   assert.equal(isRecord(own.task) && own.task.isYourTask, true, JSON.stringify(own));
 
-  // A key names the same task by its number in the caller's workspace.
   const byKey = await call(AGENT_TOOL.READ_TASK, { taskId: read.task.key });
   assert.equal(isRecord(byKey.task) && byKey.task.id, taskIds.billing, JSON.stringify(byKey));
 
-  // A key of another workspace's prefix is refused, naming the caller's, rather than read by its number here.
   assert.ok(isWireString(read.task.key));
   const [prefix, number] = read.task.key.split("-");
   const otherPrefix = prefix === "ZZZZ" ? "YYYY" : "ZZZZ";
@@ -2603,7 +2553,6 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
     reason: readTaskOtherPrefixRefusal({ prefix: String(prefix), key: read.task.key }),
   });
 
-  // A description past the bound is cut on a line, and what was left out is counted.
   const line = `${"x".repeat(999)}\n`;
   const long = line.repeat(41);
   await database.run(saveDescriptionText(teammates.userId, taskIds.billing, long));
@@ -2615,7 +2564,6 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
   assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
 
-  // A task started from a brief, its description still untouched, is read with the developer's words.
   const briefed = await database.run(
     createTask(teammates.userId, {
       organizationId: workspaceId,
@@ -2681,7 +2629,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   const stored = Option.getOrThrow(await database.run(readTask(caller.userId, filed.id)));
   assert.equal(stored.task.assignee?.userId, teammates.userId);
 
-  // The link a read hands back is one a call may name, whole or as its bare address.
   assert.deepEqual(await listedIds({ assignee: filed.assignee }), [filed.id]);
   assert.deepEqual(await listedIds({ assignee: personLink(teammates.userId) }), [filed.id]);
   const unassigned = await listedIds({ assignee: null });
@@ -2691,7 +2638,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     filed.assignee,
   );
 
-  // A child made with no assignee named is no one's, though its parent has one.
   const child = taskOf(
     await call(
       AGENT_TOOL.CREATE_TASK,
@@ -2722,7 +2668,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
 
   assert.equal(again.already, true, JSON.stringify(again));
 
-  // A move into progress leaves a task no one is on unassigned, since only `assignee` names who is.
   const started = await call(
     AGENT_TOOL.UPDATE_TASK,
     { taskId: filed.id, status: TASK_STATUS.IN_PROGRESS },
@@ -2752,7 +2697,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     });
   }
 
-  // Carol is a member of another workspace of Alice's, not this one.
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,
@@ -2803,7 +2747,6 @@ test("update_task puts a task under a Manager by its agent link, which read_task
     release.id,
   );
 
-  // The link a read hands back is the one a call may name.
   assert.equal(
     taskOf(await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).manager,
     put.manager,
@@ -2817,7 +2760,6 @@ test("update_task puts a task under a Manager by its agent link, which read_task
     [put.manager],
   );
 
-  // A coding agent, another workspace's Manager, and words naming no agent are each no Manager of this one.
   for (const manager of [
     agentLink(agents.teammates.id),
     agentLink(foreign.id),
@@ -2837,7 +2779,6 @@ test("update_task puts a task under a Manager by its agent link, which read_task
 
   assert.deepEqual([cleared.already, taskOf(cleared).manager], [false, null]);
 
-  // A Manager reached through Alice's own GitHub token is hers to see, but not every teammate who reads this agent's transcript.
   const own = await database.run(openManagerAgent(alice, workspaceId));
   await database.run(
     Effect.gen(function* () {
@@ -2874,7 +2815,6 @@ test("list_workspace_members answers the members of the agent's own workspace al
 
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
   assert.ok(Array.isArray(listed.members));
-  // Note that Alice is in Carol's workspace too, so only the agent's own workspace keeps Carol out.
   assert.deepEqual(
     listed.members.map((each) => (isRecord(each) ? [each.userId, each.role] : each)),
     [
@@ -2933,7 +2873,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
   const created = await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make");
   assert.equal(created.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(created));
   const automation = automationOf(created);
-  // It works in the repository named, lands on a new agent each run, and is due.
   assert.deepEqual(
     [
       automation.name,
@@ -2958,16 +2897,13 @@ test("list_automations, create_automation, update_automation, and delete_automat
       true,
     ],
   );
-  // The answer carries the start of the prompt, as the list does, not the whole of it.
   assert.ok(
     isWireString(automation.prompt) && automation.prompt.length === 301,
     JSON.stringify(automation.prompt),
   );
   assert.ok(isWireString(automation.id));
   const id = automation.id;
-  // The same call run again names the automation it made, and makes no second one.
   assert.equal(automationOf(await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make")).id, id);
-  // Counted once, as the agent's automation rather than its starter's own.
   assert.deepEqual(countedWith(agents.caller.userId, SERVER_EVENT.AUTOMATION_CREATE), [
     { trigger_kind: "schedule", source: SERVER_AUTOMATION_SOURCE.AGENT },
   ]);
@@ -2984,7 +2920,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
   const read = await call(AGENT_TOOL.LIST_AUTOMATIONS, { automationId: id });
   assert.deepEqual([automationOf(read).prompt, read.runs], [prompt.trim(), []]);
 
-  // What a write checks, said so the model can act on it; a webhook is never made here.
   const make = (asked: WireRecord, key: string) =>
     call(AGENT_TOOL.CREATE_AUTOMATION, { ...made, ...asked }, key);
 
@@ -3004,7 +2939,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await make({ trigger: { ...weekly, timezone: "Mars/Olympus" } }, "zone"),
     rejected(AUTOMATION_TOOL_REFUSAL.TIMEZONE),
   );
-  // A GitHub trigger names its event's flags, each left out named, and none its event does not take.
   const merged = { kind: "github", event: "pull-request-merged" };
   assert.deepEqual(
     await make({ trigger: { ...merged, senders: ["people"] } }, "github-unflagged"),
@@ -3021,7 +2955,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
       `${AUTOMATION_TOOL_REFUSAL.GITHUB_FLAG_EXTRA} drafts only on pull-request-opened, pull-request-labeled, pull-request-updated; leave drafts out of one on pull-request-merged.`,
     ),
   );
-  // Nothing is taken from where the caller works or its starter's defaults: each one left out is named.
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_AUTOMATION,
@@ -3032,7 +2965,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
       `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, effort, scope, archiveSuccessful, slackDelivery, runsOn.`,
     ),
   );
-  // Its runs start as the starter, so a device is theirs alone: a teammate's is refused with theirs listed, and theirs is kept by its id.
   const [studio, garage] = [randomUUID(), randomUUID()];
 
   await database.run(
@@ -3064,7 +2996,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     machine: AGENT_MACHINE.DEVICE,
     deviceId: studio,
   });
-  // Note that it is deleted in the store, because the tool's delete is counted below as the one it makes.
   const onStudioId = automationOf(onStudio).id;
   assert.ok(isWireString(onStudioId));
   assert.ok(await database.run(deleteAutomation(agents.caller.userId, onStudioId)));
@@ -3090,7 +3021,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     rejected(`${AUTOMATION_TOOL_REFUSAL.UNKNOWN_SERVERS} not-a-server.`),
   );
 
-  // Run now: one run under the call's key, started as a scheduled run starts, and the same call again names it.
   const ran = await call(AGENT_TOOL.RUN_AUTOMATION, { automationId: id }, "call-run");
   assert.equal(ran.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(ran));
   assert.ok(isRecord(ran.run) && isRecord(ran.run.agent), JSON.stringify(ran));
@@ -3108,7 +3038,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
   );
 
-  // A change: paused, its next due cleared; a new prompt and model, and every run handed to one agent.
   const update = (asked: WireRecord, by = call, key = "call-change") =>
     by(AGENT_TOOL.UPDATE_AUTOMATION, { automationId: id, ...asked }, key);
 
@@ -3135,7 +3064,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     ],
   );
 
-  // An agentId lists only the automations whose runs land on that agent.
   const landingOn = async (agentId: string) => {
     const answer = await call(AGENT_TOOL.LIST_AUTOMATIONS, { agentId });
 
@@ -3150,7 +3078,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
   assert.deepEqual(await update({}), rejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_UPDATE));
 
-  // A change moves its runs to another machine of the starter's, never a teammate's, and what it leaves out keeps the machine.
   assert.equal(
     (await update({ runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: garage } }, call, "garage"))
       .reason,
@@ -3170,7 +3097,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { machine: AGENT_MACHINE.VERCEL },
   );
 
-  // A teammate reads a personal automation of the starter's not at all, then a workspace's, which it may turn on but not change or delete.
   assert.deepEqual((await teammate(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.equal(
     automationOf(
@@ -3185,7 +3111,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await update({ name: "Mine now" }, teammate, "teammate-change"),
     rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
   );
-  // Note that a machine it may not change is refused before the creator's devices are read, so none is listed.
   assert.deepEqual(
     await update(
       { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "Nowhere" } },
@@ -3199,7 +3124,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     true,
   );
 
-  // A teammate runs a workspace's automation as its creator: the run starts the creator's agent.
   const teammateRan = await teammate(
     AGENT_TOOL.RUN_AUTOMATION,
     { automationId: id },
@@ -3217,14 +3141,12 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 
   assert.ok(Option.isSome(started) && started.value.userId === agents.caller.userId);
-  // The harness is reached as the creator the run starts as, not as the teammate who fired it.
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), agents.caller.userId);
   assert.deepEqual(
     await teammate(AGENT_TOOL.DELETE_AUTOMATION, { automationId: id }, "teammate-delete"),
     rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
   );
 
-  // Another workspace's agent reaches none of it.
   assert.deepEqual((await stranger(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.deepEqual(
     await stranger(AGENT_TOOL.LIST_AUTOMATIONS, { automationId: id }),
@@ -3240,7 +3162,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await call(AGENT_TOOL.DELETE_AUTOMATION, { automationId: id }, "delete-again"),
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
   );
-  // An agent's own edits and delete are counted as its, once each, and a delete that found nothing is not.
   const automationChanges = countedWith(agents.caller.userId, SERVER_EVENT.AUTOMATION_CHANGE);
   assert.deepEqual(automationChanges[0], {
     action: SERVER_AUTOMATION_CHANGE_ACTION.EDIT,
@@ -3256,7 +3177,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 });
 
-/** The words of the memories a recall answered. */
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(Array.isArray(answer.memories));
@@ -3322,12 +3242,10 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   );
 });
 
-/** A time a week before now, as list_memories reads one: to the minute, with its offset. */
 function weekAgo(): string {
   return `${new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16)}+00:00`;
 }
 
-/** A memory written straight into a workspace, last kept a month ago. */
 async function keepLastMonth(organizationId: string, userId: string, text: string): Promise<void> {
   const then = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   await database.run(
@@ -3348,7 +3266,6 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
   await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
   await keepLastMonth(workspaceId, agents.caller.userId, "Tests run on PGlite.");
-  // Note that the caller's starter is a member of the other workspace too, so only the agent's own workspace keeps this out.
   await asOtherWorkspace(AGENT_TOOL.SAVE_MEMORY, { text: "Docs build with Astro." });
 
   const listed = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
@@ -3383,11 +3300,6 @@ test("forget_memory is refused for a memory in another member's words where the 
   );
 });
 
-/**
- * A task of the account's reached on its own GitHub token, in the
- * repository named, with an agent of the account's on it reached the same
- * way: rows the account sees, but no teammate of its without that token.
- */
 async function openTokenTask(userId: string, workspaceId: string, repository: string) {
   const made = await database.run(
     createTask(userId, {
@@ -3411,7 +3323,6 @@ async function openTokenTask(userId: string, workspaceId: string, repository: st
   return { taskId: made.id, agent };
 }
 
-/** The ids a list answered under its key. */
 function listedIds(answer: WireRecord, key: string): readonly unknown[] {
   const listed = answer[key];
   assert.ok(Array.isArray(listed), JSON.stringify(answer));
@@ -3437,7 +3348,6 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
     noAgent,
   );
 
-  // Whoever reads the token agent's own transcript is Alice or reads acme/private, and so sees its sibling there.
   const sibling = await openTokenTask(alice, workspaceId, "Acme/Private");
   const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
 
@@ -3449,7 +3359,6 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
     ACTION_RESULT_STATUS.ACCEPTED,
   );
 
-  // A caller reached through the App names none of them even on a task of that token, since the task may move back onto the App and open its transcript.
   await database.run(
     Effect.flatMap(Database, (db) =>
       db
@@ -3494,7 +3403,6 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
     reason: READ_PAGE_REFUSAL.NO_PAGE,
   });
 
-  // A block on the token task stands, but neither the change's answer nor a read names it.
   const blocked = await call(AGENT_TOOL.UPDATE_TASK, {
     taskId: tasks.invitations,
     blockedBy: { add: [hidden.taskId, tasks.billing] },
@@ -3506,7 +3414,6 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
   assert.ok(isRecord(read.task), JSON.stringify(read));
   assert.deepEqual(listedIds(read.task, "blockedBy"), [tasks.billing]);
 
-  // The token agent's own readers all see its task and that repository's others, but not another repository's.
   const sibling = await openTokenTask(alice, workspaceId, "acme/private");
   const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
   const insideListed = listedIds(await inside(AGENT_TOOL.LIST_TASKS, {}), "tasks");

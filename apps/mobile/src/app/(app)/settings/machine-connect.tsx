@@ -1,5 +1,3 @@
-// machine-connect.tsx -- a machine's pairing approved or denied on Settings › Machines, by the code its link named, under the panel's own checks: the machine as it named itself, what it is and the address its start came from, the code to hold against its terminal and when it expires, then Connect or Deny.
-
 import {
   HOST_CONNECT_WORDS,
   hostBoxFacts,
@@ -42,29 +40,20 @@ import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/**
- * The page's bar where no answer is out: titled for the pairing, with Back
- * and its swipe given back. Note that a screen's options outlive the part
- * that set them, so the question's held Back must be let go by name.
- */
 const SETTLED_OPTIONS = {
   title: HOST_CONNECT_WORDS.TITLE,
   headerBackVisible: true,
   gestureEnabled: true,
 } as const;
 
-/** The key the pairing's read is held under, by its code. */
 const HOST_PAIRING_QUERY = "host-pairing";
 
-/** The glyph the page stands under while it reads, and where it ends. */
 const PAIRING_SYMBOL = GLYPH.MAC;
 
-/** What a flow finds the page's parts by. */
 const TEST_IDS = {
   CODE: "machine-connect-code",
 } as const;
 
-/** Where the page stands: reading the pairing, unable to, asking, or done in one of the ways it ends, as the panel's dialog stands. */
 const STANDING = {
   READING: "reading",
   UNREAD: "unread",
@@ -74,7 +63,6 @@ const STANDING = {
   REFUSED: "refused",
 } as const;
 
-/** Which of the two answers was pressed. */
 const ANSWER = {
   CONNECT: "connect",
   DENY: "deny",
@@ -82,7 +70,6 @@ const ANSWER = {
 
 type Answer = (typeof ANSWER)[keyof typeof ANSWER];
 
-/** Where an answer stands while the question still does: on its way, or failed on its way to the service. */
 const SENDING = {
   ...ANSWER,
   UNANSWERED: "unanswered",
@@ -103,20 +90,16 @@ type Standing =
     }
   | { readonly kind: typeof STANDING.REFUSED; readonly refusal: HostPairingFailed };
 
-/** An answer that never reached the service, as a call that failed on its way is read. */
 const UNANSWERED: HostPairingFailed = { failure: HOST_PAIRING_CALL_FAILURE.UNANSWERED };
 
-/** A code no pending pairing could have, as the service would refuse it. */
 const NOT_FOUND: HostPairingFailed = { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
 
-/** Where a read or an answer that failed leaves the page: unable to read or answer where it never reached the service, and refused otherwise. */
 function failedStanding(failed: HostPairingFailed, unanswered: Standing): Standing {
   return failed.failure === HOST_PAIRING_CALL_FAILURE.UNANSWERED
     ? unanswered
     : { kind: STANDING.REFUSED, refusal: failed };
 }
 
-/** Where the pairing's read leaves the page before anything is pressed. */
 function readStanding(pairing: UseQueryResult<HostPairingAnswer | HostPairingFailed>): Standing {
   if (pairing.isPending || (pairing.isError && pairing.isFetching))
     return { kind: STANDING.READING };
@@ -131,14 +114,11 @@ function readStanding(pairing: UseQueryResult<HostPairingAnswer | HostPairingFai
 
 export default function MachineConnectScreen() {
   const { code: named } = useLocalSearchParams<{ code?: string }>();
-  // Note that a code is read as the link's own grammar reads one, so a route handed anything else, a repeated code among it, asks the service nothing.
   const code = Predicate.isString(named) ? hostUserCodeOf(named) : undefined;
 
-  // Note that the page is drawn anew for each code, so an answer to one never stands over another.
   return code === undefined ? <Refused refusal={NOT_FOUND} /> : <Pairing key={code} code={code} />;
 }
 
-/** Why a code can't be used, and what to do next, in the panel's words. */
 function Refused({ refusal }: { readonly refusal: HostPairingFailed }) {
   const words = hostConnectRefusalWords(refusal);
 
@@ -152,19 +132,10 @@ function Refused({ refusal }: { readonly refusal: HostPairingFailed }) {
   );
 }
 
-/**
- * The page for one code: read as it opens, so the member sees whose machine
- * it is before anything is pressed, then asked, answered, or why it can't
- * be, as the panel's Connect dialog stands. Connect makes the machine at
- * once and goes on to the list of machines, which carries it; Deny ends the
- * pairing and says so. Note that Back is held while an answer is out, as the
- * dialog holds its dismiss.
- */
 function Pairing({ code }: { readonly code: string }) {
   const acts = useHostActs();
   const router = useRouter();
   const navigation = useNavigation();
-  // Whether the page still stands, since an answer that lands after it was left must not move the screen in front.
   const standing = useRef(true);
   useEffect(() => {
     standing.current = true;
@@ -181,7 +152,6 @@ function Pairing({ code }: { readonly code: string }) {
   });
 
   const [afterPress, setAfterPress] = useState<Standing | undefined>(undefined);
-  // Whether an answer is out, read at the press itself, so a second press before the page draws again sends nothing.
   const out = useRef(false);
   const now = afterPress ?? readStanding(pairing);
 
@@ -218,7 +188,6 @@ function Pairing({ code }: { readonly code: string }) {
 
         setAfterPress({ kind: STANDING.CONNECTED, box });
 
-        // Note that Connect goes on to the list of machines, which reads the one just made, as the panel's dialog closes onto it.
         if (standing.current && navigation.isFocused()) router.replace(SETTINGS_ROUTE.MACHINES);
       });
   };
@@ -271,15 +240,6 @@ function Pairing({ code }: { readonly code: string }) {
   }
 }
 
-/**
- * The question, as the panel's dialog asks it: whose machine, by the name
- * and platform it reported, its architecture and the address its start came
- * from; to connect it only if the member ran the command and the code
- * matches; the code and when it expires; then Connect and Deny, neither
- * taking a press while an answer is out or once the machine is made. Back,
- * and the sheet's own swipe, are held only while an answer is out, so a
- * page left standing connected can always be left.
- */
 function Ask({
   code,
   box,
@@ -296,7 +256,6 @@ function Ask({
   const navigation = useNavigation();
   const inFlight = sending === SENDING.CONNECT || sending === SENDING.DENY;
   const settled = inFlight || connected;
-  // Note that the Settings sheet itself is held too while an answer is out, as the panel's dialog holds its dismiss, so its answer is always seen.
   useEffect(() => {
     const sheet = navigation.getParent();
 

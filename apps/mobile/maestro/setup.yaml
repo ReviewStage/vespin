@@ -1,11 +1,3 @@
-# setup.yaml -- a new account's setup on the phone: an account owed setup lands on the survey in the tabs' place, skips it, picks Just me on Welcome, goes on, and reaches Connect an agent.
-#
-# Launched on the host's Inbox fixture with `-setupOwed true`, which stands
-# the account as one that started setup on another device and never
-# finished it (`fixture-host.ts`'s `withSetupOwed`), so the gate owes setup
-# and it resumes at the survey, its first step. The fixture's account holds
-# no plan or key, so Connect an agent offers only its ways to add one, and no
-# server is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -14,20 +6,20 @@ appId: dev.vespin.ios
       fixture: inbox
       setupOwed: "true"
 - extendedWaitUntil:
-    visible: "Tell us about yourself"
+    visible: "You're joining Relay"
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 - assertNotVisible: "Share usage data"
+- assertVisible: "Invited by Grace Hopper"
+- assertNotVisible: "Just me"
+- assertNotVisible: "With my team"
 - waitForAnimationToEnd
+- takeScreenshot: setup-joining
+- tapOn: "Continue"
+- waitForAnimationToEnd
+- assertVisible: "Tell us about yourself"
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
-- waitForAnimationToEnd
-- assertVisible: "Welcome to Vespin"
-- assertVisible: "Just me"
-- assertVisible: "With my team"
-- takeScreenshot: setup-welcome
-- tapOn: "Just me"
-- tapOn: "Continue"
 - waitForAnimationToEnd
 - assertVisible: "Connect an agent"
 - assertVisible: "Paste a Claude token"

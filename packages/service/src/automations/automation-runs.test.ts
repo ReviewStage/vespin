@@ -433,7 +433,6 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const runAgentId = yield* startedNow(agentSessions, automation);
         const runAgent = Option.getOrThrow(yield* readAgent(owner, runAgentId));
 
-        // A launch whose machine is still coming up: no turn yet, its boot under way, started past the grace.
         yield* Database.use((db) =>
           db.delete(turns).where(eq(turns.conversationId, runAgent.conversationId)),
         );

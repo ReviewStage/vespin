@@ -9,9 +9,14 @@ import {
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import {
+  claimSlackThreadChatRoot,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { slackInstallation } from "@repo/database/schemas/slack-installation";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -31,23 +36,8 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
 
-/**
- * A Manager's chat as its live read answers it, over the real migrations
- * on PGlite: the statement run as raw SQL and its rows decoded as a reader
- * decodes them, beside `readManagerChatPage`, the held read. They agree on
- * a page, the newest first, which names where the next older page stands
- * until the chat's start; a message written wakes it; a teammate reads the chat, and a member of another
- * workspace reads none of it; and each message carries its reactions, counted
- * by kind, marked as the reader's where they gave one, a reaction waking it.
- * A reader asking it paged by the chat's own messages is answered those
- * alone, `MANAGER_CHAT_TOP_PAGE` a page, each with its thread's summary; and
- * a thread is read whole on its own read, by a teammate and by no member of
- * another workspace. Synthetic accounts and words.
- */
-
 const SENT_AT = new Date("2026-11-24T12:00:00Z");
 
-/** A new account under `name`, as the store holds one. */
 const openAccount = (name: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -57,7 +47,6 @@ const openAccount = (name: string) =>
     return id;
   });
 
-/** A Manager the account starts in the workspace. */
 const openManager = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {
@@ -76,7 +65,6 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
-/** A message the account writes to the Manager's chat, in the thread of `inReplyTo` where it names one, answering its id and the key it was written under. */
 const say = (userId: string, agentId: string, text: string, inReplyTo: string | null = null) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
@@ -102,11 +90,9 @@ const say = (userId: string, agentId: string, text: string, inReplyTo: string | 
     return { id: outcome.message.id, clientKey };
   });
 
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** One page of the chat as its live read answers `reader`, paged as it asks (`paging`), as a reader decodes and draws it. */
 const livePageOf = (reader: string, agentId: string, before?: number, paging?: ManagerChatPaging) =>
   Effect.gen(function* () {
     const asked = {
@@ -128,7 +114,6 @@ const livePageOf = (reader: string, agentId: string, before?: number, paging?: M
     return managerChatPageOf(rows, paging);
   });
 
-/** One page of a thread of the chat, under `root`, as its live read answers `reader`. */
 const liveThreadOf = (reader: string, agentId: string, root: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -157,10 +142,8 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, teammate);
         const agentId = yield* openManager(owner, workspace);
-        // Note that the outsider keeps a Manager of their own, so they read as a member of a workspace, only not this one.
         yield* openManager(outsider, yield* openWorkspace(outsider));
 
-        // Note that a message written wakes the read on the Manager's topic, which it is held on, and names its workspace's Manager chats for the members' threads.
         const chatTopic: SyncTopic = [TOPIC.AGENT, agentId];
 
         const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [
@@ -184,7 +167,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         const held = yield* readManagerChatPage(owner, agentId, { limit: MANAGER_CHAT_PAGE });
 
-        // Note that each message carries the key it was written under, which a reader's message on its way is held by.
         assert.deepEqual(
           newest.messages.map((message) => message.clientKey),
           newestFirst.slice(0, MANAGER_CHAT_PAGE).map((message) => message.clientKey),
@@ -229,7 +211,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         yield* openManager(outsider, yield* openWorkspace(outsider));
         const agentId = yield* openManager(owner, workspace);
 
-        // The oldest two of the chat's own messages, the second's thread answered by both members, a page of the chat's own messages after them, and a late reply in the oldest's thread.
         const oldest = yield* say(owner, agentId, "Message 0");
         const second = yield* say(owner, agentId, "Message 1");
 
@@ -247,7 +228,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         yield* say(teammate, agentId, "Late reply", oldest.id);
 
-        // The Manager asks the teammate on the second reply of the second's thread.
         const db = yield* Database;
 
         yield* db.insert(inboxItem).values({
@@ -353,6 +333,63 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const outside = yield* liveThreadOf(outsider, agentId, second.id);
 
         assert.deepEqual([outside.messages, outside.root], [[], undefined]);
+      }),
+  );
+
+  it.effect(
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and no other message",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const mirrored = yield* say(owner, agentId, "Posted in Slack");
+        const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
+        const plain = yield* say(owner, agentId, "Only here");
+        const db = yield* Database;
+
+        yield* db.insert(slackInstallation).values({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Acme",
+          createdAt: SENT_AT,
+          updatedAt: SENT_AT,
+        });
+
+        const thread = {
+          organizationId: workspace,
+          channelId: "C0001",
+          threadTs: "1764000000.000100",
+          agentId,
+        };
+
+        yield* recordSlackAgentThread({
+          ...thread,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.AGENT_POST,
+        });
+
+        yield* claimSlackThreadChatRoot({ ...thread, root: mirrored.id });
+
+        const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        assert.deepEqual(
+          page.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          [
+            { id: plain.id, slackMirrored: undefined },
+            { id: mirrored.id, slackMirrored: true },
+          ],
+        );
+
+        const opened = yield* liveThreadOf(owner, agentId, mirrored.id);
+
+        assert.deepEqual(
+          [
+            opened.root?.slackMirrored,
+            opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          ],
+          [true, [{ id: reply.id, slackMirrored: undefined }]],
+        );
       }),
   );
 });

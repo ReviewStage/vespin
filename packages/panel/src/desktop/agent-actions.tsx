@@ -354,7 +354,6 @@ export function useAgentActions(
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const listed = agents.onUnarchive === undefined;
-  // Note that a Chief of Staff keeps its name and is never archived or deleted, so it is offered none of the three.
   const lasting = isChiefOfStaff(agent);
   const renamable = listed && !lasting;
   const deleting = lasting ? undefined : deletion.action;

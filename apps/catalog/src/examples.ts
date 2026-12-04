@@ -180,14 +180,6 @@ import { WINDOW_FRAME_EXAMPLE } from "./examples/window-frame";
 import { WRITING_GLYPHS_EXAMPLE } from "./examples/writing-glyphs";
 import { ZOOM_IMAGES_EXAMPLE } from "./examples/zoom-images";
 
-/**
- * examples.ts -- every example the catalog draws, in the order its index lists them.
- *
- * An example is one component, or one family, drawn on synthetic data in
- * each state a reader or a test needs to see. The PR that adds a shared
- * component adds its example here in the same change.
- */
-
 export const EXAMPLES: readonly Example[] = [
   ARTWORK_EXAMPLE,
   ANCHORED_POPOVER_EXAMPLE,

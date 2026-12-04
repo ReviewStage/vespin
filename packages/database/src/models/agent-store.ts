@@ -30,10 +30,7 @@ import {
 import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import {
-  integrationConnectionNameSchema,
-  integrationConnectionOf,
-} from "@repo/features/integration-wire";
+import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
@@ -96,8 +93,10 @@ import {
   messageSenderSchema,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import {
   HANDED_SWITCH_KEY,
   keptSwitchKeys,
@@ -125,170 +124,63 @@ import {
 } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
-/**
- * agent-store.ts -- the coding agents started on a workspace's tasks, each one conversation and one row linking it to its task.
- *
- * An agent belongs to its task's workspace: every member reads, renames,
- * and re-chooses it, whichever of them started it. Every statement names the
- * account beside the task or the agent and gates on that account's
- * membership of that workspace (`workspace-store.ts`), so an agent of
- * a workspace the account is not in reads and starts exactly as an id that
- * names nothing. The one read keyed by the account alone is a Start's retry
- * key, which is the starter's own. Starting an agent is one transaction
- * under the task's own row lock: the lock is the membership check and what
- * serializes two Starts of one task, so a retry carrying the key of a Start
- * already made finds that agent rather than opening a second conversation
- * beside it, and says which it did, since only a Start that made the agent
- * opens its runtime session. The agent's conversation is a `coding_agent`
- * conversation of the account that started it, opened here and named on the
- * row, which carries that account as `userId`, so a member reads the
- * conversation under its starter; its messages and turns are the
- * relay's to write, and the newest turn is what the agent's status is read
- * from. A Start whose session could not be opened discards the agent
- * again, rows and conversation, so a retry under the same key starts afresh
- * rather than finding an agent nothing runs. The model, effort, and context
- * window on the row are read at every step, so a change to them is the next
- * step's. The
- * branch is the head of the pull request the agent opened, written as it
- * opens one (`coder-host/pull-request.ts`) and read where the agent's pull
- * request is looked up (`coder-host/published.ts`). A delegation is a child
- * conversation under the agent's, which `delegate` opened for an agent on the retired runtime
- * ahead of its worker's session with the model and effort the agent chose
- * for it written beside it here, so the tabs read the worker's transcript
- * under the agent's; the worker's title stands on its child conversation
- * (`child-titles.ts`) and is read back here by the call that delegated it,
- * which is kept on the delegation for that. The
- * title is written two ways: filled where none stands, which is how the
- * one generated as the agent starts lands without ever covering a name the
- * developer gave, and renamed, which replaces whatever stands. The newest
- * model step of the agent's own conversation and its harness's last compaction of
- * it are written by the runner events route as the harness tells them, and read back with
- * the transcript, which is what the tab's context ring draws. The pull
- * request from the agent's branch is written as GitHub answered each read
- * of it (`coder-host/published.ts`), and read back beside the agents of
- * every task the list names, so the list asks GitHub nothing, as the wire
- * carries it; the row keeps more than that, the head it was read at, when
- * it merged, and its lines by directory, read back whole by the next read
- * of it alone. An agent
- * the developer archived is a stamp on its row: every list leaves it out
- * but the task's own where it asks for archived agents, and a read of the
- * agent by its id still finds it, so its transcript and pull request stand.
- * A pin of an agent is the reading member's own
- * (`agent-pin.ts`), as a plan's is, so one member's pin reads pinned for
- * them alone, and is kept apart from the archive, so an agent archived and
- * brought back is pinned again.
- * Who the agent writes as on GitHub is settled once, by its first session,
- * and a later session's word is answered with the one standing rather than
- * written over it; it is written over only where the developer's token was
- * refused as the service opened the agent's pull request, with why.
- * Every function is an effect over the ambient `SqlClient` and names no
- * database of its own.
- */
-
-/** What a coding agent store operation answers: an effect over the ambient client, composed into whatever called it. */
 export type AgentStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** One coding agent as the service holds it: what the tabs read, and what the agent's own turns run on. */
 export interface Agent {
   readonly id: string;
-  /** The account that started the agent, whose conversation it runs in and whose provider key pays for it. */
   readonly userId: string;
-  /** The task the agent works on; null for an agent on none, which nothing starts yet. */
   readonly taskId: string | null;
-  /** The workspace the agent belongs to. */
   readonly organizationId: string;
-  /** The automation whose run started the agent; null for one started by hand or once that automation is deleted. */
   readonly automationId: string | null;
-  /** The run of an automation that started the agent, as it stood then, kept once that automation is deleted; null for one started by hand. */
   readonly automationOrigin: StoredAutomationOrigin | null;
-  /** The automation run the agent belongs to: the run that started it, or the run whose agent started it; null for one no run owns, and once that run is deleted. */
   readonly automationRunId: string | null;
-  /** The automation that run belongs to (`AGENT_RUN_AUTOMATION`); null where no run owns the agent. */
   readonly runAutomationId: string | null;
-  /** The agent of the same plan this one was started from, with its replay's counts; null for one started afresh. */
   readonly startedFrom: StoredStartedFrom | null;
-  /** What outside the app the agent was started from, a Slack message; null for one started in the app, and absent where a caller built the agent without it. */
   readonly source?: AgentSource | null;
-  /** The account's coding agent whose `start_agent` started this one; null for any other starter, and once that agent's row is gone. */
   readonly startedByAgentId: string | null;
   readonly conversationId: string;
   readonly model: string;
   readonly effort: string;
   readonly contextWindow: ContextWindow;
-  /** The description text the agent was handed; null where it was handed a prompt instead. */
   readonly descriptionSnapshot: string | null;
-  /** The developer's words the agent was handed in the description's place; null where it was handed the description. */
   readonly prompt: string | null;
-  /** The GitHub repository the agent works in, as `owner/name`; null for an agent with none, which does no repository work. */
   readonly repository: string | null;
-  /** The branch checked out in the sandbox as the last turn ended; null before one ends or where the checkout stood detached. */
   readonly branch: string | null;
-  /** The branch the agent's checkout is cloned at, as its starter named it; null for the repository's default branch. */
   readonly startBranch: string | null;
-  /** The agent's title as its tab shows it; null falls back to the model's name. */
   readonly title: string | null;
-  /** When the developer archived the agent; null while it is not. */
   readonly archivedAt: Date | null;
-  /** Who archived the agent, and why; null while it is not, and for an archive no one was recorded for. */
   readonly archivedBy: StoredArchive | null;
-  /** The MCP servers switched off for this agent, which its next turns are not handed; empty where none is. */
   readonly disabledServers: readonly string[];
-  /** Who the agent's commits are by and its pull request is opened as; null until its first session settles it. */
   readonly author: AgentAuthor | null;
-  /** How its repository was reached as it started: the workspace's GitHub App, or its starter's own token. */
   readonly githubAccess: GitHubAccess;
-  /** What the agent is: a coder; a manager; a pilot stored before Pilot was removed, which every reader treats as a coder. */
   readonly kind: AgentKind;
-  /** A Manager's face, picked as it is made (`manager-faces.ts`); null for a coder, and absent where a caller built the agent without it. */
   readonly face?: ManagerFace | null;
-  /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; null for a shared Manager and a coder, and absent where a caller built the agent without it. */
   readonly managerRole?: ManagerRole | null;
-  /** A Manager's instructions, as its team wrote them; null for none and for a coder, and absent where a caller built the agent without it. */
   readonly instructions?: string | null;
   readonly createdAt: Date;
-  /** Where its runner runs: a Vercel Sandbox, or its starter's Mac; a Vercel Sandbox where unsaid. */
   readonly machine?: AgentMachineKind;
-  /** The Mac a local agent is pinned to; null for one in a sandbox, or once that Mac is gone. */
   readonly deviceId?: string | null;
-  /** How its tool calls are answered, which each launch reads; full access where unsaid. */
   readonly permissionMode?: AgentPermissionMode;
 }
 
-/**
- * The task the agent works on, for a path that needs one. Note that we
- * assert rather than answer none, because nothing starts an agent on no task
- * yet, so one reaching a path that needs a task is a defect.
- */
 export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
   if (agent.taskId === null) throw new Error(`agent ${agent.id} works on no task`);
 
   return agent.taskId;
 }
 
-/**
- * One coding agent as a list line reads it (`AGENT_LINE_COLUMNS`):
- * the agent without what it was handed, the description's text or the developer's
- * prompt, and without the run that started it, which only its own page and
- * its own turns read; which of the two it was handed, or neither, which its
- * tab's brief is drawn from, and its automation's name stand in their place.
- */
 export interface AgentLine
   extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt"> {
-  /** The name of the automation whose run started the agent, as it stood then; null for one started by hand. */
   readonly automationName: string | null;
-  /** What the agent was handed as its first message: the description, the developer's prompt, or nothing, for one started blank. */
   readonly brief: AgentBrief;
 }
 
-/** What a Start answered: the agent, and whether this Start made it or a retry found it. */
 export interface AgentStarted {
   readonly agent: Agent;
   readonly created: boolean;
-  /** The transaction the agent's row was written in, where this Start wrote it. */
   readonly txid?: string;
 }
 
-/** The newest turn of an agent's conversation, as its status is read from it; nothing before the first turn. The read is the store's own (`message-reads.ts`), re-exported here beside the agents it is read for. */
 export type AgentLatestTurn = LatestTurn;
 
 export {
@@ -299,112 +191,71 @@ export {
   turnUsagesOf,
 };
 
-/** An agent, or a line of one, that works in a repository: every agent that does repository work, its checkout, its pull request, and its reach on GitHub, is one. */
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;
 };
 
-/** Whether the agent works in a repository; one with none does no repository work. */
 export function hasRepository<A extends { readonly repository: string | null }>(
   agent: A,
 ): agent is WithRepository<A> {
   return agent.repository !== null;
 }
 
-/** What a Start hands the agent as its first message: the description's text as it stands now, the developer's prompt in its place, or nothing for an agent started blank, whose first words come later. */
 export type AgentBriefText =
   | { readonly descriptionSnapshot: string; readonly prompt: null }
   | { readonly descriptionSnapshot: null; readonly prompt: string }
   | { readonly descriptionSnapshot: null; readonly prompt: null };
 
-/** Where a Start puts the agent: on a task, whose workspace it joins and whose text or the developer's prompt it is handed, or on no task, in a workspace the Start names, handed the prompt alone. */
 export type AgentPlace = AgentBriefText &
   ({ readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string });
 
-/** A Start: where it goes, the request's own key, what to run on, what the agent is handed, and the repository as it stands now. */
 export type NewAgent = AgentPlace & {
-  /** The automation whose run starts the agent; none for one started by hand. */
   readonly automationId?: string | undefined;
-  /** That automation's run as it starts the agent; none for one started by hand. */
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
-  /** The automation run the agent belongs to; none for one no run owns. */
   readonly automationRunId?: string | undefined;
-  /** The agent of the same plan this one is started from, with its replay's counts; none for one started afresh. */
   readonly startedFrom?: StoredStartedFrom | undefined;
-  /** What outside the app starts the agent, a Slack message; none for a Start in the app. */
   readonly source?: AgentSource | undefined;
-  /** The coding agent whose `start_agent` starts this one; none for a Start by a member, the brain, or an automation. */
   readonly startedByAgentId?: string | undefined;
-  /** The agent's title from the start, a run's fixed name; none where it is named later. */
   readonly title?: string | undefined;
   readonly idempotencyKey: string;
   readonly model: string;
   readonly effort: string;
-  /** The model's whole window, the long one, where the Start names none. */
   readonly contextWindow?: ContextWindow | undefined;
-  /** The repository the agent works in; null for one with none. */
   readonly repository: string | null;
-  /** The branch the agent's checkout is cloned at; none for the repository's default branch. */
   readonly startBranch?: string | undefined;
-  /** The repositories the agent works in beside its own, in the order the Start named them; none for an agent in one or none. */
   readonly extraRepositories?: readonly NewAgentRepository[] | undefined;
-  /** The MCP servers the draft switched off before it started; none where the Start names none. */
   readonly disabledServers?: readonly string[] | undefined;
-  /** The MCP servers the prompt mentions, which the first turn is handed whatever the switches say; none where it mentions none. */
   readonly mentionedServers?: readonly string[] | undefined;
-  /** How the repository was reached for the Start; the App's where none is named. */
   readonly githubAccess?: GitHubAccess | undefined;
-  /** What answers the agent's conversation. */
   readonly runtime: ConversationRuntime;
-  /** Who pays for the agent's model calls; none recorded where none is named. */
   readonly payer?: AgentPayer | undefined;
-  /** Where its runner runs; a Vercel Sandbox where none is named. */
   readonly machine?: AgentMachineKind | undefined;
-  /** The account's Mac a local agent is pinned to; none for one in a sandbox. */
   readonly deviceId?: string | undefined;
-  /** How its tool calls are answered from its first turn; full access where none is named. */
   readonly permissionMode?: AgentPermissionMode | undefined;
-  /** What the agent is; a coder where none is named. */
   readonly kind?: AgentKind | undefined;
-  /** The face a Manager's creator picked for it; the service's pick where none is named (`manager-faces.ts`), and none for a coder. */
   readonly face?: ManagerFace | undefined;
-  /** The part a Manager plays for the account that starts it (`MANAGER_ROLE`): its Chief of Staff, which serves that account; none for a shared Manager and a coder. */
   readonly managerRole?: ManagerRole | undefined;
-  /** A Manager's instructions, as its creator wrote them; none for a Manager made without them, and for a coder. */
   readonly instructions?: string | undefined;
 };
 
-/** A repository a Start names for the agent beside its own: `owner/name` as reached, and the branch its checkout is cloned at, none for its default branch. */
 export interface NewAgentRepository {
   readonly repository: string;
   readonly baseBranch?: string | undefined;
 }
 
-/**
- * How an agent is run, as its rows hold it: what answers its conversation,
- * the retired runtime for a conversation from before the column, the harness's own session
- * or thread id, the digest of its runner's bearer, and who pays for it.
- */
 export interface AgentRouting {
   readonly runtime: ConversationRuntime;
-  /** The harness's session or thread id; null on the retired runtime and before the harness answers one. */
   readonly nativeSession: string | null;
-  /** The digest of the runner's bearer at our MCP server; null where no runner holds one. */
   readonly runnerTokenHash: string | null;
-  /** Who pays for the agent's model calls; null for an agent from before the column. */
   readonly payer: AgentPayer | null;
-  /** The starter's subscription a plan payer names, as its latest launch recorded it; null for their first of its kind. */
   readonly subscriptionId: string | null;
-  /** The switch to another provider's harness waiting on the turn under way, as the service wrote it (`handed-switch.ts`); null where none waits. */
   readonly pendingSwitch: WireValue | null;
 }
 
-/** The automation the run the agent a statement reads belongs to (`automationRunId`) belongs to; null where no run owns it. Every read of an agent, held or live, names its owning run's automation by this. */
 export const AGENT_RUN_AUTOMATION = sql<
   string | null
 >`(select ${automationRun.automationId} from ${automationRun} where ${automationRun.id} = ${agentTable.automationRunId})`;
 
-/** The columns every read and every `returning` projects, so a row decodes one way whatever wrote it. */
 const AGENT_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -442,15 +293,6 @@ const AGENT_COLUMNS = {
   permissionMode: agentTable.permissionMode,
 };
 
-/**
- * The columns a list line projects (`AgentLine`): every one of
- * `AGENT_COLUMNS` but the description's text, the prompt, and the run that
- * started the agent, whose prompt and webhook body it carries, with whether
- * a prompt was handed and the run's automation name read in their place.
- * Note that the lists read these, because they read every agent of every
- * listed task on every refresh, and the text columns are the bulk of a row.
- */
-/** What an agent was handed as its first message, read from its row as `agentBriefOf` reads it: its prompt, else the description, else nothing. */
 export const AGENT_BRIEF_OF_ROW = sql<AgentBrief>`case
     when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
     when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
@@ -492,14 +334,12 @@ const AGENT_LINE_COLUMNS = {
   permissionMode: agentTable.permissionMode,
 } as const;
 
-/** What an agent was handed as its first message, as `AGENT_LINE_COLUMNS` reads it from the row: its prompt, else the description, else nothing. */
 export function agentBriefOf(agent: Pick<Agent, "descriptionSnapshot" | "prompt">): AgentBrief {
   if (agent.prompt !== null) return AGENT_BRIEF.PROMPT;
 
   return agent.descriptionSnapshot === null ? AGENT_BRIEF.BLANK : AGENT_BRIEF.DESCRIPTION;
 }
 
-/** The line a full read of an agent draws, as `AGENT_LINE_COLUMNS` reads it from the row. */
 export function agentLineOf(agent: Agent): AgentLine {
   const {
     automationOrigin,
@@ -516,31 +356,20 @@ export function agentLineOf(agent: Agent): AgentLine {
   };
 }
 
-/**
- * The `disabled_servers` column as an agent reads it: connection names
- * (`notion`, `notion-2`), null for none, and a name of a provider no longer
- * offered is left out rather than failing the row, so a provider retired
- * from the list never takes an agent's reads down with it. A name stored
- * before a second account was possible is the provider's own, which is its
- * first account's.
- */
 const DisabledServersColumnSchema = Schema.NullOr(Schema.Array(Schema.String)).pipe(
   Schema.decodeTo(
-    Schema.Array(integrationConnectionNameSchema),
+    Schema.Array(agentServerNameSchema),
     SchemaTransformation.transform({
-      decode: (stored): readonly string[] =>
-        (stored ?? []).filter((name) => integrationConnectionOf(name) !== undefined),
+      decode: (stored): readonly string[] => (stored ?? []).filter(agentServerNamed),
       encode: (servers): readonly string[] | null => servers,
     }),
   ),
 );
 
-/** The column as a write stores it: each connection once, and null for none, which is what a row from before the column reads as. */
 function storedServers(servers: readonly string[]): readonly string[] | null {
   return servers.length === 0 ? null : [...new Set(servers)];
 }
 
-/** The `automation_origin` column as a row holds it. */
 const AutomationOriginColumnSchema = Schema.NullOr(
   Schema.Struct({
     name: Schema.String,
@@ -550,7 +379,6 @@ const AutomationOriginColumnSchema = Schema.NullOr(
   }),
 );
 
-/** The `started_from` column as a row holds it. */
 const StartedFromColumnSchema = Schema.NullOr(
   Schema.Struct({
     agentId: Schema.String,
@@ -564,7 +392,6 @@ const StartedFromColumnSchema = Schema.NullOr(
   }),
 );
 
-/** An author as the agent's row holds it. */
 const AuthorColumnSchema = Schema.Literals(Object.values(AGENT_AUTHOR));
 
 const AgentRowSchema = Schema.Struct({
@@ -612,7 +439,6 @@ const {
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;
 
-/** An agent's row as a list line reads it (`AGENT_LINE_COLUMNS`). */
 const AgentLineRowSchema = Schema.Struct({
   ...LINE_ROW_FIELDS,
   automationName: Schema.NullOr(Schema.String),
@@ -621,12 +447,10 @@ const AgentLineRowSchema = Schema.Struct({
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
-/** The agent under this id, where the account is a member of its workspace; any other id reads as no agent. */
 function reachableAgent(userId: string, agentId: string): SQL | undefined {
   return and(eq(agentTable.id, agentId), agentReachableBy(userId));
 }
 
-/** The task row under its own lock, where the account is a member of its workspace. */
 const lockReachableTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, organizationId: Schema.String }),
@@ -656,7 +480,6 @@ const findAgentByKey = SqlSchema.findOneOption({
     ),
 });
 
-/** Where an agent runs, as a Start naming no place reads it off the account's newest agent on its task. */
 const AgentPlaceRowSchema = Schema.Struct({
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
@@ -709,15 +532,6 @@ const findStarterId = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The starter a Start records: the agent under the id it names, where it is
- * the account's own or a Manager of the workspace the new agent stands in,
- * and none for no id or any other agent. Note that only these are recorded,
- * because the starter is told how this agent's run ends, and no account's
- * agent is told of another's; a Manager is shared by its workspace, and
- * starts work under the account of the member who asked it, so the work it
- * started is its own to hear of whichever account it runs under.
- */
 const starterOf = Effect.fnUntraced(function* (
   userId: string,
   organizationId: string,
@@ -729,10 +543,8 @@ const starterOf = Effect.fnUntraced(function* (
   return Option.isSome(found) ? found.value.id : null;
 });
 
-/** A runtime as a conversation's row holds it. */
 const RuntimeColumnSchema = Schema.Literals(Object.values(CONVERSATION_RUNTIME));
 
-/** A payer as the agent's row holds it. */
 const PayerColumnSchema = agentPayerSchema;
 
 const insertAgentConversation = SqlSchema.findOne({
@@ -753,7 +565,6 @@ const insertAgentConversation = SqlSchema.findOne({
     ),
 });
 
-/** An agent's row as a write returned it, with the transaction it committed in. */
 const CommittedAgentRowSchema = Schema.Struct({
   ...AgentRowSchema.fields,
   txid: Schema.String,
@@ -780,8 +591,8 @@ const insertAgent = SqlSchema.findOne({
     prompt: Schema.NullOr(Schema.String),
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
     payer: Schema.NullOr(PayerColumnSchema),
     kind: Schema.Literals(Object.values(AGENT_KIND)),
@@ -825,7 +636,6 @@ const insertAgent = SqlSchema.findOne({
           deviceId: write.deviceId,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
-          // Note that a Chief of Staff serves the account it is made under, and no other, so its owner and its member are one.
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           instructions: write.instructions,
           idempotencyKey: write.idempotencyKey,
@@ -835,7 +645,6 @@ const insertAgent = SqlSchema.findOne({
     ),
 });
 
-/** The extra repositories a Start names, at positions 1 and on, written beside the agent in its transaction. */
 const insertAgentRepositories = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -879,7 +688,7 @@ const updateAgentServersRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   Result: CommittedAgentRowSchema,
   execute: ({ userId, agentId, disabledServers }) =>
@@ -909,7 +718,6 @@ const updateAgentPermissionModeRow = SqlSchema.findOneOption({
     ),
 });
 
-/** A Manager's face changed, where the account reaches it; a coder, which wears none, is no row. */
 const updateManagerFaceRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -927,7 +735,6 @@ const updateManagerFaceRow = SqlSchema.findOneOption({
     ),
 });
 
-/** A Manager's instructions written whole, or cleared with null, where the account reaches it; a coder, which keeps none, is no row. */
 const updateManagerInstructionsRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -945,7 +752,6 @@ const updateManagerInstructionsRow = SqlSchema.findOneOption({
     ),
 });
 
-/** The agent of a conversation under its own lock, as far as a turn taking its mentioned servers reads it. */
 const lockAgentMentionedServers = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, mentionedServers: DisabledServersColumnSchema }),
@@ -960,7 +766,6 @@ const lockAgentMentionedServers = SqlSchema.findOneOption({
     ),
 });
 
-/** The agent as far as a send adding to its mentioned servers reads it. */
 const readReachableMentionedServers = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, mentionedServers: DisabledServersColumnSchema }),
@@ -975,20 +780,13 @@ const readReachableMentionedServers = SqlSchema.findOneOption({
 
 const MentionedServersChangeSchema = Schema.Struct({
   agentId: Schema.String,
-  names: Schema.Array(integrationConnectionNameSchema),
+  names: Schema.Array(agentServerNameSchema),
 });
 
-/** How far past those standing an added name's place is counted, so it sorts after them; no agent is mentioned this many servers. */
 const ADDED_AFTER = 1_000_000;
 
-/** The agent's mentioned servers as they stand, each with its place, in the statement that changes them. */
 const STANDING_SERVERS = sql`jsonb_array_elements_text(coalesce(${agentTable.mentionedServers}, '[]'::jsonb)) with ordinality as stood(name, place)`;
 
-/**
- * Adds the names to the agent's mentioned servers in the one statement,
- * after those standing and each once, so nothing a turn took meanwhile is
- * written back.
- */
 const addMentionedServers = SqlSchema.void({
   Request: MentionedServersChangeSchema,
   execute: ({ agentId, names }) =>
@@ -1002,7 +800,6 @@ const addMentionedServers = SqlSchema.void({
     ),
 });
 
-/** Takes the names out of the agent's mentioned servers in the one statement, leaving every other as it now stands, none as none. */
 const removeMentionedServers = SqlSchema.void({
   Request: MentionedServersChangeSchema,
   execute: ({ agentId, names }) =>
@@ -1019,7 +816,7 @@ const removeMentionedServers = SqlSchema.void({
 const setAgentMentionedServers = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   execute: ({ agentId, mentionedServers }) =>
     Database.use((db) =>
@@ -1051,7 +848,6 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
     ),
 });
 
-/** The turn a reservation of description notes is held against, as the subquery of the update names it apart from the row it updates. */
 const runningTurn = alias(turns, "running_turn");
 
 const TurnDescriptionNotesSchema = Schema.Struct({ turnId: Schema.String, taken: Schema.Int });
@@ -1122,16 +918,6 @@ const updateAgentTitle = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The agent archived where it stands unarchived and its conversation's
- * lines have run no further than `seenSeq`, so an agent a message woke
- * after the caller read it is left standing.
- */
-/**
- * An agent with no pull request open or in draft, as GitHub last answered,
- * of every one it opened in any repository it works in: what an archive the developer did not ask for waits on, since an archived
- * agent is woken by no review, comment, or check on its pull request.
- */
 export const noOpenPullRequest: SQL = notExists(
   queryBuilder
     .select({ one: agentPullRequest.agentId })
@@ -1144,11 +930,6 @@ export const noOpenPullRequest: SQL = notExists(
     ),
 );
 
-/**
- * An agent holding no inbox item open: what an archive the developer did not
- * ask for waits on too, since an archive would settle the question or the
- * notice the agent is waiting on.
- */
 export const noOpenInboxItem: SQL = notExists(
   queryBuilder
     .select({ one: inboxItem.id })
@@ -1174,7 +955,6 @@ const updateUnmovedArchived = SqlSchema.findAll({
           and(
             reachableAgent(userId, agentId),
             isNull(agentTable.archivedAt),
-            // Note that a pull request reopened or an inbox item posted since the read moves no line, so both are read again here.
             noOpenPullRequest,
             noOpenInboxItem,
             exists(
@@ -1236,7 +1016,6 @@ const settleAgentAuthorRow = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .update(agentTable)
-        // Note that the author standing is kept, so the first session's word is the agent's for good.
         .set({ author: sql`coalesce(${agentTable.author}, ${author})` })
         .where(reachableAgent(userId, agentId))
         .returning({ author: agentTable.author }),
@@ -1309,7 +1088,6 @@ const findVisibleAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-/** The agent's conversation, where the account reaches the agent, as a write to the conversation's own columns picks it. */
 function reachableAgentConversation(userId: string, agentId: string): SQL {
   return inArray(
     conversations.id,
@@ -1376,7 +1154,6 @@ const updateNativeHanded = SqlSchema.void({
     Database.use((db) =>
       db
         .update(conversations)
-        // Note that the switch's keys stand as they were, because only `handed-switch.ts`'s writes move them.
         .set({ nativeHanded: keptSwitchKeys(handed) })
         .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))),
     ),
@@ -1419,11 +1196,6 @@ const updateSwitchedBefore = SqlSchema.findAll({
     ),
 });
 
-/**
- * The coding agent's conversation whose runner holds the bearer of this
- * digest, read with no account in hand, because the digest is what admits
- * the runner; a deleted conversation is found by none.
- */
 const findRunnerTokenConversation = SqlSchema.findOneOption({
   Request: Schema.Struct({ runnerTokenHash: Schema.String }),
   Result: Schema.Struct({
@@ -1453,23 +1225,11 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The runtimes whose sandbox we open ourselves, with a runner in it: every
- * native harness, every runtime but the retired one. Note that it is read
- * off the runtime set itself, because a harness left out reads as the
- * retired runtime, which takes any model as a plain pick, so a pick of
- * another provider's model never switched it.
- */
 const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
     runtime !== CONVERSATION_RUNTIME.RETIRED,
 );
 
-/**
- * The conversation of the agent under this id, where it stands undeleted on a
- * native harness, read with no account in hand, because the sweep that asks
- * acts for every account at once.
- */
 const findNativeAgentConversations = SqlSchema.findAll({
   Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -1496,11 +1256,6 @@ const findNativeAgentConversations = SqlSchema.findAll({
     ),
 });
 
-/**
- * The native runtime of each conversation named that runs on one, read with
- * no account in hand: only for ids a gate already read, as
- * `latestTurnsOfReached`, such as the agents a member's workspace reaches.
- */
 const findNativeRuntimes = SqlSchema.findAll({
   Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -1545,9 +1300,7 @@ const findOpenSandboxes = SqlSchema.findAll({
 
 const NativeRouteSchema = Schema.Struct({
   runtime: Schema.Literals(NATIVE_RUNTIMES),
-  /** Null for an agent from before the column. */
   payer: Schema.NullOr(PayerColumnSchema),
-  /** Whether a switch to another provider's harness waits on the turn under way (`handed-switch.ts`). */
   switchPending: Schema.Boolean,
 });
 
@@ -1586,7 +1339,6 @@ const updateAgentRunnerToken = SqlSchema.findAll({
       db
         .update(agentTable)
         .set(
-          // A bearer recorded is a launch, numbered past every one before it; a bearer let go numbers none.
           runnerTokenHash === null
             ? { runnerTokenHash }
             : { runnerTokenHash, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` },
@@ -1624,7 +1376,6 @@ const findRunnerLaunch = SqlSchema.findOneOption({
     ),
 });
 
-/** The `last_step` column as the coder host writes it (`StoredAgentStep`). */
 const AgentStepColumnSchema = Schema.Struct({
   inputTokens: Schema.Number,
   outputTokens: Schema.Number,
@@ -1687,7 +1438,6 @@ const AgentsOfTaskSchema = Schema.Struct({
   includeArchived: Schema.Boolean,
 });
 
-/** The condition that an agent stands on the task the account reaches, and is one the account may read (`agentVisibleTo`), archived only where asked for; read joined to its task. */
 function ofReachedTask({ userId, taskId, includeArchived }: typeof AgentsOfTaskSchema.Type) {
   return and(
     reachableTask(userId, taskId),
@@ -1724,30 +1474,16 @@ const findAgentLinesOfTask = SqlSchema.findAll({
     ),
 });
 
-/** A `LIKE` pattern finding the words anywhere, its own `%`, `_`, and `\\` matched as themselves. */
 export function containing(words: string): string {
   return `%${words.replace(/[\\%_]/gu, (special) => `\\${special}`)}%`;
 }
 
-/**
- * The name an agent is shown by, as `agentName` names it: its title, else the name of the automation whose run started
- * it, else its model. Note that the model is named as `modelLabel` spells an
- * id the catalog has not been read for, its provider dropped and its words
- * spaced, because the catalog's own names live with the client.
- */
 export const AGENT_SHOWN_NAME = sql<string>`coalesce(
   ${agentTable.title},
   ${agentTable.automationOrigin} ->> 'name',
   replace(regexp_replace(${agentTable.model}, '^[^/]*/', ''), '-', ' ')
 )`;
 
-/**
- * The condition that every word of the query is held by the name an agent is
- * shown by or its task's name, each word by either, whatever its case; none
- * for a query of no words. Note that the query is split as the panel's
- * `matchingRows` splits one, so a row matches on the service where it matches
- * in a menu.
- */
 function agentNamed(query: string): SQL | undefined {
   const words = query.split(/\s+/u).filter(Boolean);
 
@@ -1770,7 +1506,6 @@ function agentNamed(query: string): SQL | undefined {
   );
 }
 
-/** The agent a list is read around: the one asking, by its id, its task, and the agent that started it. */
 const AgentAroundSchema = Schema.Struct({
   agentId: Schema.String,
   taskId: Schema.NullOr(Schema.String),
@@ -1797,17 +1532,10 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   limit: Schema.Number,
 });
 
-/** The condition that an automation's run started the agent, or that it belongs to a run, as a helper a run's agent started does. */
 function ofAnyAutomation(): SQL {
   return sql`(${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null)`;
 }
 
-/**
- * The condition that the automation named started the agent, or that it
- * belongs to one of that automation's runs. Note that the run is read too,
- * because a helper a run's agent started, and an agent a same-agent
- * automation adopted, name the run but not the automation.
- */
 function ofAutomation(automationId: string): SQL {
   return (
     or(
@@ -1827,7 +1555,6 @@ function ofAutomation(automationId: string): SQL {
   );
 }
 
-/** The condition that the agent linked the repository's pull request numbered (`agent_pull_request`), as a delivery about it finds the agent. */
 function linkedPullRequest(pullRequest: { readonly repository: string; readonly number: number }) {
   return exists(
     queryBuilder
@@ -1843,7 +1570,6 @@ function linkedPullRequest(pullRequest: { readonly repository: string; readonly 
   );
 }
 
-/** The condition that an agent is one of the workspace's the account reaches, narrowed as the request asks. */
 function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   const { userId, organizationId, repository, taskId, words, except } = request;
 
@@ -1851,7 +1577,6 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     agentVisibleTo(userId),
     eq(agentTable.organizationId, organizationId),
     request.startedBy === null ? undefined : eq(agentTable.userId, request.startedBy),
-    // Note that a pilot stored before Pilot was removed reads as a coder, so only a Manager is matched by kind.
     request.manager === null
       ? undefined
       : request.manager
@@ -1877,14 +1602,12 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     words === null ? undefined : agentNamed(words),
     request.pullRequest === null ? undefined : linkedPullRequest(request.pullRequest),
     except === null ? undefined : ne(agentTable.id, except),
-    // Note that a repository is matched as GitHub matches one, its case aside.
     repository === null
       ? undefined
       : eq(sql`lower(${agentTable.repository})`, repository.toLowerCase()),
   );
 }
 
-/** The condition that an agent is the asking agent's own: its starter, or one it started. */
 function ownOfAgent(around: typeof AgentAroundSchema.Type): SQL {
   const started = eq(agentTable.startedByAgentId, around.agentId);
 
@@ -1893,14 +1616,6 @@ function ownOfAgent(around: typeof AgentAroundSchema.Type): SQL {
     : (or(started, eq(agentTable.id, around.startedByAgentId)) ?? started);
 }
 
-/**
- * How a workspace's list is ordered: where the request names the agent
- * asking, its starter and the agents it started first, then the agents on
- * its task, and only then the rest of the workspace, each run newest
- * started first; the newest first alone where it names none. So the agents
- * an agent works beside are never pushed out of a list cut at its bound by
- * every newer agent of the workspace, and its starter not even by its task.
- */
 function workspaceListOrder(request: typeof AgentsOfWorkspaceSchema.Type): SQL[] {
   const { around } = request;
 
@@ -1926,12 +1641,6 @@ const findAgentsOfWorkspace = SqlSchema.findAll({
     ),
 });
 
-/**
- * One page of every agent of the workspace not archived, any member's,
- * oldest started first, read by the workspace alone: no account's reach
- * gates it, since what reads it has already held the caller to the
- * workspace's owner.
- */
 const findAgentsOfDeletedWorkspace = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -1985,14 +1694,12 @@ const findAgentLinesOfWorkspace = SqlSchema.findAll({
     ),
 });
 
-/** The `published` column as the service writes it (`StoredPullRequest`): the wire's pull request, and what the service alone reads, absent from a row written before it was kept. */
 export const PublishedColumnSchema = Schema.Struct({
   ...agentPullRequestSchema.fields,
   headSha: Schema.optionalKey(Schema.String),
   mergedAt: Schema.optionalKey(Schema.Number),
 });
 
-/** The `published_read` column (`StoredPublishedRead`). */
 const PublishedReadColumnSchema = Schema.Struct({
   at: Schema.Number,
   branch: Schema.NullOr(Schema.String),
@@ -2019,26 +1726,16 @@ const updateAgentPublishedReadForgotten = SqlSchema.void({
     ),
 });
 
-/** The order an agent's pull requests are listed in: the newest linked first, and by number between those linked at one instant. */
 const PULL_REQUESTS_NEWEST_FIRST = sql`order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc`;
 
-/** Every pull request the agent a statement reads opened (`agent_pull_request`), newest first, as one JSON list. */
 const PULL_REQUESTS_OF_AGENT = sql<
   readonly AgentPullRequest[]
 >`(select coalesce(jsonb_agg(${agentPullRequest.pullRequest} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
 
-/** The same pull requests as `PULL_REQUESTS_OF_AGENT`, in its order, as a Postgres array, which a live statement reads. */
 export const PULL_REQUEST_ARRAY_OF_AGENT = sql<
   readonly AgentPullRequest[]
 >`array(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
 
-/**
- * The pull request an agent opened from a branch of one of its repositories
- * (`agent_pull_request`), as one value a statement reads beside the agent's
- * row: the newest linked where several were, and null where it opened none
- * from that branch, or the branch or repository is null. Note that the
- * repository matches its case aside, as GitHub matches one.
- */
 export function pullRequestOfBranch(
   agentId: SQLWrapper,
   repository: SQLWrapper,
@@ -2047,7 +1744,6 @@ export function pullRequestOfBranch(
   return sql<StoredPullRequest | null>`(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentId} and lower(${agentPullRequest.repository}) = lower(${repository}) and ${agentPullRequest.headBranch} = ${branch} order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc limit 1)`;
 }
 
-/** The pull request the agent a statement reads opened from the branch it stands on in its own repository (`pullRequestOfBranch`). */
 export const PULL_REQUEST_OF_AGENT_BRANCH = /* @__PURE__ */ pullRequestOfBranch(
   agentTable.id,
   agentTable.repository,
@@ -2105,13 +1801,6 @@ const findAgentsOfTasks = SqlSchema.findAll({
     ),
 });
 
-/**
- * One agent of the task, archived or not, whose pull request GitHub reported
- * merged, where the account reaches the task. Note that every agent of the
- * task counts, one on a teammate's token the account does not see among
- * them, because the answer is one bit about the task and names no agent,
- * and the migration that settled the archived tasks counted them all.
- */
 const findMergedAgentOfTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -2125,7 +1814,6 @@ const findMergedAgentOfTask = SqlSchema.findOneOption({
           and(
             eq(task.id, taskId),
             taskReachableBy(userId),
-            // Note that every pull request the agent opened counts, in any repository it works in.
             exists(
               queryBuilder
                 .select({ one: agentPullRequest.agentId })
@@ -2177,7 +1865,6 @@ const findStartedFrom = SqlSchema.findAll({
   }),
   execute: ({ userId, agentIds, perSource }) =>
     Database.use((db) => {
-      // Each source's own oldest are kept, so a source started from many hides none of another's.
       const ranked = db
         .select({
           id: agentTable.id,
@@ -2191,7 +1878,6 @@ const findStartedFrom = SqlSchema.findAll({
         .from(agentTable)
         .where(
           and(
-            // Note that the source is matched on the expression its index is built on.
             inArray(sql`(${agentTable.startedFrom}->>'agentId')`, [...agentIds]),
             agentVisibleTo(userId),
           ),
@@ -2206,18 +1892,10 @@ const findStartedFrom = SqlSchema.findAll({
     }),
 });
 
-/**
- * The condition that a repository column names the repository a delivery
- * names, as GitHub matches one, its case aside: the one expression every
- * lookup by a delivery's repository is written in, so each is served by the
- * index built on it (`agent_on_branch`, `agent_repository_on_head`,
- * `agent_pull_request_on_number`, `agent_pull_request_on_head`).
- */
 function namesDeliveredRepository(column: SQLWrapper, repository: string): SQL {
   return eq(sql`lower(${column})`, repository.toLowerCase());
 }
 
-/** An agent a delivery found, with the repository of its it was found on: its own, or one it works in beside it, and that repository's head branch. */
 const AgentOnRepositoryRowSchema = Schema.Struct({
   ...AgentRowSchema.fields,
   onRepository: Schema.String,
@@ -2245,7 +1923,6 @@ const OnHeadSchema = Schema.Struct({
   limit: Schema.Number,
 });
 
-/** The condition that an agent stands unarchived, where the read asks for only those; none otherwise. */
 function unarchivedWhere(unarchivedOnly: boolean) {
   return unarchivedOnly ? isNull(agentTable.archivedAt) : undefined;
 }
@@ -2275,7 +1952,6 @@ const findAgentsOnBranches = SqlSchema.findAll({
     ),
 });
 
-/** The agents whose extra repository a delivery names stands on one of its branches, as `findAgentsOnBranches` finds them by their own. */
 const findAgentsOnExtraBranches = SqlSchema.findAll({
   Request: OnBranchesSchema,
   Result: AgentOnRepositoryRowSchema,
@@ -2302,13 +1978,11 @@ const findAgentsOnExtraBranches = SqlSchema.findAll({
     ),
 });
 
-/** An agent a delivery found through a pull request it linked, with whether that pull request stands in a repository it works in beside its own. */
 const AgentOnLinkedRowSchema = Schema.Struct({
   ...AgentOnRepositoryRowSchema.fields,
   onExtra: Schema.Boolean,
 });
 
-/** The columns an agent found through a pull request it linked is read with: the agent, and the pull request's repository and head branch. */
 const ON_LINKED_COLUMNS = {
   ...AGENT_COLUMNS,
   userId: agentTable.userId,
@@ -2317,7 +1991,6 @@ const ON_LINKED_COLUMNS = {
   onExtra: sql<boolean>`lower(${agentPullRequest.repository}) <> lower(coalesce(${agentTable.repository}, ''))`,
 };
 
-/** The agents that linked a pull request from one of a delivery's branches (`agent_pull_request`), whichever branch they stand on now. */
 const findAgentsOnLinkedBranches = SqlSchema.findAll({
   Request: OnBranchesSchema,
   Result: AgentOnLinkedRowSchema,
@@ -2339,7 +2012,6 @@ const findAgentsOnLinkedBranches = SqlSchema.findAll({
     ),
 });
 
-/** The unarchived agents that linked a pull request from one of a delivery's branches whose head, as GitHub last answered, is the commit named. */
 const findAgentsOnHead = SqlSchema.findAll({
   Request: OnHeadSchema,
   Result: AgentOnLinkedRowSchema,
@@ -2362,7 +2034,6 @@ const findAgentsOnHead = SqlSchema.findAll({
     ),
 });
 
-/** The agents that linked a delivery's pull request by its number, in their own repository or an extra one. */
 const findAgentsOnPullRequest = SqlSchema.findAll({
   Request: OnPullRequestSchema,
   Result: AgentOnLinkedRowSchema,
@@ -2432,7 +2103,6 @@ const findMessageableAgent = SqlSchema.findOneOption({
     ),
 });
 
-/** The workspace's agents the account may read whose id opens with the prefix, archived ones among them, newest started first. */
 const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -2449,7 +2119,6 @@ const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
         .where(
           and(
             eq(agentTable.organizationId, organizationId),
-            // Note that the prefix is hex and hyphens alone, so it holds no pattern character of its own.
             sql`${agentTable.id}::text like ${`${prefix}%`}`,
             agentVisibleTo(userId),
           ),
@@ -2459,7 +2128,6 @@ const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
     ),
 });
 
-/** The account's pin of the agent, from now; one already standing keeps its instant. */
 const insertAgentPin = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, now: Schema.Date }),
   Result: TxidRowSchema,
@@ -2473,7 +2141,6 @@ const insertAgentPin = SqlSchema.findOneOption({
     ),
 });
 
-/** The account's pin of the agent at the position given, from now where it was not pinned; one already standing keeps its instant and moves. */
 const placeAgentPin = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -2495,7 +2162,6 @@ const placeAgentPin = SqlSchema.findOneOption({
     ),
 });
 
-/** The account's pin of the agent taken away; every other member's stands. */
 const deleteAgentPin = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: TxidRowSchema,
@@ -2508,12 +2174,6 @@ const deleteAgentPin = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The columns of an agent that a caller holding only its conversation most
- * often needs: who it is, who started it, its task, repository, title, and
- * archive. Note that these leave out the description's text and the prompt, the bulk
- * of a row, since every tool call of ours an agent makes reads its agent.
- */
 const AGENT_HEADER_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -2573,24 +2233,12 @@ const deleteAgentRow = SqlSchema.findAll({
     ),
 });
 
-/** By id alone, because the agent row the delete before it took passed the task's gate and named this conversation. */
 const deleteConversationRow = SqlSchema.void({
   Request: Schema.String,
   execute: (conversationId) =>
     Database.use((db) => db.delete(conversations).where(eq(conversations.id, conversationId))),
 });
 
-/**
- * Starts an agent on a task of the account's workspace, or on no task in a
- * workspace the account is a member of: a `coding_agent`
- * conversation of the account's and the row that binds it to the task, with
- * the description text or the prompt, the repository, the automation whose run
- * started it with that run, and the account's own agent whose `start_agent`
- * started it, as handed, always a coder. A Start whose key the account has
- * already used answers the agent that Start made, whatever else the retry
- * carries, and writes nothing. Nothing where the account reaches no such
- * task, or for no task, is no member of the workspace.
- */
 export function createAgent(
   userId: string,
   started: NewAgent,
@@ -2598,7 +2246,6 @@ export function createAgent(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        // Note that an agent on no task is gated by its workspace's membership alone, as it is read (`agentVisibleTo`).
         const reached =
           started.taskId === null
             ? (yield* isWorkspaceMember(userId, started.workspaceId))
@@ -2624,10 +2271,7 @@ export function createAgent(
           userId,
           runtime: started.runtime,
           now,
-        }).pipe(
-          // An insert that returned no row is the database breaking its own contract, not an outcome.
-          Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-        );
+        }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         const { txid, ...row } = yield* insertAgent({
           userId,
@@ -2658,22 +2302,16 @@ export function createAgent(
           deviceId: started.deviceId ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
-          // Note that only a Manager keeps instructions, so a coder's are never written.
           instructions:
             (started.kind === AGENT_KIND.MANAGER ? started.instructions : undefined) ?? null,
           now,
-        }).pipe(
-          // An insert that returned no row is the database breaking its own contract, not an outcome.
-          Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-        );
+        }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
-        // Note that only a Manager wears a face, so a coder's row is written as it was.
         const made =
           row.kind === AGENT_KIND.MANAGER
             ? { ...row, face: yield* pickManagerFace(row.id, organizationId, started.face) }
             : row;
 
-        // Note that an agent in one repository or none writes no row here, so its rows are as they were.
         const extras = started.extraRepositories ?? [];
 
         if (extras.length > 0) {
@@ -2692,50 +2330,26 @@ export function createAgent(
   );
 }
 
-/**
- * Discards an agent a Start could not open a session for: its row and
- * its conversation, with every message and turn the conversation holds,
- * which is none. Answers whether the account reached such an agent.
- */
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const [deleted] = yield* deleteAgentRow({ userId, agentId });
 
-        if (deleted === undefined) return false;
-        yield* deleteConversationRow(deleted.conversationId);
+      if (deleted === undefined) return false;
+      yield* deleteConversationRow(deleted.conversationId);
 
-        return true;
-      }),
-    ),
+      return true;
+    }),
   );
 }
 
-/** What a delete that stopped the agent first tells it. */
 export interface AgentDeleteGuard<R> {
-  /** Whether the agent, read under its conversation's lock, still stands as the caller's Stop left it; false refuses the delete. */
   readonly standsStopped: (agent: Agent) => Effect.Effect<boolean, StoreFailure, R>;
-  /** Run under that lock before anything is deleted, given the agent's conversation. */
   readonly beforeDelete: (
     conversationIds: readonly string[],
   ) => Effect.Effect<void, StoreFailure, R>;
 }
 
-/**
- * Deletes the agent for good: its row, which takes its pins and its inbox
- * with it and leaves what else named it naming no one; and its
- * conversation deleted, its transcript with it, as a task's delete does
- * for each of its agents. Answers the transaction its row went in, as a
- * task's delete does; none where the account reaches no such agent.
- *
- * Everything runs under the agent's conversation lock, the one every write
- * of its lines and turns takes, and the agent is read again under it, so a
- * message handed over after the caller stopped it either landed first, its
- * line standing from before its runtime hears it (`dispatch-claim.ts`), and
- * `standsStopped` refuses with `TaskAgentUnstopped`, nothing written, or
- * waits on the lock and finds no agent.
- */
 export function deleteAgent<R = never>(
   userId: string,
   agentId: string,
@@ -2745,36 +2359,33 @@ export function deleteAgent<R = never>(
   StoreFailure | TaskAgentUnstopped,
   DatabaseServices | R
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const found = yield* findAgent({ userId, agentId });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const found = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(found)) return Option.none();
+      if (Option.isNone(found)) return Option.none();
 
-        const locked = yield* lockAgentConversation({
-          conversationId: found.value.conversationId,
-        });
+      const locked = yield* lockAgentConversation({
+        conversationId: found.value.conversationId,
+      });
 
-        if (Option.isNone(locked)) return Option.none();
-        const agent = yield* findAgent({ userId, agentId });
+      if (Option.isNone(locked)) return Option.none();
+      const agent = yield* findAgent({ userId, agentId });
 
-        if (Option.isNone(agent)) return Option.none();
+      if (Option.isNone(agent)) return Option.none();
 
-        if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
-        yield* guard.beforeDelete([agent.value.conversationId]);
-        const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
+      yield* guard.beforeDelete([agent.value.conversationId]);
+      const [deleted] = yield* deletingAttachments(deleteAgentRow({ userId, agentId }));
 
-        if (deleted === undefined) return Option.none();
-        yield* deleteConversations([deleted.conversationId]);
+      if (deleted === undefined) return Option.none();
+      yield* deleteConversations([deleted.conversationId]);
 
-        return Option.some({ txid: deleted.txid });
-      }),
-    ),
+      return Option.some({ txid: deleted.txid });
+    }),
   );
 }
 
-/** Every agent started on the task, by any member, in the order they were started, the archived ones only where `includeArchived` asks; empty where the account reaches no such task. */
 export function listAgents(
   userId: string,
   taskId: string,
@@ -2783,7 +2394,6 @@ export function listAgents(
   return findAgentsOfTask({ userId, taskId, includeArchived: options.includeArchived ?? false });
 }
 
-/** Every agent started on the task as its line reads, by any member, in the order they were started, the archived ones only where `includeArchived` asks; empty where the account reaches no such task. */
 export function listAgentLines(
   userId: string,
   taskId: string,
@@ -2796,39 +2406,26 @@ export function listAgentLines(
   });
 }
 
-/** The agent a list is read around, where one asks: its id, its task, and the agent that started it. */
 type AgentAround = typeof AgentAroundSchema.Type;
 
-/** What a list of a workspace's agents is narrowed to, and how many it answers at most. */
 interface WorkspaceAgentsAsked {
   readonly repository?: string;
   readonly taskId?: string;
   readonly words?: string;
   readonly includeArchived?: boolean;
-  /** Only the archived agents; `includeArchived` must ask for them too. */
   readonly archivedOnly?: boolean;
-  /** Only the agents this member started, by their account's id; every member's where unsaid. */
   readonly startedBy?: string;
-  /** Only the Managers where true, only the coding agents where false; both where unsaid. */
   readonly manager?: boolean;
-  /** Only the agents an automation's run started where true, only those started otherwise where false; both where unsaid. */
   readonly automation?: boolean;
-  /** Only the agents the runs of this automation started, by its id. */
   readonly automationId?: string;
-  /** Only the agents on a task standing at this status. */
   readonly taskStatus?: TaskStatus;
-  /** Only the agents that linked this pull request, by its repository and number. */
   readonly pullRequest?: { readonly repository: string; readonly number: number };
-  /** The one agent left out, the one asking. */
   readonly except?: string;
-  /** The agent whose own come first: those on its task, its starter, and those it started. */
   readonly around?: AgentAround;
-  /** How many of the list to pass over before the first answered; none where unsaid. */
   readonly offset?: number;
   readonly limit: number;
 }
 
-/** A workspace list's request as its statement reads it, every narrowing it was not given read as none. */
 function workspaceRequest(userId: string, organizationId: string, options: WorkspaceAgentsAsked) {
   return {
     userId,
@@ -2851,16 +2448,6 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
   };
 }
 
-/**
- * The workspace's agents, on any task, by any member or only the one
- * `startedBy` names where it does, newest started first, the agents
- * around the one `around` names before the rest, an archived one
- * left out unless `includeArchived` asks, the one `except` names left out,
- * only those on the repository named where one is, on the plan named
- * where one is, that linked the pull request named where one is, and whose shown name (`agentName`) or task's name holds each of
- * the words where some are given, the first `offset` passed over, and at most `limit`; a workspace the account is not in has
- * none.
- */
 export function listWorkspaceAgents(
   userId: string,
   organizationId: string,
@@ -2869,13 +2456,6 @@ export function listWorkspaceAgents(
   return findAgentsOfWorkspace(workspaceRequest(userId, organizationId, options));
 }
 
-/**
- * Every agent of the workspace a delete stops, not archived, any member's,
- * whether or not the owner deleting it sees it, oldest started first, the
- * first `offset` passed over, and at most `limit`. Read by the workspace
- * alone: the caller holds the account to the workspace's owner first, since
- * everything in it goes.
- */
 export function listAgentsOfDeletedWorkspace(
   organizationId: string,
   page: { readonly offset: number; readonly limit: number },
@@ -2883,12 +2463,6 @@ export function listAgentsOfDeletedWorkspace(
   return findAgentsOfDeletedWorkspace({ organizationId, ...page });
 }
 
-/**
- * Every agent the account started in the workspace and not archived,
- * oldest started first, read by the workspace and the account alone: the
- * caller holds the account to one leaving the workspace, whose agents are
- * stopped before they go.
- */
 export function listAgentsOfLeaver(
   organizationId: string,
   userId: string,
@@ -2896,7 +2470,6 @@ export function listAgentsOfLeaver(
   return findAgentsOfLeaver({ organizationId, userId });
 }
 
-/** The workspace's agents as `listWorkspaceAgents` lists them, each as its line reads. */
 export function listWorkspaceAgentLines(
   userId: string,
   organizationId: string,
@@ -2905,7 +2478,6 @@ export function listWorkspaceAgentLines(
   return findAgentLinesOfWorkspace(workspaceRequest(userId, organizationId, options));
 }
 
-/** The plan an agent stands on, as a list of agents names it: its name. */
 export interface AgentTaskName {
   readonly name: string;
 }
@@ -2922,7 +2494,6 @@ const findTaskNames = SqlSchema.findAll({
     ),
 });
 
-/** The plans named, by id, each with its name; a plan of a workspace the account is not in names nothing. None asked, none read. */
 export function taskNamesOf(
   userId: string,
   taskIds: readonly string[],
@@ -2937,21 +2508,18 @@ export function taskNamesOf(
   );
 }
 
-/** One agent, the pull request from its branch as GitHub last answered, null before a read found one, and every pull request it opened, newest first. */
 export interface PublishedAgent {
   readonly agent: Agent;
   readonly published: AgentPullRequest | null;
   readonly pullRequests: readonly AgentPullRequest[];
 }
 
-/** One agent's line, the pull request from its branch as GitHub last answered, null before a read found one, and every pull request it opened, newest first. */
 export interface PublishedAgentLine {
   readonly agent: AgentLine;
   readonly published: AgentPullRequest | null;
   readonly pullRequests: readonly AgentPullRequest[];
 }
 
-/** Every agent standing on the plans named, by any member, each as its line reads with what it published, in the order they were started, an archived one left out unless `includeArchived` asks for it; a plan of a workspace the account is not in names none. */
 export function listPublishedAgents(
   userId: string,
   taskIds: readonly string[],
@@ -2965,7 +2533,6 @@ export function listPublishedAgents(
   );
 }
 
-/** The agents named, by id, on any task, archived or not, each with what it published, in the order they were started: the read opening an agent's tab makes, so one of a workspace the account is not in names none. None asked, none read. */
 export function listPublishedAgentsById(
   userId: string,
   agentIds: readonly string[],
@@ -2977,22 +2544,14 @@ export function listPublishedAgentsById(
   );
 }
 
-/** How many agents started from one agent its summary names, the oldest first. */
 const CONTINUATIONS_PER_AGENT = 20;
 
-/** One agent started from another: its id, its title, null before it has one, and the message it forked the other at where it was forked rather than continued. */
 export interface AgentStartedFromIt {
   readonly agentId: string;
   readonly title: string | null;
   readonly messageId?: string;
 }
 
-/**
- * The agents started from each agent named, archived or not, oldest first
- * and at most `CONTINUATIONS_PER_AGENT` of each, by the id of the agent
- * they were started from; one of a workspace the account is not in is left
- * out. None asked, none read.
- */
 export function continuationsOf(
   userId: string,
   agentIds: readonly string[],
@@ -3018,7 +2577,6 @@ export function continuationsOf(
   });
 }
 
-/** Whether a pull request is a merge the row did not already keep as that pull request merged. */
 export function newlyMerged(
   kept: StoredPullRequest | null,
   published: StoredPullRequest | null,
@@ -3028,13 +2586,6 @@ export function newlyMerged(
   return kept?.number !== published.number || kept.state !== PULL_REQUEST_STATE.MERGED;
 }
 
-/**
- * The read of GitHub that just read the agent's own repository: when it was,
- * of which branch, and whether GitHub held it, which lets the kept answers
- * answer in GitHub's place (`readAgentKeptPublished`); the pull request it
- * found is linked beside it (`recordAgentPullRequests`). Nothing written for
- * an agent of a workspace the account is not in.
- */
 export function recordAgentPublishedRead(
   userId: string,
   agentId: string,
@@ -3043,12 +2594,10 @@ export function recordAgentPublishedRead(
   return updateAgentPublishedRead({ userId, agentId, publishedRead: read });
 }
 
-/** The row's read of GitHub let go, so its pull request is no longer answered in GitHub's place; nothing written for an agent of a workspace the account is not in. */
 export function forgetAgentPublishedRead(userId: string, agentId: string): AgentStoreEffect<void> {
   return updateAgentPublishedReadForgotten({ userId, agentId });
 }
 
-/** Whether any coding agent on the task, archived ones and a teammate's on their own token among them, has a pull request GitHub reported merged, in its own repository or one it works in beside it; false for a task the account does not reach. */
 export function taskHasMergedPullRequest(
   userId: string,
   taskId: string,
@@ -3056,7 +2605,6 @@ export function taskHasMergedPullRequest(
   return Effect.map(findMergedAgentOfTask({ userId, taskId }), Option.isSome);
 }
 
-/** The pull request the agent opened from the branch it stands on, as GitHub last answered, whole (`pullRequestOfBranch`); null where it opened none from it, and for an agent the account does not reach. */
 export function readAgentPublished(
   userId: string,
   agentId: string,
@@ -3066,13 +2614,11 @@ export function readAgentPublished(
   );
 }
 
-/** What the agent's rows keep of GitHub's last answer: the pull request from the branch it stands on, null where it opened none, and the last read of GitHub. */
 export interface KeptPublished {
   readonly published: StoredPullRequest | null;
   readonly read: StoredPublishedRead;
 }
 
-/** The pull request from the branch the agent stands on with the last read of GitHub; null where no read is kept, and for an agent the account does not reach. */
 export function readAgentKeptPublished(
   userId: string,
   agentId: string,
@@ -3084,32 +2630,23 @@ export function readAgentKeptPublished(
   );
 }
 
-/** Which of an agent's repositories a delivery from GitHub found it on: its own, or one it works in beside it, as `owner/name` the agent keeps it, with that repository's pull request head branch, none before one opened. */
 interface AgentFoundOn {
   readonly repository: string;
   readonly branch: string | null;
-  /** Whether it is a repository the agent works in beside its own (`agent-repositories.ts`). */
   readonly extra: boolean;
 }
 
-/** One agent and the account that owns it, as a delivery from GitHub that names a repository and a branch finds it, with the repository of its it was found on. */
 export interface OwnedAgent {
   readonly userId: string;
   readonly agent: Agent;
   readonly on: AgentFoundOn;
 }
 
-/** One agent a delivery found, and whether on a repository it works in beside its own. */
 interface FoundAgent {
   readonly row: typeof AgentOnRepositoryRowSchema.Type;
   readonly extra: boolean;
 }
 
-/**
- * The agents a delivery found, each once on each repository of its, newest
- * started first and at most `limit` long, as one query ordered so would
- * have answered it.
- */
 function ownedNewestFirst(found: readonly FoundAgent[], limit: number): readonly OwnedAgent[] {
   const once = found.filter(
     (each, at) =>
@@ -3137,24 +2674,10 @@ function ownedNewestFirst(found: readonly FoundAgent[], limit: number): readonly
   });
 }
 
-/** The agents found through a pull request they linked, each with whether it stands in an extra repository. */
 function linkedFound(rows: readonly (typeof AgentOnLinkedRowSchema.Type)[]): readonly FoundAgent[] {
   return rows.map(({ onExtra, ...row }) => ({ row, extra: onExtra }));
 }
 
-/**
- * The agents of any account with a repository on one of the repository's
- * branches named, newest started first and at most `limit` of them; none for
- * no branch: the row's own repository and branch, and each extra repository
- * it works in beside it and that one's pull request head branch, and every
- * pull request it linked from one of them whichever branch it stands on now
- * (`agent_pull_request`), each agent once on each repository, the
- * repository matched as GitHub matches one, its case aside, and the branch
- * exactly, an archived one left out where `unarchivedOnly` asks, before the
- * limit. This is the one read that names no account, since GitHub's
- * delivery names a repository and a branch and nothing of who started an
- * agent on them; what each answers is read again on its owner's own token.
- */
 export function listAgentsOnBranches(
   repository: string,
   branches: readonly string[],
@@ -3182,16 +2705,6 @@ export function listAgentsOnBranches(
   );
 }
 
-/**
- * The agents of any account that linked the repository's pull request
- * numbered (`agent_pull_request`), its newest or one opened before, newest
- * started first and at
- * most `limit` of them: what a delivery about a pull request finds them by
- * where it names no branch, as a comment's does, on their own repository or
- * an extra one, matched as the read by branches matches, an archived one
- * left out where `unarchivedOnly` asks, before the limit. Like that read, it
- * names no account.
- */
 export function listAgentsOnPullRequest(
   repository: string,
   number: number,
@@ -3205,15 +2718,6 @@ export function listAgentsOnPullRequest(
   );
 }
 
-/**
- * The unarchived agents of any account that linked a pull request from one
- * of the repository's branches named whose head, as GitHub last answered it
- * (`agent_pull_request`), is the commit named, newest started first and at
- * most `limit` of them, the head matched before the limit; none for no
- * branch: what a delivery about a commit's checks finds the agents standing
- * on it by, matched as the read by branches matches. Like that read, it
- * names no account.
- */
 export function listAgentsOnHead(
   repository: string,
   branches: readonly string[],
@@ -3227,7 +2731,6 @@ export function listAgentsOnHead(
   );
 }
 
-/** The account's agent a Start made under its key, or nothing where no Start under it made one. */
 export function readAgentByKey(
   userId: string,
   idempotencyKey: string,
@@ -3235,13 +2738,6 @@ export function readAgentByKey(
   return findAgentByKey({ userId, idempotencyKey });
 }
 
-/**
- * Where the account's newest agent on the task runs, archived ones among
- * them, or nothing where the account started none there; a teammate's
- * agents on the task are never read, since a device is one member's, nor an
- * automation's run's, which runs in the cloud rather than where the account
- * chose.
- */
 export function readNewestAgentPlace(
   userId: string,
   taskId: string,
@@ -3249,17 +2745,10 @@ export function readNewestAgentPlace(
   return findNewestAgentPlace({ userId, taskId });
 }
 
-/** The agent under this id, or nothing for an agent of a workspace the account is not in: the read an agent makes of itself, under the member who started it. */
 export function readAgent(userId: string, agentId: string): AgentStoreEffect<Option.Option<Agent>> {
   return findAgent({ userId, agentId });
 }
 
-/**
- * The agent under this id, where the account may read and write it
- * (`agentVisibleTo`), its task included; nothing otherwise. The read every
- * door a member, or another agent, names an agent by its id through makes
- * first, so an agent on a task they do not see is none to them.
- */
 export function readVisibleAgent(
   userId: string,
   agentId: string,
@@ -3267,13 +2756,6 @@ export function readVisibleAgent(
   return findVisibleAgent({ userId, agentId });
 }
 
-/**
- * The account that started the agent under this id, read whoever asks;
- * nothing for an agent gone. Note that it answers no row of the agent's
- * but whose it is, for a check the service makes on its own account, such
- * as whether the agent that sent a line held in a Chief of Staff's queue
- * may still write to it (`admitsHandedSender`).
- */
 export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {
   return Effect.map(
     findAgentStarter(agentId),
@@ -3281,13 +2763,6 @@ export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Optio
   );
 }
 
-/**
- * The agent under this id, where the account may hand it another agent's
- * message (`agentMessageableBy`): one it may read, or another member's
- * Chief of Staff, which takes messages from every agent of its workspace
- * though none but its member reads it; nothing otherwise. The read
- * `message_agent` makes of the agent a whole id names.
- */
 export function readMessageableAgent(
   userId: string,
   agentId: string,
@@ -3295,13 +2770,6 @@ export function readMessageableAgent(
   return findMessageableAgent({ userId, agentId });
 }
 
-/**
- * The workspace's agents whose id opens with the prefix, where the account
- * may read them (`agentVisibleTo`), archived ones among them, newest started
- * first and at most `limit`; none for a workspace the account is not in. The
- * read a tool makes of an id a model shortened or mistyped, the prefix being
- * lowercase hex and hyphens alone.
- */
 export function listVisibleAgentsByIdPrefix(
   userId: string,
   organizationId: string,
@@ -3311,7 +2779,6 @@ export function listVisibleAgentsByIdPrefix(
   return findVisibleAgentsByIdPrefix({ userId, organizationId, prefix, limit });
 }
 
-/** The agent given another model, effort, and context window, which its next step runs on, the model's whole window where the choice names none; nothing for an agent of a workspace the account is not in. */
 export function updateAgentChoice(
   userId: string,
   agentId: string,
@@ -3320,7 +2787,6 @@ export function updateAgentChoice(
   return Effect.map(updateAgentChoiceCommitted(userId, agentId, choice), Option.map(agentOf));
 }
 
-/** The agent given another model, as `updateAgentChoice` gives it, and the transaction its row was written in. */
 export function updateAgentChoiceCommitted(
   userId: string,
   agentId: string,
@@ -3338,7 +2804,6 @@ export function updateAgentChoiceCommitted(
   );
 }
 
-/** The agent's MCP servers switched, as `updateAgentServers` switches them, and the transaction its row was written in. */
 export function updateAgentServersCommitted(
   userId: string,
   agentId: string,
@@ -3350,7 +2815,6 @@ export function updateAgentServersCommitted(
   );
 }
 
-/** The agent's permission mode changed, which its next launch reads, and the transaction its row was written in; nothing for an agent of a workspace the account is not in. */
 export function updateAgentPermissionModeCommitted(
   userId: string,
   agentId: string,
@@ -3362,7 +2826,6 @@ export function updateAgentPermissionModeCommitted(
   );
 }
 
-/** A Manager's face set to the one a member picked, worn by another Manager of its workspace or not; nothing for a coder or an agent out of the account's reach. */
 export function updateManagerFaceCommitted(
   userId: string,
   agentId: string,
@@ -3374,7 +2837,6 @@ export function updateManagerFaceCommitted(
   );
 }
 
-/** A Manager's instructions written whole, or cleared with null, read by its next turn; nothing for a coder or an agent out of the account's reach. */
 export function updateManagerInstructionsCommitted(
   userId: string,
   agentId: string,
@@ -3386,23 +2848,6 @@ export function updateManagerInstructionsCommitted(
   );
 }
 
-/**
- * The hand-over of a message mentioning MCP servers to the runtime, run with those
- * servers standing among the ones the agent's next turn takes whatever its
- * switches say, and left standing only where the hand-over answers that the runtime
- * took the message. The servers not already standing are added, the
- * hand-over run, and those same servers taken out again for one that
- * answered nothing, failed, or was interrupted at its deadline, so a send
- * the runtime did not take leaves no server for a later turn.
- * No transaction is open across the hand-over, so a turn may take the
- * servers meanwhile; each change is one statement over the row as it then
- * stands, so the take-out never writes back what that turn took. Note that
- * the caller runs this as the dispatch under the conversation's dispatch claim
- * (`writeAwaitingLine`), after its repeat check, so a send's servers are
- * added only for a send the runtime hears, and no other send's hand-over stands
- * between this one's servers and its message. Nothing is added for no
- * server, or for an agent of a workspace the account is not in.
- */
 export function dispatchMentioningServers<E, R>(
   userId: string,
   agentId: string,
@@ -3418,7 +2863,6 @@ export function dispatchMentioningServers<E, R>(
     const standing = new Set(read.value.mentionedServers);
     const added = [...new Set(mentioned)].filter((name) => !standing.has(name));
 
-    // The servers come out again however the hand-over ends short of taken, a deadline's interruption among them.
     return yield* Effect.acquireUseRelease(
       addMentionedServers({ agentId, names: added }),
       () => dispatch,
@@ -3430,13 +2874,6 @@ export function dispatchMentioningServers<E, R>(
   });
 }
 
-/**
- * The MCP servers mentioned since the agent of the conversation last started
- * a turn, taken by the turn starting now: read and cleared under the row's
- * lock, so a mention landing meanwhile is either taken here or left for the
- * next turn, never lost. None for a conversation of no agent the account
- * reaches.
- */
 export function takeAgentMentionedServers(
   userId: string,
   conversationId: string,
@@ -3455,7 +2892,6 @@ export function takeAgentMentionedServers(
   );
 }
 
-/** The branch the agent opened its pull request from, or null for none; nothing written for an agent of a workspace the account is not in. */
 export function updateAgentBranch(
   userId: string,
   agentId: string,
@@ -3464,7 +2900,6 @@ export function updateAgentBranch(
   return updateAgentBranchRow({ userId, agentId, branch });
 }
 
-/** The agent's default machine set, where its terminal commands and actions on apps go when a call names none (`agent.target_device_id`); nothing written for an agent the account does not reach. Note that the caller decides the machine may be one; this writes it. */
 export function updateAgentTargetDevice(
   userId: string,
   agentId: string,
@@ -3473,17 +2908,8 @@ export function updateAgentTargetDevice(
   return updateAgentTargetDeviceRow({ userId, agentId, targetDeviceId });
 }
 
-/** A turn's count of description notes, as a reservation left it: the turn, and every note it has taken or holds reserved, the reservation's own among them. */
 export type TurnDescriptionNotes = typeof TurnDescriptionNotesSchema.Type;
 
-/**
- * Reserves a call's description notes against the conversation's running turn
- * before its save goes out, and answers the turn and its count with them;
- * nothing where no turn of the conversation runs, or the account does not
- * hold it. Note that the count is raised in one statement, because a
- * native agent's calls of one step run at once, and each must see the
- * other's reservation (`description-edit.ts`).
- */
 export function reserveTurnDescriptionNotes(
   userId: string,
   conversationId: string,
@@ -3492,7 +2918,6 @@ export function reserveTurnDescriptionNotes(
   return reserveTurnNotes({ userId, conversationId, requested });
 }
 
-/** Settles a reservation once its save answered: the notes it reserved and did not take given back, which is all of them for a refused call. */
 export function settleTurnDescriptionNotes(
   userId: string,
   turnId: string,
@@ -3502,7 +2927,6 @@ export function settleTurnDescriptionNotes(
   return releaseTurnNotes({ userId, turnId, released: requested - saved });
 }
 
-/** The agent under another title, or none, which its tab shows in place of the model's name; nothing for an agent of a workspace the account is not in. */
 export function renameAgent(
   userId: string,
   agentId: string,
@@ -3511,18 +2935,15 @@ export function renameAgent(
   return Effect.map(renameAgentCommitted(userId, agentId, title), Option.map(agentOf));
 }
 
-/** An agent as a write left it, and the transaction it committed in; none where it changed no row. */
 export interface AgentCommitted {
   readonly agent: Agent;
   readonly txid?: string;
 }
 
-/** The agent's row without the transaction it was returned with. */
 function agentOf({ agent }: AgentCommitted): Agent {
   return agent;
 }
 
-/** The agent renamed, as `renameAgent` renames it, and the transaction its row was written in. */
 export function renameAgentCommitted(
   userId: string,
   agentId: string,
@@ -3534,7 +2955,6 @@ export function renameAgentCommitted(
   );
 }
 
-/** The account's agent archived, stamped now with who archived it, by default the account itself, or brought back, which clears who did; its conversation and what it published are kept either way. An archive, this one and every other below, settles the agent's open inbox items that ask, its notices left open, in the same transaction, and bringing the agent back leaves them settled (`inbox-settle.ts`). Nothing for an agent of a workspace the account is not in. */
 export function archiveAgent(
   userId: string,
   agentId: string,
@@ -3547,12 +2967,10 @@ export function archiveAgent(
   );
 }
 
-/** An archive's or a bring-back's write: the agent as it then stands, and whether this write archived one that stood unarchived. */
 export interface AgentArchiveCommitted extends AgentCommitted {
   readonly archivedNow: boolean;
 }
 
-/** The agent's archive stamp under its row's lock, as an archive reads it before it writes its own. */
 const lockAgentArchivedAt = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ archivedAt: Schema.NullOr(InstantColumnSchema) }),
@@ -3567,13 +2985,6 @@ const lockAgentArchivedAt = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The agent archived or brought back, as `archiveAgent` does it, and the
- * transaction its row was written in; an archive reads the row under its
- * lock first, so of two archives at once only the first answers that it
- * archived the agent, and an archive already standing is kept as it stands,
- * its stamp and record unmoved.
- */
 export function archiveAgentCommitted(
   userId: string,
   agentId: string,
@@ -3589,7 +3000,6 @@ export function archiveAgentCommitted(
           ? Option.getOrUndefined(yield* lockAgentArchivedAt({ userId, agentId }))?.archivedAt
           : undefined;
 
-        // An archive already standing is kept as it stands, its stamp and record unmoved.
         if (archived && archivedBefore !== undefined && archivedBefore !== null) {
           const kept = yield* findAgent({ userId, agentId });
 
@@ -3605,7 +3015,6 @@ export function archiveAgentCommitted(
 
         if (Option.isNone(written)) return Option.none();
 
-        // An archive settles the agent's open inbox items that ask; bringing it back opens none.
         if (archived) yield* settleAgentInboxItems([agentId], now);
         const { txid, ...agent } = written.value;
 
@@ -3615,7 +3024,6 @@ export function archiveAgentCommitted(
   );
 }
 
-/** The agent's conversation row under its own lock, the one every write of its lines and turns takes; nothing where no such conversation stands. */
 const lockAgentConversation = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String }),
   Result: IdRowSchema,
@@ -3646,7 +3054,6 @@ const unarchiveIfStamped = SqlSchema.findAll({
     ),
 });
 
-/** Brings the agent back, but only from the archive stamped at `archivedAt`, the one its reader saw, so an archive made since stands; answers whether it was brought back. */
 export function unarchiveAgentFrom(
   userId: string,
   agentId: string,
@@ -3663,14 +3070,6 @@ export function unarchiveAgentFrom(
   );
 }
 
-/**
- * The account's own pin of the agent set as asked: from now, or from the
- * instant already standing, so pinning twice moves nothing, at the position
- * given where one is; or taken away.
- * Every other member's pin stands as it was. Nothing for an agent the
- * account cannot read, which is neither pinned nor unpinned. A pinned agent
- * stands in the sidebar's Pinned section beside the plans.
- */
 export function pinAgent(
   userId: string,
   agentId: string,
@@ -3680,7 +3079,6 @@ export function pinAgent(
   return Effect.map(pinAgentCommitted(userId, agentId, pinned, position), Option.map(agentOf));
 }
 
-/** The account's pin of the agent set, as `pinAgent` sets it, and the transaction the pin was written in; none where it stood as asked. */
 export function pinAgentCommitted(
   userId: string,
   agentId: string,
@@ -3688,7 +3086,6 @@ export function pinAgentCommitted(
   position?: string,
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.gen(function* () {
-    // Note that a pin is the member's reading of the agent, so it is gated as their read of it is, its task's reach among it.
     const found = yield* findVisibleAgent({ userId, agentId });
 
     if (Option.isNone(found)) return Option.none();
@@ -3724,28 +3121,14 @@ const findSettledTurnAgent = SqlSchema.findOneOption({
     ),
 });
 
-/** What the agent whose turn settled is, and the workspace it belongs to. */
 export type SettledTurnAgent = typeof SettledTurnAgentSchema.Type;
 
-/**
- * What the agent whose turn this is is, and its workspace, where the turn
- * stands ended; nothing where no agent stands on its conversation or the
- * turn's end was rolled back with the transaction that wrote it. Only for a
- * turn the service settled itself, because it reads past any account's gate.
- */
 export function settledTurnAgent(
   turnId: string,
 ): AgentStoreEffect<Option.Option<SettledTurnAgent>> {
   return findSettledTurnAgent(turnId);
 }
 
-/**
- * Archives the agent as `archiveAgent` does, by who `archivedBy` names, but
- * only where it stands unarchived, its conversation's lines have run no
- * further than the `seenSeq` its reader saw, so an agent a message woke
- * since stands, and it has no pull request open (`noOpenPullRequest`) and no
- * inbox item open (`noOpenInboxItem`); answers whether it was archived.
- */
 export function archiveUnmovedAgent(
   userId: string,
   agentId: string,
@@ -3776,7 +3159,6 @@ export function archiveUnmovedAgent(
   );
 }
 
-/** The title written where the agent has none yet, so a name the developer gave stands whatever this carries; answers whether it was written. */
 export function fillAgentTitle(
   userId: string,
   agentId: string,
@@ -3785,12 +3167,6 @@ export function fillAgentTitle(
   return Effect.map(fillAgentTitleRows({ userId, agentId, title }), (rows) => rows.length > 0);
 }
 
-/**
- * The agent's author settled: the one given where none stands, and the one
- * standing otherwise, which is answered either way so a second session's
- * word never moves what the first one's instructions and checkout used;
- * nothing for an agent of a workspace the account is not in.
- */
 export function settleAgentAuthor(
   userId: string,
   agentId: string,
@@ -3801,12 +3177,6 @@ export function settleAgentAuthor(
   );
 }
 
-/**
- * The agent's author recorded over whatever stood, which is how an agent
- * that wrote as its developer records why the App opened its pull request
- * once their token was refused; nothing for an agent of a workspace the
- * account is not in.
- */
 export function recordAgentAuthor(
   userId: string,
   agentId: string,
@@ -3815,12 +3185,6 @@ export function recordAgentAuthor(
   return updateAgentAuthor({ userId, agentId, author });
 }
 
-/**
- * Who pays for the agent's next turn and the starter's subscription a plan
- * payer names, as a launch chose them, over whatever stood; a subscription
- * of none reads as their first of its kind. Nothing for an agent of a
- * workspace the account is not in.
- */
 export function recordAgentPayer(
   userId: string,
   agentId: string,
@@ -3830,19 +3194,16 @@ export function recordAgentPayer(
   return updateAgentPayer({ userId, agentId, payer, subscriptionId });
 }
 
-/** How the agent is run (`AgentRouting`); nothing for an agent of a workspace the account is not in. */
 export function readAgentRouting(
   userId: string,
   agentId: string,
 ): AgentStoreEffect<Option.Option<AgentRouting>> {
   return Effect.map(
     findAgentRouting({ userId, agentId }),
-    // Note that a conversation from before the runtime column ran on the retired runtime, so it reads as that one.
     Option.map((row) => ({ ...row, runtime: row.runtime ?? CONVERSATION_RUNTIME.RETIRED })),
   );
 }
 
-/** The workspace of the agent under this id, where the account sees it whole (`agentVisibleTo`); nothing otherwise. */
 export function readVisibleAgentWorkspace(
   userId: string,
   agentId: string,
@@ -3853,17 +3214,11 @@ export function readVisibleAgentWorkspace(
   );
 }
 
-/** A native conversation's runtime, and the switch to another provider's harness waiting on its turn, as the service wrote it; null where none waits. */
 export interface NativeRuntimeStanding {
   readonly runtime: (typeof NATIVE_RUNTIMES)[number];
   readonly pendingSwitch: WireValue | null;
 }
 
-/**
- * The native runtime of each conversation named, with the switch waiting
- * on its turn, keyed by conversation; one on the retired runtime, or from
- * before the column, is absent. Only for ids a gate already read, as above.
- */
 export function nativeRuntimesOfReached(
   conversationIds: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, NativeRuntimeStanding>> {
@@ -3881,12 +3236,6 @@ export function nativeRuntimesOfReached(
   );
 }
 
-/**
- * The conversations named whose agent's sandbox stands open: each records
- * the session its sandbox is tagged with, as the Terminal's and the
- * Browser's reach of it reads it (`standingSessionsOf`). Only for ids a gate
- * already read, as above.
- */
 export function openSandboxesOfReached(
   conversationIds: readonly string[],
 ): AgentStoreEffect<ReadonlySet<string>> {
@@ -3898,32 +3247,18 @@ export function openSandboxesOfReached(
   );
 }
 
-/** A native agent's runtime and who pays for it, which together decide the models it may move to (`runtimeModelRule`). */
 export type NativeRoute = typeof NativeRouteSchema.Type;
 
-/**
- * The agent's conversation row locked for the rest of the caller's
- * transaction, the lock a switch to another harness takes before it moves
- * the conversation's runtime and the agent's model (`switch.ts`), so a read
- * of the runtime after it stands until the transaction ends; answers
- * whether the conversation stands. Only inside a transaction.
- */
 export function lockedConversation(conversationId: string): AgentStoreEffect<boolean> {
   return Effect.map(lockAgentConversation({ conversationId }), Option.isSome);
 }
 
-/**
- * The native runtime of the agent of the conversation named and its payer;
- * none on the retired runtime, or from before the column. Only for an id a gate already
- * read, as above.
- */
 export function nativeRouteOfReached(
   conversationId: string,
 ): AgentStoreEffect<Option.Option<NativeRoute>> {
   return findNativeRoute({ conversationId });
 }
 
-/** The harness's own session or thread id recorded on the agent's conversation, over whatever stood, or none, so its next launch opens a fresh session rather than resuming one; answers whether the account reached the agent. */
 export function recordAgentNativeSession(
   userId: string,
   agentId: string,
@@ -3935,7 +3270,6 @@ export function recordAgentNativeSession(
   );
 }
 
-/** The runtime the agent's conversation runs on, written over the one it stood on, as a switch to another provider's harness writes it (`switch.ts`); answers whether the account reached the agent. */
 export function recordConversationRuntime(
   userId: string,
   agentId: string,
@@ -3947,12 +3281,6 @@ export function recordConversationRuntime(
   );
 }
 
-/**
- * The digest of a launch's bearer recorded as `recordAgentRunnerToken`
- * records it, answering the number the launch was recorded as
- * (`agent.runner_launch`), which every post of its runner names; nothing
- * where the account no longer reaches the agent.
- */
 export function recordAgentRunnerLaunch(
   userId: string,
   agentId: string,
@@ -3963,20 +3291,12 @@ export function recordAgentRunnerLaunch(
   );
 }
 
-/**
- * What the turns' messages of a Claude Code or Codex conversation have
- * handed its harness's session, as the JSON it was handed
- * (`coder-host/turn-context.ts`'s `TurnHanded`, whose shape is the service's
- * and is read back unread here); null before the first turn's message, and
- * for a conversation the account does not hold.
- */
 export function readNativeHanded(target: ConversationTarget): AgentStoreEffect<WireValue | null> {
   return Effect.map(findNativeHanded(target), (row) =>
     Option.match(row, { onNone: () => null, onSome: ({ handed }) => handed }),
   );
 }
 
-/** What the turns' messages have handed the harness's session, written over whatever stood but a switch's own keys (`handed-switch.ts`); nothing for a conversation the account does not hold. */
 export function recordNativeHanded(
   target: ConversationTarget,
   handed: WireValue,
@@ -3984,7 +3304,6 @@ export function recordNativeHanded(
   return updateNativeHanded({ ...target, handed });
 }
 
-/** The switch to another provider's harness that waits on the conversation's turn under way, written over any that waited, or none to let it go; answers whether the account holds the conversation. */
 export function recordPendingSwitch(
   target: ConversationTarget,
   pending: WireValue | null,
@@ -3992,18 +3311,10 @@ export function recordPendingSwitch(
   return Effect.map(updatePendingSwitch({ ...target, pending }), (rows) => rows.length > 0);
 }
 
-/**
- * The conversation marked switched to another harness as it stands now:
- * its next message's sequence kept as the one no rewind or fork reaches
- * before (`standsBeforeSwitch`), and the switch that waited let go. Its
- * write takes the conversation's row lock first, as every write of a
- * conversation's does; answers whether the account holds the conversation.
- */
 export function recordConversationSwitched(target: ConversationTarget): AgentStoreEffect<boolean> {
   return Effect.map(updateSwitchedBefore(target), (rows) => rows.length > 0);
 }
 
-/** The digest of the runner's bearer recorded on the agent's conversation, as a launch of its runner numbered past every one before it (`agent.runner_launch`), or null to retire it; answers whether the account reached the agent. */
 export function recordAgentRunnerToken(
   userId: string,
   agentId: string,
@@ -4015,11 +3326,6 @@ export function recordAgentRunnerToken(
   );
 }
 
-/**
- * A bearer `recordAgentRunnerToken` retired given back to the launch it was
- * recorded as, its number unmoved, as a stop that failed leaves that launch's
- * runner running; nothing where a newer bearer stands since.
- */
 export function restoreAgentRunnerToken(
   userId: string,
   agentId: string,
@@ -4028,35 +3334,19 @@ export function restoreAgentRunnerToken(
   return updateRunnerTokenRestored({ userId, agentId, runnerTokenHash });
 }
 
-/**
- * How many launches have recorded a bearer for the agent's runner: the
- * attempt its newest launch's turns run under (`turns.attempt`); 0 where
- * none has, or no agent has the id. Read with no account in hand, for an
- * agent the reap holds the runner lease of, under which no launch moves it.
- */
 export function runnerLaunchOf(agentId: string): AgentStoreEffect<number> {
   return Effect.map(findRunnerLaunch({ agentId }), (row) =>
     Option.match(row, { onNone: () => 0, onSome: ({ launch }) => launch }),
   );
 }
 
-/** A coding agent's conversation, as the runner whose bearer has this digest reaches it. */
 export interface RunnerTokenConversation {
-  /** The account that started the agent and opened its conversation, which the runner's tools act as. */
   readonly userId: string;
   readonly conversationId: string;
   readonly runtimeSessionId: string | null;
-  /** The launch the bearer was recorded as (`agent.runner_launch`), which a post that names its launch must name. */
   readonly launch: number;
 }
 
-/**
- * The coding agent's conversation whose runner was handed the bearer of this
- * digest (`recordAgentRunnerToken`), where its starter still reaches the
- * agent; nothing for a digest no standing conversation holds, a retired
- * bearer's among them, and nothing once the starter left the agent's
- * workspace, since the runner acts as them.
- */
 export function readRunnerTokenConversation(
   runnerTokenHash: string,
 ): AgentStoreEffect<Option.Option<RunnerTokenConversation>> {
@@ -4071,7 +3361,6 @@ export function readRunnerTokenConversation(
   });
 }
 
-/** When the newest turn ended, or null where it has not or there is none. */
 function endedAtOf(
   newest: Option.Option<{ readonly status: string; readonly settledAt: Date | null }>,
 ): Date | null {
@@ -4079,28 +3368,15 @@ function endedAtOf(
     TURN_TERMINAL.some((status) => status === turn.status),
   );
 
-  // An ended turn with no settle time stamped reads as ended long ago, so the sweep takes it at once.
   return Option.isSome(ended) ? (ended.value.settledAt ?? new Date(0)) : null;
 }
 
-/** Where a native agent's run stands, as the sweep reads it from its sandbox's agent tag. */
 export interface NativeRunStanding {
-  /** The agent's conversation, which a Terminal's lease is held on. */
   readonly conversationId: string;
-  /** The agent's starter, whose account a line to its runner is queued under. */
   readonly userId: string;
-  /** When its newest turn ended; null while that turn is queued or running (a runner waiting on a wakeup among it), or before it has any turn. */
   readonly endedAt: Date | null;
 }
 
-/**
- * Where the run of the agent under this id stands, read with no account in
- * hand, because the scheduled sweep stops ended native sandboxes for every
- * account: its conversation, and when its newest turn ended. Nothing for an
- * id that names no agent, an agent on the retired runtime, or one whose conversation was
- * deleted. Only for an id a sandbox we opened carries; it answers nothing
- * a member wrote.
- */
 export function readNativeRunStanding(
   agentId: string,
 ): AgentStoreEffect<Option.Option<NativeRunStanding>> {
@@ -4109,7 +3385,6 @@ export function readNativeRunStanding(
   );
 }
 
-/** Where the run of each agent under these ids stands, as `readNativeRunStanding` reads one, in two statements for the lot, keyed by agent id; an id it answers nothing for is absent. */
 function readNativeRunStandings(
   agentIds: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
@@ -4133,7 +3408,6 @@ function readNativeRunStandings(
   });
 }
 
-/** The agent whose conversation this is, which is what a session admitted for the conversation runs; nothing for an agent of a workspace the account is not in, or no agent's. */
 export function readAgentOfConversation(
   userId: string,
   conversationId: string,
@@ -4141,17 +3415,11 @@ export function readAgentOfConversation(
   return findAgentOfConversation({ userId, conversationId });
 }
 
-/** An agent as far as its header reads it (`AGENT_HEADER_COLUMNS`). */
 export type AgentHeader = Pick<
   Agent,
   "id" | "userId" | "organizationId" | "taskId" | "repository" | "title" | "archivedAt"
 > & { readonly machine: AgentMachineKind };
 
-/**
- * The header of the agent whose conversation this is, for a caller that needs
- * no more of it than who it is, its workspace, task, repository, title,
- * archive, and machine; nothing where `readAgentOfConversation` answers nothing.
- */
 export function readAgentHeaderOfConversation(
   userId: string,
   conversationId: string,
@@ -4159,10 +3427,8 @@ export function readAgentHeaderOfConversation(
   return findAgentHeaderOfConversation({ userId, conversationId });
 }
 
-/** What the agent's own conversation holds in its model's context: the model it runs on now, its newest step, and when its harness last compacted it; null for each of the last two before it happens. */
 export type AgentContextRow = typeof AgentContextRowSchema.Type;
 
-/** The newest model step of the agent's own conversation, which replaces the one before it; nothing written for an agent of a workspace the account is not in. */
 export function recordAgentStep(
   userId: string,
   agentId: string,
@@ -4171,7 +3437,6 @@ export function recordAgentStep(
   return updateAgentStep({ userId, agentId, lastStep });
 }
 
-/** When the harness compacted the agent's own conversation; nothing written for an agent of a workspace the account is not in. */
 export function recordAgentCompaction(
   userId: string,
   agentId: string,
@@ -4180,7 +3445,6 @@ export function recordAgentCompaction(
   return updateAgentCompaction({ userId, agentId, at });
 }
 
-/** What the agent's own conversation holds in its model's context, or nothing for an agent of a workspace the account is not in. */
 export function readAgentContext(
   userId: string,
   agentId: string,
@@ -4188,7 +3452,6 @@ export function readAgentContext(
   return findAgentContext({ userId, agentId });
 }
 
-/** What an agent chose for one worker, and when the delegation was recorded. */
 export interface AgentDelegation extends ModelChoice {
   readonly createdAt: Date;
 }
@@ -4224,7 +3487,6 @@ const findDelegation = SqlSchema.findOneOption({
     ),
 });
 
-/** The delegation recorded under this child of the account's conversation, or nothing where none stands: another account's, another agent's, or no delegation at all. */
 export function readDelegation(
   parent: ConversationTarget,
   childConversationId: string,
@@ -4262,7 +3524,6 @@ const findDelegationStarts = SqlSchema.findAll({
     ),
 });
 
-/** When each of these children of the account's conversation was delegated, by child, for those a delegation was recorded under; none asked, none read. */
 export function delegationStartsOf(
   parent: ConversationTarget,
   childConversationIds: readonly string[],
@@ -4279,18 +3540,6 @@ export function delegationStartsOf(
   );
 }
 
-/**
- * What sent one of the developer's lines to an agent, as a reader names it:
- * a member by their account's id and the name it holds now, or nobody where
- * their account is gone; the brain; an automation by the name its run kept; or
- * GitHub by the login the line kept; or another coding agent by the name
- * its send kept, and the model it ran on then, which its harness is read
- * off, where the line kept one, and the agent itself, by its id and the
- * task it works on, where the line kept it and it still stands. Note that
- * the model is only ever the one the line kept, never the agent's now,
- * because a byline names who sent it as it was, whatever the agent runs on
- * since.
- */
 export type LineSent =
   | {
       readonly kind: typeof MESSAGE_SENDER.MEMBER;
@@ -4300,7 +3549,6 @@ export type LineSent =
   | {
       readonly kind: typeof MESSAGE_SENDER.AUTOMATION;
       readonly name: string;
-      /** The automation's id, where the line kept it. */
       readonly automationId: string | undefined;
     }
   | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
@@ -4311,12 +3559,10 @@ export type LineSent =
       readonly agent: SendingAgent | undefined;
     };
 
-/** The coding agent that sent a line, as it stands now, by its id. */
 interface SendingAgent {
   readonly id: string;
 }
 
-/** A line's sender as its row keeps it, with the member's account where it still stands. */
 const LineSenderRowSchema = Schema.Struct({
   id: Schema.String,
   sender: messageSenderSchema,
@@ -4362,7 +3608,6 @@ const findLineSenders = SqlSchema.findAll({
     ),
 });
 
-/** A sender's row as a reader names it; an automation's, GitHub's, or an agent's that kept no name names nothing. */
 function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined {
   switch (row.sender) {
     case MESSAGE_SENDER.MEMBER:
@@ -4399,12 +3644,6 @@ function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined 
   }
 }
 
-/**
- * What sent each of these rows of the account's conversation, by row, for
- * the lines whose sender was kept: every row but a developer's line to an
- * agent, and a line written before senders were, names none. None asked,
- * none read.
- */
 export function lineSendersOf(
   target: ConversationTarget,
   messageIds: readonly string[],
@@ -4424,13 +3663,11 @@ export function lineSendersOf(
   );
 }
 
-/** Where in a turn under way one of the developer's lines arrived: the turn's journal, by its row, and the steps it had begun before the line. */
 export interface LinePlace {
   readonly journalId: string;
   readonly afterStep: number;
 }
 
-/** The journal of the turn that took a line in, which shares the turn's id as its client id. */
 const takingJournal = alias(messages, "taking_journal");
 
 const findLinePlaces = SqlSchema.findAll({
@@ -4467,12 +3704,6 @@ const findLinePlaces = SqlSchema.findAll({
     ),
 });
 
-/**
- * Where each of these rows of the account's conversation arrived in the
- * turn that took it in, by row, for the developer's lines a turn under way
- * took after its first step: every other row, a line that opened its turn,
- * and one taken before places were kept, names none. None asked, none read.
- */
 export function linePlacesOf(
   target: ConversationTarget,
   messageIds: readonly string[],
@@ -4486,13 +3717,11 @@ export function linePlacesOf(
   );
 }
 
-/** One worker an agent delegated to, as its delegation recorded it: the call, its child conversation, and the pair it runs on. */
 export interface DelegationRecord {
   readonly callId: string;
   readonly childConversationId: string;
   readonly model: string;
   readonly effort: string;
-  /** When the worker's conversation was opened, which is when its delegation was made. */
   readonly createdAt: Date;
 }
 
@@ -4528,7 +3757,6 @@ const findDelegations = SqlSchema.findAll({
     ),
 });
 
-/** Every worker the account's conversation delegated to by a call it kept, oldest first. */
 export function delegationsOf(
   parent: ConversationTarget,
 ): AgentStoreEffect<readonly DelegationRecord[]> {
@@ -4556,7 +3784,6 @@ const findDelegationTitles = SqlSchema.findAll({
     ),
 });
 
-/** Every titled worker of the account's conversation by the call that delegated it, oldest first; one recorded before its call was kept reads as untitled. */
 export function delegationTitlesOf(
   parent: ConversationTarget,
 ): AgentStoreEffect<readonly AgentSubagentTitle[]> {
@@ -4590,7 +3817,6 @@ const findUntitledDelegations = SqlSchema.findAll({
     ),
 });
 
-/** The children of the account's conversation delegated after `since` that have no title yet, which is where a title may still land. */
 export function untitledDelegationsSince(
   parent: ConversationTarget,
   since: Date,
@@ -4605,5 +3831,4 @@ export function untitledDelegationsSince(
   );
 }
 
-/** The turn statuses under which an agent is still at work, which is when a Stop has something to stop. */
 export const RUNNING_TURN_STATUSES: ReadonlySet<string> = new Set(TURN_OPEN);

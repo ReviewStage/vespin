@@ -81,26 +81,12 @@ import {
   useAutomationDeletion,
 } from "./use-automations.js";
 
-/**
- * automation-list-row.tsx -- an automation's row, as every list of automations draws it: the Automations page, a Manager's settings, and a person's page.
- *
- * The row owns what it does, as root AGENTS.md's row rule asks: its on/off
- * switch, its muting while off, and its ⋯ (Open its Manager on a phone,
- * Copy link, Run now, Turn on or off on a phone, Take over where its maker
- * left, and Delete, asked first in the row's own confirm dialog). Wide, it
- * leads with the automation's mark, says what fires it or how its last run
- * went, and lays its Manager, its maker, and when it runs next in the
- * Automations page's columns; narrow, it leads with its trigger's glyph and
- * says its last run under it.
- */
-
 const OPEN_MANAGER = "Open";
 
 const RAN_WORD = "Ran";
 
 const ROW_THING = "Automation";
 
-/** Nothing heard of a deletion, where the list the row stands in leaves on its own. */
 const IGNORE_DELETED = (): void => undefined;
 
 function OwnerCell({
@@ -252,17 +238,14 @@ function useTakeOver(
   };
 }
 
-/** What a row is handed: the automation and where it stands, and where a press on it goes. */
 interface AutomationListRowProps {
   automation: AutomationSummary;
   workspace: Workspace | undefined;
-  /** The workspace's Managers, to name the one an automation is aimed at; none drawn while it is undefined. */
   managers: readonly ListedAgent[] | undefined;
   now: number;
   onOpen: () => void;
 }
 
-/** What the row's own writes hand the layout it draws. */
 interface AutomationRowWrites {
   onToggle: (enabled: boolean) => Promise<AutomationWriteAnswer>;
   onTakeOver: () => Promise<AutomationWriteAnswer>;
@@ -491,18 +474,12 @@ function PhoneAutomationRow({
   );
 }
 
-/**
- * One automation's row, wide or narrow, with its writes: Turn on and off and
- * Take over are asked of the service from here, and Delete asks first in the
- * row's own confirm dialog, `onDeleted` hearing which once it is taken.
- */
 export function AutomationListRow({
   narrow,
   onDeleted = IGNORE_DELETED,
   ...row
 }: AutomationListRowProps & {
   narrow: boolean;
-  /** Hears an automation once its deletion is taken, as a page standing on it leaves. */
   onDeleted?: ((automationId: string) => void) | undefined;
 }): React.JSX.Element {
   const { automation } = row;

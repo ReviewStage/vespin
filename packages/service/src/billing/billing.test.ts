@@ -83,7 +83,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A sandbox session's charge to the workspace, for the member or no one, of the amount, in mid-November 2026. */
 function sessionCharge(
   organizationId: string,
   userId: string | null,
@@ -315,7 +314,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
 
-        /** A session's charge in a sandbox opened for a new agent of the member's. */
         const ranAgent = Effect.fnUntraced(function* (userId: string, amountMicroUsd: number) {
           const agentId = yield* openAgentOnOwnTask(userId, acme);
           const charge = sessionCharge(acme, userId, amountMicroUsd);
@@ -369,7 +367,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
 
-        /** A settled turn on the model of 1,000 input and 100 output tokens, in a new agent of the member's. */
         const ranTurn = Effect.fnUntraced(function* (userId: string, model: string) {
           const conversationId = yield* openAgentConversation(userId, acme);
           const at = new Date("2026-11-10T00:00:00Z");
@@ -395,7 +392,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* ranTurn(owner, "anthropic/priced");
         yield* ranTurn(member, "anthropic/unpriced");
 
-        // $1 a thousand input tokens and $10 a thousand output tokens, so the owner's turn comes to $2.
         const catalog = modelCatalogOf([
           {
             id: "anthropic/priced",
@@ -439,7 +435,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const ownersSecond = yield* openAgentOnOwnTask(owner, acme);
         const db = yield* Database;
 
-        // Both agents started in December, whatever day the test runs on.
         yield* db
           .update(agentTable)
           .set({ createdAt: new Date("2026-12-01T00:00:00Z") })
@@ -459,7 +454,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         yield* openedPullRequest(owner, owners, merged);
         yield* openedPullRequest(member, members, merged);
-        // The owner's second agent names the same pull request's repository in other case: still one pull request.
         yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
 
         const all = yield* billingActivity(owner, acme, undefined);

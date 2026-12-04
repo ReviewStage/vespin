@@ -1,20 +1,9 @@
-# computer-use.yaml -- an agent's computer calls on the reader's Mac: each row leads with the app's icon, the click still running wearing the icon its read kept, the window a read kept stands in the call's body once it is opened, never under its row, and the app the agent is in stands as a capsule over the composer, which opens its newest window in the viewer.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that each wait for the screen to settle is capped at five seconds,
-# because the page draws its turn still running, whose mark never stops
-# moving, so an uncapped wait always ran to Maestro's fifteen.
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, whose digest agent reads its draft
-# in Mail on the reader's Mac (`@repo/host/fixture-agent-transcript`'s
-# `fixtureDigestTranscript`), and opened on its page by `-agent <id>`;
-# nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -28,7 +17,6 @@ env:
 - extendedWaitUntil:
     visible: "Checking the draft reads well in Mail before it goes out."
     timeout: 30000
-# Note that the turn's calls may stand folded under their count, which opens them.
 - runFlow:
     when:
       notVisible: "Looked at.*"
@@ -39,8 +27,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: computer-use-rows
-# The app the agent is in stands over the composer as its capsule, led by its
-# icon, and a press opens its newest window full screen in the viewer.
 - assertVisible: "Mail"
 - tapOn: "Mail"
 - assertVisible:
@@ -52,11 +38,6 @@ env:
     id: "picture-viewer-close"
 - assertNotVisible:
     id: "picture-viewer-close"
-# The read opens on its body: what it was given, what it answered, and the
-# window it kept, the last thing in its body, over the click's row.
-# Note that the transcript holds its newest row in place, so a row opened
-# above it grows upward and its body's head may stand over the screen's top:
-# its Input is scrolled to rather than asserted where it lands.
 - tapOn: "Looked at.*"
 - runFlow:
     file: subflows/scroll-in.yaml

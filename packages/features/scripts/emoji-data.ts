@@ -1,5 +1,3 @@
-// emoji-data.ts -- writes or checks `src/generated/emoji-data.ts`, every emoji a picker offers, trimmed from emojibase's English data.
-
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { argv, exit } from "node:process";
@@ -7,22 +5,10 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import type { EmojiDataEmoji, EmojiDataGroup } from "../src/emoji-model.js";
 
-/**
- * Note that we write a trimmed copy rather than import emojibase's own
- * `en/data.json`, because over half of that file is skin-tone variants and
- * fields no picker reads, and the iOS app carries whatever it imports in its
- * one bundle. The copy keeps, for each base emoji, its CLDR name, the emoji
- * version it came in (which `emoji-model.ts` caps), its CLDR keywords, and
- * its GitHub shortcodes, the set developers type in a pull request.
- */
-
-/** The written module, beside the model that reads it. */
 const OUT = fileURLToPath(new URL("../src/generated/emoji-data.ts", import.meta.url));
 
-/** emojibase's group that holds the skin tones and hair styles an emoji is built from, never offered alone. */
 const COMPONENT_GROUP = "component";
 
-/** An emoji as `emojibase-data/en/data.json` lists it, of which only these keys are read; a regional indicator has no group. */
 const EmojibaseEmoji = Schema.Struct({
   emoji: Schema.String,
   label: Schema.String,
@@ -33,7 +19,6 @@ const EmojibaseEmoji = Schema.Struct({
   tags: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
-/** The files read, each as its JSON is parsed: the package's version, the emoji, their groups' names, and GitHub's shortcodes, one or several to an emoji's hexcode. */
 const EMOJIBASE_FILE = {
   PACKAGE: Schema.Struct({ version: Schema.String }),
   DATA: Schema.Array(EmojibaseEmoji),
@@ -47,7 +32,6 @@ const EMOJIBASE_FILE = {
 
 const require = createRequire(import.meta.url);
 
-/** One of emojibase's files, parsed by its schema. */
 async function emojibase<S extends Schema.Decoder<unknown>>(
   file: string,
   schema: S,
@@ -57,12 +41,10 @@ async function emojibase<S extends Schema.Decoder<unknown>>(
   return Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text);
 }
 
-/** A group's name as Unicode writes it, each word capitalized: "smileys & emotion" as "Smileys & Emotion". */
 function groupName(message: string): string {
   return message.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
 }
 
-/** Every base emoji by group, in Unicode's order, as a picker reads them. */
 async function emojiData(): Promise<{ version: string; groups: EmojiDataGroup[] }> {
   const { version } = await emojibase("emojibase-data/package.json", EMOJIBASE_FILE.PACKAGE);
   const data = await emojibase("emojibase-data/en/data.json", EMOJIBASE_FILE.DATA);
@@ -96,12 +78,6 @@ async function emojiData(): Promise<{ version: string; groups: EmojiDataGroup[] 
   return { version, groups };
 }
 
-/**
- * The module's text: one emoji to a line, so an upgrade's diff reads as the
- * emoji it added or changed. Note that Biome is kept off the file
- * (`biome.json`), which would spread its two thousand emoji over some
- * seventeen thousand lines.
- */
 async function moduleText(): Promise<string> {
   const { version, groups } = await emojiData();
 

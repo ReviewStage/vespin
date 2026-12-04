@@ -16,9 +16,13 @@ const CHART: PageVersion = {
   html: "<!doctype html><script>document.body.textContent = 'sent'</script>",
 };
 
+const AGENT_ID = "8e2f4a1b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
+
 const readPage = (page: TasksPageParams) =>
   Effect.succeed(
-    page.taskId === TASK_ID && page.pageId === CHART.id && page.version === CHART.version
+    ("taskId" in page ? page.taskId === TASK_ID : page.agentId === AGENT_ID) &&
+      page.pageId === CHART.id &&
+      page.version === CHART.version
       ? { page: CHART }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
   );
@@ -65,4 +69,20 @@ it.effect(
       );
       assert.ok(!policy.get("img-src")?.includes("https:"));
     }),
+);
+
+it.effect("a page shown on no task is read on the agent its address names, never on a task", () =>
+  Effect.gen(function* () {
+    const onAgent = yield* pageResponse(
+      pageFrameUrl({ agentId: AGENT_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    const onTask = yield* pageResponse(
+      pageFrameUrl({ taskId: AGENT_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    assert.deepEqual([onAgent.status, onTask.status], [200, 404]);
+  }),
 );

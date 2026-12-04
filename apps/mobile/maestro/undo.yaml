@@ -1,35 +1,18 @@
-# undo.yaml -- a thread resolved, said in the app's notice with Undo, which opens the thread again.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `answer.yaml` is, so no server is
-# reached: the fixture takes each nod, resolve, and take-back as the service
-# would (`@repo/host/fixture-inbox`). Each thread is opened from a fresh
-# launch, so a compact window's pushed thread and a regular window's split
-# view are reached the same way.
 
-# Resolve, from the thread's ⋯ menu or a wide window's bar: the thread
-# settles, says so with Undo, and Undo opens it again, Resolve offered anew.
-# Note that the notice is held until pressed (`-holdNotices true`), because a
-# loaded iPad reached its Undo as its six seconds ran out and the press found
-# it leaving (run 46763338728); how long a notice stands is its own model's.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       holdNotices: "true"
-# Note that the launch is waited out by the Inbox's first row before the row
-# is scrolled to, since a phone's scroll starts at once and read SpringBoard
-# on a loaded runner (scripts/maestro-launch-waits.mjs).
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "What the expired invite page says"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - waitForAnimationToEnd
 - runFlow:
     file: subflows/bar-act.yaml
@@ -46,8 +29,6 @@ appId: dev.vespin.ios
     notVisible:
       id: "failure-notice-undo"
     timeout: 5000
-# Note that Resolve is checked as pressable, since a regular window's bar
-# keeps it standing, dimmed, once the thread is settled.
 - runFlow:
     file: subflows/bar-act.yaml
     env:

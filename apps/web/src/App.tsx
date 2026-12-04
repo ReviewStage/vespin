@@ -29,13 +29,11 @@ import {
   WEB_APP_URL,
 } from "./SiteChrome";
 
-/** The people the landing's mockups are drawn for: our own, their pictures served by the site. */
 const LANDING_CAST = {
   member: { name: "Charles Pan", picture: "/assets/charles-pan.jpeg" },
   teammate: { name: "Dean Stratakos", picture: "/assets/dean-stratakos.jpeg" },
 };
 
-/** The features the sections leave out, which the grid under them names in passing. */
 const MORE_FEATURES: readonly LandingMoreItem[] = [
   {
     id: "computer",
@@ -87,14 +85,8 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
   },
 ];
 
-/** Our page among Y Combinator's companies, which the hero's backing chip opens. */
 const Y_COMBINATOR_PAGE = "https://www.ycombinator.com/companies/vespin";
 
-/**
- * The landing: the one line over the live app, then a section for each of
- * the product's features over the app's own screens at work, and the close. A reader with an account signs in
- * from the bar, or continues on the web beside the hero's download.
- */
 export function App(): React.JSX.Element {
   return (
     <LandingPage

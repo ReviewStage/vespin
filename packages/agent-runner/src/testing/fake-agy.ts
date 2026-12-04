@@ -27,7 +27,6 @@ type FakePermissionOption = {
 
 export interface FakePermission {
   readonly toolCall: Schema.Json;
-  /** ACP's `PermissionOption`s offered; a one-time allow and reject where left out. */
   readonly options?: readonly FakePermissionOption[];
 }
 
@@ -51,7 +50,6 @@ export interface FakeAgyScript {
   readonly signedOut?: boolean;
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
-  /** Whether agy lists the servers its MCP config names as it starts, as its relays mark (`AGY_RELAY_LISTED_DIR`); it does unless false. */
   readonly lists?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
@@ -64,7 +62,6 @@ const decodeConfig = Schema.decodeUnknownOption(
   ),
 );
 
-/** Marks every server agy's MCP config names as listed, as each relay does once agy has listed its tools. */
 function listServers(env: Readonly<Record<string, string | undefined>>): void {
   const folder = env[AGY_RELAY_LISTED_DIR];
   const home = env.HOME;
@@ -104,10 +101,6 @@ function initializeResult(images: boolean): Schema.Json {
   };
 }
 
-/**
- * The thinking levels agy 1.5.21 offers each model, by value, as its
- * `session/new` answered them: a model's levels change with the model.
- */
 const RECORDED_LEVELS = new Map([
   [
     "gemini-4-neon",
@@ -152,7 +145,6 @@ interface Chosen {
   mode: string;
 }
 
-/** The `configOptions` agy 1.5.21 answers on `session/new`, `session/load`, and `session/set_config_option`. */
 function configOptionsOf(chosen: Chosen): Schema.Json {
   return [
     {
@@ -182,7 +174,6 @@ function configOptionsOf(chosen: Chosen): Schema.Json {
   ];
 }
 
-/** Sets one picker as agy does, keeping the thinking level where the new model offers it, else its highest. */
 function chose(chosen: Chosen, configId: string, value: string): string | undefined {
   switch (configId) {
     case "model": {

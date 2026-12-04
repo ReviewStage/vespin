@@ -857,7 +857,6 @@ const AgentConversation = memo(function AgentConversation({
   const threadReasons = useChatThreadReasons(id, chatView);
   const managerThreads = useManagerThreads(chatView !== undefined);
 
-  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
   const readerThreads = useMemo(
     () => ({
       agentId: id,
@@ -1201,7 +1200,6 @@ const AgentConversation = memo(function AgentConversation({
     else router.replace("/tasks");
   };
 
-  // Note that a Manager may be absent from the followed list, so its box reads the shown agent, as its composer does.
   const composerAgent = agent ?? (chat ? shown : undefined);
   const box = useAgentBox(id, composerAgent);
 
@@ -1420,7 +1418,6 @@ const AgentConversation = memo(function AgentConversation({
     />
   );
 
-  // Note that a chip naming a pull request one of the agent's task's agents opened, its own among them, lifts what the task's row holds of it.
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
       <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>

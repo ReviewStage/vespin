@@ -1,32 +1,17 @@
-# suggestion.yaml -- a message suggestion in an agent's reply sent through its pill, then a plain message sent in the same box: the pill opens the agent's box filled in with the suggestion's words, Send goes through the suggestion once, which then stands as the chip of the agent it reached, and the next Send goes as a message of its own, both landing in the transcript.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture with `-suggestion true`, opened on its
-# rounding agent's page, whose last reply holds a message suggestion to the
-# agent itself under the workspace's Suggestions experiment; the fixture
-# answers the suggestion's read and its send as the service would
-# (`src/host/fixture-host.ts`'s `withSuggestion` and `suggestionSent`), and
-# takes the plain message as it takes any (`keepSend`), so nothing reaches a
-# server. Note that the value is quoted, as `failure-notice.yaml` says why.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7
       suggestion: "true"
-# The reply's last line is the pill alone, heard as the suggestion it offers.
 - extendedWaitUntil:
     visible: "Suggestion: Ask for the boundary cases"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: suggestion-offered
-# A press on the pill opens the agent's box filled in with its words.
-# Note that the press lands at the line's leading edge, where the pill
-# stands, since iOS hears a chip in a line of words only through its line.
 - tapOn:
     text: "Suggestion: Ask for the boundary cases"
     point: "8%,50%"
@@ -39,8 +24,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: suggestion-drafted
-# Send goes through the suggestion: its words land in the transcript, and the
-# pill stands as the chip of the agent it reached.
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Fix ledger rounding, Sent"
@@ -49,8 +32,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: suggestion-sent
-# The next Send in the same box goes as a message of its own, landing under
-# the first, the chip still standing as sent.
 - tapOn:
     id: "composer-field"
 - inputText: "Add a case for negative amounts too."

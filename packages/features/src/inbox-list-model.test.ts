@@ -6,7 +6,6 @@ import { INBOX_STATUS, type InboxItem } from "./inbox-wire.js";
 
 const READER = "user-dana";
 
-/** A notice posted to the reader, which asks nothing, at `revision`. */
 function notice(revision: number): InboxItem {
   return {
     id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",

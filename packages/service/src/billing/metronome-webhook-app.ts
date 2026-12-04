@@ -40,10 +40,6 @@ const DeliverySchema = Schema.Struct({
 
 const readDelivery = readEither(DeliverySchema, { excess: EXCESS_KEYS.DROP });
 
-/**
- * Metronome's signature: the hex HMAC-SHA256 of its date header, a newline,
- * and the body, the date within the tolerance of now either way.
- */
 const signatureHolds = hmacVerifier({
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",

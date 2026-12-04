@@ -94,12 +94,6 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
     );
   });
 
-/**
- * Another round of a fill cut off at its deadline having landed some of its
- * repositories, published afresh: each round keeps what it cloned, so a
- * workspace whose repositories take longer than one round to clone is
- * filled whole over several, and a round that lands nothing ends them.
- */
 const fillContinued = (workspaceId: string) =>
   Effect.andThen(
     Effect.logInfo(
@@ -108,13 +102,6 @@ const fillContinued = (workspaceId: string) =>
     workspaceDriveBuildPublished(workspaceId, { everyRepository: true }),
   );
 
-/**
- * A workspace's drive build: the repositories its building boots wait for,
- * and, for a fill (`everyRepository`), every repository the workspace
- * connects, cloned where the drive misses them; then each building boot
- * booted. Note that a boot in no repository waits for no repository, so it
- * is booted as soon as the other boots' repositories are filled.
- */
 const consumeWorkspaceDriveBuild = (
   workspaceId: string,
   everyRepository: boolean,
@@ -289,10 +276,6 @@ export const workspaceDriveBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-/**
- * A workspace's drive build published: for its building boots, and with
- * `everyRepository`, a fill of every repository the workspace connects.
- */
 export const workspaceDriveBuildPublished = (
   workspaceId: string,
   { everyRepository }: { readonly everyRepository: boolean } = { everyRepository: false },

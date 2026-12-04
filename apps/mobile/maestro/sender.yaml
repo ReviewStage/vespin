@@ -1,16 +1,7 @@
-# sender.yaml -- a sender's name, pressed, opens their page, as the panel's sender opens it: a teammate's and another agent's over their lines in an agent's transcript, the agent's over its message on a thread, and a person's over their run in a Manager's chat.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that `FLOATING_TABS` names a regular window, whose transcript is
-# scrolled inside its detail column (`scroll-to.yaml`'s `BESIDE`).
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# The invitations agent's page, opened by `-agent <id>` as `agent.yaml` opens
-# it, whose transcript holds a teammate's line and another agent's message,
-# each under its sender's name (`@repo/host/fixture-agent-transcript`).
 - launchApp:
     clearState: true
     arguments:
@@ -19,9 +10,6 @@ env:
 - extendedWaitUntil:
     visible: "Waiting for approval"
     timeout: 30000
-# Note that the line is scrolled to in short steps until it stands clear
-# under the agent's name in the bar, as `agent.yaml` reaches its cards, since
-# a centered scroll may leave it under the held call's banner.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -31,7 +19,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: sender-transcript
-# The teammate's line names her over it, Grace Hopper: pressed, her page.
 - tapOn: "Grace Hopper"
 - extendedWaitUntil:
     notVisible: "The digest should count pending invites separately from members."
@@ -50,9 +37,6 @@ env:
 - extendedWaitUntil:
     visible: "The digest should count pending invites separately from members."
     timeout: 10000
-# Another agent's message names it over its line, Weekly digest email: pressed, its page.
-# Note that the name is the one under the teammate's line, since a split
-# view's task list beside the transcript holds a row of the same words.
 - tapOn:
     text: "Weekly digest email"
     below: "The digest should count pending invites separately from members."
@@ -61,19 +45,17 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: sender-agent
-# A thread's message names the agent that wrote it, its face and name heading
-# its run: pressed, the agent's page, pushed over the thread.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
-- tapOn: "Recorded the invite flow"
-# Note that the writer's press is found by its id with its words, since a
-# message after its run's head is a container heard by the same words, which
-# a search by words alone may stop on and tap, opening nothing.
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - scrollUntilVisible:
     element:
       id: "thread-writer"
@@ -91,17 +73,11 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: sender-thread-agent
-# A Manager's chat heads each run with its sender's face and name: a
-# person's, pressed, opens their page, here the account's own, which leads
-# with the Managers it started; the Manager's own open nothing.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
-# Note that the launch waits on the chat's field, which stands in view however
-# far down the chat opens, and its first message is then scrolled to, since
-# on the folded Duo the chat opened past it (run 46965723820, light and dark).
 - extendedWaitUntil:
     visible:
       id: "composer-field"
@@ -112,9 +88,6 @@ env:
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: sender-chat
-# Note that the person's name is scrolled to first, since the chat opens at
-# its newest message, which on the folded Duo stood the run's head above the
-# window (run 46871980527, light).
 - scrollUntilVisible:
     element: "Ada Lovelace"
     direction: UP

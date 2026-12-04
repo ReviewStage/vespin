@@ -21,6 +21,9 @@ export const KEPT_COMMENT_MARKERS: readonly RegExp[] = [
   /\bSAFETY:/,
   /\bCopyright\b|@license\b|SPDX-License-Identifier|\bLICENSE\b/,
   /^#\s*v\d+(\.\d+)*\s*$/,
+  /^#\s*turnstile:/,
+  /^\/\/\s*swift-tools-version:/,
+  /^<!--\s*\/?boot-frame\b/,
 ];
 
 export const JSDOC_TYPE_TAG =
@@ -30,6 +33,7 @@ export const KNIP_TAG = /@(public|internal|beta|alpha)\b/;
 
 export const EXCLUDED_PATHS: readonly string[] = [
   "**/node_modules/**",
+  "tools/oxlint/anti-slop/**",
   "patches/**",
   "packages/database/migrations/**",
   "**/*.md",

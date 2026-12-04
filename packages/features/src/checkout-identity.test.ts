@@ -12,13 +12,6 @@ import {
   checkoutIdentityEnv,
 } from "./checkout-identity.js";
 
-/**
- * The scripts every machine sets a checkout's commit identity by, run on real
- * git in a temp folder: a cloud agent's plain clone, and a Mac's agents'
- * worktrees of one shared clone. What is read back is the author of a commit
- * made there. Synthetic people throughout.
- */
-
 const GIT_ENVIRONMENT = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -47,14 +40,12 @@ function git(folder: string, args: readonly string[], extra: Record<string, stri
   }).trim();
 }
 
-/** The script run in the checkout with the identity handed, where one is; answers its exit. */
 function ran(checkout: string, script: string, identity?: CheckoutIdentity): number | null {
   const env = { ...GIT_ENVIRONMENT, ...(identity && checkoutIdentityEnv(identity)) };
 
   return spawnSync("/bin/bash", ["-c", script], { cwd: checkout, env }).status;
 }
 
-/** Who a commit made in the checkout now is authored by, as git reads the checkout's config. */
 function authorOf(checkout: string): string {
   git(checkout, ["commit", "--quiet", "--allow-empty", "-m", "work"]);
 
@@ -65,7 +56,6 @@ function named(identity: CheckoutIdentity): string {
   return `${identity.name} <${identity.email}>`;
 }
 
-/** A repository with one commit, and a clone of it with no checkout, as a Mac's shared clone stands. */
 async function sharedClone(t: Parameters<typeof temporaryDirectory>[0]) {
   const scratch = await temporaryDirectory(t, "checkout-identity-");
   const origin = path.join(scratch, "origin");
@@ -96,9 +86,7 @@ test(
 
     assert.equal(ran(first, CHECKOUT_IDENTITY_KEPT_SCRIPT, ADA), 0);
     assert.equal(ran(second, CHECKOUT_IDENTITY_KEPT_SCRIPT, GRACE), 0);
-    // A later launch of the first, as after its developer's push lapsed, hands the bot.
     assert.equal(ran(first, CHECKOUT_IDENTITY_KEPT_SCRIPT, BOT), 0);
-    // And one that read nothing of GitHub hands none.
     assert.equal(ran(second, CHECKOUT_IDENTITY_KEPT_SCRIPT), 0);
 
     assert.equal(authorOf(first), named(ADA));
