@@ -12,6 +12,12 @@ describe("iosChiefAskOf", () => {
     expect(iosChiefAskOf("vespin://message-chief")).toEqual({ words: undefined });
   });
 
+  it("reads a retired New task link's prompt as the Chief of Staff's words", () => {
+    expect(iosChiefAskOf("vespin://start-task?prompt=Check%20the%20release")).toEqual({
+      words: "Check the release",
+    });
+  });
+
   it("leaves every other link alone", () => {
     expect(iosChiefAskOf("vespin://tasks/agent/a1?words=hi")).toBeUndefined();
   });

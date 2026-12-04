@@ -6,6 +6,8 @@ export const IOS_CHIEF_ASK = {
   QUICK_ACTION: "message-chief",
 } as const;
 
+const RETIRED_START = { HOST: "start-task", WORDS: "prompt" } as const;
+
 const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//iu;
 
 export interface IosChiefAsk {
@@ -20,8 +22,8 @@ function decoded(part: string): string | undefined {
   }
 }
 
-function wordsOf(query: string): string | undefined {
-  const lead = `${IOS_CHIEF_ASK.WORDS}=`;
+function wordsOf(query: string, name: string): string | undefined {
+  const lead = `${name}=`;
   const at = query.startsWith(lead) ? 0 : query.indexOf(`&${lead}`);
 
   if (at < 0) return undefined;
@@ -34,9 +36,18 @@ export function iosChiefAskOf(address: string): IosChiefAsk | undefined {
   const mark = bare.indexOf("?");
   const path = mark < 0 ? bare : bare.slice(0, mark);
 
-  if (path.replace(/^\/+|\/+$/gu, "") !== IOS_CHIEF_ASK.HOST) return undefined;
+  const host = path.replace(/^\/+|\/+$/gu, "");
 
-  const said = mark < 0 ? undefined : wordsOf(bare.slice(mark + 1));
+  const name =
+    host === IOS_CHIEF_ASK.HOST
+      ? IOS_CHIEF_ASK.WORDS
+      : host === RETIRED_START.HOST
+        ? RETIRED_START.WORDS
+        : undefined;
+
+  if (name === undefined) return undefined;
+
+  const said = mark < 0 ? undefined : wordsOf(bare.slice(mark + 1), name);
 
   return { words: said === undefined || said === "" ? undefined : said };
 }

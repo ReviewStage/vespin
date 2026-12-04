@@ -28,6 +28,8 @@ interface OwedAsk {
 
 const ASK_WAITS_MS = 30_000;
 
+const SHARE_ROUTE = "/share";
+
 let owed: OwedAsk | undefined;
 
 const laid = new Map<string, ChiefAsk>();
@@ -129,6 +131,16 @@ export function useChiefAsks(): void {
 
   const goHome = useEffectEvent(() => router.navigate(SPLIT_TAB.TASKS));
 
+  const pickPlace = useEffectEvent((ask: ChiefAsk) =>
+    router.push({
+      pathname: SHARE_ROUTE,
+      params: {
+        prompt: ask.words ?? "",
+        ...(ask.pictures === undefined ? undefined : { uris: JSON.stringify(ask.pictures) }),
+      },
+    }),
+  );
+
   useEffect(() => {
     if (asked === undefined) return;
 
@@ -140,7 +152,9 @@ export function useChiefAsks(): void {
 
     if (none) {
       owed = undefined;
-      goHome();
+
+      if (carries(asked.ask)) pickPlace(asked.ask);
+      else goHome();
 
       return;
     }

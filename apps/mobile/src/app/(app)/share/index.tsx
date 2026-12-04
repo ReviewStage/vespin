@@ -17,11 +17,24 @@ function draftDestinations(param: string | undefined): readonly string[] {
   }
 }
 
+function heldUris(param: string | undefined): readonly string[] | undefined {
+  if (param === undefined) return undefined;
+
+  try {
+    const read: unknown = JSON.parse(param);
+
+    return Array.isArray(read) ? read.filter(Predicate.isString) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function ShareRoute() {
-  const { prompt, destinations, pictures } = useLocalSearchParams<{
+  const { prompt, destinations, pictures, uris } = useLocalSearchParams<{
     prompt?: string;
     destinations?: string;
     pictures?: string;
+    uris?: string;
   }>();
 
   return (
@@ -29,7 +42,7 @@ export default function ShareRoute() {
       draft={{
         prompt: prompt ?? "",
         destinations: draftDestinations(destinations),
-        pictures: draftPictures(pictures),
+        pictures: draftPictures(pictures) ?? heldUris(uris),
       }}
     />
   );
