@@ -129,7 +129,15 @@ export function SettingsPanel({
         />
       ) : null}
 
-      {view === SETTINGS_VIEW.USAGE && signedIn && shown ? <UsagePage workspace={shown} /> : null}
+      {view !== SETTINGS_VIEW.USAGE ? null : signedIn ? (
+        shown ? (
+          <UsagePage workspace={shown} />
+        ) : null
+      ) : (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {SIGNED_OUT_WORDS}
+        </Text>
+      )}
 
       {view === SETTINGS_VIEW.BILLING && billing && shown ? (
         <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />
