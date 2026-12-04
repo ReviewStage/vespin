@@ -146,7 +146,6 @@ interface FileTreeBodyProps {
   marks?: readonly FileMark[] | undefined;
   search?: { readonly query: string; readonly onQuery: (query: string) => void } | undefined;
   listFolder: ReadFolder;
-  /** Lists the tree's folders from what the host keeps of them and follows each as it lands, in place of `listFolder`; none lists each once. */
   followFolders?: FollowFolders | undefined;
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
@@ -191,7 +190,6 @@ function FileTreeBody({
 
     if (module === undefined || element === null) return undefined;
 
-    // Note that the tree's folders are followed for as long as it stands, each live answer laid over its rows in place.
     const followed = following
       ? latest.current.followFolders?.((path, listing) => handle.current?.listed(path, listing))
       : undefined;

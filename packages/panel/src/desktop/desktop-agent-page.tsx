@@ -582,8 +582,6 @@ function OwnAgentPage({
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
 
-  // Note that the Inbox and Overview panels are each their own find subject,
-  // because the bar closes when the tab changes, as the Messages pane's does.
   const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
     active: tasks.shown && !sideFocused,
     subject: { page, at: agent.id },
@@ -1005,13 +1003,6 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-/**
- * The workspace's root: the reader's Chief of Staff, opened as soon as the
- * window holds it. Note that until then it draws the Manager page's
- * skeleton, never an empty state, because a Chief of Staff the loaded list
- * holds none of is one still being made (setup's Finish lets the app in
- * before the service makes it), and none can be archived.
- */
 export function ChiefOfStaffHome({
   tasks,
   away,

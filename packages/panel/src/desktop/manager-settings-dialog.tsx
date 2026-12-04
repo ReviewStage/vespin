@@ -113,9 +113,7 @@ export type ManagerSettingsSubject = AgentSummary & {
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
   readonly instructions: string | undefined;
-  /** Whether the instructions drawn are a copy kept from an earlier launch the service has not yet answered over, which draw but take no edit, since a draft typed over them would replace a teammate's later save whole. */
   readonly instructionsKept: boolean;
-  /** Where the read that would confirm the kept instructions failed: what failed beneath it and how to ask it again, offered beside them; none while it stands or answered. */
   readonly instructionsUnconfirmed:
     | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
     | undefined;
@@ -495,26 +493,15 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
-/** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
 interface ManagerPage {
   readonly agent: AgentPage | undefined;
-  /** Whether the agent drawn is a copy kept from an earlier launch, which the one-shot read of its page has not yet confirmed. */
   readonly kept: boolean;
-  /** Whether the one-shot read that would confirm a kept copy failed, so a Try again stands beside it. */
   readonly confirmFailed: boolean;
   readonly failed: boolean;
   readonly cause: FailureFacts | undefined;
   readonly retry: () => void;
 }
 
-/**
- * The Manager's page, read while `reading` on the one-shot read of its page,
- * with the shown agent's held read, kept across a launch, beside it, so its
- * instructions draw at once, but `kept` until the one-shot read answers. Note that the held read
- * alone never confirms them, since a model chosen meanwhile lays the kept
- * page back as answered and drops the ask that was out (`choiceShown`), so a
- * draft typed over it would replace a teammate's later save whole.
- */
 function useManagerPage(agentId: string, reading: boolean): ManagerPage {
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
   const held = useHeld(shownAgentQuery(reading ? agentId : undefined));

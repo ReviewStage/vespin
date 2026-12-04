@@ -122,7 +122,6 @@ export function ThreadReplies({
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  // Note that the row reaches back into the gap beside the avatar by its own start padding, and draws its hover edge inside its box, so its first face stands on the message's words' edge; its box stops at Slack's width however wide the channel runs, as Slack's replies bar does.
   return (
     <ButtonPrimitive
       type="button"

@@ -56,9 +56,7 @@ export type DialogOther = {
 } & (
   | { busy?: undefined; running?: undefined }
   | {
-      /** Whether its own answer is under way, which stills the foot. */
       busy: boolean;
-      /** What the button says while it is. */
       running: string;
     }
 );

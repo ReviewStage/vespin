@@ -136,7 +136,6 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
-// Note that the queued run a Run now stands as is the host's to draw, and to take back on a refusal (`compose-automations.test.ts`); the window says why.
 test("a refused Run now says why", async () => {
   world.runHeld = true;
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
