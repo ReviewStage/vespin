@@ -86,6 +86,14 @@ It's no longer an experiment, and it lays itself afresh when you come back.
 [#12755](https://github.com/ReviewStage/vespin/pull/12755),
 [#12759](https://github.com/ReviewStage/vespin/pull/12759)
 
+### Screens work the same everywhere
+
+Screens and actions that Vespin had built twice now behave one way on the
+desktop, the web, and iOS: sounds rename in place, and an app too old to
+connect always shows its update screen. It's no longer an experiment.
+
+[#12681](https://github.com/ReviewStage/vespin/pull/12681)
+
 ### Improvements
 
 - Invited teammates now set up the team they joined, and see who invited
@@ -117,6 +125,14 @@ stopping.
 
 [#12586](https://github.com/ReviewStage/vespin/pull/12586),
 [#12590](https://github.com/ReviewStage/vespin/pull/12590)
+
+### Screens show what you had at once
+
+Every workspace now draws what your device already has the moment you open a
+screen, closes a confirm as soon as you press it, and loads older rows as you
+scroll. It's no longer an experiment.
+
+[#12588](https://github.com/ReviewStage/vespin/pull/12588)
 
 ### Improvements
 
