@@ -2,11 +2,12 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { ACT_UNREACHED_WORDS, andList, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
+  connectedServiceWords,
   INVITATION_ROLES,
   INVITATION_WORDS,
   LEAVE_WORDS,
@@ -14,7 +15,6 @@ import {
   PHOTO_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
-  unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import {
@@ -33,6 +33,7 @@ import {
   askForWords,
   ConfirmAsk,
   ConnectionRow,
+  EmptyState,
   FOOTER_TONE,
   footerToneOf,
   GLYPH,
@@ -99,30 +100,6 @@ const OUTSIDE_SERVICES = [INTEGRATION_PROVIDER.SLACK, INTEGRATION_PROVIDER.SENTR
 
 type OutsideService = (typeof OUTSIDE_SERVICES)[number];
 
-function serviceLine(
-  service: OutsideService,
-  integrations: WorkspaceIntegrations,
-  manages: boolean,
-): string {
-  if (service === INTEGRATION_PROVIDER.SLACK) {
-    const { team } = integrations.slack;
-
-    return team === undefined
-      ? unconnectedServiceWords(service, manages)
-      : `The ${team.name} workspace`;
-  }
-
-  const { installations } = integrations.sentry;
-
-  if (installations.length === 0) return unconnectedServiceWords(service, manages);
-
-  const accounts = installations.flatMap((one) => (one.account === undefined ? [] : [one.account]));
-
-  return accounts.length === 0
-    ? "Its alerts and new issues start automations"
-    : `${andList(accounts)}'s alerts and new issues start automations`;
-}
-
 function serviceConfigured(service: OutsideService, integrations: WorkspaceIntegrations) {
   return service === INTEGRATION_PROVIDER.SLACK
     ? integrations.slack.configured
@@ -138,19 +115,26 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
     acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
   );
 
-  const integrations = useQuery({
-    ...appStateQuery,
-    select: useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId]?.rows,
+  const held = useHeld(
+    useCallback(
+      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId],
       [workspaceId],
     ),
-  }).data;
+  );
+
+  const integrations = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   const shown = OUTSIDE_SERVICES.filter(
     (service) => integrations !== undefined && serviceConfigured(service, integrations),
   );
 
-  if (!manages && shown.length === 0) return null;
+  if (!manages && !failed && shown.length === 0) return null;
+
+  const retry = () =>
+    void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
+      console.error("Reading the workspace's connections again did not go.", cause),
+    );
 
   const open = (service: OutsideService) =>
     openInSafari(
@@ -163,6 +147,14 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
   return (
     <ListSection title={WORKSPACE_CONNECTIONS_HEADING}>
       {manages ? <GitHubPageRow workspaceId={workspaceId} /> : null}
+      {failed ? (
+        <EmptyState
+          title={WORKSPACE_READ_FAILED.CONNECTIONS}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={retry}
+        />
+      ) : null}
       {integrations === undefined
         ? null
         : shown.map((service) => (
@@ -170,7 +162,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
               key={service}
               name={INTEGRATION_NAME[service]}
               mark={INTEGRATION_MARK_ASSET[service]}
-              lines={[{ text: serviceLine(service, integrations, manages) }]}
+              lines={[{ text: connectedServiceWords(service, integrations, manages) }]}
               goes={PUSH_ROW_GOES.OUT}
               onOpen={() => open(service)}
             />

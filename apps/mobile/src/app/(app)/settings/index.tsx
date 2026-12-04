@@ -6,18 +6,14 @@ import {
   PUSH_NOTIFICATIONS_TITLE,
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
-import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import { searchTokens } from "@repo/features/search-tokens";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { noResultsForWords } from "@repo/features/words";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
-  SETTINGS_DEVICE_GROUP_HEADING,
-  SETTINGS_PAGE_GROUP,
-  SETTINGS_PAGE_GROUP_HEADING,
-  SETTINGS_PAGE_GROUPS,
+  foundDeviceSettingsGroups,
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
-  type SettingsPageGroup,
   type SettingsView,
 } from "@repo/settings/settings-views";
 import {
@@ -137,41 +133,6 @@ function pageTitle(view: SettingsView, page: PhonePage): string {
   return page.title ?? SETTINGS_PAGE_TITLE[view];
 }
 
-function groupHeading(group: SettingsPageGroup, workspaceName: string | undefined) {
-  if (group === SETTINGS_PAGE_GROUP.WORKSPACE) return workspaceName;
-
-  if (group === SETTINGS_PAGE_GROUP.THIS_MAC) return SETTINGS_DEVICE_GROUP_HEADING;
-
-  return SETTINGS_PAGE_GROUP_HEADING[group];
-}
-
-interface ShownPage {
-  readonly view: SettingsView;
-  readonly page: PhonePage;
-}
-
-function shownGroups(
-  stands: (view: SettingsView) => boolean,
-  tokens: readonly string[],
-  workspaceName: string | undefined,
-) {
-  return SETTINGS_PAGE_GROUPS.map(({ group, pages }) => {
-    const heading = groupHeading(group, workspaceName);
-
-    const shown = pages.flatMap((view): readonly ShownPage[] => {
-      const page = PHONE_PAGE[view];
-
-      if (page === undefined || !stands(view)) return [];
-
-      const lines = [pageTitle(view, page), ...page.words, ...(heading ? [heading] : [])];
-
-      return matchesTokens(lines, tokens) ? [{ view, page }] : [];
-    });
-
-    return { group, heading, shown };
-  }).filter(({ shown }) => shown.length > 0);
-}
-
 function useNotificationsRow() {
   const notifications = useNotificationPermission();
   const device = usePushDeviceKey();
@@ -211,9 +172,21 @@ export default function SettingsScreen() {
     (view !== SETTINGS_VIEW.THIS_MAC || notifications.shown) &&
     (view !== SETTINGS_VIEW.ACCOUNT || signedIn !== undefined);
 
-  const groups = shownGroups(stands, tokens, chosen?.name);
+  const groups = foundDeviceSettingsGroups({
+    stands: (view) => PHONE_PAGE[view] !== undefined && stands(view),
+    words: (view) => {
+      const page = PHONE_PAGE[view];
 
-  const row = ({ view, page }: ShownPage) => {
+      return page === undefined ? [] : [pageTitle(view, page), ...page.words];
+    },
+    tokens,
+    workspaceName: chosen?.name,
+  });
+
+  const row = (view: SettingsView) => {
+    const page = PHONE_PAGE[view];
+
+    if (page === undefined) return null;
     const open = () => router.push(page.route);
 
     if (view === SETTINGS_VIEW.ACCOUNT && signedIn !== undefined && tokens.length === 0) {
@@ -265,9 +238,9 @@ export default function SettingsScreen() {
           <EmptyState title={noResultsForWords(query)} symbol={GLYPH.SEARCH} />
         ) : (
           <SettingsForm>
-            {groups.map(({ group, heading, shown }) => (
+            {groups.map(({ group, heading, pages }) => (
               <ListSection key={group} title={heading}>
-                {shown.map(row)}
+                {pages.map(row)}
               </ListSection>
             ))}
           </SettingsForm>

@@ -4,7 +4,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { useCallback } from "react";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
@@ -28,5 +28,5 @@ export function useHeldBilling(workspace: Workspace | undefined): HeldRead<Billi
 }
 
 export function billingShown(held: HeldRead<BillingStatusAnswer>): boolean {
-  return heldValue(held)?.live === true;
+  return held.standing === HELD_STANDING.NEVER_FAILED || heldValue(held)?.live === true;
 }
