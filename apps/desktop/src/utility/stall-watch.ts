@@ -60,6 +60,7 @@ function waitForTick(): void {
   }
 
   const endedAt = stallClockMs();
+
   const stall: MainStall = {
     startedAt: stalled.since,
     endedAt,
