@@ -140,7 +140,7 @@ function useManagerWaiting(managerId: string) {
   return { waiting, readerId };
 }
 
-export function ManagerOverviewList({
+function ManagerOverviewList({
   id,
   workspace,
 }: {
