@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
-  agentTaskId,
   hasRepository,
   readAgentHeaderOfConversation,
   readAgentOfConversation,
@@ -11,7 +10,7 @@ import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
-import { PAGE_SHOWER } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import type { UnparsedWireValue, WireRecord } from "../../core.js";
@@ -293,18 +292,29 @@ export function runAgentShowPage(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
+  shower: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentHeaderOfConversation(admitted);
 
     if (Result.isFailure(found)) return showPageRejected(found.failure);
-    const { id: agentId } = found.success;
+    const { id: agentId, taskId } = found.success;
+    const home = taskId === null ? agentPageOwner(agentId) : taskPageOwner(taskId);
 
-    const binding = {
-      userId: admitted.target.userId,
-      taskId: agentTaskId(found.success),
-      sandbox,
-    };
+    const ownChat = Option.filter(
+      shower.agent,
+      (agent) =>
+        agent.kind === AGENT_KIND.MANAGER &&
+        agent.id === agentId &&
+        agent.conversationId === admitted.target.conversationId,
+    );
+
+    const chat = Option.match(ownChat, {
+      onNone: () => undefined,
+      onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
+    });
+
+    const binding = { userId: admitted.target.userId, home, sandbox, chat };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,

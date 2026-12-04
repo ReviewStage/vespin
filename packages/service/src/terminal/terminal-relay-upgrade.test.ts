@@ -4,22 +4,11 @@ import { test } from "vitest";
 import { RELAY_UPGRADE_STATUS } from "../http/relay-upgrade.js";
 import { admitRelayUpgrade } from "./service.js";
 
-/**
- * Which upgrades the terminal relay takes, before any socket stands: only
- * its own path; under a bearer, whatever origin the handshake names or
- * none, since no page can set one, as the desktop and the iPhone send
- * theirs; from a page, only from one of the deployment's own origins and
- * under its session cookie, read alone, so another site's page carrying the
- * member's cookie is refused; and only one naming an agent, a shell, and a
- * size it can read.
- */
-
 const AGENT = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const SHELL = "0f9e8d7c-6b5a-4f3e-8d2c-1b0a9f8e7d6c";
 const OWN_ORIGIN = "https://app.example.test";
 const OWN = new Set([OWN_ORIGIN]);
 
-/** An origin React Native's socket may name on the iPhone's handshake, which is no page's. */
 const IOS_ORIGIN = "http://localhost";
 const COOKIE = "__Secure-better-auth.session_token=session-1";
 const PAGE = { origin: OWN_ORIGIN, cookie: COOKIE };

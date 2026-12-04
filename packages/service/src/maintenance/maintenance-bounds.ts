@@ -1,4 +1,8 @@
+import { Duration } from "effect";
+
 export const MAINTENANCE_SWEEP_PATH = "/api/maintenance/sweep";
+
+export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
 export const WORKSPACE_DRIVE_CLEANUP_PATH = "/api/maintenance/workspace-drives";
 
@@ -11,6 +15,16 @@ export const CRON_ENVIRONMENT = {
 export const MAINTENANCE_SWEEP = {
   MAX_DURATION_SECONDS: 300,
   CRONTAB: "* * * * *",
+} as const;
+
+export const MAINTENANCE_RECONCILE = {
+  MAX_DURATION_SECONDS: 300,
+  CRONTAB: "*/10 * * * *",
+  TIMER_GRACE: Duration.minutes(2),
+  OVERDUE_PER_KIND: 1_000,
+  TURN_QUEUED_FOR: Duration.minutes(2),
+  RUN_MARGIN: Duration.seconds(30),
+  SYNC_LOG_BUDGET: Duration.seconds(30),
 } as const;
 
 export const LATE_CATCH = {

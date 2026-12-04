@@ -97,11 +97,9 @@ import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   useInboxGroupsRead,
   useInboxThreadRowRead,
-  useInboxWaiting,
   useInboxWholeGroupsIn,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
-import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
@@ -397,14 +395,6 @@ export function useStandFrontSteps(
 
 export function useFrontSteps(): FrontSteps {
   return useHeldValue(frontSteps, (stood) => stood.steps);
-}
-
-export function useInboxBadge(): number {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const waiting = useInboxWaiting(chosen?.id).total;
-
-  return useInboxShown() ? waiting : 0;
 }
 
 type UseInboxThreadResult = {

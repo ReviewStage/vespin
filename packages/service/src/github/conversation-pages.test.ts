@@ -1,15 +1,8 @@
-/**
- * conversation-pages.test.ts -- a pull request's conversation cut into pages: a client that names no page is answered as before, and one that reads past its cursor is answered only what is new, unless what it holds moved.
- *
- * Synthetic entries throughout.
- */
-
 import assert from "node:assert/strict";
 import { CONVERSATION_PAGE } from "@repo/features/agent-wire";
 import { describe, it } from "vitest";
 import { conversationPage } from "./conversation-pages.js";
 
-/** `count` comments, the oldest first, each known by GitHub's id for it. */
 function comments(count: number) {
   return Array.from({ length: count }, (_, index) => ({
     subject: `IC_${index}`,

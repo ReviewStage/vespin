@@ -21,22 +21,8 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { managerThreadsRead } from "./manager-threads.js";
 
-/**
- * The Manager chat threads a member is in, as the live read answers them,
- * over the real migrations on PGlite: the statements run as raw SQL and
- * decoded as a reader decodes them. A member sees the threads they wrote
- * in, are mentioned in, or are asked in, from every Manager they reach and
- * none they don't, the latest active first, each with its latest replies;
- * a thread is unread by its own mark alone, never the chat's, and mentions
- * them unread past it, whichever reply does; and Mark all as read
- * marks those threads read, leaving the chat's mark alone. Synthetic
- * accounts and words.
- */
-
-/** An instant `minutes` past the chat's start, so each message lands in the order written. */
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
 
-/** A new account, as the store holds one. */
 const openAccount = (name: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -46,7 +32,6 @@ const openAccount = (name: string) =>
     return id;
   });
 
-/** A Manager the account starts in the workspace. */
 const openManager = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {
@@ -65,7 +50,6 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
-/** A message the account writes to the Manager's chat at `minutes`, a reply where it names the message it answers; its id. */
 const say = (
   userId: string,
   agentId: string,
@@ -95,7 +79,6 @@ const say = (
     return outcome.message.id;
   });
 
-/** An Inbox notice of the Manager's, keyed by a message of its chat, addressed to `addresseeId`, as a Manager's ask in its chat is kept: open, else as `answered` stands it. */
 const askKeyedBy = (
   starterId: string,
   workspaceId: string,
@@ -124,11 +107,9 @@ const askKeyedBy = (
     });
   });
 
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** The newest page of the reader's threads as the live read answers it, as a reader decodes and draws it. */
 const threadsOf = (reader: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -190,7 +171,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           ["Reply 2", "Reply 3", "Reply 4"],
         );
 
-        // Note that the read is woken by a write to either Manager's chat, and by none of a Manager the reader can't open.
         const looked = managerThreadsRead.topics({ userId: reader, before: "" });
         const topics = Effect.isEffect(looked) ? yield* looked : looked;
         const agentTopics = topics.flatMap(([kind, id]) => (kind === TOPIC.AGENT ? [id] : []));

@@ -60,7 +60,7 @@ import {
   TASK_SEARCH_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
@@ -341,7 +341,9 @@ class PageOwnerKey extends Data.Class<{
 }> {}
 
 function pageOwnerOf(place: PagePlace): PageOwnerKey {
-  return new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: place.taskId });
+  return "taskId" in place
+    ? new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: place.taskId })
+    : new PageOwnerKey({ kind: PAGE_OWNER.AGENT, id: place.agentId });
 }
 
 class BrowserTabsOwnerKey extends Data.Class<{
@@ -1144,7 +1146,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       seal: (poll, after) =>
         gate() && userId !== undefined
           ? Effect.map(
-              sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after),
+              sealedLive(
+                owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ,
+                { id: owner.id, userId },
+                poll,
+                after,
+              ),
               (sealed) => {
                 refused = "failure" in sealed && sealed.failure === TASK_CALL_FAILURE.NOT_FOUND;
 
@@ -2800,8 +2807,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
       const { pageId, version } = read;
-      const place = { taskId: read.taskId };
-      const owner = pageOwnerOf(read);
+
+      const place: PagePlace =
+        "taskId" in read ? { taskId: read.taskId } : { agentId: read.agentId };
+
+      const owner = pageOwnerOf(place);
 
       const asked = Effect.map(
         served(client.readPageVersion(place, pageId, version)),
@@ -2812,7 +2822,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* kept.answer(
         new PageVersionKey({ ownerKind: owner.kind, ownerId: owner.id, pageId, version }),
         dependencies.accountId,
-        pagesKept === undefined ? asked : pagesKept.read(read, version, asked),
+        // Note that only a task's page is kept on disk, since what keeps it is its task's workspace.
+        pagesKept === undefined || !("taskId" in read)
+          ? asked
+          : pagesKept.read(read, version, asked),
         (page) => ("page" in page ? page : undefined),
       );
     });

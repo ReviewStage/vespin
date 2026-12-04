@@ -4,6 +4,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { DatabaseServices } from "../core/query.js";
 
 export const DUE_CHECK_KIND = {
+  WAITED_TURN: "waited-turn",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
 } as const;
 

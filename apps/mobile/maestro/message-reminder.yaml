@@ -61,7 +61,6 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       dueReminder: "true"
 - extendedWaitUntil:
     visible: "Release manager"

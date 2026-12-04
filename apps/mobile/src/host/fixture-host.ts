@@ -178,8 +178,6 @@ const SETUP_OWED = new WeakSet<object>();
 
 const INBOX_OFF = new WeakSet<object>();
 
-const INBOX_FEED_ON = new WeakSet<object>();
-
 const LONG_LISTS = new WeakSet<object>();
 
 /** The stores whose launch stages the pull requests' chips message and #128's standing (`-pullRequestChips true`). */
@@ -466,21 +464,6 @@ function suggestionSent(
   return suggestionView(sentAt);
 }
 
-function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
-  const { settings } = held;
-
-  if (!inboxFeed || settings === undefined || settings.experiments[EXPERIMENT.INBOX_FEED] === true)
-    return held;
-
-  return {
-    ...held,
-    settings: {
-      ...settings,
-      experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
-    },
-  };
-}
-
 function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
   const tasks = held[LIVE_READ.HELD_TASK];
   const invites = tasks[FIXTURE_IDS.TASK]?.rows;
@@ -747,7 +730,6 @@ export function stageFixture(
   setupOwed = false,
   inboxOff = false,
   resetCredits = false,
-  inboxFeed = false,
   dueReminder = false,
   longLists = false,
   descriptionDiagram = false,
@@ -768,8 +750,6 @@ export function stageFixture(
   if (inboxOff) INBOX_OFF.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
-
-  if (inboxFeed) INBOX_FEED_ON.add(state);
 
   if (longLists) LONG_LISTS.add(state);
 
@@ -848,10 +828,7 @@ export function stageFixture(
   const laid = {
     ...withDescriptionDiagram(
       withLongLists(
-        withInboxFeed(
-          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-          INBOX_FEED_ON.has(state),
-        ),
+        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
         LONG_LISTS.has(state),
       ),
       DESCRIPTION_DIAGRAM.has(state),

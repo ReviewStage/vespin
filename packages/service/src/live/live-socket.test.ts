@@ -31,23 +31,8 @@ import {
   standLiveSocket,
 } from "./live-socket.js";
 
-/**
- * Two hosts' sockets answered at once over the live router and the test's
- * own database: each ask is answered under its own id, on its own socket,
- * as the poll of the account the socket's upgrade named, so a read naming
- * another account is signed out and another account's task is not found,
- * whatever the frame asks. And the socket as the desktop, the iPhone, and
- * a page open it, over a loopback server of its own: an upgrade is taken by
- * its bearer whatever origin stands beside it, and by a cookie only from a
- * page of the deployment's own with no `Authorization` beside it, every ask
- * then sent on under that credential alone.
- *
- * Synthetic accounts, bearers, and cookies throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** The account a bearer names: the test's bearer is the account's id. */
 const bearerUserId = (request: Request) => {
   const authorization = request.headers.get("authorization") ?? "";
 
@@ -56,12 +41,10 @@ const bearerUserId = (request: Request) => {
   );
 };
 
-/** A live read's path and query, naming the account it is for. */
 function readOf(path: string, forUser: string, query: Record<string, string> = {}): string {
   return `${path}?${new URLSearchParams({ ...query, [LIVE_USER_QUERY]: forUser })}`;
 }
 
-/** A new account, as the store holds one. */
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -70,7 +53,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** One host's socket as a test drives it: asks pushed in, and each answer it was sent read in order. */
 const hostSocket = Effect.gen(function* () {
   const inbound = yield* Queue.make<VoiceFrame, Cause.Done>();
   const sent = yield* Queue.make<string>();
@@ -97,7 +79,6 @@ const hostSocket = Effect.gen(function* () {
   };
 });
 
-/** The tasks a task list answer lists, by id. */
 function listedTasks(answer: LiveSocketAnswer): readonly string[] {
   const listed = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(JSON.parse(answer.body));
 
@@ -186,14 +167,11 @@ it.layer(getTestDB())("the live socket", (it) => {
 
 const DANA = "user-dana";
 
-/** The `ios` client's bearer, as the phone's app sends it. */
 const IOS_BEARER = "Bearer ios-token-of-dana";
 const DANA_COOKIE = "__Secure-better-auth.session_token=session-of-dana";
 
-/** An origin React Native's socket may name on the phone's handshake, which is no page's. */
 const IOS_ORIGIN = "http://localhost";
 
-/** A fetch that answers each ask with the credential headers it carried, so a test reads what the socket sent on. */
 const credentialEcho: HostedFetch = (request) =>
   Promise.resolve(
     new Response(
@@ -212,7 +190,6 @@ const decodeEcho = Schema.decodeUnknownSync(
   }),
 );
 
-/** The live socket stood for the scope on a loopback server of its own, answering at the address its sockets open. */
 const standingSocket = (resolveUserId: LiveSocketOptions["resolveUserId"]) =>
   Effect.gen(function* () {
     const relay = liveSocketServer();
@@ -245,7 +222,6 @@ const standingSocket = (resolveUserId: LiveSocketOptions["resolveUserId"]) =>
     return `ws://127.0.0.1:${port}${LIVE_SOCKET.PATH}`;
   });
 
-/** What one upgrade with the headers given comes to: the status it was refused with, or the credential its first ask was sent on under. */
 const opened = (url: string, headers: Readonly<Record<string, string>>) =>
   Effect.callback<
     | { readonly refused: number }
@@ -278,7 +254,6 @@ const opened = (url: string, headers: Readonly<Record<string, string>>) =>
     return Effect.sync(() => socket.terminate());
   });
 
-/** A credential as the resolver was handed it, flattened for comparison: the bearer, or the page's cookie. */
 const handed = (credential: RelayCredential): string | null =>
   "bearer" in credential ? credential.bearer : credential.page.get("cookie");
 

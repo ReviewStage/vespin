@@ -31,8 +31,9 @@ import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
+  agentServerNamed,
+  agentServerNameSchema,
   integrationConnectionNameSchema,
-  integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -361,10 +362,9 @@ export function agentLineOf(agent: Agent): AgentLine {
 
 const DisabledServersColumnSchema = Schema.NullOr(Schema.Array(Schema.String)).pipe(
   Schema.decodeTo(
-    Schema.Array(integrationConnectionNameSchema),
+    Schema.Array(agentServerNameSchema),
     SchemaTransformation.transform({
-      decode: (stored): readonly string[] =>
-        (stored ?? []).filter((name) => integrationConnectionOf(name) !== undefined),
+      decode: (stored): readonly string[] => (stored ?? []).filter(agentServerNamed),
       encode: (servers): readonly string[] | null => servers,
     }),
   ),
@@ -595,7 +595,7 @@ const insertAgent = SqlSchema.findOne({
     prompt: Schema.NullOr(Schema.String),
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
     payer: Schema.NullOr(PayerColumnSchema),
@@ -692,7 +692,7 @@ const updateAgentServersRow = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
-    disabledServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   Result: CommittedAgentRowSchema,
   execute: ({ userId, agentId, disabledServers }) =>
