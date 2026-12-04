@@ -60,7 +60,8 @@ export const DEVICE_CAPABILITY = {
   RESTORE_CHECKOUT: "restore-checkout",
   DIFF_CHECKOUT: "diff-checkout",
   KEEPS_IDENTITY: "keeps-identity",
-  ACCOUNT_CREDENTIALS: "account-credentials",
+  SCRUBBED_ACCOUNT_CREDENTIALS: "account-credentials",
+  ACCOUNT_CREDENTIALS: "account-credentials-full-access",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
