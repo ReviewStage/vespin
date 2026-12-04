@@ -14,26 +14,29 @@ export interface IosChiefAsk {
 
 function decoded(part: string): string | undefined {
   try {
-    return decodeURIComponent(part.replaceAll("+", " "));
+    return decodeURIComponent(part);
   } catch {
     return undefined;
   }
 }
 
+function wordsOf(query: string): string | undefined {
+  const lead = `${IOS_CHIEF_ASK.WORDS}=`;
+  const at = query.startsWith(lead) ? 0 : query.indexOf(`&${lead}`);
+
+  if (at < 0) return undefined;
+
+  return decoded(query.slice(at === 0 ? lead.length : at + lead.length + 1))?.trim();
+}
+
 export function iosChiefAskOf(address: string): IosChiefAsk | undefined {
-  const [path = "", query = ""] = address.replace(SCHEME_PREFIX, "").split("?", 2);
+  const bare = address.replace(SCHEME_PREFIX, "");
+  const mark = bare.indexOf("?");
+  const path = mark < 0 ? bare : bare.slice(0, mark);
 
   if (path.replace(/^\/+|\/+$/gu, "") !== IOS_CHIEF_ASK.HOST) return undefined;
 
-  const said = query
-    .split("&")
-    .flatMap((pair) => {
-      const [name = "", value = ""] = pair.split("=", 2);
-
-      return decoded(name) === IOS_CHIEF_ASK.WORDS ? [decoded(value)] : [];
-    })
-    .find((each) => each !== undefined)
-    ?.trim();
+  const said = mark < 0 ? undefined : wordsOf(bare.slice(mark + 1));
 
   return { words: said === undefined || said === "" ? undefined : said };
 }

@@ -258,7 +258,9 @@ export function useAgentComposer(
         },
   );
 
-  useChiefAskLaid(agentId, thread === undefined, (ask) => {
+  const ownDraftShown = editing === undefined && rewriting === undefined;
+
+  useChiefAskLaid(agentId, thread === undefined && ownDraftShown, (ask) => {
     const asked = ask.words;
 
     if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));

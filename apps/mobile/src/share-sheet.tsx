@@ -42,7 +42,7 @@ function useShareReads() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const chosenId = chosen?.id;
-  const chief = useChiefOfStaff(chosenId).agent;
+  const { agent: chief, listed: chiefListed } = useChiefOfStaff(chosenId);
   const recent = useRecentTasksRead();
 
   const agentsRead = useAgentWindowRead(
@@ -77,13 +77,19 @@ function useShareReads() {
 
   const destinations = useMemo(
     () =>
-      chosenId === undefined || tasks === undefined || !inboxRead
+      chosenId === undefined || tasks === undefined || !inboxRead || !chiefListed
         ? undefined
         : shareDestinationsOf({ workspaceId: chosenId, chief, agents, tasks, inbox }),
-    [chosenId, chief, agents, tasks, inbox, inboxRead],
+    [chosenId, chief, chiefListed, agents, tasks, inbox, inboxRead],
   );
 
-  return { chosenId, workspaceName: chosen?.name, tasks, destinations, inboxRead };
+  return {
+    chosenId,
+    workspaceName: chosen?.name,
+    tasks,
+    destinations,
+    placesRead: inboxRead && chiefListed,
+  };
 }
 
 export function useShareDestinations(): ShareDestinations | undefined {
@@ -115,9 +121,9 @@ function useKeptDestinations(
 }
 
 function useSnapshotJson(accountId: string): string | undefined {
-  const { chosenId, workspaceName, tasks, destinations, inboxRead } = useShareReads();
-  const kept = useKeptDestinations(accountId, chosenId, !inboxRead);
-  const places = inboxRead ? destinations : kept;
+  const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
+  const kept = useKeptDestinations(accountId, chosenId, !placesRead);
+  const places = placesRead ? destinations : kept;
 
   return useMemo(
     () =>

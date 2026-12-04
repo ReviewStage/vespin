@@ -49,8 +49,20 @@ function carries(ask: ChiefAsk): boolean {
   return (ask.words?.trim() ?? "") !== "" || (ask.pictures?.length ?? 0) > 0;
 }
 
+function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
+  if (was === undefined || !carries(was)) return ask;
+
+  if (!carries(ask)) return was;
+
+  const words = [was.words, ask.words].filter((each) => (each?.trim() ?? "") !== "").join("\n\n");
+  const pictures = (ask.pictures?.length ?? 0) > 0 ? ask.pictures : was.pictures;
+
+  return { words, pictures };
+}
+
 export function askChief(ask: ChiefAsk = {}): void {
-  owed = { ask, until: carries(ask) ? undefined : Date.now() + ASK_WAITS_MS };
+  const next = joined(owed?.ask, ask);
+  owed = { ask: next, until: carries(next) ? undefined : Date.now() + ASK_WAITS_MS };
   tell();
 }
 

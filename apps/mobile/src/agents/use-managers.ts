@@ -100,7 +100,7 @@ export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRe
 
   const held = windowRows(window);
   const read = window.status !== WINDOW_READ.READING;
-  const listed = window.status === WINDOW_READ.ROWS;
+  const listed = window.status === WINDOW_READ.ROWS && window.settled;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   return useMemo(

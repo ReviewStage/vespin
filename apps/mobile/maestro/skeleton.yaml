@@ -9,7 +9,8 @@ env:
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
-- assertNotVisible: "New task"
+- assertNotVisible:
+    id: "new-task-floating"
 - takeScreenshot: inbox
 - runFlow:
     file: subflows/open-item.yaml

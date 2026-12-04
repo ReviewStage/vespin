@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { chiefWordsLaid, iosChiefAskOf } from "./ios-chief-ask-link.js";
 
 describe("iosChiefAskOf", () => {
-  it("reads the words a Siri prompt carries, decoded", () => {
-    expect(iosChiefAskOf("vespin://message-chief?words=Fix%20the%20login%20%26%20signup")).toEqual({
-      words: "Fix the login & signup",
-    });
+  it("reads the words a Siri prompt carries as URLComponents writes them, + ? and & kept", () => {
+    expect(
+      iosChiefAskOf("vespin://message-chief?words=Why%20is%20C++%20slow?%20Fix%20a&b"),
+    ).toEqual({ words: "Why is C++ slow? Fix a&b" });
   });
 
   it("asks with no words where the link carries none", () => {
