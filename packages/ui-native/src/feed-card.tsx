@@ -32,6 +32,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -64,7 +65,7 @@ import { useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { RunEnd } from "./row-list.js";
+import { ListSection, RunEnd } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -159,8 +160,38 @@ function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
   );
 }
 
+export interface FeedListSection<Entry> {
+  readonly key: string;
+  readonly title?: string | undefined;
+  readonly count?: number | undefined;
+  readonly entries: readonly Entry[];
+  readonly quiet?: string | undefined;
+}
+
+function FeedQuietRow({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <HStack
+      modifiers={[
+        ...PLAIN_ROW,
+        padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
+        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+      ]}
+    >
+      <Text
+        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+      >
+        {words}
+      </Text>
+      <Spacer />
+    </HStack>
+  );
+}
+
 export function FeedList<Entry>({
-  entries,
+  sections,
   keyOf,
   card,
   swipesOf,
@@ -173,7 +204,7 @@ export function FeedList<Entry>({
   failure,
   onAtEnd,
 }: {
-  readonly entries: readonly Entry[];
+  readonly sections: readonly FeedListSection<Entry>[];
   readonly lead?: ReactNode | undefined;
   readonly leadShown?: boolean | undefined;
   readonly failure?: FeedReadFailure | undefined;
@@ -186,6 +217,7 @@ export function FeedList<Entry>({
   readonly empty?: ReactNode | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
+  const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const colors = useColors();
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const lastKey = keys.at(-1);
@@ -259,9 +291,24 @@ export function FeedList<Entry>({
               )}
             </HStack>
           ) : (
-            <List.ForEach data={entries} keyExtractor={keyOf}>
-              {draw}
-            </List.ForEach>
+            sections.map((section) => {
+              const rows =
+                section.entries.length === 0 && section.quiet !== undefined ? (
+                  <FeedQuietRow words={section.quiet} />
+                ) : (
+                  <List.ForEach data={section.entries} keyExtractor={keyOf}>
+                    {draw}
+                  </List.ForEach>
+                );
+
+              return section.title === undefined ? (
+                <Fragment key={section.key}>{rows}</Fragment>
+              ) : (
+                <ListSection key={section.key} title={section.title} count={section.count}>
+                  {rows}
+                </ListSection>
+              );
+            })
           )}
           <Spacer
             modifiers={[frame({ height: SPACE.PAGE }), ...PLAIN_ROW, accessibilityHidden()]}

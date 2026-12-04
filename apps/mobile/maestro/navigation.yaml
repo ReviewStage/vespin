@@ -10,7 +10,7 @@ onFlowComplete:
       fixture: inbox
       noChiefOfStaff: "true"
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:

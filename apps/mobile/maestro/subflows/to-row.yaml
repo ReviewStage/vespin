@@ -30,7 +30,7 @@ env:
           commands:
             - runFlow:
                 when:
-                  notVisible: "Needs you.*"
+                  notVisible: "Inbox [1-9][0-9]*"
                 commands:
                   - runFlow:
                       when:
