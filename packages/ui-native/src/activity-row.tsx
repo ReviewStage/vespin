@@ -16,7 +16,7 @@ import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
 import { useContext, useState } from "react";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
