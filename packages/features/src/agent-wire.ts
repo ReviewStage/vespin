@@ -1760,12 +1760,6 @@ const agentUsageSchema = EffectSchema.Struct({
 
 export type AgentUsage = typeof agentUsageSchema.Type;
 
-/**
- * What another provider's harness an agent may move to reaches: the providers
- * its starter pays for, and, for an agent on a Mac, the providers whose
- * harness that Mac runs. It is the starter's, whoever reads it, since the
- * starter keeps paying.
- */
 const agentSwitchReachSchema = EffectSchema.Struct({
   paidProviders: arrayReadingKnown(EffectSchema.String),
   macProviders: EffectSchema.optionalKey(arrayReadingKnown(EffectSchema.String)),

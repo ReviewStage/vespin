@@ -1066,11 +1066,9 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   assert.ok(Option.isNone(await database.run(readRunsOnPick(owner))));
   assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
 
-  // A retry of that start answers with its agent, though the owner turned commands to Never since.
   await commandsAt(MACHINE_COMMAND_MODE.NEVER);
   assert.equal((await storedStart(owner, await start("call-ask"))).id, onTheirMac.id);
 
-  // The Mac of someone who cannot see the task takes no agent on it, whatever its commands say.
   const outsider = await database.createUser();
   const outsidersMac = randomUUID();
   await database.run(
