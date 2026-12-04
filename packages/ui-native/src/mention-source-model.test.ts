@@ -127,6 +127,6 @@ describe("placeMentionSources' servers", () => {
     const names = offered.groups.flatMap((group) => group.rows.map((row) => row.name));
 
     expect(names).toContain("Notion");
-    expect(names.some((name) => name.startsWith("Notion") && name.endsWith("search"))).toBe(true);
+    expect(names).toContain("Notion · search");
   });
 });
