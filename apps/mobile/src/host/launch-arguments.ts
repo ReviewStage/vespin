@@ -2,6 +2,11 @@ import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
 
+{
+  const size = Number(Settings.get("probeDescription"));
+  if (size > 0) (globalThis as { __probeDescription?: number }).__probeDescription = size;
+}
+
 const LAUNCH_ARGUMENT = {
   FIXTURE: "fixture",
   AUTH_SERVER: "authServer",

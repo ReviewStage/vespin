@@ -66,7 +66,9 @@ public final class PillFieldModule: Module {
       Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onOpenLink", "onOpenMedia", "onMediaElsewhere", "onMediaFailed", "onOpenMarked")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
+        let probeTake = CFAbsoluteTimeGetCurrent()
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
+        NSLog("PROBEINLINE take=%.0fms", (CFAbsoluteTimeGetCurrent() - probeTake) * 1000)
       }
 
       Prop("media") { (view: DocumentFieldView, media: [MediaRecord]?) in

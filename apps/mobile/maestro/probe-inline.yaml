@@ -1,0 +1,47 @@
+appId: dev.vespin.ios
+env:
+  SIZE: ${SIZE || '12000'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      probeDescription: ${SIZE}
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 60000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- scrollUntilVisible:
+    element: "Numbered item 1"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- swipe:
+    start: "50%, 50%"
+    end: "50%, 50%"
+    duration: 4000
+- takeScreenshot: probe-rest
+- tapOn: "Numbered item 1"
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 60000
+- waitForAnimationToEnd
+- swipe:
+    start: "90%, 5%"
+    end: "90%, 5%"
+    duration: 4000
+- takeScreenshot: probe-typing
+- inputText: "x"
+- inputText: "yz"
+- pressKey: Enter
+- inputText: "a new line of words"
+- waitForAnimationToEnd
+- takeScreenshot: probe-typed

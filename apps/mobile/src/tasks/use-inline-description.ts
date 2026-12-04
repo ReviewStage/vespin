@@ -45,7 +45,7 @@ const SAVE_PAUSE_MS = 1_000;
 
 const KNOWN_TEXTS = 8;
 
-export const INLINE_EDIT_MOST_CHARS = 25_000;
+export const INLINE_EDIT_MOST_CHARS = Number.POSITIVE_INFINITY;
 
 interface PressedAt {
   readonly at: number;

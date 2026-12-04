@@ -949,7 +949,14 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   private func tellHeight() {
     guard fitsWords, bounds.width > 0 else { return }
+    let probeStart = CFAbsoluteTimeGetCurrent()
+    let whole = laidWhole
     let height = wordsHeight()
+    if !whole {
+      NSLog("PROBEINLINE whole layout=%.0fms chars=%d height=%.0f", (CFAbsoluteTimeGetCurrent() - probeStart) * 1000, textView.textStorage.length, height)
+      DispatchQueue.main.async { [weak self] in self?.probeMemory("rest") }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.probeMemory("rest+3s") }
+    }
     if let toldHeight, abs(toldHeight - height) < 1 { return }
     toldHeight = height
     onHeight(["height": height])
@@ -1257,7 +1264,39 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   @discardableResult
+  func probeMemory(_ tag: String) {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    let footprint = result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    var views = 0
+    var fragmentViews = 0
+    var backing: Double = 0
+    let scale = window?.screen.scale ?? UIScreen.main.scale
+    func walk(_ view: UIView) {
+      for child in view.subviews {
+        views += 1
+        if String(describing: type(of: child)).contains("Fragment") { fragmentViews += 1 }
+        if child.layer.contents != nil { backing += Double(child.bounds.width * child.bounds.height * scale * scale * 4) }
+        walk(child)
+      }
+    }
+    walk(textView)
+    var viewport = CGRect.zero
+    if let layout = textView.textLayoutManager { viewport = layout.textViewportLayoutController.viewportBounds }
+    let visible = window.map { convert(bounds, to: $0).intersection($0.bounds).height } ?? -1
+    NSLog("PROBEINLINE memory tag=%@ chars=%d footprint=%.1fMB views=%d fragmentViews=%d backing=%.1fMB viewportY=%.0f viewportH=%.0f fieldH=%.0f visibleH=%.0f", tag, textView.textStorage.length, footprint, views, fragmentViews, backing / 1_048_576, viewport.minY, viewport.height, bounds.height, visible)
+  }
+
   func takeKeyboard(again: @escaping () -> Void, then place: (() -> Void)? = nil) -> Bool {
+    let probeStart = CFAbsoluteTimeGetCurrent()
+    defer {
+      NSLog("PROBEINLINE takeKeyboard=%.0fms chars=%d", (CFAbsoluteTimeGetCurrent() - probeStart) * 1000, textView.textStorage.length)
+      probeMemory("typing")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.probeMemory("typing+3s") }
+    }
     if tapsToEdit, textView.isFirstResponder, !keyboardTaken { textView.resignFirstResponder() }
     keyboardTaken = true
     textView.isEditable = editable
