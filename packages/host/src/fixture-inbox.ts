@@ -4417,7 +4417,10 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
+  [ACT_KIND.TASKS_RESTORE]: () => ({
+    restored: true,
+    replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
+  }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);
