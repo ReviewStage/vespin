@@ -18,9 +18,9 @@ import {
 } from "@repo/sandbox";
 import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import {
-  agentSandboxName,
   agentSandboxOf,
   openAgentSandboxPromptly,
+  recordedSandboxName,
   reopenedOf,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
@@ -179,7 +179,7 @@ function agentSandboxOver(
 
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
-      const sandbox = yield* agentSandboxOf(api, sessionId);
+      const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
       const state = stateOf(sandbox);
       const sandboxSessionId = state === SANDBOX_STATE.RUNNING ? sandbox?.running : undefined;
 
@@ -197,8 +197,9 @@ function agentSandboxOver(
 
       if (sandbox === undefined || state === SANDBOX_STATE.RUNNING) return state;
 
-      const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
-        openAgentSandboxPromptly(of),
+      const opened = yield* Effect.flatMap(
+        Effect.provideContext(reopenedOf(sessionId, sandbox), context),
+        (of) => openAgentSandboxPromptly(of),
       ).pipe(
         Effect.provideService(AgentImage, image),
         Effect.provideService(Sandbox, api),
@@ -404,15 +405,16 @@ function agentSandboxOver(
     kill: (sessionId, terminalId) => onShell(sessionId, killTerminal(terminalId)),
     attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
-        const sandboxName = agentSandboxName(sessionId);
+        const recorded = Effect.provideContext(recordedSandboxName(sessionId), context);
 
-        const held = Effect.provideContext(
-          recordedTerminalOpened(sandboxName, terminalId),
-          context,
-        );
+        const heldIn = (sandboxName: string | undefined) =>
+          sandboxName === undefined
+            ? Effect.void
+            : Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
 
-        yield* held;
         const found = yield* standing(sessionId);
+        const heldBefore = yield* recorded;
+        yield* heldIn(heldBefore);
 
         const woken =
           found.sandbox !== undefined && found.state === SANDBOX_STATE.STOPPED
@@ -420,9 +422,12 @@ function agentSandboxOver(
             : found;
 
         const { sandbox, state, sandboxSessionId, running } = woken;
+        const sandboxName = woken === found ? heldBefore : yield* recorded;
 
         if (sandbox === undefined || running === undefined || sandboxSessionId === undefined) {
-          yield* Effect.provideContext(recordedTerminalEnded(sandboxName, terminalId), context);
+          if (sandboxName !== undefined) {
+            yield* Effect.provideContext(recordedTerminalEnded(sandboxName, terminalId), context);
+          }
 
           return {
             state: state === SANDBOX_STATE.STOPPED ? SANDBOX_STATE.STOPPED : SANDBOX_STATE.STARTING,
@@ -439,7 +444,7 @@ function agentSandboxOver(
           yield* api.run(running, startTerminal(terminalId, undefined, environment));
         }
 
-        yield* held;
+        yield* heldIn(sandboxName);
         const shell = yield* api.openInteractive(running);
         const readOnly = standingShell.exitCode === 0 && standingShell.stdout.trim() !== "";
 

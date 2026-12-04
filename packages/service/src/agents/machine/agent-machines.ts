@@ -72,7 +72,10 @@ export const deploymentLifecycle: Effect.Effect<
   never,
   HttpClient.HttpClient | DatabaseServices | Sandbox
 > = Effect.gen(function* () {
-  return routedLifecycle(sandboxLifecycle(yield* Sandbox), yield* deviceMachine);
+  return routedLifecycle(
+    sandboxLifecycle(yield* Sandbox, yield* Effect.context<DatabaseServices>()),
+    yield* deviceMachine,
+  );
 });
 
 export function agentMachinesLayer(
@@ -81,7 +84,10 @@ export function agentMachinesLayer(
   return Layer.effect(
     AgentMachine,
     Effect.gen(function* () {
-      return routedMachine(sandboxMachine(yield* Sandbox, options.run), yield* deviceMachine);
+      return routedMachine(
+        sandboxMachine(yield* Sandbox, options.run, yield* Effect.context<DatabaseServices>()),
+        yield* deviceMachine,
+      );
     }),
   );
 }
