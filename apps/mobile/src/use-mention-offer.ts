@@ -401,6 +401,7 @@ function useMentionState(
       [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
       [MENTION_FROM.SKILLS, skills?.reading === true],
       [MENTION_FROM.APPS, readsApps && appsPending],
+      [MENTION_FROM.SERVERS, readsServers && servers === undefined],
       [MENTION_FROM.FILES, readsPaths && pathsPending],
     ];
 
@@ -448,6 +449,7 @@ function useMentionState(
     readsApps,
     allowedApps,
     appsPending,
+    readsServers,
     servers,
     toolsHeld,
   ]);

@@ -144,6 +144,7 @@ export function placeMentionSources(
             { workspace: shared.step, repository: null },
           ),
     servers: serversOf(place, { workspace: shared.step, repository: null }),
+    connected: place.servers,
     pending: new Set([...shared.pending, ...place.pending]),
   };
 }
