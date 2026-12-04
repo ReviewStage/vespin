@@ -686,9 +686,21 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   private func pressedCharacter(_ point: CGPoint) -> Int? {
-    guard let range = textView.characterRange(at: point) else { return nil }
-    let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
-    return at < textView.textStorage.length ? at : nil
+    let length = textView.textStorage.length
+    if let range = textView.characterRange(at: point) {
+      let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
+      if at < length { return at }
+    }
+    guard let near = textView.closestPosition(to: point) else { return nil }
+    let base = textView.offset(from: textView.beginningOfDocument, to: near)
+    for at in [base, base - 1] where at >= 0 && at < length {
+      guard let start = textView.position(from: textView.beginningOfDocument, offset: at),
+        let end = textView.position(from: start, offset: 1),
+        let range = textView.textRange(from: start, to: end)
+      else { continue }
+      if textView.firstRect(for: range).contains(point) { return at }
+    }
+    return nil
   }
 
   private func openedViewAtRest(_ point: CGPoint) -> Bool {

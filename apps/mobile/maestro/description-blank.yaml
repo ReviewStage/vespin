@@ -38,6 +38,15 @@ env:
 - tapOn:
     id: "description-words"
     point: "3%,50%"
+- repeat:
+    times: 3
+    while:
+      notVisible: "Select"
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "3%,50%"
 - tapOn: "Select"
 - waitForAnimationToEnd
 - tapOn: "Link"
