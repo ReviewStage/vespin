@@ -206,6 +206,16 @@ export function chatReactionEmoji({
 
 const YOU = "You";
 
+export function chatReactionOthers({
+  count,
+  reacted,
+  by,
+}: ManagerChatReactionCount): string | undefined {
+  const rest = count - (reacted ? 1 : 0) - (by?.length ?? 0);
+
+  return rest > 0 ? countWords(rest, OTHER_NOUN) : undefined;
+}
+
 function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
   const named = [...(reacted ? [YOU] : []), ...(by ?? [])];
 

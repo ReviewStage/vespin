@@ -371,7 +371,7 @@ function ManagerMessage({
             under={
               <>
                 <ChatMessageAsk messageId={message.id} />
-                <ChatReactions message={message} react={doors.react} />
+                <ChatReactions message={message} react={doors.react} agent={doors.manager} />
                 {workDrawn ? (
                   <div ref={workRest} data-turn-work="">
                     {work}
@@ -500,7 +500,7 @@ function PersonMessageRow({
         actions={actions.bar}
         under={
           <>
-            <ChatReactions message={message} react={doors.react} />
+            <ChatReactions message={message} react={doors.react} agent={doors.manager} />
             {thread.summary}
           </>
         }
