@@ -9,12 +9,14 @@ import {
   type MentionOfferFrom,
   type MentionOfferRow,
   type MentionPaths,
+  type MentionServer,
   type MentionSources,
   machineCandidates,
   type OfferedMachine,
   offeredAgents,
   offeredTasks,
   offeredThreads,
+  serverCandidates,
 } from "@repo/features/mention-offer";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 
@@ -52,6 +54,10 @@ export interface MentionPlaceRows {
   readonly files: MentionPaths;
   readonly skills?: readonly MentionCandidate[] | undefined;
   readonly allowedApps?: MachineAllowedAppsAnswer["machines"] | undefined;
+  readonly servers?: readonly MentionServer[] | undefined;
+  readonly toolsOf?:
+    | ((connection: string) => readonly { readonly name: string }[] | undefined)
+    | undefined;
   readonly pending: ReadonlySet<MentionOfferFrom>;
 }
 
@@ -68,6 +74,26 @@ export type MentionPick =
 
 export function offeredRowId(row: MentionOfferRow): string {
   return isKindChoice(row) ? row.query : row.id;
+}
+
+const NO_TOOLS = (): undefined => undefined;
+
+function serversOf(
+  place: MentionPlaceRows,
+  at: { readonly workspace: string; readonly repository: null },
+): MentionSources["servers"] {
+  const { servers } = place;
+
+  if (servers === undefined) return undefined;
+  const toolsOf = place.toolsOf ?? NO_TOOLS;
+
+  return (connection, tools) =>
+    serverCandidates(
+      connection === undefined ? servers : servers.filter((each) => each.connection === connection),
+      toolsOf,
+      tools,
+      at,
+    );
 }
 
 export function placeMentionSources(
@@ -117,6 +143,7 @@ export function placeMentionSources(
             },
             { workspace: shared.step, repository: null },
           ),
+    servers: serversOf(place, { workspace: shared.step, repository: null }),
     pending: new Set([...shared.pending, ...place.pending]),
   };
 }

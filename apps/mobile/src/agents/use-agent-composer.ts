@@ -331,6 +331,7 @@ export function useAgentComposer(
       agentId,
       repository: agent?.repository,
       apps: true,
+      servers: true,
     },
     taskId === undefined ? undefined : { taskId },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,

@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   mentionOffer,
   mentionPaths,
@@ -103,5 +104,29 @@ describe("placeMentionSources' apps", () => {
     const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "fig");
 
     expect(offered.groups.flatMap((group) => group.rows.map((row) => row.name))).toContain("Figma");
+  });
+});
+
+describe("placeMentionSources' servers", () => {
+  it("offers a connected server and its tools, as the panel's @ list offers them", () => {
+    const sources = placeMentionSources(shared, {
+      taskId: undefined,
+      agentId: undefined,
+      typed: true,
+      found: [],
+      followerIds: new Set(),
+      pages: [],
+      pullRequests: [],
+      files: mentionPaths([]),
+      servers: [{ provider: INTEGRATION_PROVIDER.NOTION, connection: "notion", name: "Notion" }],
+      toolsOf: () => [{ name: "search" }],
+      pending: new Set(),
+    });
+
+    const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "notion");
+    const names = offered.groups.flatMap((group) => group.rows.map((row) => row.name));
+
+    expect(names).toContain("Notion");
+    expect(names.some((name) => name.startsWith("Notion") && name.endsWith("search"))).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { handedServers, type NamedServer } from "@repo/features/agent-servers-model";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
@@ -33,7 +34,7 @@ import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount } from "@repo/host/app-state-reads";
+import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   buzz,
@@ -56,6 +57,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
@@ -101,6 +103,14 @@ const FROM_GLYPH = {
 const PATHS_QUERY_ROOT = "mention-repository-paths";
 
 const ALLOWED_APPS_QUERY_ROOT = "mention-allowed-apps";
+
+const NO_SERVERS: readonly NamedServer[] = [];
+
+function selectIntegrationTools(
+  state: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
+  return state[LIVE_READ.INTEGRATION_TOOLS];
+}
 
 const ALLOWED_APPS_FRESH_MS = 30_000;
 
@@ -260,6 +270,7 @@ function useMentionState(
     readonly repository?: string | null | undefined;
     readonly description?: string | undefined;
     readonly apps?: boolean | undefined;
+    readonly servers?: boolean | undefined;
   },
   pills: MentionPills,
   ahead: boolean,
@@ -317,6 +328,24 @@ function useMentionState(
       return answer.machines;
     },
   });
+
+  const readsServers = reading && place.servers === true;
+  useLiveFollow(readsServers ? accountId : undefined, () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
+  const integrations = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+
+  const servers = useMemo(
+    () =>
+      !readsServers || integrations === undefined ? undefined : handedServers(integrations, []),
+    [readsServers, integrations],
+  );
+
+  useIntegrationTools(
+    (servers ?? NO_SERVERS).flatMap((server) =>
+      server.provider === undefined ? [] : [server.connection],
+    ),
+  );
+
+  const toolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
@@ -390,6 +419,12 @@ function useMentionState(
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       skills: skills?.rows,
       allowedApps: readsApps ? (allowedApps ?? []) : undefined,
+      servers,
+      toolsOf: (connection) => {
+        const read = toolsHeld?.[connection]?.rows;
+
+        return read !== undefined && "tools" in read ? read.tools : undefined;
+      },
       pending,
     });
 
@@ -413,6 +448,8 @@ function useMentionState(
     readsApps,
     allowedApps,
     appsPending,
+    servers,
+    toolsHeld,
   ]);
 
   const step = shared?.rows.step;
