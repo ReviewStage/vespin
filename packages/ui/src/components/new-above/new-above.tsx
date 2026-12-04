@@ -158,7 +158,6 @@ export function useNewAbove({
   const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
   const from = keeping?.from;
-  const holds = anchor === SCROLL_ANCHOR.HELD;
 
   useLayoutEffect(() => {
     onKeep.current = keeping?.onKeep;
@@ -189,6 +188,12 @@ export function useNewAbove({
     if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
   }, [scroller, holding]);
 
+  const holds = anchor === SCROLL_ANCHOR.HELD;
+
+  const followSizes = useCallback(() => {
+    if (holds || seeking.current) keepPlace();
+  }, [holds, keepPlace]);
+
   const keeps = keeping !== undefined;
 
   const seek = useCallback((on: boolean) => {
@@ -203,36 +208,18 @@ export function useNewAbove({
   }, []);
 
   useLayoutEffect(() => {
-    if (!keeps || !holds) return;
+    if (!keeps) return;
     seek(held.current !== undefined);
     keepPlace();
-  }, [keeps, holds, keepPlace, seek]);
+  }, [keeps, keepPlace, seek]);
 
   useEffect(() => {
     const box = scroller.current;
     const content = box?.firstElementChild;
 
-    if (!holds || box === null || box === undefined) return undefined;
+    if (box === null || box === undefined) return undefined;
 
-    box.style.overflowAnchor = "none";
-    const sizes = new ResizeObserver(keepPlace);
-    heard.current = sizes;
-    sizes.observe(box, { box: "border-box" });
-
-    if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
-
-    for (const place of placesIn(box)) sizes.observe(place, { box: "border-box" });
-
-    return () => {
-      sizes.disconnect();
-      heard.current = undefined;
-    };
-  }, [scroller, keepPlace, holds]);
-
-  useEffect(() => {
-    const box = scroller.current;
-
-    if (box === null) return undefined;
+    if (holds) box.style.overflowAnchor = "none";
 
     const read = () => {
       if (seeking.current) {
@@ -264,12 +251,22 @@ export function useNewAbove({
       document.addEventListener(kind, letGo, { capture: true, passive: true });
     }
 
+    const sizes = new ResizeObserver(followSizes);
+    heard.current = sizes;
+    sizes.observe(box, { box: "border-box" });
+
+    if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
+
+    for (const place of placesIn(box)) sizes.observe(place, { box: "border-box" });
+
     return () => {
+      sizes.disconnect();
+      heard.current = undefined;
       box.removeEventListener("scroll", read);
 
       for (const kind of READER_MOVES) document.removeEventListener(kind, letGo, { capture: true });
     };
-  }, [scroller, keepPlace]);
+  }, [scroller, keepPlace, followSizes, holds]);
 
   useLayoutEffect(() => {
     const was = before.current;
@@ -296,14 +293,13 @@ export function useNewAbove({
       });
     }
 
-    if (!holds) return;
-    keepPlace();
+    followSizes();
 
     const box = scroller.current;
 
     if (box !== null)
       for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
-  }, [keys, narrowing, keepPlace, scroller, holds]);
+  }, [keys, narrowing, followSizes, scroller]);
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -321,9 +317,9 @@ export function useNewAbove({
     }
 
     held.current = place;
-    seek(holds);
+    seek(true);
     keepPlace();
-  }, [from, scroller, keepPlace, seek, holds]);
+  }, [from, scroller, keepPlace, seek]);
 
   const onShow = useCallback(() => {
     const box = scroller.current;
