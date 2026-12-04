@@ -55,3 +55,4 @@ env:
 - takeScreenshot: archived-inbox-card
 - assertVisible:
     id: "archived-chip"
+    text: "Unarchive"
