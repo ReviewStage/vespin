@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -18,6 +19,26 @@ env:
           file: subflows/scroll-to.yaml
           env:
             ELEMENT: "The invite settings"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "The invite settings"
+              below:
+                id: "BackButton"
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 54%"
+                duration: 1500
+      - assertVisible:
+          text: "The invite settings"
+          below:
+            id: "BackButton"
 - longPressOn: "The invite settings"
 - assertVisible: "Save to Photos"
 - assertVisible: "Share…"

@@ -62,11 +62,17 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - scrollUntilVisible:
-          element: "Hold for the audit log"
-          direction: DOWN
-          timeout: 15000
-          centerElement: true
+      - repeat:
+          times: 12
+          while:
+            notVisible: "Hold for the audit log"
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 55%"
+                duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
