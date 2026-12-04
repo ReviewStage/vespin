@@ -171,6 +171,9 @@ export const agentTable = pgTable(
       .on(table.automationRunId)
       .where(sql`${table.automationRunId} is not null`),
     index("agent_started_from_agent").on(sql`(${table.startedFrom}->>'agentId')`),
+    index("agent_started_from_snapshot")
+      .on(sql`(${table.startedFrom}->>'snapshot')`)
+      .where(sql`(${table.startedFrom}->>'snapshot') is not null`),
     uniqueIndex("agent_runner_token_hash")
       .on(table.runnerTokenHash)
       .where(sql`${table.runnerTokenHash} is not null`),

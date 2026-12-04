@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "ca83a8ce-1b5e-4bb8-a0b6-05f169bc13c0",
+  "id": "e1b7dc1f-fa85-4109-b5c4-bd18127c221c",
   "prevIds": ["d4ca73d2-c35b-4e96-a081-d73bbeef60ad"],
   "ddl": [
     {
@@ -780,12 +780,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "workspace_seed",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "workspace_environment_variable",
       "entityType": "tables",
       "schema": "public"
@@ -829,6 +823,12 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_sandbox_size",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "workspace_seed",
       "entityType": "tables",
       "schema": "public"
     },
@@ -16464,71 +16464,6 @@
       "table": "workspace_drive_repository"
     },
     {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provider",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "base_snapshot_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "snapshot_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "built_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -17192,6 +17127,71 @@
       "table": "workspace_sandbox_size"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "base_snapshot_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "snapshot_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_seed"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "built_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_seed"
+    },
+    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -17643,6 +17643,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_started_from_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "(\"started_from\"->>'snapshot')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "(\"started_from\"->>'snapshot') is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_started_from_snapshot",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent"
@@ -18182,6 +18203,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_session_sandbox_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_session_sandbox"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "snapshot_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"snapshot_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_session_sandbox_snapshot",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_session_sandbox"
@@ -25141,19 +25183,6 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "workspace_seed_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_seed"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["organization_id"],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
       "name": "workspace_environment_variable_ueCmXMp5f6h8_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -25301,6 +25330,19 @@
       "entityType": "fks",
       "schema": "public",
       "table": "workspace_sandbox_size"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "workspace_seed_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_seed"
     },
     {
       "nameExplicit": false,
@@ -26400,14 +26442,6 @@
       "entityType": "pks"
     },
     {
-      "columns": ["organization_id"],
-      "nameExplicit": false,
-      "name": "workspace_seed_pkey",
-      "schema": "public",
-      "table": "workspace_seed",
-      "entityType": "pks"
-    },
-    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "workspace_environment_variable_pkey",
@@ -26461,6 +26495,14 @@
       "name": "workspace_sandbox_size_pkey",
       "schema": "public",
       "table": "workspace_sandbox_size",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["organization_id"],
+      "nameExplicit": false,
+      "name": "workspace_seed_pkey",
+      "schema": "public",
+      "table": "workspace_seed",
       "entityType": "pks"
     },
     {

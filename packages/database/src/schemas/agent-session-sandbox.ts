@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -21,5 +22,10 @@ export const agentSessionSandboxTable = pgTable(
     snapshotAt: timestamptz("snapshot_at"),
     recordedAt: timestamptz("recorded_at").notNull(),
   },
-  (table) => [index("agent_session_sandbox_agent").on(table.agentId)],
+  (table) => [
+    index("agent_session_sandbox_agent").on(table.agentId),
+    index("agent_session_sandbox_snapshot")
+      .on(table.snapshotId)
+      .where(sql`${table.snapshotId} is not null`),
+  ],
 );
