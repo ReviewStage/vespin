@@ -58,11 +58,6 @@ env:
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000
-      - tapOn: "More"
-      - waitForAnimationToEnd
-      - tapOn: "Select"
-      - waitForAnimationToEnd:
-          timeout: 5000
       - runFlow:
           file: subflows/open-link.yaml
           env:
@@ -75,4 +70,4 @@ env:
           timeout: 5000
       - assertNotVisible:
           id: "agents-tab"
-      - takeScreenshot: tab-bar-select-link
+      - takeScreenshot: tab-bar-inbox-link

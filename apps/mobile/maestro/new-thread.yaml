@@ -16,11 +16,6 @@ appId: dev.vespin.ios
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      visible: "Questions.*"
-    commands:
-      - tapOn: "acceptInvite can add a member twice"
 - assertVisible: "Reply"
 - waitForAnimationToEnd
 - tapOn:

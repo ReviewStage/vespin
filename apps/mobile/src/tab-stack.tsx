@@ -13,7 +13,6 @@ import {
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -39,9 +38,7 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
-function hidesTabs(routeName: string, choosing: boolean): boolean {
-  if (routeName === SPLIT_ROOT.INBOX) return choosing;
-
+function hidesTabs(routeName: string): boolean {
   return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
 }
 
@@ -80,7 +77,6 @@ export function TabStack() {
   const agentBarReads = useAgentRouteBarReads();
   const rail = useSideRail();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-  const choosing = useInboxChoosingOn();
   const pagesLead = useShowSidebarAct();
 
   const stack = (
@@ -109,7 +105,7 @@ export function TabStack() {
           }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
         ...(compact &&
-          hidesTabs(route.name, choosing) && {
+          hidesTabs(route.name) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
         ...(pagesLead !== undefined &&

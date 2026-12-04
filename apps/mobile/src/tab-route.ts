@@ -23,12 +23,6 @@ export function tabGroupOf(segments: readonly string[]): string | undefined {
   return at < 0 ? undefined : segments[at + 1];
 }
 
-export function tabSegmentsOf(segments: readonly string[]): readonly string[] {
-  const at = segments.indexOf(TABS_SEGMENT);
-
-  return at < 0 ? [] : segments.slice(at + 1);
-}
-
 let standingGroup: string | undefined;
 
 export function useKeepStandingTab(): void {
