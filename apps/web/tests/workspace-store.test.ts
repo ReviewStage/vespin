@@ -29,20 +29,16 @@ import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { workspacesRead } from "@repo/service/live/reads/workspaces";
 import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
-import {
-  EXPERIMENT,
-  GRADUATED_WORKSPACE_EXPERIMENT,
-  HARNESS_SWITCH_GRADUATED_AT,
-} from "@repo/settings";
+import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 const HARNESS_SWITCH_SERVED = {
-  experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH,
+  experiment: "harness-switch",
   on: true,
   changedBy: null,
-  changedAt: HARNESS_SWITCH_GRADUATED_AT,
+  changedAt: 1_796_342_400_000,
 };
 
 const insertPersonalRow = (userId: string, organizationId: string) =>
@@ -192,7 +188,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           })),
           [
             {
-              experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH,
+              experiment: "harness-switch",
               on: true,
               changedBy: undefined,
             },
