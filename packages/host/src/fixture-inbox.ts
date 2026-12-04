@@ -3441,6 +3441,15 @@ export function inboxAppState(
       [TEAM_WORKSPACE.id]: { rows: TEAM_PHOTO },
     },
     [LIVE_READ.WORKSPACE_INVITATIONS]: { [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
+    },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SETUP },
+    },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
