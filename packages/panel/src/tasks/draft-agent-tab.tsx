@@ -263,6 +263,7 @@ export function DraftAgentTab({
           usage={undefined}
           mode={mode}
           servers={{
+            workspaceId,
             disabled: draft.disabledServers ?? unswitchedServers,
             onSwitch: (next) => control.onDraftChange({ disabledServers: next }),
             onOpenSettings: control.onOpenIntegrations,

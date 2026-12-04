@@ -29,7 +29,7 @@ import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "./device-agent-wire.js";
 import { isStillGif } from "./gif-frames.js";
-import { integrationConnectionNameSchema, integrationConnectionOf } from "./integration-wire.js";
+import { agentServerNamed, agentServerNameSchema } from "./integration-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { managerFacePickSchema, managerFaceSchema } from "./manager-face.js";
 import { pinPositionSchema } from "./pin-order.js";
@@ -452,10 +452,9 @@ export const disabledServersSchema = EffectSchema.Array(
 ).pipe(
   EffectSchema.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_SERVERS)),
   EffectSchema.decodeTo(
-    EffectSchema.Array(integrationConnectionNameSchema),
+    EffectSchema.Array(agentServerNameSchema),
     SchemaTransformation.transform({
-      decode: (named): readonly string[] =>
-        named.filter((name) => integrationConnectionOf(name) !== undefined),
+      decode: (named): readonly string[] => named.filter(agentServerNamed),
       encode: (servers): readonly string[] => servers,
     }),
   ),
