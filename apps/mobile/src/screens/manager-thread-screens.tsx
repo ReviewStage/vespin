@@ -251,13 +251,18 @@ export function ManagerThread({
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
   const [released, setReleased] = useState(false);
 
-  const drawnRead = useMemo(
+  const anchoredRead = useMemo(
     () =>
       threadRead === undefined || anchor === undefined || released
-        ? threadRead
-        : (anchoredThreadRead(threadRead, anchor, ANCHOR_GAP) ?? threadRead),
+        ? undefined
+        : anchoredThreadRead(threadRead, anchor, ANCHOR_GAP),
     [threadRead, anchor, released],
   );
+
+  if (threadRead !== undefined && anchor !== undefined && !released && anchoredRead === undefined)
+    setReleased(true);
+
+  const drawnRead = anchoredRead ?? threadRead;
 
   const read = useMemo(
     () =>
