@@ -1840,6 +1840,21 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
+  if (screen.shown.retryThreads !== undefined) {
+    return (
+      <EmptyState
+        title={THREADS_NOT_READ}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: screen.shown.retryThreads,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
   if (screen.shown.retryOlder !== undefined) {
     return (
       <EmptyState
@@ -1892,6 +1907,7 @@ function feedView(
   onOpenItem: (id: string) => void,
 ) {
   const { shown } = screen;
+  const listing = shown.entries.length > 0;
 
   return (
     <InboxFeedList
@@ -1905,11 +1921,11 @@ function feedView(
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       failure={
-        shown.retryThreads === undefined
-          ? undefined
-          : { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+        listing && shown.retryThreads !== undefined
+          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+          : undefined
       }
-      empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={shown.onAtEnd}
     />
   );
