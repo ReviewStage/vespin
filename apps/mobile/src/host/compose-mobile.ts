@@ -10,6 +10,7 @@ import type { TokenVault } from "@repo/host";
 import {
   DrawsGaps,
   GateWatch,
+  ReadsThreadsApart,
   runModeFor,
   ServiceCallWatch,
   type WatchGate,
@@ -220,6 +221,7 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     Layer.succeed(PlatformScreensInProcess, true),
     Layer.succeed(DrawsGaps, true),
+    Layer.succeed(ReadsThreadsApart, true),
   );
 }
 

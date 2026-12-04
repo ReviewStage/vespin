@@ -75,7 +75,6 @@ export interface HostBootstrap {
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
-  readsThreadsApart?: boolean;
 }
 
 interface HostSettingsChange {

@@ -468,13 +468,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
-    const threadsApart = yield* ReadsThreadsApart;
-
     const agents = yield* served(
       composeAgents({
         kernel,
         drawsGaps: yield* DrawsGaps,
-        threadsApart,
+        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
@@ -853,7 +851,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             account: carried(account.snapshot()),
             sessionReplay: carried(replay),
             access: carried(access),
-            readsThreadsApart: threadsApart,
           };
         }),
     };

@@ -546,13 +546,20 @@
       "paths": [
         "apps/mobile/src/agents/use-managers.ts",
         "apps/mobile/src/agents/manager-sort.ts",
+        "packages/host/src/fixture-manager-top.ts",
         "apps/mobile/src/screens/manager-",
         "apps/mobile/src/app/(app)/new-manager/",
         "apps/mobile/src/app/(app)/manager-settings/",
         "packages/ui-native/src/manager-face",
         "packages/ui-native/src/channel-row.tsx"
       ],
-      "flows": ["managers", "manager-thread", "manager-chat-dock", "manager-thread-apart"]
+      "flows": [
+        "managers",
+        "manager-chat",
+        "manager-thread",
+        "manager-chat-dock",
+        "manager-thread-apart"
+      ]
     },
     {
       "paths": [

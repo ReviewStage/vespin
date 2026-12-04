@@ -139,16 +139,11 @@ export function publishAppStateChanges(
 }
 
 export function bootstrapPatch(held: AppState, boot: HostBootstrap): AppStatePatch {
-  const apart = boot.readsThreadsApart === true;
-
   return {
     settings: boot.settings,
     account: boot.account,
     access: boot.access,
     sessionReplay: { ...boot.sessionReplay, halted: held.sessionReplay.halted },
-    ...((held.run.readsThreadsApart ?? false) === apart
-      ? undefined
-      : { run: { ...held.run, readsThreadsApart: apart } }),
   };
 }
 

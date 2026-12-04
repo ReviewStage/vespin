@@ -242,6 +242,11 @@ import {
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
 import {
+  fixtureChatThreads,
+  fixtureTopChiefOfStaff,
+  fixtureTopReleaseManager,
+} from "./fixture-manager-top.js";
+import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
   fixtureNoticesTranscript,
@@ -314,6 +319,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
+  RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -2850,6 +2856,18 @@ const MANAGER_CHAT: AppManagerChat = {
   ],
 };
 
+const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
+  MANAGER_CHAT,
+  { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
+  GRACE,
+);
+
+const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
+  LANDED - 4 * DAY,
+  CHIEF_OF_STAFF_INTRO_TURN,
+  GRACE,
+);
+
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
 
@@ -3146,11 +3164,81 @@ export function managerThreadGapAppState(state: AppStateSnapshot, read: number):
 
   return {
     ...state,
-    run:
-      state.run.readsThreadsApart === true ? state.run : { ...state.run, readsThreadsApart: true },
     [LIVE_READ.MANAGER_CHAT_THREAD]: {
       ...state[LIVE_READ.MANAGER_CHAT_THREAD],
       [AGENT.MANAGER]: apartThreads(read),
+    },
+  };
+}
+
+const TOP_LANDING = {
+  CHIEF_OF_STAFF: "chief-of-staff",
+  LONG_THREAD: "long-thread",
+} as const;
+
+export type TopLanding = (typeof TOP_LANDING)[keyof typeof TOP_LANDING];
+
+export function topLandingFollowed(
+  profile: string,
+  read: { readonly agentId: string; readonly root?: string },
+): TopLanding | undefined {
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return undefined;
+
+  if (read.root === undefined)
+    return read.agentId === AGENT.CHIEF_OF_STAFF ? TOP_LANDING.CHIEF_OF_STAFF : undefined;
+
+  return read.agentId === AGENT.MANAGER && read.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD
+    : undefined;
+}
+
+export function managerChatThreadsAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (!STAGED_PROFILES.has(state.run.profile)) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT_THREAD];
+
+  const derived = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
+    read?.rows === undefined ? [] : [[agentId, fixtureChatThreads(read.rows)] as const],
+  );
+
+  const { kept, landing } = TOP_RELEASE_MANAGER;
+
+  const top =
+    state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
+      ? undefined
+      : landed.has(TOP_LANDING.LONG_THREAD)
+        ? { ...kept, [landing.root]: landing.read }
+        : kept;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...held,
+      ...Object.fromEntries(
+        derived.map(([agentId, reads]) => [
+          agentId,
+          agentId === AGENT.MANAGER && top !== undefined ? { ...reads, ...top } : reads,
+        ]),
+      ),
+    },
+  };
+}
+
+export function topChiefOfStaffAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
+        ? { rows: TOP_CHIEF_OF_STAFF_CHAT }
+        : { rows: TOP_CHIEF_OF_STAFF_CHAT, kept: true },
     },
   };
 }
@@ -3466,7 +3554,9 @@ export function inboxAppState(
               ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
               : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
                 ? LONG_MANAGER_CHAT
-                : reactedManagerChat(),
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                  ? TOP_RELEASE_MANAGER.chat
+                  : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
