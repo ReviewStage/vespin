@@ -43,14 +43,20 @@ onFlowComplete:
       - assertVisible:
           id: "task-row"
           text: "Chief of Staff"
-      - assertVisible:
-          text: "Release manager"
-          below:
-            id: "place-row"
-            text: "Automations"
-      - assertVisible: "Managers(, [0-9]+)?"
+      - assertVisible: "Pinned(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            ROW_ID: "none"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-managers
       - runFlow:
           file: subflows/tree-row.yaml
           env:
@@ -94,10 +100,8 @@ onFlowComplete:
       - tapOn: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd
       - assertNotVisible:
+          id: "task-row"
           text: "Release manager"
-          below:
-            id: "place-row"
-            text: "Automations"
       - takeScreenshot: sidebar-managers-folded
       - tapOn: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd

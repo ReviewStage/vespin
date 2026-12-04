@@ -154,10 +154,27 @@ env:
           file: subflows/tab.yaml
           env:
             TAB: Agents
-- tapOn: "More"
-- extendedWaitUntil:
-    visible: "Sort by"
-    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            ROW_ID: "none"
+      - longPressOn: "Managers(, [0-9]+)?"
+      - extendedWaitUntil:
+          visible: "View options"
+          timeout: 10000
 - takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:

@@ -451,15 +451,18 @@ export function SidebarRule() {
   const inset = useRowInset();
 
   return (
-    <Divider
+    <VStack
+      spacing={0}
       modifiers={[
-        overlay({ color: colors.CHIP_EDGE }),
-        listRowInsets({ leading: inset.margin, trailing: inset.margin, top: SPACE.ROW, bottom: 0 }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+        listRowInsets({ leading: inset.margin, trailing: inset.margin, top: 0, bottom: 0 }),
         listRowBackground("clear"),
         listRowSeparator("hidden"),
         accessibilityHidden(true),
       ]}
-    />
+    >
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+    </VStack>
   );
 }
 
