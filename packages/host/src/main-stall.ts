@@ -29,6 +29,7 @@ export interface StallFrame {
 
 export interface MainStall {
   readonly startedAt: number;
+  readonly endedAt: number;
   readonly durationMs: number;
   readonly frames: readonly StallFrame[] | undefined;
 }
@@ -37,18 +38,26 @@ function filenameOf(url: string): string {
   return url.startsWith(FILE_URL) ? fileURLToPath(url) : url;
 }
 
-// A Mac asleep stops main's ticks, and both its clocks run on through the sleep: Date.now(),
-// and Node's monotonic clock, which libuv reads from mach_continuous_time. So a stall the Mac
-// slept within is measured as the sleep, and is never main's own work. powerMonitor tells main
-// it is going to sleep before it does and that it woke after, but main may hear the stall's end
-// before it hears the wake, so a stall slept within is one that began while main still held the
-// Mac asleep, or before the wake main last heard.
+// The stall watch's clock, in milliseconds: process-wide and monotonic, so main's power events and
+// the worker's stalls are read against one clock that no correction of the wall clock moves.
+export function stallClockMs(): number {
+  return Number(process.hrtime.bigint() / 1_000_000n);
+}
+
+// A Mac asleep stops main's ticks, while every clock Node reads runs on through the sleep: the
+// wall clock, and the monotonic one, which libuv reads from mach_continuous_time. So a stall the
+// Mac slept within is measured as the sleep, and is never main's own work. powerMonitor tells
+// main it is going to sleep before it does and that it woke after, but main may hear the stall's
+// end before it hears the wake, so a stall slept within is one that ended after the last suspend
+// and began while the Mac was still asleep or before the wake main last heard.
 export class MainSleeps {
   #asleep = false;
+  #suspendedAt = Number.POSITIVE_INFINITY;
   #wokeAt = Number.NEGATIVE_INFINITY;
 
-  suspended(): void {
+  suspended(at: number): void {
     this.#asleep = true;
+    this.#suspendedAt = at;
   }
 
   resumed(at: number): void {
@@ -56,8 +65,10 @@ export class MainSleeps {
     this.#wokeAt = at;
   }
 
-  sleptSince(startedAt: number): boolean {
-    return this.#asleep || this.#wokeAt >= startedAt;
+  sleptWithin(stall: Pick<MainStall, "startedAt" | "endedAt">): boolean {
+    if (this.#suspendedAt > stall.endedAt) return false;
+
+    return this.#asleep || this.#wokeAt >= stall.startedAt;
   }
 }
 

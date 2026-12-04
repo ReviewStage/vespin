@@ -23,7 +23,7 @@ import { sharesUsageData } from "@repo/host/app-state";
 import type { AppStateStore } from "@repo/host/client";
 import type { EffectDesktopService } from "@repo/host/desktop-service";
 import type { ReportAttributes } from "@repo/host/effect";
-import { MainSleeps, type MainStall } from "@repo/host/main-stall";
+import { MainSleeps, type MainStall, stallClockMs } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/electron/main";
@@ -289,14 +289,14 @@ function watchMainStalls(
     });
 
     const sleeps = new MainSleeps();
-    const suspended = () => sleeps.suspended();
-    const resumed = () => sleeps.resumed(Date.now());
+    const suspended = () => sleeps.suspended(stallClockMs());
+    const resumed = () => sleeps.resumed(stallClockMs());
 
     powerMonitor.on("suspend", suspended);
     powerMonitor.on("resume", resumed);
     worker.unref();
     worker.on("message", (stall: MainStall) => {
-      if (!sleeps.sleptSince(stall.startedAt)) report(stall);
+      if (!sleeps.sleptWithin(stall)) report(stall);
     });
     worker.on("error", () => undefined);
 
