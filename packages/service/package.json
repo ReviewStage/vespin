@@ -65,6 +65,7 @@
     "./agents/deployment-sandboxes": "./src/agents/deployment-sandboxes.js",
     "./agents/host-install-script-app": "./src/agents/host-install-script-app.js",
     "./agents/workspace-drive": "./src/agents/workspace-drive.js",
+    "./agents/agent-repository-copy": "./src/agents/agent-repository-copy.js",
     "./agents/workspace-drive-build": "./src/agents/workspace-drive-build.js",
     "./agents/workspace-mcp/app": "./src/agents/workspace-mcp/app.js",
     "./agents/workspace-mcp/sandbox-door": "./src/agents/workspace-mcp/sandbox-door.js",
