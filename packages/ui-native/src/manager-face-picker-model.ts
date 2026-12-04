@@ -76,9 +76,15 @@ function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
   if (one === undefined) return false;
 
   if (wearsMark(one) || wearsMark(other))
-    return one.emoji === other.emoji && sameGlyph(one.glyph, other.glyph);
+    return sameEmoji(one.emoji, other.emoji) && sameGlyph(one.glyph, other.glyph);
 
   return one.character === other.character;
+}
+
+function sameEmoji(one: string | undefined, other: string | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return emojiPresentation(one) === emojiPresentation(other);
 }
 
 function sameGlyph(one: string | undefined, other: string | undefined): boolean {
@@ -92,7 +98,7 @@ function wearsMark(face: ManagerFace): boolean {
 }
 
 function lookKey(face: ManagerFace): string {
-  if (face.emoji !== undefined) return face.emoji;
+  if (face.emoji !== undefined) return emojiPresentation(face.emoji);
 
   return face.glyph === undefined ? face.character : glyphKey(face.glyph);
 }
