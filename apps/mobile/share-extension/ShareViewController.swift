@@ -29,6 +29,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   private var factory: ExpoReactNativeFactory?
   private var factoryDelegate: ShareReactDelegate?
   private var items: Task<[String: Any], Never>?
+  private var inputs: [NSExtensionItem] = []
   private var page: UIViewController?
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
@@ -45,8 +46,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
       self.tellAppearance()
     }
-    let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-    items = Task { await SharedItems.read(inputs) }
+    inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
     standPage()
   }
 
@@ -66,7 +66,10 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     bundleLoaded = NotificationCenter.default.addObserver(
       forName: bundleLoadedNotice, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.gate.phase(.bundle) }
+      MainActor.assumeIsolated {
+        self?.gate.phase(.bundle)
+        _ = self?.readItems()
+      }
     }
 
     let page = UIViewController()
@@ -108,7 +111,15 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   }
 
   func sharedItems() async -> [String: Any] {
-    await items?.value ?? [:]
+    await readItems().value
+  }
+
+  private func readItems() -> Task<[String: Any], Never> {
+    if let items { return items }
+    let inputs = inputs
+    let read = Task { await SharedItems.read(inputs) }
+    items = read
+    return read
   }
 
   func snapshot() -> String? {
