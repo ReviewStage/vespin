@@ -749,6 +749,59 @@ export function markAwayDevices(now: number, freshMs: number): DeviceEffect<read
   );
 }
 
+const sharer = alias(member, "sharer");
+
+const findTeammatesSeen = SqlSchema.findAll({
+  Request: Schema.Struct({ readerId: Schema.String, since: Schema.Date }),
+  Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
+  execute: ({ readerId, since }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          machineId: device.machineId,
+          model: device.model,
+          lastSeenAt: device.lastSeenAt,
+          codexExecutable: device.codexExecutable,
+          cursorSdk: device.cursorSdk,
+          setup: device.setup,
+          setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
+          commandMode: device.commandMode,
+          workspaceId: member.organizationId,
+        })
+        .from(device)
+        .innerJoin(member, eq(member.userId, device.userId))
+        .innerJoin(
+          sharer,
+          and(eq(sharer.organizationId, member.organizationId), eq(sharer.userId, readerId)),
+        )
+        .where(
+          and(
+            ne(device.userId, readerId),
+            gte(device.lastSeenAt, since),
+            isNotNull(device.home),
+            isNotNull(device.tempFolder),
+            isNotNull(device.attachmentsFolder),
+            isNull(device.removedAt),
+            isNull(device.agentsPausedAt),
+          ),
+        )
+        .orderBy(asc(device.name), asc(device.id), asc(member.organizationId)),
+    ),
+});
+
+/** The reader's teammates' agent hosts seen since the time given and not paused, each with a workspace its owner shares with the reader, once per workspace shared. */
+export function teammateDevicesSeenSince(
+  readerId: string,
+  since: Date,
+): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
+  return findTeammatesSeen({ readerId, since });
+}
+
 export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
   return findSeen({ userId, since });
 }

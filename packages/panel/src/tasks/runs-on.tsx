@@ -68,6 +68,9 @@ export function DeviceGlyph({
 }
 
 function offerStanding(device: MacOffer, book: PresenceBook): DeviceStanding {
+  // Note that a teammate's Mac is in no presence book of the reader's, and the service lists it only while it is online.
+  if (device.owner !== undefined) return DEVICE_STANDING.ONLINE;
+
   return (
     presenceStanding(book, device.deviceId) ??
     (device.seenAt === undefined ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE)
@@ -248,7 +251,7 @@ export function useNewTaskRunsOn(devices: readonly MacOffer[]): NewTaskRunsOn {
   const last = useLastPick();
 
   return {
-    device: devices.find((each) => each.deviceId === last.row),
+    device: devices.find((each) => each.deviceId === last.row && each.commandsOff !== true),
     choose: (deviceId: string | undefined) => last.choose(deviceId ?? CLOUD_ROW),
     onDevice: last.row !== CLOUD_ROW,
     unread: last.unread,
@@ -303,16 +306,21 @@ export function useStartRunsOn(
       : undefined;
 
   const listed = devices.find((each) => each.deviceId === row);
-  const paused = listed?.paused === true;
+
+  // Note that a teammate's Mac picked before it left the list, or turned its commands to Never, takes no agent.
+  const gone =
+    picked?.machine === AGENT_MACHINE.DEVICE && listed === undefined && devices.length > 0;
+
+  const refused = listed?.paused === true || listed?.commandsOff === true || gone;
 
   return [
-    paused ? undefined : (listed ?? unlisted),
+    refused ? undefined : (listed ?? unlisted),
     (deviceId: string | undefined) => {
       const chosen = deviceId ?? CLOUD_ROW;
       last.choose(chosen);
       onPick(rowRequest(chosen));
     },
-    paused ? RUNS_ON_CLOUD : picked,
+    refused ? RUNS_ON_CLOUD : picked,
   ];
 }
 

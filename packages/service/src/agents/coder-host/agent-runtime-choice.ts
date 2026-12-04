@@ -9,7 +9,7 @@ import {
   type Device,
   deviceLayout,
   devicesSeenSince,
-  workspaceMachinesOf,
+  teammateDevicesSeenSince,
 } from "@repo/database/models/device-store";
 import {
   type KeyRing,
@@ -21,7 +21,7 @@ import {
   listProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
-import { memberWorkspaceIds, readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
@@ -300,41 +300,31 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
 export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   readerId: string,
 ): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {
-  const shared = new Map<string, { readonly userId: string; readonly workspaceIds: string[] }>();
-
-  for (const workspaceId of yield* memberWorkspaceIds(readerId)) {
-    for (const machine of yield* workspaceMachinesOf(readerId, workspaceId, new Date(0))) {
-      if (machine.userId === readerId) continue;
-      const kept = shared.get(machine.id) ?? { userId: machine.userId, workspaceIds: [] };
-      kept.workspaceIds.push(workspaceId);
-      shared.set(machine.id, kept);
-    }
-  }
-
-  const owners = [...new Set([...shared.values()].map((each) => each.userId))];
-
-  if (owners.length === 0) return [];
   const now = yield* Clock.currentTimeMillis;
   const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
-  const names = yield* readAccountNames(owners);
-  const offers: TeammateMac[] = [];
+  const rows = yield* teammateDevicesSeenSince(readerId, since);
 
-  for (const owner of owners) {
-    for (const device of yield* devicesSeenSince(owner, since)) {
-      const share = shared.get(device.id);
+  if (rows.length === 0) return [];
+  const names = yield* readAccountNames([...new Set(rows.map((row) => row.userId))]);
+  const offers = new Map<string, TeammateMac>();
 
-      if (share === undefined || !runsAgentsWhenPicked(device)) continue;
+  for (const { workspaceId, ...device } of rows) {
+    const kept = offers.get(device.id);
 
-      offers.push({
-        ...offerOf(device),
-        owner: { userId: owner, name: names.get(owner) ?? "" },
-        workspaceIds: share.workspaceIds,
-        ...(device.commandMode === MACHINE_COMMAND_MODE.NEVER ? { commandsOff: true } : undefined),
-      });
+    if (kept !== undefined) {
+      offers.set(device.id, { ...kept, workspaceIds: [...kept.workspaceIds, workspaceId] });
+      continue;
     }
+
+    offers.set(device.id, {
+      ...offerOf(device),
+      owner: { userId: device.userId, name: names.get(device.userId) ?? "" },
+      workspaceIds: [workspaceId],
+      ...(device.commandMode === MACHINE_COMMAND_MODE.NEVER ? { commandsOff: true } : undefined),
+    });
   }
 
-  return offers;
+  return [...offers.values()];
 });
 
 const MISSING_HARNESS_REFUSAL = {

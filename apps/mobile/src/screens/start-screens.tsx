@@ -339,9 +339,11 @@ function RunsOnChip({
             title: WORDS.RUNS_ON,
             choices: options.map((option) => ({
               label: option.label,
+              ...(option.hint === undefined ? undefined : { detail: option.hint }),
               symbol: glyphOf(option.id),
               on: option.id === runsOn,
               onPress: () => onRunsOn(option.id),
+              disabled: option.disabled,
             })),
           },
         ],

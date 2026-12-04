@@ -1106,19 +1106,21 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   );
 });
 
-test("start_agent naming a device by its name runs on the caller's member's own device of that name, any case, and refuses a name that matches more than one of theirs, or only a teammate's, listing only their own devices", async () => {
+test("start_agent naming a device by its name runs on the caller's member's own device of that name, any case, refuses a name that matches more than one of theirs, and runs on a teammate's Mac named by its owner as that teammate's", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const studio = randomUUID();
+  const garage = randomUUID();
   const [laptop, oldLaptop] = [randomUUID(), randomUUID()];
 
   const billing = await database.run(
     Effect.gen(function* () {
       yield* registerDevice(agents.teammates.userId, {
-        id: randomUUID(),
+        id: garage,
         name: "Garage",
         ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
       });
 
       for (const [id, name] of [
@@ -1174,11 +1176,7 @@ test("start_agent naming a device by its name runs on the caller's member's own 
 
   assert.deepEqual(await start("Laptop", "call-ambiguous"), {
     status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: 2 devices of the member's are named "Laptop", so name the one you mean by its deviceId. ${listed}`,
-  });
-  assert.deepEqual(await start("Garage", "call-teammates"), {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: no device of the member's is named "Garage". ${listed}`,
+    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId. ${listed}`,
   });
   assert.equal(agentSessions.sent.length, 0, "nothing was started");
 
@@ -1191,9 +1189,16 @@ test("start_agent naming a device by its name runs on the caller's member's own 
   );
 
   assert.deepEqual([stored.machine, stored.deviceId], [AGENT_MACHINE.DEVICE, studio]);
+
+  const theirs = await storedStart(
+    agents.teammates.userId,
+    await start("test's garage", "call-theirs"),
+  );
+
+  assert.deepEqual([theirs.userId, theirs.deviceId], [agents.teammates.userId, garage]);
 });
 
-test("list_machines lists the cloud and the starter's own devices to start on, and only machines the agent's Mac tools may reach, a teammate's in neither", async () => {
+test("list_machines lists the cloud, the starter's own devices, and a teammate's Mac by its owner to start on, and only machines the agent's Mac tools may reach, the teammate's not among them", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1220,6 +1225,14 @@ test("list_machines lists the cloud and the starter's own devices to start on, a
       id: studio,
       name: "Studio",
       kind: "mac",
+      online: true,
+    },
+    {
+      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: garage },
+      id: garage,
+      name: "Test's Garage",
+      kind: "mac",
+      owner: { userId: agents.teammates.userId, name: "Test User" },
       online: true,
     },
   ]);

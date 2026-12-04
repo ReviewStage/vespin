@@ -225,13 +225,16 @@ export function useRunsOnPick(
   const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
-  const lastRow =
-    last?.machine === AGENT_MACHINE.DEVICE &&
-    devices.some((device) => device.deviceId === last.deviceId)
-      ? last.deviceId
-      : CLOUD;
+  // Note that a Mac no longer listed, or whose commands turned to Never, takes no agent, so the pick falls back to the cloud.
+  const takes = (deviceId: string) =>
+    devices.some((device) => device.deviceId === deviceId && device.commandsOff !== true);
 
-  return [picked ?? lastRow, setPicked];
+  const lastRow =
+    last?.machine === AGENT_MACHINE.DEVICE && takes(last.deviceId) ? last.deviceId : CLOUD;
+
+  const row = picked === undefined || picked === CLOUD || takes(picked) ? picked : CLOUD;
+
+  return [row ?? lastRow, setPicked];
 }
 
 export function runsOnOf(place: string) {

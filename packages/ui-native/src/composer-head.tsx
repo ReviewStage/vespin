@@ -19,12 +19,12 @@ import { AskNote } from "./ask-card.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { IntegrationMark } from "./marks.js";
 import {
   Avatar,
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
 } from "./marks.js";
