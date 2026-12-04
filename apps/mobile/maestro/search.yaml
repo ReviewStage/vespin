@@ -1,18 +1,9 @@
-# search.yaml -- the Search tab: what it says before anything is typed, a place a query finds as a "Go to …" command, the tasks, Inbox items, agents, people, and automations a query finds, each in its own section, an Inbox thread older than the phone holds that the service's search finds, a task opened from them, what it says where nothing matches, and the task opened standing under Recent once nothing is typed.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-# Note that the window is turned back upright however the flow ends, because
-# a run left in landscape fails every flow after it.
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so the search
-# finds the fixture's tasks, the Inbox's threads, and the agents on the
-# tasks, and no server is reached (`@repo/host/fixture-inbox`).
 - launchApp:
     clearState: true
     arguments:
@@ -20,9 +11,6 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
-# Note that the tab is tapped by its id, since a list's round search button
-# in a compact window's bar, and a split view's search field in a regular
-# one, are named Search too.
 - runFlow:
     when:
       visible:
@@ -30,7 +18,6 @@ onFlowComplete:
     commands:
       - tapOn:
           id: "search-tab"
-# An iPad stands no tabs, so there Search is its sidebar's row, as a reader picks it.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -41,28 +28,19 @@ onFlowComplete:
             TAB: Search
 - assertVisible: "Search Vespin"
 - takeScreenshot: search-empty
-# The tab leaves its field as it was, unfocused at first, as the system's
-# search tabs do, so the field is pressed to type. Words nothing answers say so.
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
 - assertVisible: "No results for “zzqx”"
 - takeScreenshot: search-no-results
-# A place found once something is typed stands under Commands as "Go to …",
-# as ⌘K finds it, where Go to stood before anything was typed.
 - eraseText
 - inputText: "settings"
 - assertVisible: "Commands"
 - assertVisible: "Go to settings"
 - takeScreenshot: search-go-to
-# The task "Ledger rounding" leads Tasks, its agent "Fix ledger rounding"
-# stands under Agents, and a task the words do not name is left out.
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
 - assertNotVisible: "Weekly digest email"
-# Note that a phone's results are swiped high in their list, since on the
-# folded Duo the window's middle is the search field over the keyboard,
-# where a swipe scrolled nothing (run 46871980527, light and dark).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -80,8 +58,6 @@ onFlowComplete:
     element: "Fix ledger rounding"
     direction: DOWN
 - takeScreenshot: search-results
-# A person stands under People and an automation under Automations, as ⌘K
-# finds them, under the scopes All, Tasks, Inbox, People, and Automations.
 - eraseText
 - inputText: "grace"
 - assertVisible: "People"
@@ -91,9 +67,6 @@ onFlowComplete:
 - inputText: "deploy"
 - assertVisible: "Check each deploy"
 - takeScreenshot: search-automations
-# An Inbox thread settled three months back, past every item the phone
-# holds, is found by the service's search of the words once typing pauses
-# (`AGENTS_INBOX_SEARCH`, which the fixture answers), as ⌘K finds it.
 - eraseText
 - inputText: "quarter close"
 - extendedWaitUntil:
@@ -103,15 +76,6 @@ onFlowComplete:
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
-# A task found opens on its Overview: in a compact window pushed on
-# Search's stack, in the iPhone Duo's regular one in the Tasks tab, as its
-# row there opens it, and on an iPad in Search's own detail column, beside
-# the results, which stay, as Mail and Notes open a search's result.
-# Note that the task's own row is found by its id, since the agent's row and
-# an Inbox thread's row name its task too, and a row found as the "Ledger
-# rounding" above the agent's opened a thread on the folded Duo (run
-# 47004709431); the results list from their top again, where the task row
-# leads them.
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
@@ -123,16 +87,6 @@ onFlowComplete:
     id: "task-row"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
-# On a wide iPad the results stand beside the task, so an agent and a person
-# found open in the same detail column in its place, the row picked standing
-# selected; a person's row ends in no chevron, since nothing is pushed over
-# the list. Each result picked stands as the detail's root, as Mail's
-# message does, with no Back to the empty detail it replaced. The scopes, a
-# row of chips that fades at the column's edge, narrow the results beside
-# what is open. Note that the window is turned wide once the result opened
-# upright is found with no Back, because an upright one stands the page
-# alone once a result opens, its list stepping aside as Mail's does
-# (`portrait-detail.yaml`), and the flow goes on wide to its end.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -141,11 +95,6 @@ onFlowComplete:
           id: "BackButton"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
-      # Note that wide, the results stand the agent's row below the list's
-      # fold, while the task's page beside them stands its own row for the
-      # agent, which pushes the agent with a Back, and comes first in the
-      # tree (runs 47040950521 and 47068860147); so the list's row is found
-      # left of the task page's "Created by" line, swiped into view first.
       - assertVisible: "Fix ledger rounding"
       - repeat:
           times: 8
@@ -175,11 +124,6 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "People"
       - takeScreenshot: search-opened-person
-      # Note that the scope is checked on words a task answers and no person
-      # does, so People narrows the task away, and its chip is the only
-      # "People" on screen, no People section standing for it to match. The
-      # row of chips then stands People in its middle, All scrolled out of
-      # sight, so the flow goes on under People, whose Recent stands alike.
       - tapOn: "grace"
       - eraseText
       - inputText: "rounding"
@@ -188,15 +132,6 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertNotVisible: "Ledger rounding"
       - takeScreenshot: search-scope-people
-# Back on Search with nothing typed, Recent lists the task just opened, as
-# Apple's search tabs list their recents. A compact window pushed the task on
-# Search's own stack, whose tab, tapped again, pops back to the field still
-# holding the words; an iPad's Search keeps the words, and the result open
-# beside them, as Mail keeps its search and message; the Duo's regular one
-# opened it on Tasks and ended the search, so its Search place stands with
-# the field empty. Note that an iPad's
-# Search is its sidebar's row, above Tasks rather than beside it, so it is
-# picked as `tab.yaml` picks a place.
 - runFlow:
     when:
       visible:

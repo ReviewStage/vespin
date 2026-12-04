@@ -26,10 +26,7 @@ export interface AgentServers {
   readonly toggle: (connection: string, on: boolean) => void;
 }
 
-export function useAgentServers(
-  agentId: string,
-  shown?: FollowedAgent | undefined,
-): AgentServers {
+export function useAgentServers(agentId: string, shown?: FollowedAgent | undefined): AgentServers {
   const acts = useHostActs();
   const send = useWrite();
   const followed = useFollowedAgent(agentId);

@@ -186,7 +186,6 @@ const MENU_WORDS = {
 
 const OPENS_ROW = { ON_GITHUB: "on-github" } as const;
 
-/** The row of a conversation's earlier entries, read as the reader scrolls to it, which takes no press. */
 const OLDER_ROW = "older-entries";
 
 const SENTENCE_PART = " · ";
@@ -862,7 +861,6 @@ function PullRequestPage({
   const held = usePullRequestChangesHeld(key);
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
-  // Note that a read of the earlier entries that failed says so on their row, a tap on which reads them again.
   const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
@@ -1180,7 +1178,6 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
-      // Note that a conversation read in pages holds the rows on the screen still as its older page lands above them.
       holdsRows={older !== undefined}
       onSelect={(row) => {
         const route = pushes.get(row);

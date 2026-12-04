@@ -992,7 +992,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
-      // Note that a drive whose builder could not be read is not forked, since a build may hold it.
       const driveState =
         drive === undefined
           ? Option.none()
@@ -1000,7 +999,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
 
-      // A launch asks for its workspace's drive's build where it misses a repository, past the answer, unless one runs already; one forked from another agent's own drive asks nothing.
       if (workspaceId !== undefined && source === undefined && driveReady) {
         yield* launchDriveBuilt(workspaceId);
       }
@@ -1112,7 +1110,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           { concurrency: "unbounded" },
         );
 
-        // A sandbox just made copies whatever its workspace connects that its disk lacks, past the answer.
         if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
 
         const repositorySandbox = yield* checkoutIn({ name, running }, ask.agent.userId);
@@ -1165,7 +1162,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
         if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
 
-        // A sandbox made again copies whatever its disk lacks, as a copy it cut short left it, past the answer.
         if (created || remade) {
           yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
         }

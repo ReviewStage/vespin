@@ -1,25 +1,13 @@
-/**
- * scroll-within.ts -- a reveal that scrolls one box alone, never every box around the element, so a pane still sliding in is not scrolled sideways after it.
- */
-
-/**
- * Scrolls `lines` alone until `target` stands in its middle. Note that this
- * is not `scrollIntoView`, because that scrolls every box around the line as
- * well, and the panel often arrives sliding in from past the window's edge,
- * so the window's own layout would be scrolled sideways after it.
- */
 export function centerWithin(lines: HTMLElement, target: HTMLElement): void {
   const box = lines.getBoundingClientRect();
   const line = target.getBoundingClientRect();
   lines.scrollTop += line.top + line.height / 2 - (box.top + box.height / 2);
 }
 
-/** Scrolls `lines` alone until `target`'s top stands `inset` under its own, as the Inbox feed brings the card its keys stood on to read from its head. */
 export function topWithin(lines: HTMLElement, target: HTMLElement, inset: number): void {
   lines.scrollTop += target.getBoundingClientRect().top - lines.getBoundingClientRect().top - inset;
 }
 
-/** Scrolls `lines` alone, the least it can, until `target` stands whole in it, as a list keeps the row a key stepped to in view. */
 export function revealWithin(lines: HTMLElement, target: HTMLElement): void {
   const box = lines.getBoundingClientRect();
   const line = target.getBoundingClientRect();
@@ -28,7 +16,6 @@ export function revealWithin(lines: HTMLElement, target: HTMLElement): void {
   else if (line.bottom > box.bottom) lines.scrollTop += line.bottom - box.bottom;
 }
 
-/** The nearest box around an element that scrolls, which a reveal scrolls rather than every box around it; none where nothing around it scrolls. */
 export function scrollerOf(element: HTMLElement): HTMLElement | undefined {
   for (let box = element.parentElement; box !== null; box = box.parentElement) {
     const { overflowY } = window.getComputedStyle(box);

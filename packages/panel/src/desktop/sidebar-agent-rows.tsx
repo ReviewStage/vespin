@@ -30,7 +30,6 @@ import { useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
-/** The Home key, which opens the reader's Chief of Staff from anywhere, drawn on its row as the places row drew it. */
 const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
   chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
   keys: commandKeyshortcuts(APP_COMMAND.HOME),
@@ -334,7 +333,6 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              // Note that a Manager still on its way names no Manager yet, so it is dropped nowhere.
               if (entry !== undefined && !isPendingManager(entry.agent)) {
                 onDropOut(entry.agent, zone, at);
               }

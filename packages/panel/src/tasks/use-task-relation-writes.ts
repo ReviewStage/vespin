@@ -1,11 +1,3 @@
-/**
- * use-task-relation-writes.ts -- a task's repository and relations as the window writes them, and the door to its workspace's GitHub.
- *
- * The surfaces that change a task's repository, its blocks, or its parent
- * read these writes themselves rather than through `TasksControl`. A
- * fixture run's tasks are read from nowhere, so none of its writes go out.
- */
-
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
@@ -42,48 +34,39 @@ import {
 } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
-/** What the toast says once a task's parent is removed, offering Undo. */
 const PARENT_REMOVED_NOTE = "Parent removed";
 
-/** What the toast says once a block is removed, offering Undo. */
 const BLOCK_REMOVED_NOTE = "Relation removed";
 
-/** A task's act that never answered, settled as unanswered with the error beneath. */
 const taskUnreached = unreachedAs(TASK_CALL_FAILURE.UNANSWERED);
 
-/** A relation write's answer as the window hears it: the service's, or one that never arrived. */
 type RelationAnswer =
   | TasksBlockAnswer
   | TasksSetParentAnswer
   | TasksChangeRelationAnswer
   | Unreached<typeof TASK_CALL_FAILURE.UNANSWERED>;
 
-/** A relation write's act, settled as unanswered where it never answered, so it never rejects. */
 function relationAsked<Answer extends RelationAnswer>(
   asked: Promise<Answer>,
 ): Promise<Answer | Unreached<typeof TASK_CALL_FAILURE.UNANSWERED>> {
   return asked.catch(taskUnreached);
 }
 
-/** What a relation write's refusal says; nothing where the service kept it. */
 function relationRefused(answer: RelationAnswer): string | undefined {
   return "failure" in answer ? relationRefusedNote(answer.failure) : undefined;
 }
 
-/** A block a press took away: the task it was taken from, the other task, and the side the other stood on. */
 interface BlockRemoved {
   readonly taskId: string;
   readonly relation: TaskBlockRelation;
   readonly otherId: string;
 }
 
-/** A parent a press cleared: the task, and the parent it had. */
 interface ParentRemoved {
   readonly taskId: string;
   readonly parentTaskId: string;
 }
 
-/** Whether the task's plan, as the host holds it, lists the block; none where it holds no plan of it, as the list carries no blocks. */
 function blockStands(rows: TaskRows, { taskId, relation, otherId }: BlockRemoved) {
   const task = heldTask(rows, taskId);
 
@@ -93,12 +76,6 @@ function blockStands(rows: TaskRows, { taskId, relation, otherId }: BlockRemoved
   return side?.includes(otherId) ?? false;
 }
 
-/**
- * The relation writes ⌘Z takes back, which ask nothing first since each can
- * be added back: a block taken away, added again only while the task still
- * stands without it, and a parent cleared, set again only while the task
- * still stands at the top. A refusal says why in the relation's own words.
- */
 const RELATION_WRITE = {
   BLOCK_REMOVAL: {
     words: BLOCK_REMOVED_NOTE,
@@ -158,37 +135,22 @@ const RELATION_WRITE = {
   >,
 } as const;
 
-/** A task's repository and relation writes, each said in a toast where the service refused it. */
 export interface TaskRelationWrites {
-  /** Gives a task its repository, or takes it away with null; answers why the service refused, or nothing once it is kept. */
   readonly onSetRepository: (
     taskId: string,
     repository: string | null,
   ) => Promise<string | undefined>;
-  /** Adds one block of a task or takes it away, which the open document draws as the service answers it; a refusal says why in a toast. */
   readonly onSetTaskBlock: (taskId: string, block: TaskBlockRequest) => void;
-  /** Sets a task's parent, or clears it with null, which the sidebar and the open document draw as the service answers it; a refusal says why in a toast. */
   readonly onSetTaskParent: (taskId: string, parentTaskId: string | null) => void;
-  /** Takes a task out from under its parent, said in a toast whose Undo sets the parent back; nothing for a task with none. */
   readonly onRemoveTaskParent: (taskId: string) => void;
-  /** Takes one block of a task away, said in a toast whose Undo adds it back; a refusal says why in a toast. */
   readonly onRemoveTaskBlock: (
     taskId: string,
     relation: TaskBlockRelation,
     otherId: string,
   ) => void;
-  /** Moves one relation of a task to another kind in one call, drawn as the service answers it; a refusal says why in a toast. */
   readonly onChangeTaskRelation: (taskId: string, relation: TaskRelationChangeRequest) => void;
 }
 
-/**
- * A task's repository and relation writes. The sidebar and the open
- * document take the task the service answers, so a refusal is all there is
- * to say, in a toast in the relation's own words, since the menu that asked
- * has closed. Remove relation and Remove parent ask nothing, since either
- * can be added back: once the service keeps it, ⌘Z and its toast's Undo add
- * it again, while the task still stands as the removal left it.
- */
 export function useTaskRelationWrites(): TaskRelationWrites {
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
 
@@ -196,7 +158,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
     actMutation(ACT_KIND.TASKS_SET_REPOSITORY),
   );
 
-  // ⌘Z reads a removal's rows off the task list as it runs (`task-row-doors.ts`). Note that no name being typed is drawn over them, because a relation's rows read its parent and blocks alone.
   const blockDoors = useTaskRowDoors(ACT_KIND.TASKS_BLOCK);
   const parentDoors = useTaskRowDoors(ACT_KIND.TASKS_SET_PARENT);
   const { mutateAsync: sendRelation } = useMutation(actMutation(ACT_KIND.TASKS_CHANGE_RELATION));
@@ -204,7 +165,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
   const { send: sendBlock } = blockDoors;
   const { send: sendParent } = parentDoors;
 
-  // The relation writes' one recipe.
   const askRelation = (
     surface: FailureSurface,
     taskId: string,
@@ -237,7 +197,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
       askRelation(FAILURE_SURFACE.TASK_BLOCK, taskId, () => sendBlock({ taskId, block })),
     onSetTaskParent: (taskId, parentTaskId) =>
       askRelation(FAILURE_SURFACE.TASK_PARENT, taskId, () => sendParent({ taskId, parentTaskId })),
-    // A relation's kind moves in one call, so a refusal leaves it as it stood.
     onChangeTaskRelation: (taskId, relation) =>
       askRelation(FAILURE_SURFACE.TASK_RELATION, taskId, () => sendRelation({ taskId, relation })),
     onRemoveTaskBlock: (taskId, relation, otherId) => {
@@ -251,11 +210,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
   };
 }
 
-/**
- * The workspace a task belongs to, read as a press needs it: the list's,
- * else the open document's where the list read did not land; none where
- * neither holds the task.
- */
 export function useTaskWorkspaceOf(): (taskId: string) => string | undefined {
   const queryClient = useQueryClient();
   const collections = useTaskListCollections();
@@ -275,7 +229,6 @@ export function useTaskWorkspaceOf(): (taskId: string) => string | undefined {
   );
 }
 
-/** Opens Settings › Workspace at its GitHub, for the workspace the task belongs to (`useTaskWorkspaceOf`). */
 export function useOpenWorkspaceGitHub(
   onOpenSettings: (link: SettingsLink) => void,
 ): (taskId: string) => void {

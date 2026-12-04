@@ -4,18 +4,10 @@ import {
   type TaskTreeGroup,
 } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
-import { openedTasksBounded, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { openedTasksBounded } from "@repo/features/view-choice-wire";
 import { useMemo, useState } from "react";
-import { deviceFold, useDeviceFold } from "../device-folds.js";
-
-const FOLD = {
-  PINNED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED, "sidebarPinnedFolded"),
-  FOLLOWING: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED, "sidebarFollowingFolded"),
-  TASKS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_TASKS_FOLDED, "sidebarTasksFolded"),
-  SECTIONS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS, "sidebarFoldedSections"),
-  GROUPS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, "sidebarFoldedGroups"),
-  OPENED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS, "sidebarOpenedTasks"),
-} as const;
+import { useDeviceFold } from "../device-folds.js";
+import { SIDEBAR_FOLD as FOLD } from "../sidebar-folds.js";
 
 const NONE: readonly never[] = [];
 

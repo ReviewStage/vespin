@@ -41,7 +41,6 @@ export function useAgentDelete(
   const { shown, onDeleted } = input;
 
   const deleting = useMutation(agents.deleteAgent);
-  // Note that the question goes as Delete is pressed, the agent already drawn gone, and a refusal, the agent back, is said in a toast.
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_DELETE, { agentId: agent.id });
 
   const confirmAct = useConfirmAct(

@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# affected-flows.sh -- name the Maestro flows a change runs, or the simulators it runs them on, from the paths it changed, comma-separated on one line.
-#
-# Usage: git diff --name-only origin/main... | apps/mobile/scripts/affected-flows.sh [--simulators]
-#
-# Reads the changed paths, relative to the repository's root, on standard
-# input. A changed flow under maestro/ runs itself, a changed file under
-# maestro/notification/ the notification flow, and a changed subflow every
-# flow that runs it, through other subflows too. Every other path takes its
-# flows from `maestro/affected-flows.json`, which says how it is matched; a
-# path the map does not name runs the smoke flows, so a change no flow is
-# known to cover still gets a few. A selection past the map's limit runs the
-# smoke flows, every flow the change names or the map gives it, and a sample
-# of the rest, the flows only a changed subflow reaches, up to the limit,
-# since a per-PR run of every flow took hours, but a shared subflow reaches
-# flows on every tab, which the smoke flows alone would leave unrun. The line is empty where nothing runs, and what was chosen and
-# why is said on standard error.
-#
-# With --simulators, the line names the simulators those flows run on
-# instead, as the map's `simulators` names them: the iPhone on every run,
-# and the iPad and the Duo only where a changed path or a flow the change
-# runs is theirs, or where a native input changed, which runs them all,
-# since each simulator is a runner of its own and GitHub runs five at once.
 set -euo pipefail
 
 output=flows
@@ -35,8 +13,6 @@ APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 MAESTRO="$APP_DIRECTORY/maestro"
 MAP="$MAESTRO/affected-flows.json"
 
-# Prints the subflows under maestro/subflows/ that run any subflow named on
-# standard input, by file name, and those named, until none is added.
 subflows_running() {
     local found name file added
     found=$(cat)
@@ -57,8 +33,6 @@ subflows_running() {
     printf '%s\n' "$found"
 }
 
-# Prints the flows that run any subflow named on standard input: the flows
-# under maestro/ by name, and `notification` where one of its steps does.
 flows_running() {
     local name file
     local names=()
@@ -91,7 +65,6 @@ while IFS= read -r path; do
     apps/mobile/maestro/subflows/*.yaml) subflows+=("$(basename "$path")") ;;
     apps/mobile/maestro/*/*) others+=("$path") ;;
     apps/mobile/maestro/*.yaml)
-        # Note that a deleted flow runs nothing.
         [[ -f "$APP_DIRECTORY/../../$path" ]] && changed+=("$(basename "$path" .yaml)")
         ;;
     *) others+=("$path") ;;
@@ -106,8 +79,6 @@ if ((${#subflows[@]} > 0)); then
     done < <(printf '%s\n' "${subflows[@]}" | subflows_running | flows_running)
 fi
 
-# Each other path's flows, those of the longest pattern it matches, or the
-# smoke flows where none does.
 if ((${#others[@]} > 0)); then
     while IFS= read -r name; do
         [[ -n "$name" ]] && mapped+=("$name")
@@ -126,14 +97,6 @@ smoke=$(jq -r '.smoke[]' "$MAP")
 limit=$(jq -r '.limit' "$MAP")
 unique=$(printf '%s\n' "${selected[@]+"${selected[@]}"}" | sed '/^$/d' | sort -u)
 count=$(printf '%s' "$unique" | grep -c . || true)
-# Note that the sample is spread evenly over the rest by name, so it is the
-# same on every push, and takes flows from across the app, since flows of
-# one place share the start of their names (`settings-`, `tasks-`). Note too
-# that every flow the change names or the map gives it is kept whatever the
-# limit, because a change to the map itself also ran the smoke flows, which
-# pushed a pull request past the limit and sampled away the one flow it
-# existed to fix (thread-latest, STAG-8529); only the flows a changed subflow
-# alone reaches are sampled.
 if ((count > limit)); then
     kept=$(printf '%s\n' $smoke "${changed[@]+"${changed[@]}"}" "${mapped[@]+"${mapped[@]}"}" | sed '/^$/d' | sort -u)
     sample=$(comm -23 <(printf '%s\n' "$unique") <(printf '%s\n' "$kept") |
@@ -144,8 +107,6 @@ if ((count > limit)); then
     unique=$(printf '%s\n' "$kept" $sample | sed '/^$/d' | sort -u)
 fi
 
-# Note that a name the map holds with no flow beside it, such as one another
-# branch adds, is left out rather than failing the run.
 flows=()
 while IFS= read -r name; do
     [[ -z "$name" ]] && continue
@@ -156,9 +117,6 @@ while IFS= read -r name; do
     fi
 done <<<"$unique"
 
-# Each simulator the flows run on, with why, a tab between. Note that a
-# path matches a simulator's patterns as an area's paths match, and a flow
-# its flows by how the flow's name starts.
 simulators=()
 while IFS=$'\t' read -r name why; do
     [[ -z "$name" ]] && continue

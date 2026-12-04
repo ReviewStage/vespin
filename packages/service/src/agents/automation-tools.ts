@@ -71,8 +71,8 @@ import {
   type AgentReadCall,
   AUTOMATION_RUNS_ON,
   agentToolRejected,
-  askingMember,
   callerAgent,
+  callerUserId,
   callerWorkspace,
   choiceRefusal,
   orStoreRefusal,
@@ -814,7 +814,7 @@ export function runListAutomations(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
 
       const found =
         automationId === undefined
@@ -898,7 +898,7 @@ export function runCreateAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const id = calledId(userId, call.clientKey);
       const already = yield* workspaceAutomation(userId, workspace.value, id);
 
@@ -1036,7 +1036,7 @@ export function runUpdateAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
@@ -1142,7 +1142,7 @@ export function runDeleteAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
@@ -1184,7 +1184,7 @@ export function runRunAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);

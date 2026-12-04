@@ -50,13 +50,6 @@ export const GROUP_WRITES = "umask 0002";
 
 const SHARED_CLONE = "-c core.sharedRepository=group";
 
-/**
- * The clone at the branch into `$partial`, single-branch, as one round
- * trip; where that fails, a repository made afresh there with its origin
- * set and put on the branch (`on_branch`), which checks an empty repository
- * out on the branch unborn and refuses one whose branch is gone, with no
- * clone of the rest of it.
- */
 const CLONED_AT_BRANCH = [
   `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
   '  rm -rf "$partial"',

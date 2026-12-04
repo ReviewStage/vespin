@@ -37,29 +37,11 @@ import {
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * coder-start.test.ts -- an agent started on a task, by hand or as an automation's run starts one.
- *
- * The Start opens one agent on the task, on its repository, handed the
- * prompt, and a retry under its key is that agent and opens nothing again;
- * a member who did not make the task starts one as well, an account outside it starts nothing, and a
- * repository the workspace's installation does not reach is refused before
- * the harness is asked, and a Start whose session never opened leaves no agent. A Start
- * whose repository its workspace's drive does not hold yet is not held for
- * the drive: its first message goes on as its machine comes up. An agent started on a task moves it into progress from the
- * backlog or to do, and on a task stored in pilot mode it is a coder. The
- * agent's sessions are a fake, GitHub a script,
- * the catalog fixed, and the store PGlite. Synthetic accounts and words
- * throughout.
- */
 
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-/** One installation for each test's workspace, since one installation connects to one workspace and the suite's tests share a database. */
 const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 19 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
@@ -71,12 +53,10 @@ let installationsConnected = 0;
 
 const TASK = "Find the flakiest test in CI this week and fix it.";
 
-/** The agent's sessions, writing down the first message of every session opened. */
 function fakeAgentSessions() {
   const opened: SessionMessage[] = [];
 
   const sessions: AgentSessions = {
-    // Note that the machine is up at once, so the first message the Start queued goes as its boot answers.
     boot: () =>
       Effect.succeed({
         outcome: SESSION_SEND_OUTCOME.ACCEPTED,
@@ -104,7 +84,6 @@ function fakeAgentSessions() {
   return { opened, sessions, agentSessions };
 }
 
-/** The catalog every Start is checked against. */
 const catalog = modelCatalogOf([
   {
     id: AGENT_DEFAULT_CHOICE.model,
@@ -114,10 +93,8 @@ const catalog = modelCatalogOf([
   },
 ]);
 
-/** What a Start reaches beside the store: GitHub reaching the repository, and the catalog. Note that every test's workspace drive holds nothing. */
 const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
 
-/** A workspace connected to an installation reaching the repository, and its owner. */
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   yield* connectAgentApiKeys(owner);
@@ -129,7 +106,6 @@ const openConnectedWorkspace = Effect.gen(function* () {
   return { owner, workspaceId };
 });
 
-/** A Start handed the prompt on a task the owner makes in the workspace on the repository, under a fresh key. */
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
   Effect.map(
     createTask(owner, { organizationId: workspaceId, repository }),
@@ -195,7 +171,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* openWorkspace(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
-        // Note that a released client still names the repositories its New Manager picked.
         const request: ManagerCreateRequest = {
           idempotencyKey: randomUUID(),
           workspaceId,

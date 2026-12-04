@@ -45,20 +45,7 @@ import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * Our GitHub App's webhook, answered by its group the way a function
- * answers it, over a real dialect and a GitHub the test scripts: nothing of
- * a delivery is read before its signature over the body's own bytes holds
- * under the deployment's secret, a deployment with no secret refuses every
- * delivery, a user revoking the App's authorization clears their tokens
- * alone, and a mention by a writer without write access or who is no
- * member starts nothing.
- *
- * Synthetic accounts, secrets, repositories, and deliveries throughout.
- */
 
 const ORIGIN = "https://app.test";
 const WEBHOOK = "/api/github/webhook";
@@ -67,26 +54,21 @@ const SECRET = "whsec-fixture-luke";
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-/** The installation on the repository's owner; each agent's workspace connects one of its own, since one installation connects to one workspace and the tests share the database. */
 const installationOfRelay = () => {
   const id = 700_000 + Math.floor(Math.random() * 90_000);
 
   return { id, accountId: id + 1, login: RELAY.owner, repositories: [RELAY] };
 };
 
-/** The head's commit; each test cuts a branch of its own, since the agents of every test share the database. */
 const HEAD_SHA = "0123abcd";
 
-/** The pull request as the test's GitHub holds it, changed by the test between deliveries. */
 interface PullRequestFixture {
   state: "open" | "closed";
   merged: boolean;
   conclusion: string;
-  /** Whether the base's merge queue holds it, as GitHub's GraphQL API answers; held by none where absent. */
   queued?: boolean;
 }
 
-/** The repository's pull request from the agent's branch, read by number or by its head, with its head's one check run. */
 function relayRepository(pull: PullRequestFixture, ref: string) {
   const base = `/repos/${RELAY.owner}/${RELAY.name}`;
 
@@ -115,7 +97,6 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
     if (!url.pathname.startsWith(base)) return undefined;
     const path = url.pathname.slice(base.length);
 
-    // The repository's own record is GitHub's, read as its installation was given it.
     if (path === "") return undefined;
 
     if (path === "/pulls") return Response.json([pullJson()]);
@@ -137,7 +118,6 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
   };
 }
 
-/** The environment a deployment holds, with the webhook's secret or without it. */
 function environment(secret: string | undefined): HostedEnvironmentValues {
   return {
     posthogPersonalApiKey: undefined,
@@ -158,10 +138,8 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** The native harnesses the webhook's wakes reach, writing down each with the account it acted for. */
 const HARNESS = recordingHarness();
 
-/** The models a mention's agent may start on: the default alone. */
 const MODEL_CATALOG = modelCatalogOf([
   {
     id: AGENT_DEFAULT_CHOICE.model,
@@ -171,7 +149,6 @@ const MODEL_CATALOG = modelCatalogOf([
   },
 ]);
 
-/** The group over the test's database, the GitHub given, and the secret given (and any other values held), answering one request. */
 const answer = (
   github: FakeGitHub,
   secret: string | undefined,
@@ -205,7 +182,6 @@ const answer = (
     return { status: response.status, body } satisfies Answer;
   });
 
-/** A delivery of the event given, signed under the secret given, or carrying the signature given. */
 function delivery(
   event: string,
   payload: WireBoundaryInput,
@@ -233,12 +209,10 @@ function delivery(
 
 const repository = { full_name: RELAY_FULL_NAME, private: true };
 
-/** GitHub's delivery of a pull request's action, as much of it as matters and a little that does not. */
 function pullRequestDelivery(action: string, ref: string) {
   return { action, repository, pull_request: { number: 41, title: "Ignored", head: { ref } } };
 }
 
-/** An account whose task's workspace reaches the repository, with one agent on a task about it, its row on the pull request's branch. */
 const openAgent = (pull: PullRequestFixture) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
@@ -275,7 +249,6 @@ const openAgent = (pull: PullRequestFixture) =>
     yield* updateAgentBranch(owner, agent.id, ref);
     const github = githubReaching([installation], undefined, undefined, relayRepository(pull, ref));
 
-    /** What the agent's row keeps of its pull request now. */
     const kept = (): Effect.Effect<
       AgentPullRequest | null | undefined,
       unknown,
@@ -291,21 +264,18 @@ const openAgent = (pull: PullRequestFixture) =>
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** Who writes a comment: their login, GitHub's id for them, and GitHub's word for their access to the repository. */
 interface CommentWriter {
   readonly login: string;
   readonly id: number;
   readonly association: string;
 }
 
-/** The fixture member's own GitHub account, which `openGithubUser` links, as a member of the repository's organization. */
 const MEMBER_WRITER: CommentWriter = {
   login: GITHUB_FIXTURE_MEMBER.LOGIN,
   id: Number(GITHUB_FIXTURE_MEMBER.ID),
   association: "MEMBER",
 };
 
-/** GitHub's delivery of a comment made on the issue or pull request numbered, under the installation given, by the writer given. */
 function commentDelivery(
   installationId: number,
   on: { readonly number: number; readonly pullRequest: boolean },
@@ -337,7 +307,6 @@ function commentDelivery(
   };
 }
 
-/** The writes the App made on the repository's issues and comments, by path, as GitHub was sent them. */
 function appWrites(
   github: FakeGitHub,
 ): readonly { readonly path: string; readonly body: string }[] {
@@ -576,7 +545,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         assert.equal(yield* reviewed(5_001), 1);
         assert.equal((yield* agentQueueNow(agent.id)).messages.length, 1);
 
-        // Once its first turn runs, that turn is watching, though the boot still says it hands off.
         yield* Database.use((db) =>
           db
             .update(agentBootTable)

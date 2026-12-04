@@ -112,7 +112,7 @@ function agentChip(
 
 export function agentForkDoors(input: {
   agent: AgentSummary;
-  control: Pick<AgentsControl, "agents" | "archived" | "onUnarchive">;
+  control: Pick<AgentsControl, "agents" | "archived">;
   onFork: ((fork: AgentFork) => void) | undefined;
   onContinue?:
     | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
@@ -133,7 +133,7 @@ export function agentForkDoors(input: {
   }
 
   const opens = (agentId: string) => listedIds.has(agentId);
-  const drafts = control.onUnarchive === undefined && agent.archivedAt === undefined;
+  const drafts = agent.archivedAt === undefined;
   const forkable = onFork !== undefined && drafts;
 
   const open =

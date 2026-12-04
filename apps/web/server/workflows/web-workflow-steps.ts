@@ -1,7 +1,3 @@
-/**
- * web-workflow-steps.ts -- the workflows' steps as the Workflow function runs them, installed as it loads: each `@repo/service` step run on the web runtime, a failure reported before its workflow retries it.
- */
-
 import { causeKind } from "@repo/runtime/effect";
 import {
   agentCopyEnded,
@@ -22,7 +18,6 @@ import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
 
-/** One step of a workspace's drive build run on the web runtime, its failure reported for the workspace before the workflow retries it. */
 function driveStep<A, E>(
   workspaceId: string,
   step: Effect.Effect<A, E, WebServices | AgentImage>,
@@ -39,7 +34,6 @@ function driveStep<A, E>(
   );
 }
 
-/** One step of an agent's copy run on the web runtime, its failure said in the log before the workflow retries it. */
 function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>): Promise<A> {
   return runWeb(
     step.pipe(

@@ -55,7 +55,6 @@ export interface EmittedFunction {
   readonly maxDuration: number | undefined;
   readonly files?: readonly { readonly name: string; readonly contents: Uint8Array }[];
   readonly queueTopic?: string | undefined;
-  /** A trigger set whole where the function consumes a queue on terms of its own, as the Workflow function consumes its runs' messages. */
   readonly trigger?: QueueTrigger | undefined;
 }
 

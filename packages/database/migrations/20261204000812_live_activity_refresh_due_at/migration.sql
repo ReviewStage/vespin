@@ -1,0 +1,2 @@
+ALTER TABLE "live_activity" ADD COLUMN "refresh_due_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "live_activity_refresh_due_at_idx" ON "live_activity" ("refresh_due_at") WHERE "refresh_due_at" is not null;

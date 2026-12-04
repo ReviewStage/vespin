@@ -23,10 +23,8 @@ import {
   askToChoose,
   type CaretAtWord,
   type DocumentFieldHandle,
-  type DocumentFieldOpening,
   type DocumentPageMentions,
   NOTICE_KIND,
-  OPENS_AT_START,
   useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -45,6 +43,8 @@ import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 const SAVE_PAUSE_MS = 1_000;
 
+const KNOWN_TEXTS = 8;
+
 export const INLINE_EDIT_MOST_CHARS = 25_000;
 
 interface PressedAt {
@@ -53,42 +53,12 @@ interface PressedAt {
   readonly y: number;
 }
 
-export interface DescriptionRoom {
-  readonly drawn: (blocks: readonly string[]) => void;
-  readonly laid: (block: string, room: number) => void;
-}
-
-interface KeptRoom extends DescriptionRoom {
-  readonly total: () => number;
-}
-
-function roomMade(): KeptRoom {
-  const rooms = new Map<string, number>();
-  let shown: readonly string[] = [];
-
-  return {
-    drawn: (blocks) => {
-      shown = blocks;
-      const kept = new Set(blocks);
-
-      for (const block of rooms.keys()) if (!kept.has(block)) rooms.delete(block);
-    },
-    laid: (block, room) => {
-      rooms.set(block, room);
-    },
-    total: () => shown.reduce((sum, block) => sum + (rooms.get(block) ?? 0), 0),
-  };
-}
-
 export interface InlineDescription {
   readonly editing: boolean;
   readonly start: (at?: PressedAt) => void;
   readonly done: () => void;
-  readonly onBlur: () => void;
+  readonly focused: (focused: boolean) => void;
   readonly field: RefObject<DocumentFieldHandle | null>;
-  readonly opensAt: DocumentFieldOpening | undefined;
-  readonly room: DescriptionRoom;
-  readonly fieldRoom: number | undefined;
   readonly draft: string;
   readonly onChange: (words: string) => void;
   readonly editable: boolean;
@@ -177,9 +147,6 @@ export function useInlineDescription(
   const [editor, setEditor] = useState(() => editorOpened(body));
   const live = useRef(editor);
   const field = useRef<DocumentFieldHandle | null>(null);
-  const [opening, setOpening] = useState<DocumentFieldOpening | undefined>(undefined);
-  const [room] = useState(roomMade);
-  const [fieldRoom, setFieldRoom] = useState<number | undefined>(undefined);
   const standing = useRef(true);
 
   const { data: readerId } = useQuery({
@@ -326,20 +293,55 @@ export function useInlineDescription(
     };
   }, []);
 
-  const start = (at?: PressedAt) => {
-    if (editing) return;
-    setOpening(at ?? OPENS_AT_START);
-    setFieldRoom(body.trim() === "" ? undefined : room.total() || undefined);
+  const known = useRef<readonly string[]>([body]);
+
+  useEffect(() => {
+    if (!known.current.includes(editor.base)) {
+      known.current = [editor.base, ...known.current].slice(0, KNOWN_TEXTS);
+    }
+  }, [editor.base]);
+
+  useEffect(() => {
+    const now = live.current;
+
+    if (
+      known.current.includes(body) ||
+      editing ||
+      now.sending !== undefined ||
+      pendingSave(now) !== undefined ||
+      now.draft === body
+    )
+      return;
     update(editorOpened(body));
-    setEditing(true);
+  }, [editing, body]);
+
+  const start = () => {
+    field.current?.focus();
   };
 
   const done = () => {
     field.current?.flush();
+    field.current?.blur();
     update(editorCloseAsked(live.current));
     save();
 
     if (editorCloses(live.current)) setEditing(false);
+  };
+
+  const focused = (on: boolean) => {
+    if (on) {
+      if (live.current.closing) update({ ...live.current, closing: false });
+      setEditing(true);
+
+      return;
+    }
+
+    if (
+      editing &&
+      !live.current.closing &&
+      live.current.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT
+    )
+      done();
   };
 
   useEffect(() => {
@@ -355,7 +357,7 @@ export function useInlineDescription(
   useEffect(
     () =>
       chrome.bind({
-        start: (at) => doors.current.start(at),
+        start: () => doors.current.start(),
         done: () => doors.current.done(),
       }),
     [chrome],
@@ -365,16 +367,11 @@ export function useInlineDescription(
     editing,
     start,
     done,
-    onBlur: () => {
-      if (editing && live.current.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) done();
-    },
+    focused,
     field,
-    opensAt: opening,
-    room,
-    fieldRoom,
     draft: editor.draft,
     onChange: (words) => update(editorTyped(live.current, words)),
-    editable: editor.sending === undefined || !editor.closing,
+    editable: true,
     sending: editor.sending?.description.value,
     problem: problemOf(editor, conflict?.note),
     onAtWord,

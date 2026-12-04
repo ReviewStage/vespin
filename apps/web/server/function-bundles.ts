@@ -13,12 +13,6 @@ import {
 
 const FUNCTION_BUNDLE_TARGET = "node24";
 
-/**
- * The `require` a bundle's CommonJS dependencies call, made beside its first
- * line. Note that its import's alias is one no bundled module uses, since a
- * banner is pasted past esbuild's renaming: the Workflow SDK's step bundle
- * carries an import of its own named `__createRequire`.
- */
 const REQUIRE_BANNER =
   'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);';
 

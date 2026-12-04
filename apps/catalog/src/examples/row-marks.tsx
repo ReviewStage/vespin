@@ -11,13 +11,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * row-marks.tsx -- the marks a row or a tab wears beside its words: a
- * failure in the danger color, with its hint, a message not delivered in
- * the same, a waiting draft in the muted ink, a task waiting on another's work in the same ink, and the unread dot in the gutter before a row's words, which
- * stands empty once read.
- */
-
 function RowMarks(): React.JSX.Element {
   return (
     <>

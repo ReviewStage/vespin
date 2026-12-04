@@ -4,25 +4,12 @@ import { PlusIcon, Shortcut } from "@repo/ui";
 import { CommandDialog, type CommandGroup } from "@repo/ui/command";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 
-/**
- * terminal-picker.tsx -- the palette a terminal command opens on a task with no coding agent: its one offer, to start one.
- *
- * A terminal belongs to one agent (`terminal-entry.ts`), whose rules never
- * ask which; a task with none has no terminal to open, so the command
- * offers to start an agent, as the command palette's own dialog and row;
- * while the task's agents are still being read it says so.
- */
-
-/** The value of the row that starts an agent. */
 const START_ROW = "start-agent";
 
-/** The start row's words. */
 const START_WORDS = "Start an agent";
 
-/** What the palette's field says. */
 const PICKER_LABEL = "New terminal";
 
-/** The keys' hints along the foot, each its chord and then its word, which a reader is not read. */
 function PickerFoot(): React.JSX.Element {
   return (
     <ReplayUnmask>
@@ -44,11 +31,8 @@ export function TerminalPicker({
   onClose,
 }: {
   open: boolean;
-  /** Whether the task's agents have been read. */
   read: boolean;
-  /** Starts a coding agent on the task. */
   onStartAgent: () => void;
-  /** Whether a coding agent can start on the task now. */
   start: { readonly available: boolean };
   onClose: () => void;
 }): React.JSX.Element {

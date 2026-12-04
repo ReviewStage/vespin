@@ -1,18 +1,3 @@
-/**
- * workflow-bundle.ts -- the Workflow function's entry: the Workflow SDK's flow route compiled from `server/workflows/`, with the web steps installed beside it.
- *
- * The SDK compiles each workflow into the code its sandbox replays and each
- * step function into a registration (`@workflow/builders`'s
- * `createCombinedBundle`), and writes the route that runs both, unbundled,
- * under `dist-workflows/`. The step functions are a few lines each that run
- * a step the Workflow function installs (`workflows/workflow-steps.ts`), so
- * the SDK's bundler carries no service code; the entry written here installs
- * the web steps and hands the route on, and the web build bundles it as every
- * function's code is bundled. Each workflow the SDK compiled must be one
- * `workflows/workflow-ids.ts` names, so a start never names one that is not
- * there.
- */
-
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BaseBuilder, getWorkflowQueueTrigger, type WorkflowManifest } from "@workflow/builders";
@@ -28,10 +13,8 @@ const WORKFLOW_FILE = {
   ENTRY: "entry.mjs",
 } as const;
 
-/** The Workflow function's queue trigger, as the SDK sets it on the function that consumes its runs' messages. */
 export type WorkflowQueueTrigger = ReturnType<typeof getWorkflowQueueTrigger>;
 
-/** The builder that compiles `server/workflows/` into the flow route and its step registrations, and nothing else of the SDK's output. */
 class WorkflowRouteBuilder extends BaseBuilder {
   manifest: WorkflowManifest | undefined;
 
@@ -67,14 +50,12 @@ class WorkflowRouteBuilder extends BaseBuilder {
   }
 }
 
-/** The ids of every workflow the manifest names. */
 function compiledIds(manifest: WorkflowManifest): readonly string[] {
   return Object.values(manifest.workflows ?? {}).flatMap((byName) =>
     Object.values(byName).map((workflow) => workflow.workflowId),
   );
 }
 
-/** The entry that installs the web steps and hands the SDK's route on as the function's handler. */
 function entrySource(web: string): string {
   const workflows = join(web, WORKFLOWS_DIRECTORY);
   const route = join(web, WORKFLOW_BUNDLE_DIRECTORY, WORKFLOW_FILE.FLOW);
@@ -87,12 +68,6 @@ function entrySource(web: string): string {
   ].join("\n");
 }
 
-/**
- * The Workflow function compiled: the path of the entry the web build
- * bundles, and the trigger its `.vc-config.json` carries. Refused where the
- * SDK compiled a workflow `workflow-ids.ts` does not name, or misses one it
- * does.
- */
 export async function workflowFunction(
   web: string,
 ): Promise<{ readonly entry: string; readonly trigger: WorkflowQueueTrigger }> {

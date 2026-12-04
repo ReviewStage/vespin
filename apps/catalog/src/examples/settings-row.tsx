@@ -55,35 +55,9 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * settings-row.tsx -- a settings row with a switch, led by an account's face,
- * with a button and no description, with a failed write, and with long
- * words, each at a settings page's measure and in a column narrower than the
- * 380px its name fades under; a row whose two presses would squeeze its
- * words in a column a little wider than that, which drops them below its
- * words, beside a row whose one press still fits; compact rows in a
- * popover narrower than 380px, whose controls stay beside their words; and
- * list rows, a reference list's lines in a card, each a command and its chord;
- * and the slots: a mark riding a label, a note's long words with its value
- * and ⋯ on their first line, a key's field grown under
- * its row with a refusal under that, and accounts indented under their
- * provider's row; and accounts that fold their repositories open under
- * their words, one open from the start with a long name among them, one
- * of 24 that scrolls its list, one with its ⋯ after its ⌄ whose repositories its token reaches, at a page's measure and
- * narrower than 380px, each opened by a press anywhere on its row; and
- * integrations that fold the rows they own under their own row, closed
- * until pressed, beside one that owns none; and an
- * emptied script's row, a red Delete script standing in its Save's place;
- * and integrations' rows that each open a page, pressed anywhere and ending
- * in a ›, one connected and one needing its Reconnect, at a page's measure
- * and narrower than 380px.
- */
-
-/** A note long enough to run to several lines of its row. */
 const NOTE =
   "Migrations are generated with pnpm db:generate and checked in beside the change that needs them, never written by hand, so every branch's database can be rebuilt from its own history, and a reviewer reads the schema change beside the code.";
 
-/** A switch holding its own state, named `label` and described and failed by its row. */
 function HeldSwitch({ label, control }: { label: string; control: SettingsRowControl }) {
   const [on, setOn] = useState(true);
 
@@ -138,12 +112,10 @@ function Rows(): React.JSX.Element {
   );
 }
 
-/** A provider's mark, at the size a row's leading mark stands. */
 function Mark({ provider }: { provider: MarkProvider }) {
   return <ProviderMark provider={provider} size={PROVIDER_MARK_SIZE.ROW} />;
 }
 
-/** A key's field and its presses, grown under the key's row. */
 function KeyForm(): React.JSX.Element {
   const [key, setKey] = useState("");
 
@@ -164,7 +136,6 @@ function KeyForm(): React.JSX.Element {
   );
 }
 
-/** The row's slots: an adornment on the label's line, what a row grows below it, and indented rows. */
 function SlottedRows(): React.JSX.Element {
   return (
     <SettingsSection>
@@ -212,7 +183,6 @@ function SlottedRows(): React.JSX.Element {
   );
 }
 
-/** A row whose two presses leave its words too little room beside them, as Workspace connections' GitHub stands, and a row whose one press leaves enough. */
 function PressRows(): React.JSX.Element {
   return (
     <SettingsSection>
@@ -243,7 +213,6 @@ function PressRows(): React.JSX.Element {
   );
 }
 
-/** What a row's line says about its subject, a mark led by its own box, a value ending in a column, and a line held a control tall for presses an edit will bring. */
 function StateRows(): React.JSX.Element {
   return (
     <SettingsSection>
@@ -297,7 +266,6 @@ function StateRows(): React.JSX.Element {
   );
 }
 
-/** A saved credential's facts beside its presses, wrapping where the line is narrow. */
 function FactsLine(): React.JSX.Element {
   return (
     <Inline justify={JUSTIFY.BETWEEN}>
@@ -317,7 +285,6 @@ function FactsLine(): React.JSX.Element {
   );
 }
 
-/** Compact rows, bare in a popover that insets them, as a pane's view settings stand. */
 function CompactRows(): React.JSX.Element {
   return (
     <div className="catalog-popover catalog-settings-narrow">
@@ -342,7 +309,6 @@ function CompactRows(): React.JSX.Element {
   );
 }
 
-/** A row whose words are typed in place: ringed while it is edited, its words a bare field in their own type, and Cancel and Save at its end; and a saved script emptied, Delete script standing in its Save's place. */
 function EditedRows(): React.JSX.Element {
   const [typed, setTyped] = useState("pnpm test");
   const [editing, setEditing] = useState(true);
@@ -411,7 +377,6 @@ function EditedRows(): React.JSX.Element {
   );
 }
 
-/** List rows, a reference read down rather than set, as the window's keyboard shortcuts stand. */
 function ListRows(): React.JSX.Element {
   const commands = [
     APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE],
@@ -430,7 +395,6 @@ function ListRows(): React.JSX.Element {
   );
 }
 
-/** Accounts under their provider's row that fold their repositories open under their words. */
 function FoldRows(): React.JSX.Element {
   return (
     <SettingsSection>
@@ -495,7 +459,6 @@ function FoldRows(): React.JSX.Element {
   );
 }
 
-/** Integrations that fold their own rows under their row, closed until pressed, and one with no rows to fold. */
 function RowsFoldRows(): React.JSX.Element {
   return (
     <SettingsSection title="Workspace connections">
@@ -598,7 +561,6 @@ function RowsFoldRows(): React.JSX.Element {
   );
 }
 
-/** Integrations whose rows each open a page: connected, needing a Reconnect whose own press opens nothing, and with no account named. */
 function LinkRows(): React.JSX.Element {
   const [opened, setOpened] = useState("Nothing opened yet");
 

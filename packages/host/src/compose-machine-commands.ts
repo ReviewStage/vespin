@@ -184,9 +184,7 @@ export interface MachineCommandsDependencies {
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
   device?: MachineCommandsDevice;
-  /** The windows coming forward, on which computer use is read again where Settings holds it. */
   focus: WindowFocus;
-  /** Where the account keeps computer use last read across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
 }
 
@@ -238,7 +236,6 @@ function postedLooks(named: readonly NamedApp[]): readonly AllowedAppLook[] {
 export interface MacComputerUse {
   readonly helper: ComputerUseHelperSeam;
   readonly enabled: Effect.Effect<boolean>;
-  readonly offered: Effect.Effect<boolean>;
   readonly allowedApps: Effect.Effect<readonly string[]>;
   readonly allowApp: (app: string) => Effect.Effect<boolean>;
 }
@@ -1329,13 +1326,12 @@ export function composeMachineCommands(
           return;
         const standing = yield* SubscriptionRef.get(joined);
 
-        if (standing?.userId !== userId || !(yield* use.offered)) return;
+        if (standing?.userId !== userId) return;
         const apps = standing.settings.alwaysAllowedApps;
 
         if (standing.looks !== undefined && sameApps(standing.looks, apps)) return;
         const named = yield* Effect.forEach(apps, (bundleId) => appNamed(use, bundleId));
 
-        if (!(yield* use.offered)) return;
         const looks = postedLooks(named.map(({ app }) => app));
         const saved = yield* asked(client.saveDeviceAppLooks(standing.deviceId, looks));
 
@@ -1490,17 +1486,14 @@ export function composeMachineCommands(
       if (computer !== undefined) yield* askedAtSetUp(computer);
     });
 
-    const setUp = (use: MacComputerUse) =>
-      Effect.zipWith(use.offered, use.enabled, (offered, enabled) => offered && enabled);
-
     const askedAtSetUp = (use: MacComputerUse) =>
       Effect.gen(function* () {
         const changes = yield* dependencies.changed;
-        let was = yield* setUp(use);
+        let was = yield* use.enabled;
         yield* Effect.forkScoped(
           Stream.runForEach(changes, () =>
             Effect.gen(function* () {
-              const now = yield* setUp(use);
+              const now = yield* use.enabled;
 
               if (now && !was) yield* grantsAsked;
               was = now;

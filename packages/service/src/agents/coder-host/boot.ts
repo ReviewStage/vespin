@@ -1,23 +1,3 @@
-/**
- * boot.ts -- an agent's first launch: its machine booted with its first message waiting in its queue, the queue handed on once the machine is up, a boot that failed said, and Retry.
- *
- * A Start's first message waits in the agent's queue from the moment its
- * boot begins (`beginAgentBoot`), as every line sent to the agent while it
- * boots does (`steer.ts`'s `heldWhileBooting`), and the machine is booted
- * for it with no message (`AgentSessions`'s `boot`): the plan's credential is read
- * and a session claimed within the request, so a plan refused refuses the
- * Start at once, and the machine opens past the answer, its runner
- * launched warm. Once the runner is up the boot hands its queue on
- * (`bootBecameReady`), which opens the first turn on the first message; a
- * machine that could not come up fails the boot with why and pauses its
- * queue, the messages kept for Retry (`retryBoot`). A boot that never says
- * either way is failed by the minute sweep past its deadline
- * (`reconcile.ts`). No boot waits on its workspace's drive: a cloud
- * machine opens at once, on the drive where it is ready and on its own
- * otherwise, and asks for the drive's build past the answer
- * (`workspace-drive.ts`'s `launchDriveBuilt`).
- */
-
 import {
   agentBootRunnerUp,
   beginAgentBoot,
@@ -45,10 +25,8 @@ import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 
-/** The attempt a Start's boot runs under, which `beginAgentBoot` writes; each Retry begins the next. */
 const FIRST_ATTEMPT = 1;
 
-/** A Start's first message as it waits in the agent's queue: its key, words, files, and what it names beside them. */
 export interface FirstLine {
   readonly id: string;
   readonly sendKey: string;
@@ -57,7 +35,6 @@ export interface FirstLine {
   readonly line: QueuedLine;
 }
 
-/** The machine booted through the agent's sessions, a harness not reached answered as nothing booted. */
 const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot | undefined> =>
   sessions.boot(agent.conversationId).pipe(
     Effect.catchTag("SessionUnreachable", (failure) =>
@@ -73,11 +50,6 @@ const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoo
     Effect.annotateLogs(agentLogIds(agent)),
   );
 
-/**
- * The boot's session recorded as the agent's conversation's, forward only,
- * as the harness's own boot claims it, so the queue's hand-off finds it
- * whichever sessions answered the boot.
- */
 const claimedFor = (agent: Agent, sessionId: string) =>
   Effect.flatMap(DateTime.nowAsDate, (now) =>
     hostedStoreOrUnavailable(
@@ -89,12 +61,6 @@ const claimedFor = (agent: Agent, sessionId: string) =>
     ),
   );
 
-/**
- * The agent's runner up under `attempt`: its boot moved on, and its queue
- * handed on where anything waits in it, which opens the first turn on its
- * head. A runner up for a boot already moved on, for an attempt Retry has
- * since replaced, or for an agent whose first launch is over, moves nothing.
- */
 export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
   agent: Agent,
   attempt: number,
@@ -106,19 +72,12 @@ export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
   yield* queueAtTouch(sessionsFor, agent);
 });
 
-/** The boot under `attempt` failed for `failure`: its queue paused, its messages kept. */
 const bootFailed = (agent: Agent, failure: BootFailure, attempt: number) =>
   Effect.gen(function* () {
     yield* failAgentBoot(agent.id, failure, yield* DateTime.nowAsDate, attempt);
     yield* Effect.logWarning(`an agent's first launch failed to boot: ${failure}`);
   });
 
-/**
- * The machine's open past the answer: the boot failed where it could not
- * come up, its queue handed on where its runner is up, and left as it
- * stands where its host says itself when its runner starts (a Mac's
- * `lineStep`).
- */
 const machineCameUp = (
   agent: Agent,
   up: Effect.Effect<BootFailure | MachineUp>,
@@ -137,11 +96,6 @@ const machineCameUp = (
     }).pipe(Effect.annotateLogs(agentLogIds(agent))),
   );
 
-/**
- * The agent's machine booted under `attempt`, its boot just moved to
- * STARTING: failed at once where the machine could not even be asked for,
- * and else its session claimed and the machine's open left past the answer.
- */
 const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSessions) =>
   Effect.gen(function* () {
     const boot = yield* booted(yield* sessionsFor(agent.userId), agent);
@@ -156,19 +110,11 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
     yield* machineCameUp(agent, boot.up, attempt, sessionsFor);
   });
 
-/**
- * The agent's first launch begun: its boot written with its first message
- * queued, then its machine booted through the Start's sessions. Answers how
- * the boot's start went, as an open answers, none where its runtime could
- * not be reached, so a Start refused for its plan, its key, or its Mac is
- * refused at once; the machine itself comes up past the answer.
- */
 export const startBoot = Effect.fn("web/startBoot")(function* (
   sessions: AgentSessions,
   agent: Agent,
   first: FirstLine,
 ) {
-  // Note that the first attempt begins when the agent was made, so its tab counts Starting… from the one instant its summary and its boot both carry.
   yield* hostedStoreOrUnavailable(
     beginAgentBoot(agent.id, agent.createdAt, { userId: agent.userId, ...first }),
   );
@@ -176,20 +122,11 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
 
   if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
   yield* claimedFor(agent, boot.sessionId);
-  // Note that the first message goes through the very sessions that booted its machine.
   yield* machineCameUp(agent, boot.up, FIRST_ATTEMPT, () => Effect.succeed(sessions));
 
   return { outcome: boot.outcome, sessionId: boot.sessionId } as const;
 });
 
-/**
- * A failed first launch booted again by a member who controls the agent:
- * its queue's boot pause lifted and a machine of its own opened, past any
- * the failed boot left. Refused as invalid where its boot is not failed,
- * and failed again at once where the machine could not even be asked for.
- * Every move it makes names the reboot's attempt, so a stale earlier boot
- * can neither release nor fail this one.
- */
 export const retryBoot = Effect.fn("web/retryBoot")(function* (userId: string, agent: Agent) {
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 

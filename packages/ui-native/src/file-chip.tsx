@@ -1,5 +1,3 @@
-// file-chip.tsx -- a file a message carried that is neither a picture nor a video, such as a PDF: its chip after the message's words, led by its type's icon as the panel's file chip is, naming it and its size, which opens the file full screen in the system's Quick Look, and whose long press offers Share and, for a text file, Copy.
-
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
@@ -14,18 +12,14 @@ import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
-/** The type a PDF is read as, which its chip names as a PDF. */
 const PDF_TYPE = "application/pdf";
 
-/** What a file's chip says. */
 const FILE_WORDS = {
-  /** A file whose type names no extension. */
   FILE: "File",
   PDF: "PDF",
   OPENS: "Opens the file",
 } as const;
 
-/** The longest extension a chip names a file's kind by, past which it says File. */
 const MAX_EXTENSION = 5;
 
 const styles = StyleSheet.create({
@@ -46,7 +40,6 @@ const styles = StyleSheet.create({
   facts: { flexDirection: "row", flexWrap: "wrap", columnGap: SPACE.ROW - 2 },
 });
 
-/** A file's kind as its chip names it: PDF, its extension in capitals, or File where it has none to name. */
 function kindOf(name: string, mediaType: string): string {
   if (mediaType === PDF_TYPE) return FILE_WORDS.PDF;
   const dot = name.lastIndexOf(".");
@@ -58,38 +51,17 @@ function kindOf(name: string, mediaType: string): string {
 }
 
 type FileChipProps = {
-  /** The file's name, as it was attached. */
   readonly name: string;
-  /** The file's type, which names its kind and its glyph. */
   readonly mediaType: string;
-  /** The file's address on the device, under the app's caches; none while its bytes are on their way, and `null` where they could not be read. */
   readonly source: string | null | undefined;
-  /** The file's size in words, such as "48 KB"; none until its bytes are read. */
   readonly size: string | undefined;
-  /** Reads the file again where its bytes could not be read, which a press on its chip then does; none offers nothing. */
   readonly onRetry?: (() => void) | undefined;
-  /** Whether it stands at its row's end, as a sent line's files do, rather than at its start. */
   readonly atEnd?: boolean | undefined;
-  /** Whether its bytes are anywhere to open; one a line kept none of is drawn by its name and kind alone and opens nothing, as the panel's chip, whatever its source. */
   readonly held?: boolean | undefined;
 };
 
-/** What a press on a chip whose file could not be read is heard to do. */
 const READS_AGAIN = "Reads the file again";
 
-/**
- * A file's chip after a message's words, as the panel stands a file's chip:
- * its glyph, its name on one line, cut in its middle so its extension
- * stays, and its kind and its size under it as muted words apart, on
- * `CARD` inside a hairline. A press opens it full screen in the
- * system's Quick Look, which draws a PDF, a text file,
- * a spreadsheet or any other kind the system reads, and whose share button
- * opens it in another app; a file Quick Look can't read opens the share
- * sheet instead. While its bytes are on their way the system's spinner
- * stands in its glyph's place and a press does nothing; one that could not
- * be read reads them again. At an accessibility size its name wraps rather
- * than cuts.
- */
 export function FileChip({
   name,
   mediaType,
@@ -103,7 +75,6 @@ export function FileChip({
   const large = useAccessibilitySize();
   const kind = kindOf(name, mediaType);
 
-  // Note that a file whose bytes could not be read says so under its name in place of its kind, as the panel's chip does, and a press on it reads it again.
   const unread = held && source === null;
   const waiting = held && source === undefined;
   const opened = held ? (source ?? undefined) : undefined;
@@ -120,7 +91,6 @@ export function FileChip({
 
   const acts = useKeptActs(kept);
   const open = useQuickLook(kept);
-  // Note that a chip whose bytes a line kept none of opens nothing, as the panel's chip, so it takes no press.
   const press = !held ? undefined : unread ? onRetry : open;
 
   return (
@@ -164,7 +134,6 @@ export function FileChip({
           >
             {name}
           </Text>
-          {/* Note that its kind and its size stand as two muted words apart, never joined by a separator. */}
           <View style={styles.facts}>
             <Text style={fact}>{said}</Text>
             {size === undefined || unread ? null : <Text style={fact}>{size}</Text>}

@@ -4,6 +4,7 @@ import {
   MANAGER_CHAT_REACTION,
   type ManagerChatLiveMessage,
   type ManagerChatReaction,
+  type ManagerChatReactionCount,
   type ManagerChatReactionPress,
   reactionOfEmoji,
   withReactionPress,
@@ -15,9 +16,11 @@ import {
   CHAT_REACTION_UNNAMED_WORDS,
   chatReactionCard,
   chatReactionEmoji,
+  chatReactionOthers,
   chatReactionWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
+import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { slackEmojiIndex } from "@repo/features/slack-emoji";
@@ -36,13 +39,22 @@ import {
   STATUS_TONE,
   useEmojiGroups,
 } from "@repo/ui";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  personActor,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
@@ -343,14 +355,67 @@ export function useChatReactionMenu(
   ];
 }
 
+export interface ChatReactingAgent {
+  readonly agentId: string;
+  readonly face: ManagerFace | undefined;
+  readonly onOpen?: (() => void) | undefined;
+}
+
+const READER_WORDS = "You";
+
+function useReactorCard(agent: ChatReactingAgent | undefined) {
+  const { members, readerId, former } = useMemberDirectory();
+
+  const actorOf = (name: string, userId: string | undefined): Actor => {
+    if (userId === undefined) {
+      return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name };
+    }
+
+    if (userId !== "") return personActor({ userId, name }, members, readerId, former);
+
+    return {
+      kind: ACTOR_KIND.AGENT,
+      agentId: agent?.agentId,
+      name,
+      provider: undefined,
+      state: ACTOR_STATE.REST,
+      face: agent?.face,
+    };
+  };
+
+  return (reaction: ManagerChatReactionCount): readonly ReactNode[] => {
+    const you = reaction.reacted
+      ? [personActor({ userId: readerId ?? "", name: READER_WORDS }, members, readerId, former)]
+      : [];
+
+    const others = (reaction.by ?? []).map((name, at) => actorOf(name, reaction.byUserIds?.[at]));
+    const rest = chatReactionOthers(reaction);
+
+    return [
+      ...[...you, ...others].map((actor, at) => (
+        <ActorRef
+          key={at}
+          actor={actor}
+          chip
+          onOpen={actor.kind === ACTOR_KIND.AGENT ? agent?.onOpen : undefined}
+        />
+      )),
+      ...(rest === undefined ? [] : [rest]),
+    ];
+  };
+}
+
 export function ChatReactions({
   message,
   react,
+  agent,
 }: {
   message: ManagerChatLiveMessage;
   react: ChatReact;
+  agent?: ChatReactingAgent | undefined;
 }): ReactNode {
   const reactions = message.reactions ?? [];
+  const reactorsOf = useReactorCard(agent);
 
   if (reactions.length === 0) return null;
 
@@ -362,7 +427,7 @@ export function ChatReactions({
           emoji={chatReactionEmoji(reaction)}
           count={reaction.count}
           label={chatReactionWords(reaction)}
-          card={chatReactionCard(reaction)}
+          card={{ ...chatReactionCard(reaction), reactors: reactorsOf(reaction) }}
           reacted={reaction.reacted}
           onPress={() =>
             react({

@@ -393,7 +393,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
 
-  // Note that setup finishing makes the member's Chief of Staff in each workspace they are in, because it waits for setup, which leaves them an agent to run it on.
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
   }

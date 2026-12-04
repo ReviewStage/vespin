@@ -1,12 +1,3 @@
-/**
- * workspace-drive-build.test.ts -- a drive build's steps: a round copies what the drive misses and records each outcome a poll reads, a copy whose process died fails what it had not copied, a builder that stopped ends the build blaming no repository, and closing leaves the drive.
- *
- * The sandboxes are the in-memory ones, a round's copy answered by a script
- * of what its progress prints; GitHub is a script reaching the workspace's
- * repositories; the store is PGlite. Synthetic accounts and repository names
- * throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -43,7 +34,6 @@ const IMAGE = Layer.succeed(AgentImage, {
   runner: Effect.succeed([]),
 });
 
-/** An installation of this test's own, reaching both repositories, since one installation connects to one workspace and the suite's tests share a database. */
 function ownInstallation(): InstallationFixture {
   const id = randomInt(100_000, 1_000_000_000);
 
@@ -58,7 +48,6 @@ function ownInstallation(): InstallationFixture {
   };
 }
 
-/** A workspace connected to the installation given, its owner the first. */
 const openConnectedWorkspace = (installation: InstallationFixture) =>
   Effect.gen(function* () {
     const workspaceId = yield* openWorkspace(yield* openGithubUser());
@@ -67,12 +56,10 @@ const openConnectedWorkspace = (installation: InstallationFixture) =>
     return workspaceId;
   });
 
-/** What a copy's progress prints for its outcomes and how it stands, as `repository-copies.ts`'s progress script prints it. */
 function printed(outcomes: readonly string[], state: string): string {
   return `${outcomes.map((outcome) => `${outcome}\0`).join("")}${state}`;
 }
 
-/** In-memory sandboxes whose copy prints what `reads` answers at each read of its progress, and the services a build runs on over them. */
 function copyingSandbox(installation: InstallationFixture, reads: string[]) {
   const sandbox = memorySandbox({
     run: (command) =>

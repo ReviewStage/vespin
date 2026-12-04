@@ -14,73 +14,41 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
+import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
 import { WORKSPACE_CONNECTIONS } from "./pages.js";
 
-/**
- * settings-sections.tsx -- every titled section of a Settings page, declared once: the page draws its head from here and the settings search finds it from here.
- *
- * Each section's head and its search result come from one declaration, so
- * no section is drawn but never found. Each section says how it is found: by its own head, which the search then offers as a
- * result landing on the section, under the same condition the page draws
- * it on; row by row, where every row under it is already indexed from the
- * declaration it is drawn from; or by its page's name alone, where it is
- * drawn only from data the search does not hold. A page draws a titled
- * section's head only through `settingsSectionHead`, which
- * `anti-slop/settings-section-declared` holds, so a section added to a page
- * is declared here, and so found, in the same change.
- */
-
-/** How a section is found by the settings search. */
 const SECTION_FOUND = {
-  /** By its own head: a result of its own that lands on the section, offered while `drawn` holds. */
   HEAD: "head",
-  /** Row by row: its head is no result, because every row under it is indexed from the declaration it is drawn from. */
   ROWS: "rows",
-  /** By its page's name alone, because it is drawn only from data the search does not hold. */
   PAGE: "page",
 } as const;
 
-/**
- * The declarations a section found row by row may draw its rows from, each
- * one the search reads every row of. A section of rows the search does not
- * index is no section of these: it is found by its head.
- */
 const SECTION_ROWS = {
-  /** Stored settings, drawn and indexed from `APP_SETTING_SCHEMA`. */
   SCHEMA: "schema",
-  /** The window's chords and keys, drawn and indexed from `@repo/settings/shortcuts`. */
   SHORTCUTS: "shortcuts",
-  /** The integrations, drawn and indexed from `INTEGRATION_PROVIDER_LIST`. */
   INTEGRATIONS: "integrations",
 } as const;
 
 type SectionRows = (typeof SECTION_ROWS)[keyof typeof SECTION_ROWS];
 
-/** Words that may hold a workspace's name, masked in a screen recording from `maskedFrom` on. */
 interface SectionWords {
   readonly text: string;
   readonly maskedFrom?: number;
 }
 
-/** A section found by its own head. */
 interface HeadSectionBase {
   readonly found: typeof SECTION_FOUND.HEAD;
   readonly page: SettingsView;
-  /** Its result's name, where that says what the section is for better than its head; its head otherwise. */
   readonly label?: string;
-  /** The words it is found by beside its name. */
   readonly words: string;
-  /** Whether the page draws it right now, judged from what the search reads. */
   readonly drawn: (input: SettingsSearchInput) => boolean;
 }
 
-/** A section found by its head, named by fixed words. */
 interface FixedHeadSection extends HeadSectionBase {
   readonly head: string;
   readonly headFor?: undefined;
 }
 
-/** A section found by its head, named for the workspace Settings shows. */
 interface WorkspaceHeadSection extends HeadSectionBase {
   readonly head?: undefined;
   readonly headFor: (workspace: Workspace) => SectionWords;
@@ -88,14 +56,12 @@ interface WorkspaceHeadSection extends HeadSectionBase {
 
 type HeadSection = FixedHeadSection | WorkspaceHeadSection;
 
-/** A section found row by row; its head is its rows' own group's name where the page draws several from one declaration. */
 interface RowsSection {
   readonly found: typeof SECTION_FOUND.ROWS;
   readonly rows: SectionRows;
   readonly head?: string;
 }
 
-/** A section found by its page's name alone. */
 interface PageSection {
   readonly found: typeof SECTION_FOUND.PAGE;
   readonly head: string;
@@ -103,48 +69,34 @@ interface PageSection {
 
 type SectionDeclaration = HeadSection | RowsSection | PageSection;
 
-/** The words every Cloud environment section is found by beside its own. */
 const CLOUD_WORDS = "cloud sandbox";
 
-/** The words Experimental's group for everyone in a workspace is named by, before the workspace's own name. */
 const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
 
-/** Whether the workspace Settings shows is drawn on, as every workspace page's sections need. */
 function workspaceShown(input: SettingsSearchInput): boolean {
   return input.workspace !== undefined;
 }
 
-/** Whether the workspace Settings shows has billing on and the reader manages it, as every Billing section but a member's own usage needs. */
 function billingShown(input: SettingsSearchInput): boolean {
   return billingOn(input) && input.workspace !== undefined && managesWorkspace(input.workspace);
 }
 
-/** Whether the workspace Settings shows has billing on and the reader is a member who does not manage it, who reads their own usage alone. */
 function ownBillingShown(input: SettingsSearchInput): boolean {
   return billingOn(input) && input.workspace !== undefined && !managesWorkspace(input.workspace);
 }
 
-/** Whether the workspace Settings shows has billing on, so its Billing page stands. */
 function billingOn(input: SettingsSearchInput): boolean {
   return workspaceShown(input) && input.billing === true;
 }
 
-/** Whether an account is signed in, as every account section needs. */
 function accountDrawn(input: SettingsSearchInput): boolean {
   return input.accountDrawn;
 }
 
-/**
- * Each titled section's key. A section found by its head is keyed by the
- * anchor it wears, the same one a Settings link or a pressed result lands
- * on; the others by a key of their own.
- */
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
-  /** Workspace › GitHub's accounts, the App's and its members' tokens', each with its repositories. */
   GITHUB_ACCOUNTS: "workspace-github-accounts",
-  /** Workspace › Slack's channels, the bot's default repository and each channel's. */
   SLACK_CHANNELS: "workspace-slack-channels",
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
   BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
@@ -167,9 +119,7 @@ export const SECTION = {
   HOSTS: SETTINGS_SEARCH_ROW.HOSTS,
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
-  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its New skill. */
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
-  /** Skills' group of the reader's own, under the workspace's in a workspace of several members. */
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
   EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
@@ -183,9 +133,8 @@ export const SECTION = {
   YOUR_SOUNDS: "your-sounds",
   APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
-  /** An integration's page's accounts, headed by its provider's name. */
+  CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
-  /** About's group where the platform offers updates: the version's row, with Open changelog at its head. */
   ABOUT_UPDATES: "about-updates",
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
@@ -195,7 +144,6 @@ export const SECTION = {
 
 type SettingsSectionKey = (typeof SECTION)[keyof typeof SECTION];
 
-/** Every titled section of every Settings page, in the order the pages draw them. */
 const SETTINGS_SECTIONS = {
   [SECTION.PREFERENCES_GENERAL]: {
     found: SECTION_FOUND.ROWS,
@@ -401,6 +349,13 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.INTEGRATIONS,
   },
+  [SECTION.CUSTOM_MCP_SERVERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.INTEGRATIONS,
+    head: CUSTOM_MCP_WORDS.SECTION,
+    words: "custom mcp server servers remote url add header api key authorization tools own",
+    drawn: (input) => input.accountDrawn,
+  },
   [SECTION.INTEGRATION_ACCOUNTS]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.INTEGRATIONS,
@@ -488,17 +443,11 @@ const SETTINGS_SECTIONS = {
 
 type Sections = typeof SETTINGS_SECTIONS;
 
-/**
- * What a page names a section's head by beyond its key: the workspace a head
- * named for one is named by, or the name of the group a section found row by
- * row draws for each of its rows' groups.
- */
 interface SectionNaming {
   readonly workspace?: Workspace;
   readonly group?: string | undefined;
 }
 
-/** What a section's head asks of the page beyond its key, as its declaration says. */
 type HeadArguments<Key extends SettingsSectionKey> = Sections[Key] extends {
   readonly headFor: (workspace: Workspace) => SectionWords;
 }
@@ -507,7 +456,6 @@ type HeadArguments<Key extends SettingsSectionKey> = Sections[Key] extends {
     ? []
     : [naming: { readonly group: string | undefined }];
 
-/** A section's head as a Settings page spreads it onto its `SettingsSection`. */
 export interface SettingsSectionHeadProps {
   readonly title: ReactNode;
   readonly anchor?: string;
@@ -515,7 +463,6 @@ export interface SettingsSectionHeadProps {
 
 const NO_NAMING: SectionNaming = {};
 
-/** Words drawn as a head, a workspace's name in them masked in a screen recording. */
 function drawnWords(words: SectionWords): ReactNode {
   if (words.maskedFrom === undefined) return words.text;
 
@@ -527,7 +474,6 @@ function drawnWords(words: SectionWords): ReactNode {
   );
 }
 
-/** The words a section found by its head is named by, read for the workspace it names. */
 function headWords(section: HeadSection, workspace: Workspace | undefined): SectionWords {
   if (section.headFor === undefined) return { text: section.head };
 
@@ -536,10 +482,6 @@ function headWords(section: HeadSection, workspace: Workspace | undefined): Sect
   return section.headFor(workspace);
 }
 
-/**
- * A section's head, which a Settings page spreads onto its `SettingsSection`:
- * its title, and for a section found by its head the anchor its result lands on.
- */
 export function settingsSectionHead<Key extends SettingsSectionKey>(
   key: Key,
   ...given: HeadArguments<Key>
@@ -555,14 +497,12 @@ export function settingsSectionHead(
   return { title: drawnWords(headWords(section, naming.workspace)), anchor: key };
 }
 
-/** Whether the page draws a section found by its head right now, judged as the search judges it. */
 export function settingsSectionDrawn(key: SettingsSectionKey, input: SettingsSearchInput): boolean {
   const section: SectionDeclaration = SETTINGS_SECTIONS[key];
 
   return section.found !== SECTION_FOUND.HEAD || section.drawn(input);
 }
 
-/** The search's result for each section found by its head that the pages draw right now, in the order they draw them. */
 export function settingsSectionEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[] {
   return Object.entries(SETTINGS_SECTIONS).flatMap(([key, each]): SettingsSearchEntry[] => {
     const section: SectionDeclaration = each;

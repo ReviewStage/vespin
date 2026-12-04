@@ -66,7 +66,6 @@ export function EmptyState({
 }: {
   icon?: ReactNode;
   title?: string | undefined;
-  /** The title's heading level: a section's by default, the page's own where the state stands for the whole window. */
   titleAs?: TextElement | undefined;
   replayUnmasked?: boolean | undefined;
   action?: EmptyStateAction | undefined;

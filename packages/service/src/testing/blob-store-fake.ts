@@ -1,22 +1,15 @@
-/**
- * blob-store-fake.ts -- the Blob store as a test stands it: objects held in memory, and presigned URLs that name what they would open without opening anything.
- */
-
 import { ATTACHMENT_BODY, type AttachmentBody } from "@repo/database/models/attachment-body";
 import { Clock, Effect, Layer, Option } from "effect";
 import { assertPresignLifetime, BLOB_STORE_OPERATION, BlobStore } from "../storage/blob-store.js";
 
-/** The host every fake presigned URL names, which no request ever reaches. */
 const FAKE_BLOB_HOST = "https://blob.test";
 
-/** One object as the fake holds it. */
 export interface MemoryBlobObject {
   readonly bytes: Uint8Array;
   readonly contentType: string;
   readonly etag: string;
 }
 
-/** A presigned URL the fake minted, and what it was minted for. */
 export interface MemoryBlobPresign {
   readonly operation:
     | typeof BLOB_STORE_OPERATION.PRESIGN_GET
@@ -29,17 +22,12 @@ export interface MemoryBlobPresign {
 
 export interface MemoryBlobStore {
   readonly layer: Layer.Layer<never>;
-  /** Every object the store holds, by pathname. */
   readonly objects: Map<string, MemoryBlobObject>;
-  /** Every presigned URL the store minted, in order. */
   readonly presigned: MemoryBlobPresign[];
-  /** The bytes a body names: a row's own, or the object the store holds at its key; a test that expected one fails where none stands. */
   readonly bytesOf: (body: AttachmentBody) => Uint8Array;
-  /** Takes an upload to a presigned URL the store minted, as Blob would: the object at its pathname, unless one stands there already. */
   readonly acceptUpload: (url: string, contentType: string, bytes: Uint8Array) => void;
 }
 
-/** A store in memory: a write replaces, a delete of nothing succeeds, and a presign records what it was asked. */
 export function memoryBlobStore(): MemoryBlobStore {
   const objects = new Map<string, MemoryBlobObject>();
   const presigned: MemoryBlobPresign[] = [];

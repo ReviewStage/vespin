@@ -1,12 +1,3 @@
-/**
- * sandbox-terminal-lease.ts -- the renewal claim of the GitHub token at a coding agent's sandbox's firewall, which the terminal relay keeps.
- *
- * Two windows on one sandbox session mint one token between them: each
- * claims the renewal here before it mints, and only the one whose claim
- * landed renews. Nothing here reads a word of the account: a claim is a
- * conversation, a sandbox session, and an instant.
- */
-
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -31,7 +22,6 @@ const claimCredential = SqlSchema.findAll({
         .onConflictDoUpdate({
           target: sandboxTerminalLease.conversationId,
           set: { credentialAt: now, credentialSession: sandboxSessionId },
-          // Never renewed, renewed before the bound, or renewed on another session's firewall than this one.
           setWhere: sql`(${sandboxTerminalLease.credentialAt} is null or ${sandboxTerminalLease.credentialAt} < ${renewedBefore} or ${sandboxTerminalLease.credentialSession} is distinct from ${sandboxSessionId})`,
         })
         .returning({ conversationId: sandboxTerminalLease.conversationId }),
@@ -77,14 +67,6 @@ const unclaimCredential = SqlSchema.void({
     ),
 });
 
-/**
- * Claims the renewal of the GitHub token at the running sandbox session's
- * firewall, answering whether this caller is to renew it now: once per
- * conversation when it was never renewed, last renewed before the instant given, or last
- * renewed on another session, which a resumed sandbox is, so two windows on
- * one session mint one token between them and a resumed one is never left
- * without.
- */
 export function claimCredentialRenewal(
   conversationId: string,
   sandboxSessionId: string,
@@ -97,7 +79,6 @@ export function claimCredentialRenewal(
   );
 }
 
-/** When the GitHub token was last claimed for renewal on the running sandbox session's firewall; none where it never was on this session, or a claim was given back. */
 export function credentialRenewedAt(
   conversationId: string,
   sandboxSessionId: string,
@@ -108,7 +89,6 @@ export function credentialRenewedAt(
   );
 }
 
-/** Gives back a renewal this caller claimed on the session and at the instant given and could not finish, so the next check claims it again; a later claim, or another session's at the same instant, stands. */
 export function releaseCredentialRenewal(
   conversationId: string,
   sandboxSessionId: string,

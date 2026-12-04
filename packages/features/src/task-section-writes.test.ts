@@ -3,8 +3,6 @@ import { describe, it } from "vitest";
 import { TASK_SECTION_BOUNDS, TASK_SECTION_WRITE, type TaskSections } from "./task-section-wire.js";
 import { applySectionWrite } from "./task-section-writes.js";
 
-/** A section made past the account's bound is refused by the service, so the window must not draw it. */
-
 const WORKSPACE = "00000000-0000-4000-8000-000000000001";
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 

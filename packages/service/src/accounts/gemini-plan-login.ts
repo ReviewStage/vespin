@@ -268,7 +268,6 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
         return yield* settle(GEMINI_PLAN_LOGIN.CONNECTED);
       }
 
-      // Note that agy signed in and exited, so a missing token means the pin's LOGIN_FILES no longer name what it writes.
       if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
         yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
 

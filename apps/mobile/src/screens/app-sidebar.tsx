@@ -1,5 +1,13 @@
-import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import type { ListedAgent } from "@repo/features/agent-wire";
+import {
+  IOS_TAB,
+  type IosTab,
+  iosAgentRoute,
+  iosRouteOnTab,
+  iosTabOfGroup,
+} from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
 import {
   AccountBarItem,
   type BarAction,
@@ -20,9 +28,10 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
+import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
@@ -34,11 +43,14 @@ import {
   useShowSidebarAct,
 } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
-import { tabGroupOf } from "../tab-route.js";
+import { tabGroupOf, useOnTab } from "../tab-route.js";
+import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 
 const NEW_TASK = { label: "New task", symbol: GLYPH.NEW_TASK } as const;
+
+const MESSAGE_CHIEF = { label: CHIEF_OF_STAFF_WORDS.MESSAGE, symbol: GLYPH.NEW_TASK } as const;
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
@@ -51,7 +63,7 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
-function sidebarStep(id: string, feedOn: boolean): SidebarStep {
+function sidebarStep(id: string): SidebarStep {
   switch (id) {
     case SIDEBAR_PLACE.SEARCH:
     case SIDEBAR_PLACE.DMS:
@@ -59,7 +71,7 @@ function sidebarStep(id: string, feedOn: boolean): SidebarStep {
     case SIDEBAR_PLACE.AUTOMATIONS:
       return SIDEBAR_STEP.LIST;
     case SIDEBAR_PLACE.INBOX:
-      return feedOn ? SIDEBAR_STEP.LIST_ASIDE : SIDEBAR_STEP.LIST;
+      return SIDEBAR_STEP.LIST_ASIDE;
     default:
       return SIDEBAR_STEP.PAGE;
   }
@@ -129,10 +141,9 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
-  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    stepSidebarAside(sidebarStep(id, feedOn));
+    stepSidebarAside(sidebarStep(id));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
@@ -202,8 +213,31 @@ export function AppSidebarPane() {
   );
 }
 
+export interface ChiefStartsWork {
+  readonly on: boolean;
+  readonly chief: ListedAgent | undefined;
+}
+
+export function useChiefStartsWork(): ChiefStartsWork {
+  const workspaceId = useTasksWorkspace()?.id;
+  const { agent, read } = useChiefOfStaff(workspaceId);
+
+  return { on: workspaceId !== undefined && (agent !== undefined || !read), chief: agent };
+}
+
 export function useComposeAction(): BarAction {
   const router = useRouter();
+  const onTab = useOnTab();
+  const { on, chief } = useChiefStartsWork();
+
+  if (on)
+    return {
+      ...MESSAGE_CHIEF,
+      disabled: chief === undefined,
+      onPress: () => {
+        if (chief !== undefined) router.push(onTab(iosAgentRoute(chief.id)));
+      },
+    };
 
   return { ...NEW_TASK, onPress: () => router.push("/start-task") };
 }

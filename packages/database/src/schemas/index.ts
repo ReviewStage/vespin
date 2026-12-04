@@ -44,6 +44,8 @@ export * from "./automation.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./custom-mcp-server.js";
+
 export * from "./description-comment.js";
 
 export * from "./description-revision.js";

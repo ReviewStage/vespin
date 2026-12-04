@@ -4,22 +4,6 @@ import { type AgentContext, CONTEXT_WINDOW, type ContextWindow } from "@repo/fea
 import type { OfferedModel } from "../../providers/model-catalog.js";
 import { CODER } from "./bounds.js";
 
-/**
- * context.ts -- what a coding agent's model's context holds, as its tab's context ring reads it.
- *
- * The newest step the coder host recorded on the agent's row is told
- * against the window of the model the agent runs on now, since that is what
- * the next step reads against and what its harness compacts it against: the window
- * the catalog lists for the model, or the fallback a step is told where it
- * lists none, and the count past which its harness compacts: Claude Code's
- * window less what it holds back, or for Codex, Cursor, and the retired
- * runtime the share the retired runtime compacted at (`bounds.ts`). The brief's estimate is told only while the harness
- * has never compacted the conversation, because a compaction's summary may
- * have folded the description or task in with the rest. Nothing here reaches a harness,
- * since the routes read it.
- */
-
-/** The window a step on the model is told: the one chosen where the model offers two, else the catalog's one for it, or the fallback where it lists none. */
 export function contextWindowOf(
   offered: readonly OfferedModel[],
   modelId: string,
@@ -35,13 +19,11 @@ export function contextWindowOf(
   return model?.contextWindow ?? CODER.FALLBACK_CONTEXT_WINDOW_TOKENS;
 }
 
-/** The count past which a runtime compacts on a window: Claude Code's window less what it holds back, or the share the retired runtime compacted at. */
 const COMPACTS_AT = {
   RESERVE: (windowTokens: number) => windowTokens - CODER.CLAUDE_CODE_COMPACTION_RESERVE_TOKENS,
   SHARE: (windowTokens: number) => Math.floor(windowTokens * CODER.COMPACTION_THRESHOLD_SHARE),
 } as const;
 
-/** How each runtime compacts, so a new harness says it before it builds: Codex, Cursor, and Gemini say no count of their own, so the share stands for theirs. */
 const RUNTIME_COMPACTS_AT = {
   [CONVERSATION_RUNTIME.RETIRED]: COMPACTS_AT.SHARE,
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: COMPACTS_AT.RESERVE,
@@ -50,12 +32,10 @@ const RUNTIME_COMPACTS_AT = {
   [CONVERSATION_RUNTIME.GEMINI]: COMPACTS_AT.SHARE,
 } as const satisfies Record<ConversationRuntime, (windowTokens: number) => number>;
 
-/** The count past which the runtime compacts a conversation on the window given, rounded as it rounds it, and never under one token. */
 function compactionThresholdOf(windowTokens: number, runtime: ConversationRuntime): number {
   return Math.max(1, RUNTIME_COMPACTS_AT[runtime](windowTokens));
 }
 
-/** The agent's context as the wire carries it, against the window given and the runtime it runs on; nothing before its first step. */
 export function agentContextOf(
   row: AgentContextRow,
   windowTokens: number,

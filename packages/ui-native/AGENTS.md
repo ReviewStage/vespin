@@ -45,7 +45,10 @@ builds a control of its own.
   so it never covers them, the + and the `MenuChip` capsule menus in their
   `DOCK` look, the system's glass capsule, each led by the panel's glyph
   but the model's, which is its words alone, then Dictate and Talk,
-  `DockedTools`),
+  `DockedTools`), `ConversationStartPage` for New agent, a draft page
+  pushed over its task as the desktop's New agent tab stands in its task, an
+  empty page over the agent page's own pill (`COMPOSER_LOOK.PILL`), Send
+  starting it,
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -430,7 +433,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed (`EXPERIMENT.INBOX_FEED`) stands its lists, Needs you, Unread,
+  Inbox feed stands its lists, Needs you, Unread,
   and All, as the segmented control under its title, its ⋯ keeping Mark all
   as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's

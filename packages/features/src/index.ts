@@ -33,6 +33,8 @@ export {
 
 export { HostedAutomationClient } from "./automation-client.js";
 
+export { HostedCustomMcpClient } from "./custom-mcp-client.js";
+
 export {
   DEVICE_AGENT_NOT_CLAIMED,
   type DeviceAgentBeat,

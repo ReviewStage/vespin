@@ -1,7 +1,3 @@
-/**
- * workspace-activity.test.ts -- a workspace's month of work over a real dialect: the coding agents started in it and the pull requests its agents merged in it, by member and repository, and no other workspace's, month's, or member's. Synthetic accounts, workspaces, agents, and pull requests throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -34,7 +30,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** An open pull request of the number. */
 function pullRequest(number: number) {
   return {
     number,
@@ -48,7 +43,6 @@ function pullRequest(number: number) {
   };
 }
 
-/** A pull request of the number, merged at the instant. */
 function mergedPullRequest(number: number, mergedAt: string) {
   return {
     ...pullRequest(number),
@@ -78,7 +72,6 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           yield* db.update(agentTable).set({ createdAt: started }).where(eq(agentTable.id, agent));
         }
 
-        // A Manager is no coding agent: neither its start nor its pull requests count.
         yield* db
           .update(agentTable)
           .set({ kind: AGENT_KIND.MANAGER })
@@ -89,7 +82,6 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           .set({ createdAt: new Date("2026-10-31T23:59:59Z") })
           .where(eq(agentTable.id, october));
 
-        // Ada's two agents share #1, which counts once for her; Grace's agent is linked to it too.
         yield* openedPullRequest(ada, first, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
         yield* openedPullRequest(ada, second, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
         yield* openedPullRequest(grace, graces, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
@@ -99,7 +91,6 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         yield* openedPullRequest(ada, elsewhere, mergedPullRequest(5, "2026-11-10T00:00:00Z"));
         yield* openedPullRequest(ada, manager, mergedPullRequest(6, "2026-11-10T00:00:00Z"));
 
-        // Each member's agents started by repository, and the numbers of their merged pull requests by repository.
         const startedBy = new Map<string, Map<string | null, number>>();
 
         for (const row of yield* workspaceMonthAgentsStarted(acme, NOVEMBER, null)) {

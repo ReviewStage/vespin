@@ -1,12 +1,7 @@
-/**
- * usage-charges.ts -- a ledger charge for a test: one sandbox session's, of a dollar amount, at an instant.
- */
-
 import { randomUUID } from "node:crypto";
 import type { UsageCharge } from "../models/usage-charges.js";
 import { USAGE_KIND } from "../usage-vocabulary.js";
 
-/** A sandbox session's charge to the workspace, for the member, of the dollars, at the instant. */
 export function sessionCharge(
   organizationId: string,
   userId: string | null,

@@ -1,27 +1,7 @@
-# pull-request-chip.yaml -- a pull request's chip held in a thread's message lifts its own preview over its own menu, Open link and Copy link, never the message's menu: the invitations agent's #128, whose task's row says its checks and GitHub's answer its lines, opener and branches, and #131, which the app holds nothing of, lifted at once with its key and the title its link was written with.
-#
-# Launched on the host's Inbox fixture, as `keep.yaml` is, so no server is
-# reached, with `-pullRequestChips true`, which lays the message of both chips
-# into the invite recording thread and stages GitHub's answer for #128
-# (`@repo/host/fixture-inbox`'s `pullRequestChipsAppState`), so no other
-# flow's thread or Inbox feed card holds them. Note that each chip leads its line, where it is no element of its
-# own, so it is held a tenth in from the line's leading edge, mid-line, which
-# stands inside its capsule however far its lead pulls it back, since a hold
-# at 4% in, as `keep.yaml` holds a task's chip, landed on the capsule's very
-# edge and opened the message's menu instead (run 47033097576); and that nothing here
-# presses the preview or an act, since a pull request's page opens in Safari,
-# so the app is launched afresh before the next hold rather than a tap off
-# the lifted card, which could land on the card itself. Note too that UIKit
-# lifts the card as one accessibility element, "Preview", none of its words
-# read (runs 47060604247 and 47091152492), as it reads every row preview, so
-# the flow asserts it beside the chip's own menu and its screenshots show
-# what the card says.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# The agent's own pull request: its key and state, its title, its checks,
-# the lines it changes across its files, who opened it, and its branches.
 - launchApp:
     clearState: true
     arguments:
@@ -35,14 +15,12 @@ env:
       ELEMENT: ".*is up for your review.*"
 - longPressOn:
     text: ".*is up for your review.*"
-    point: "10%, 50%"
+    point: "3%, 50%"
 - assertVisible: "Copy link"
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-synced
-# A pull request the app holds nothing of: its key and the title its link
-# was written with, which its chip leaves out, and no checks.
 - launchApp:
     clearState: true
     arguments:
@@ -56,7 +34,7 @@ env:
       ELEMENT: ".*follows it once it merges.*"
 - longPressOn:
     text: ".*follows it once it merges.*"
-    point: "10%, 50%"
+    point: "3%, 50%"
 - assertVisible: "Copy link"
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"

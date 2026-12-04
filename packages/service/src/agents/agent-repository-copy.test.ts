@@ -1,12 +1,3 @@
-/**
- * agent-repository-copy.test.ts -- an agent's background copy: started for what its sandbox's disk lacks, polled until it ends, and its credentials taken off its firewall as it ends.
- *
- * The sandboxes are the in-memory ones, a sandbox's disk and its copy
- * answered by scripts of what they print; GitHub is a script reaching the
- * workspace's repositories; the store is PGlite. Synthetic accounts and
- * repository names throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -57,7 +48,6 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
               return { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" };
             }
 
-            // Note that the disk already holds the relay, as a fork of the drive would.
             return command.ask.args[1]?.includes("/.git") === true
               ? { exitCode: 0, stdout: "/workspace/acme/relay\n", stderr: "" }
               : undefined;
@@ -124,7 +114,6 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
       });
 
       const coder = Option.getOrThrow(started).agent;
-      // Note that the disk holds no repository under its owner's folder, as one opened on its own drive and cloned into its checkout.
       const sandbox = memorySandbox({ run: () => undefined });
       sandbox.stand({ name: agentSandboxName(SESSION) });
 

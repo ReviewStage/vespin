@@ -1,11 +1,15 @@
 import { posix } from "node:path";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { Agent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
+import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
 import {
   PAGE_BOUNDS,
   PAGE_OWNER,
+  type PageOwner,
   type PageShower,
   type PageWrite,
   pageTitleSchema,
@@ -13,6 +17,7 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
+import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -21,27 +26,6 @@ import {
 } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 
-/**
- * page-tool.ts -- `show_page`, every agent's one tool for a page: an interactive HTML document shown in the developer's side panel, its task's.
- *
- * A page is one self-contained HTML document, its scripts and styles inline
- * or from cdnjs, which the Mac draws in a sandbox that reaches no network
- * (`apps/desktop/src/main/window/page-protocol.ts`). A coding agent, which
- * builds pages as files, names one in its sandbox as `path`, read here
- * through the same door its own file tools reach the sandbox by, bounded and
- * never read whole past the bound. Naming a page shown before writes its next version, and naming
- * none makes a new page, so an agent revises a page rather than piling up
- * copies of it. The answer carries the page's id and version, and the id of
- * the task it stands on, which its link is built from
- * (`../agents/link-rule.ts`), and never the HTML, which the model wrote and
- * need not read again.
- *
- * Note that the account and the task the page stands on are the binding the
- * service built from the conversation, never an argument. Every outcome is a result the model reads, never a failure of the
- * call, and a refusal says how to mend the call.
- */
-
-/** A sandbox as the tool reads a page from it: where its checkout stands, which a relative path is read from, and one file read as a stream of bytes, or nothing where there is no file. */
 interface PageSandbox {
   readonly checkout: string;
   readonly readFile: (options: {
@@ -49,14 +33,18 @@ interface PageSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
 }
 
-/** Where a call's page is written: the account and the task that the service bound, and, for an agent with one, its sandbox, opened on first use. */
-export interface PageToolBinding {
-  readonly userId: string;
-  readonly taskId: string;
-  readonly sandbox?: () => Promise<PageSandbox>;
+interface ShowPageChat {
+  readonly manager: Agent;
+  readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
 }
 
-/** Why a call showed nothing, in words the model can act on. */
+export interface PageToolBinding {
+  readonly userId: string;
+  readonly home: PageOwner;
+  readonly sandbox?: () => Promise<PageSandbox>;
+  readonly chat?: ShowPageChat | undefined;
+}
+
 export const SHOW_PAGE_REFUSAL = {
   UNREADABLE_PATH: `Not shown: give a title of at most ${PAGE_BOUNDS.MAX_TITLE_CHARS} characters and the \`path\` of the page's HTML file in your sandbox. Write the page as a file and pass its path; \`html\` is not taken.`,
   NO_SANDBOX: "Not shown: you have no sandbox to read a path from.",
@@ -65,12 +53,14 @@ export const SHOW_PAGE_REFUSAL = {
   EMPTY: "Not shown: the page is empty.",
   TOO_LARGE: `Not shown: the page is larger than ${PAGE_BOUNDS.MAX_HTML_CHARS / 1024} KB. Inline less data, or load a library from cdnjs rather than inlining it.`,
   NO_PAGE:
-    "Not shown: this task has no page with that id. Leave `page` out to make a new page, or name one you showed on this task.",
+    "Not shown: your workspace has no page with that id. Leave `page` out to make a new page, or name a page of your workspace.",
   NO_TASK: "Not shown: this task no longer exists.",
+  NO_AGENT: "Not shown: you could not be found just now. The call may be made again.",
+  NOT_POSTED:
+    "Saved, but not posted to your chat just now. Show it again with `page` set to the id answered, to post it rather than make another page.",
   UNAVAILABLE: "Not shown: the page could not be saved just now. The call may be made again.",
 } as const;
 
-/** An agent's input: the page is always a file in its sandbox, so `path` is required and there is no `html`. */
 const CODER_SHOW_PAGE_INPUT = Schema.Struct({
   title: describeWire(
     pageTitleSchema,
@@ -90,16 +80,10 @@ const CODER_SHOW_PAGE_INPUT = Schema.Struct({
 
 const readCoderInput = readEither(CODER_SHOW_PAGE_INPUT);
 
-/** Each variable a page may draw with, by its name, as an agent is told them. */
 const THEME_VARIABLES_SAID = Object.values(PAGE_THEME_VARIABLE)
   .map((variable) => `\`${variable}\``)
   .join(", ");
 
-/**
- * How a page is laid out to stand in the transcript it is drawn in, as T3
- * Code tells its agents of an inline render: on the transcript's own ground
- * in the app's theme (`@repo/features/page-theme`), as tall as its content.
- */
 const PAGE_LAYOUT_WORDS =
   "It is drawn at its whole height on the transcript's own ground, and opens in the side panel: give " +
   "`html`, `body`, and the outermost element no background color, and add no outer card, border, banner title, " +
@@ -112,7 +96,6 @@ const PAGE_LAYOUT_WORDS =
   "Let the content set the height: no `vh` units or `height: 100%` on `html` or `body`, and a " +
   "chart a fixed height in pixels. ";
 
-/** The tool as an agent is offered it: its name, its words, and its input schema, the page named by `path` alone. */
 export const CODER_SHOW_PAGE_TOOL = {
   name: AGENT_TOOL.SHOW_PAGE,
   description:
@@ -130,19 +113,24 @@ export const CODER_SHOW_PAGE_TOOL = {
   inputSchema: CODER_SHOW_PAGE_INPUT,
 } as const;
 
-/** A call that showed nothing, and why. */
+const MANAGER_SHOW_PAGE_TOOL = {
+  ...CODER_SHOW_PAGE_TOOL,
+  description: CODER_SHOW_PAGE_TOOL.description.replace(
+    "in your transcript, your task's,",
+    "in your chat, where it stands as a card that opens it,",
+  ),
+} as const;
+
+export function showPageToolOf(manager: boolean) {
+  return manager ? MANAGER_SHOW_PAGE_TOOL : CODER_SHOW_PAGE_TOOL;
+}
+
 export function showPageRejected(reason: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-/** The most bytes a page's file is read to: its bound in characters, at the most bytes UTF-8 spends on one. */
 const MAX_FILE_BYTES = PAGE_BOUNDS.MAX_HTML_CHARS * 4;
 
-/**
- * The stream read whole as text, or nothing where it runs past the bound.
- * The reader is canceled however the read ends, so a stream refused, or
- * one that failed mid-way, holds nothing open behind it.
- */
 const readBoundedText = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -163,18 +151,12 @@ const readBoundedText = Effect.fnUntraced(function* (stream: ReadableStream<Uint
   }).pipe(Effect.ensuring(Effect.promise(() => reader.cancel().catch(() => undefined))));
 });
 
-/**
- * The page's HTML at the path, read from the agent's sandbox, or the one
- * sentence refusing it. A path is resolved from the sandbox's checkout:
- * inside it when relative, as written when absolute.
- */
 function readPageFile(
   sandbox: NonNullable<PageToolBinding["sandbox"]>,
   path: string,
 ): Effect.Effect<Result.Result<string, string>> {
   return Effect.gen(function* () {
     const opened = yield* Effect.tryPromise(() => sandbox());
-    // Note that the rule reads the path as resolved, because `x/.env/.` names the `.env` it spells around.
     const resolved = posix.resolve(opened.checkout, path);
 
     if (isSecretFile(resolved)) return Result.fail(SHOW_PAGE_REFUSAL.SECRET);
@@ -190,7 +172,6 @@ function readPageFile(
   }).pipe(Effect.catch(() => Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.UNAVAILABLE))));
 }
 
-/** The page's HTML as read from the path the call names; the refusal where there is no sandbox or the file does not read. */
 function htmlOf(
   binding: PageToolBinding,
   path: string,
@@ -201,14 +182,50 @@ function htmlOf(
   return readPageFile(binding.sandbox, path);
 }
 
-/** Why HTML read from a file cannot be a page's: empty, or past the bound in characters. */
 function htmlRefusal(html: string): string | undefined {
   if (html.trim() === "") return SHOW_PAGE_REFUSAL.EMPTY;
 
   return html.length > PAGE_BOUNDS.MAX_HTML_CHARS ? SHOW_PAGE_REFUSAL.TOO_LARGE : undefined;
 }
 
-/** One call of `show_page` on what the service bound the page to, by the agent that makes it, answered as the result the model reads. */
+function writeRefusal(home: PageOwner, page: string | undefined): string {
+  if (page !== undefined) return SHOW_PAGE_REFUSAL.NO_PAGE;
+
+  return home.kind === PAGE_OWNER.TASK ? SHOW_PAGE_REFUSAL.NO_TASK : SHOW_PAGE_REFUSAL.NO_AGENT;
+}
+
+function homeNamed(home: PageOwner | null) {
+  if (home === null) return {};
+
+  return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
+}
+
+function writeChatRow(
+  chat: ShowPageChat,
+  page: { readonly id: string; readonly title: string; readonly home: PageOwner },
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const { manager } = chat;
+    const workspace = yield* workspaceOf(manager.userId, manager.organizationId);
+    const slug = Option.getOrUndefined(workspace)?.slug ?? manager.organizationId;
+
+    const target = linkOf(
+      page.home.kind === PAGE_OWNER.TASK
+        ? { kind: LINK_DESTINATION.PAGE, taskId: page.home.taskId, pageId: page.id }
+        : { kind: LINK_DESTINATION.PAGE, agentId: page.home.agentId, pageId: page.id },
+      slug,
+    );
+
+    const written = yield* writeManagerSaid(manager, {
+      clientKey: yield* chat.clientKey,
+      text: mentionMarkdownLink(page.title, target),
+      attachments: [],
+    });
+
+    return written.kind === MANAGER_SAID.KEPT ? Option.some(written.id) : Option.none();
+  });
+}
+
 export function runShowPage(
   binding: PageToolBinding,
   input: UnparsedWireValue,
@@ -231,29 +248,37 @@ export function runShowPage(
         ? { title, html: html.success }
         : { title, html: html.success, pageId: page };
 
-    const { userId, taskId } = binding;
+    const { userId, home } = binding;
 
-    const written = yield* writePage(
-      userId,
-      { kind: PAGE_OWNER.TASK, taskId },
-      write,
-      shownBy,
-    ).pipe(Effect.tapError(logStoreFailure), Effect.option);
+    const written = yield* writePage(userId, home, write, shownBy).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.option,
+    );
 
     if (Option.isNone(written)) return showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE);
 
-    if (Option.isNone(written.value)) {
-      // Note that a write that finds nothing names no such page where it named one, else no task.
-      return showPageRejected(
-        page === undefined ? SHOW_PAGE_REFUSAL.NO_TASK : SHOW_PAGE_REFUSAL.NO_PAGE,
-      );
-    }
+    if (Option.isNone(written.value)) return showPageRejected(writeRefusal(home, page));
+    const shown = written.value.value;
 
-    const { id, version } = written.value.value;
-
-    return {
+    const answer = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      page: { id, version, taskId },
+      page: { id: shown.id, version: shown.version, ...homeNamed(shown.home) },
     } satisfies WireRecord;
+
+    if (binding.chat === undefined || shown.home === null) return answer;
+
+    const row = yield* writeChatRow(binding.chat, { id: shown.id, title, home: shown.home }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+
+    return Option.match(row, {
+      onNone: () => ({
+        ...answer,
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: SHOW_PAGE_REFUSAL.NOT_POSTED,
+      }),
+      onSome: (messageId) => ({ ...answer, message_id: messageId }),
+    });
   });
 }

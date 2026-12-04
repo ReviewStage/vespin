@@ -1,8 +1,5 @@
 name: Turnstile Select test map
 
-# Builds the import graph of the workspace and uploads only which test files
-# reach which source files, so Turnstile Select can tell a pull request which
-# test files its change cannot affect. Source code never leaves this job.
 on:
   push:
     branches: [main]
@@ -24,17 +21,12 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      # Note that the upload proves which repository it comes from with this token, so no key is stored.
       id-token: write
     env:
       TURNSTILE_SELECT_URL: https://select.withturnstile.com
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
-      # There is no root tsconfig.json, so the base config gives the builder the
-      # Bundler resolution that follows `@repo/*` exports. The --setup files are
-      # every vitest.config.ts's setupFiles and globalSetup: each runs before
-      # every test in its project, so a change to one runs every test.
       - run: >-
           pnpm exec tu-select-js map --out turnstile-map.json
           --tsconfig tsconfig.base.json

@@ -127,6 +127,10 @@
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
     },
+    "tools/manager-switch-check": {
+      "entry": ["src/check.ts"],
+      "project": ["src/**"]
+    },
     "tools/oxlint/vespin": {
       "entry": ["index.ts", "repository-guard.ts"],
       "project": ["**/*.ts"]

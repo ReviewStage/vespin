@@ -1,41 +1,28 @@
-# activity.yaml -- the Inbox tab's rows (`ActivityRow`): who did what beside their face, its task and its title, and a decide's short options as capsules, one press answering it in place.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `inbox.yaml` is, so the list holds
-# the fixture's threads and no server is reached; the fixture answers each
-# reply (`@repo/host/fixture-inbox`).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
-# A decide of a few short options stands them as capsules under its title,
-# as the release Manager's does, the recommended one filled where it has
-# one; one of long options, as the invitations agent's, is answered on its
-# thread.
 - runFlow:
-    file: subflows/to-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Cut the release\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003c"
 - assertVisible: "Cut it now"
 - waitForAnimationToEnd
 - takeScreenshot: activity-decide
-# A press answers it in place, drawn at once: the thread, answered, no
-# longer stands open, so it leaves the Open scope the list shows, its row and
-# capsules gone and the counts one fewer.
 - tapOn: "Cut it now"
+- tapOn: "Send"
 - extendedWaitUntil:
-    notVisible: "Cut the release\\?"
+    visible: "Answered"
     timeout: 10000
-- assertNotVisible: "Cut it now"
+- assertNotVisible: "Add a note"
 - waitForAnimationToEnd
 - takeScreenshot: activity-answered

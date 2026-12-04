@@ -1,4 +1,3 @@
-# VespinShareToken.podspec -- the app's side of the share sheet's token (`ShareTokenModule.swift`, `ShareToken.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinShareToken'
   s.version        = '0.1.0'

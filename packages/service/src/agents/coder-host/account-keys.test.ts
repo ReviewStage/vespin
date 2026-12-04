@@ -16,18 +16,6 @@ import { afterAll, test } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { ownKeyOf } from "./account-keys.js";
 
-/**
- * The key a call beside an account's agents spends, read from the account's
- * rows over a real dialect and spent against a provider faked at its fetch:
- * the account's own API key for the provider it prefers or the other's, and
- * none, never ours, where it saved none, holds only a Claude setup-token, or
- * its key cannot be read; and a replay's summary told on it, never on the
- * key the deployment holds for titles.
- *
- * Synthetic keys and accounts; the key-encryption keys are fixed bytes
- * written for this file.
- */
-
 const database = await openHostedStoreTestDatabase();
 
 afterAll(() => database.close());
@@ -80,7 +68,6 @@ async function accountWithKeys(
   return userId;
 }
 
-/** The own key a call beside the account's agents spends on, preferring the provider given, as its provider and revealed key, on a deployment holding the ring named, or none for null, and the Preview stand-ins given. */
 async function ownKey(
   userId: string,
   preferred: ModelApiProvider,
@@ -101,7 +88,6 @@ async function ownKey(
   return own === undefined ? undefined : { provider: own.provider, key: Redacted.value(own.key) };
 }
 
-/** An account holding a Claude setup-token alone, which is no API key. */
 async function accountWithSetupToken() {
   const userId = await database.createUser();
   const ring = parseKeyRing(Redacted.make(RING.HELD));

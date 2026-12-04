@@ -654,7 +654,6 @@ function Checks({
   checks: readonly PullRequestCheck[];
   live: boolean;
 }): React.JSX.Element {
-  // Note that a check is keyed by its App and name, so one read again in another place keeps its row.
   const keys = repeatKeys(checks, (check) => [check.app, check.name]);
 
   const counts = CHECK_ORDER.flatMap((state) => {
@@ -1480,7 +1479,6 @@ interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
-  /** The conversation's older page, read as the reader nears its top; none where it offers none. */
   readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
@@ -1952,14 +1950,6 @@ function DescriptionPart({
   );
 }
 
-/**
- * The line over a conversation's entries saying how many earlier ones
- * GitHub holds, which asks for the page of them as it nears the view, so
- * they are laid over the entries drawn as the reader scrolls up to them;
- * where its last ask failed, that failure with Try again. Note that the
- * entries' run is anchored at its start, so the page laid between this line
- * and the entry the reader is on moves no entry drawn.
- */
 function ConversationOlderLine({
   older,
   earlier,

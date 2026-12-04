@@ -1,21 +1,3 @@
-/**
- * agent-browser-fake.ts -- an agent's browser for the suites that drive one: a fake Chromium that speaks CDP, the bridge in front of it on a fake PTY, and a fake sandbox it runs in.
- *
- * The service under them is the real one (`agents/browser/agent-browser.ts`);
- * only what it reaches across a process boundary is faked. The sandbox is
- * Vercel's REST API as a scenario has it: listed under a session's tag or
- * not, running or stopped, resuming after some asks, and running the
- * browser's start as the start script would, started the first time and
- * attached to after, until a resume brings the sandbox up without it. The
- * PTY runs the bridge only where its start frame names it, writes what a
- * real PTY would around it (a stray line, `\r\n` line ends, a line split
- * across frames, mid-character), and carries each command line to the
- * fake Chromium and its answer back. The Chromium keeps page targets,
- * answers `Target.getTargets`, `createTarget`, and `closeTarget`, refuses
- * any method it does not know as Chrome does, and answers what a suite's
- * own `answer` says first, which may be nothing at all.
- */
-
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
@@ -67,23 +49,19 @@ import type { SandboxPtyService } from "../agents/sandbox-pty.js";
 import type { RelayFrame } from "../terminal/relay.js";
 import type { MemoryBlobStore } from "./blob-store-fake.js";
 
-/** Chrome's own refusal of a method it does not know, and of a target it does not hold. */
 const CHROME_ERROR = { NO_METHOD: -32601, INVALID_PARAMS: -32602 } as const;
 
-/** What the fake Chromium answers a command: a result, a refusal, or nothing ever. */
 export type FakeCdpAnswer =
   | { readonly result: unknown }
   | { readonly error: { readonly code: number; readonly message: string } }
   | { readonly silent: true };
 
-/** A command as the fake Chromium reads it off its line. */
 export interface FakeCdpCommand {
   readonly method: string;
   readonly params: NonNullable<(typeof CommandLineSchema.Type)["params"]>;
   readonly sessionId?: string | undefined;
 }
 
-/** How the bridge comes up: ready, unable to reach the browser, never saying anything, or unable only on its first PTY, as just after a fresh start. */
 const FAKE_BRIDGE = {
   READY: "ready",
   ERROR: "error",
@@ -94,17 +72,11 @@ const FAKE_BRIDGE = {
 export type FakeBridge = (typeof FAKE_BRIDGE)[keyof typeof FAKE_BRIDGE];
 
 export interface FakeCdpPeer {
-  /** The page targets the browser holds now. */
   readonly pages: Effect.Effect<readonly PageTarget[]>;
-  /** Sends an event on every open connection. */
   readonly emit: (event: CdpEvent) => Effect.Effect<void>;
-  /** Ends every open connection, as a bridge that exits does. */
   readonly hangUp: Effect.Effect<void>;
-  /** Writes what the PTY says to every open connection; the service's PTY reader takes it. */
   readonly write: (text: string) => Effect.Effect<void>;
-  /** Registers a connection's output, which events and the hang-up then reach. */
   readonly attach: (output: Queue.Queue<RelayFrame, Cause.Done>) => Effect.Effect<void>;
-  /** The answer to one command. */
   readonly answer: (command: FakeCdpCommand) => Effect.Effect<FakeCdpAnswer>;
 }
 
@@ -117,7 +89,6 @@ const CommandLineSchema = Schema.Struct({
 
 const decodeCommandLine = Schema.decodeUnknownOption(Schema.fromJsonString(CommandLineSchema));
 
-/** A text's bytes, split in two frames inside its first multi-byte character where it has one, so a reader must join them. */
 function framesOf(text: string): readonly RelayFrame[] {
   const bytes = new TextEncoder().encode(text);
   const wide = bytes.findIndex((byte) => byte >= 0x80);
@@ -126,7 +97,6 @@ function framesOf(text: string): readonly RelayFrame[] {
   return [{ bytes: bytes.slice(0, at) }, { bytes: bytes.slice(at) }];
 }
 
-/** A fake Chromium holding the pages given, answering a suite's own `answer` first. */
 export function fakeCdpPeer(
   options: {
     readonly pages?: readonly PageTarget[];
@@ -214,7 +184,6 @@ export function fakeCdpPeer(
   });
 }
 
-/** Whether a PTY start frame runs the bridge, on the port the browser listens on. */
 function startsBridge(text: string): boolean {
   const parsed: unknown = JSON.parse(text);
 
@@ -228,7 +197,6 @@ function startsBridge(text: string): boolean {
   );
 }
 
-/** The sandbox's PTY, running the bridge in front of the fake Chromium as it is told to come up. */
 export function fakeBridgePty(
   peer: FakeCdpPeer,
   bridge: FakeBridge = FAKE_BRIDGE.READY,
@@ -297,36 +265,23 @@ export function fakeBridgePty(
   };
 }
 
-/** What a fake sandbox has: its status, if it is listed at all, and what it does when asked. */
 export interface FakeSandboxScenario {
-  /** The status the sandbox is listed in; none for a session that opened no sandbox. */
   readonly status: SandboxStatus | undefined;
-  /** The session tag it is listed under. */
   readonly sessionId: string;
-  /** How many resumes answer it still starting before one answers it running; one that never comes up is `Infinity`. */
   readonly pendingResumes?: number;
-  /** The exit the browser's start ends on; 0 where it starts or attaches. */
   readonly startExit?: number;
-  /** Whether every call is unavailable. */
   readonly unavailable?: true;
-  /** The failure every resume answers, a reopen through `getOrCreate` among them. */
   readonly resumeRefusal?: SandboxError;
-  /** How many resumes are refused before one is answered, as an image whose preparation finishes; every one where unsaid. */
   readonly resumeRefusals?: number;
-  /** Whether the sandbox is a legacy one, under a UUID, which a reopen moves to its session's name from its snapshot; under its session's name (`agentSandboxName`) where unsaid. */
   readonly legacy?: true;
-  /** Whether its snapshot is gone, so a `getOrCreate` deletes it and makes it again. */
   readonly snapshotGone?: true;
-  /** How many vCPUs it is listed with. */
   readonly vcpus?: number;
-  /** What the recording's commands answer: the start's output (`started` where none is named), the stop's JSON (none recorded where none is named), the video the stop leaves behind, and the MP4 copy the sandbox makes of it, none where unsaid. */
   readonly recording?: {
     readonly start?: CommandRun;
     readonly stop?: string;
     readonly video?: Uint8Array;
     readonly phone?: Uint8Array;
   };
-  /** The store the sandbox's uploads land in, each at the pathname its presigned URL names; none lands where unsaid. */
   readonly blobs?: MemoryBlobStore;
 }
 
@@ -338,23 +293,19 @@ const FAKE_SANDBOX = {
   TAGS: { sessionId: "fixture", agentId: "agent-fixture" },
 } as const;
 
-/** The agents' image the fake's browser makes a sandbox again from. */
 export const FAKE_IMAGE: AgentImageService = {
   reference: Effect.succeed("agent-image:fixture"),
   runner: Effect.succeed([]),
 };
 
-/** Where the fake sandbox's recorder leaves its video, under the sandbox user's home, as a read prints it. */
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
-/** `Sandbox` over one sandbox as the scenario has it, and the commands it ran, by the run each ran in. */
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
   let status = scenario.status;
   let current: string = FAKE_SANDBOX.RUNNING_SESSION;
   let resumes = 0;
   let browserUp = false;
-  /** Every `getOrCreate` that made the sandbox again, as it was asked. */
   const creates: SandboxGetOrCreate[] = [];
   let name = scenario.legacy === true ? FAKE_SANDBOX.NAME : agentSandboxName(scenario.sessionId);
 
@@ -377,7 +328,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     ...(scenario.vcpus === undefined ? undefined : { vcpus: scenario.vcpus }),
   });
 
-  /** The sandbox resumed: running at once where it runs, and otherwise after the pending resumes the scenario names. */
   const resumed = () =>
     Effect.sync(() => {
       if (status === SANDBOX_STATUS.RUNNING) return listed();
@@ -385,7 +335,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
       status =
         resumes > (scenario.pendingResumes ?? 0) ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STARTING;
       current = FAKE_SANDBOX.RESUMED_SESSION;
-      // A resume starts from the snapshot, where no browser runs.
       browserUp = false;
 
       return listed();
@@ -398,8 +347,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
       Effect.succeed(sessionId === scenario.sessionId && status !== undefined ? [listed()] : []),
     get: (asked) =>
       refused() ?? Effect.succeed(asked === name && status !== undefined ? listed() : undefined),
-    // A sandbox whose snapshot is gone is made again under its name, a fresh disk where no browser
-    // runs; a legacy one is moved to the name asked, as a resume from its snapshot.
     getOrCreate: (ask, onCreate) =>
       refused() ??
       resumeRefused() ??
@@ -425,11 +372,9 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         const sandboxSessionId = Predicate.isString(target) ? current : target.running;
         ran.push({ sandboxSessionId, ask });
 
-        // An upload puts the file it names at its presigned URL: the recording, or the copy the sandbox makes of it.
         const uploadUrl = ask.env?.[UPLOAD_URL_VARIABLE];
 
         if (uploadUrl !== undefined) {
-          // Note that the copy's upload is the script that encodes it, which the recording's own is not.
           const copy = ask.args.some((arg) => arg.includes("ffmpeg"));
           const bytes = copy ? scenario.recording?.phone : scenario.recording?.video;
 
@@ -461,7 +406,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
             : { exitCode: 0, stdout: `${FAKE_RECORDING_PATH}\n${video.byteLength}\n`, stderr: "" };
         }
 
-        // The stop is the recording's other script, named as the start is.
         if (ask.args.includes(RECORDING_SCRIPT_NAME)) {
           const stop = scenario.recording?.stop ?? `{"ok":false,"reason":"none"}`;
 
@@ -487,11 +431,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   return { api, ran, creates };
 }
 
-/**
- * `AgentBrowser` for an agent that has opened no sandbox: every call is
- * refused as not reachable. The double a suite provides where its agent
- * never reaches a browser.
- */
 export const noSandboxBrowserLayer: Layer.Layer<AgentBrowser> = Layer.succeed(AgentBrowser, {
   ensure: () => Effect.fail(new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.NOT_OPENED })),
   startRecording: () =>

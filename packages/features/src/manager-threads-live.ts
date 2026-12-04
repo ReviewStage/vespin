@@ -6,6 +6,7 @@ import {
   managerChatLiveMessageSchema,
   managerChatMessageOf,
   managerChatMessageRowFields,
+  slackMirroredField,
 } from "./manager-chat-live.js";
 import { type ManagerFace, managerFaceSchema } from "./manager-face.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -40,7 +41,11 @@ const THREADS = liveRows({
 });
 
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct({ agentId: EffectSchema.String, ...managerChatMessageRowFields }),
+  row: EffectSchema.Struct({
+    agentId: EffectSchema.String,
+    ...managerChatMessageRowFields,
+    ...slackMirroredField,
+  }),
   key: "seq",
   order: [["seq", ORDER.DESC]],
 });

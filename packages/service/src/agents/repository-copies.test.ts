@@ -1,11 +1,3 @@
-/**
- * repository-copies.test.ts -- a copy lands every repository it reaches whole at its folder, says why one it could not reach failed, and leaves a folder that already holds a repository as it stands.
- *
- * The sandbox is the in-memory one, its commands run by bash and git on this
- * machine with the sandbox's paths under the test's own directory; the
- * repositories copied are bare ones made there. Synthetic names throughout.
- */
-
 import { execFile, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -27,16 +19,10 @@ const run = promisify(execFile);
 
 const SANDBOX = "copy-sandbox";
 
-/** A sandbox path as it stands under the test's directory. */
 function under(root: string, path: string): string {
   return join(root, path);
 }
 
-/**
- * The in-memory sandbox, whose files are written and whose commands run on
- * this machine under `root`; a detached command's end is awaited through
- * `ended`, never a clock.
- */
 function localSandbox(root: string) {
   const ends: Promise<void>[] = [];
 
@@ -91,7 +77,6 @@ function localSandbox(root: string) {
   };
 }
 
-/** A bare repository under `root` with one commit on `main`, answered as the URL a copy clones it from. */
 const bareRepository = (root: string, name: string) =>
   Effect.promise(async () => {
     const work = join(root, "sources", name);

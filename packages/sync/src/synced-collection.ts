@@ -1,26 +1,3 @@
-/**
- * synced-collection.ts -- a TanStack DB collection only sync writes: taken whole by key, one sync transaction writing each row that moved and nothing for the rest, and each row read out as the very object until it moves.
- *
- * Note that a collection held in memory never truncates, because TanStack's
- * truncate deletes every row and inserts it again, moved or not. Every
- * collection here lives for as long as the scope that made it, never by
- * TanStack's own timer: `gcTime` 0 turns that timer off and the scope's
- * close cleans the collection up, so a test's clock stays its own.
- *
- * A collection may be kept on disk (`KeepCollection`): its config handed to
- * the store, which wraps it in TanStack DB's own persistence, so every sync
- * transaction is written to the database as it commits and a live query
- * loads from there the rows it asks for. Such a collection holds in memory
- * only the rows taken or loaded since it was made, so a delete is written by
- * key whether or not its row was taken here; it may be replaced whole
- * (`replace`), a truncate and every row inserted in one transaction, which
- * the persistence takes as the authoritative set and over which a live
- * query hears only the rows that moved; and it keeps marks of its own
- * (`mark`), each written in the transaction that moves it, as a read's
- * cursor is. It closes only once every transaction it wrote is on disk, so
- * the database it is kept in closes after the last of them.
- */
-
 import {
   type Collection,
   type CollectionConfig,
@@ -31,10 +8,8 @@ import {
 } from "@tanstack/db";
 import { Deferred, Effect, Equal, type Scope } from "effect";
 
-/** TanStack's own garbage collection turned off, so a collection, or a live query, lives as long as the scope that made it. */
 export const KEPT_BY_SCOPE = 0;
 
-/** A collection of `Row`s keyed by `Key`, made with no schema of TanStack's, since a row is decoded by Effect's at the boundary. */
 export type RowCollection<Row extends object, Key extends string> = Collection<
   Row,
   Key,
@@ -42,7 +17,6 @@ export type RowCollection<Row extends object, Key extends string> = Collection<
   never
 >;
 
-/** A collection's config as `syncedCollection` makes it, which a store wraps to keep its rows on disk. */
 export type RowCollectionConfig<Row extends object, Key extends string> = CollectionConfig<
   Row,
   Key,
@@ -50,33 +24,24 @@ export type RowCollectionConfig<Row extends object, Key extends string> = Collec
   UtilsRecord
 >;
 
-/** How a store keeps a collection on disk: its config wrapped in the store's persistence, for as long as the collection stands. */
 export type KeepCollection = <Row extends object, Key extends string>(
   config: RowCollectionConfig<Row, Key>,
 ) => RowCollectionConfig<Row, Key>;
 
-/** A mark a kept collection holds beside its rows, by its name, written in the transaction that moves rows with it. */
 export interface CollectionMark {
   readonly name: string;
   readonly value: unknown;
 }
 
-/** One change to a row: a new row, a row replaced whole, or a row gone by its key. */
 type RowChange<Row extends object, Key extends string> =
   | { readonly type: "insert"; readonly value: Row }
   | { readonly type: "update"; readonly value: Row }
   | { readonly type: "delete"; readonly key: Key };
 
-/** What a sync config is handed to write a collection's synced rows with. */
 type SyncWriter<Row extends object, Key extends string> = Parameters<
   SyncConfig<Row, Key>["sync"]
 >[0];
 
-/**
- * The changes that take `held` to `next`: a delete for each key gone, an
- * insert for each new one, and an update, the row whole, for each that
- * moved; none for a row that did not.
- */
 export function rowChanges<Row extends object, Key extends string>(
   held: ReadonlyMap<Key, Row>,
   next: ReadonlyMap<Key, Row>,
@@ -96,21 +61,12 @@ export function rowChanges<Row extends object, Key extends string>(
   return [...gone, ...moved];
 }
 
-/** Each row `rowOf` read, by the stored row TanStack handed out, which it hands out again until the row moves. */
 const readRows = new WeakMap<object, object>();
 
-/**
- * A row as the collection holds it, without the virtual fields TanStack
- * reads it out with (`$hasPendingWrites`, `$origin`, `$key`, and `$collectionId`) and without a key a
- * whole-row change left undefined, so it is the row as the read answered it.
- * Note that a row read again while it stands is the very object read
- * before, so a reader of a row that did not move holds the same object.
- */
 export function rowOf<Row extends object, Stored extends object>(stored: Stored): Row {
   let read = readRows.get(stored);
 
   if (read === undefined) {
-    // Note that the row is copied field by field rather than through `Object.entries`, because a launch reads every kept row through here, thousands of them, and the entries' arrays were most of its cost.
     // SAFETY: a stored row holds the row's own fields, each one of its values, beside TanStack's virtual fields, which are left out here.
     const fields = stored as Readonly<Partial<Record<string, Row[keyof Row]>>>;
     const copy: Partial<Record<string, Row[keyof Row]>> = {};
@@ -129,79 +85,37 @@ export function rowOf<Row extends object, Stored extends object>(stored: Stored)
   return read as Row;
 }
 
-/** `make`'s collection, or live query, kept until the scope closes, which cleans it up. */
 export function scopedCollection<Made extends { cleanup(): Promise<void> }>(
   make: () => Made,
 ): Effect.Effect<Made, never, Scope.Scope> {
   return Effect.acquireRelease(Effect.sync(make), (made) => Effect.promise(() => made.cleanup()));
 }
 
-/** A collection only sync writes, and the door its rows come in by. */
 export interface SyncedCollection<Row extends object, Key extends string> {
   readonly collection: RowCollection<Row, Key>;
-  /** Whether its rows are kept on disk, so it holds in memory only those taken or loaded since it was made. */
   readonly kept: boolean;
-  /** The rows taken since the collection was made, by key, as they were taken. */
   readonly held: () => ReadonlyMap<Key, Row>;
-  /**
-   * Takes the rows `next` holds as the synced ones, whole: one sync
-   * transaction writing each that moved, and `mark` where one is given, or
-   * none where nothing did, answering the keys it wrote.
-   */
   readonly take: (next: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
-  /**
-   * Takes `upserted` and lets `deleted`, none of them, go, leaving every other row as it
-   * is: one sync transaction writing each that moved, and `mark` where one
-   * is given, as `take` does, in work as large as the change rather than the
-   * collection. A kept collection deletes each of `deleted` whether or not
-   * it was taken here, since its row may stand on disk alone.
-   */
   readonly patch: (
     upserted: ReadonlyMap<Key, Row>,
     deleted: readonly Key[],
     mark?: CollectionMark,
   ) => readonly Key[];
-  /**
-   * Replaces a kept collection's rows with `rows`, whole: one sync
-   * transaction truncating it, inserting each of them, and writing `mark`
-   * where one is given, so every row kept on disk that `rows` leaves out is
-   * gone; answering the keys of `rows` and of those taken before that it
-   * leaves out. A collection held in memory alone takes `rows` as `take`
-   * does, since there a truncate would draw every row again.
-   */
   readonly replace: (rows: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
-  /** The mark `name` names as the collection last wrote it, kept on disk where the collection is; none where it wrote none. */
   readonly mark: (name: string) => CollectionMark | undefined;
-  /**
-   * The synced row `key` names as the collection last wrote it, or as it
-   * holds it where it wrote none: loaded from disk, for a kept collection.
-   * Note that a kept collection answers each row it wrote from what it
-   * wrote, because its persistence publishes a transaction to the
-   * collection only after the commit returns, and a reader drawn again at
-   * once must see the rows it moved.
-   */
   readonly row: (key: Key) => Row | undefined;
 }
 
-/**
- * A collection of rows keyed by `getKey`, ready and empty until rows are
- * first taken, for as long as the scope stands; kept on disk where `keep`
- * is given, once the persistence hands it its sync.
- */
 export function syncedCollection<Row extends object, Key extends string>(
   getKey: (row: Row) => Key,
   keep?: KeepCollection,
 ): Effect.Effect<SyncedCollection<Row, Key>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let writer: SyncWriter<Row, Key> | undefined;
-    // Note that `held` is the collection's own, written in place by `patch`, so `take` holds a copy of the map it is handed.
     let held = new Map<Key, Row>();
-    /** The keys a kept collection deleted since it was made, none taken again since, which its persistence may not have published yet. */
     const gone = new Set<Key>();
-    /** Whether a kept collection was replaced whole since it was made, so it holds no row but those taken since. */
     let whole = false;
     const handedSync = yield* Deferred.make<void>();
-    /** Settles once every transaction a kept collection wrote is on disk. */
     let durable: Promise<unknown> = Promise.resolve();
 
     const config: RowCollectionConfig<Row, Key> = {
@@ -224,8 +138,6 @@ export function syncedCollection<Row extends object, Key extends string>(
       },
     };
 
-    // Note that a kept collection is cleaned up only once its writes are on disk, because its database closes right after.
-    // The live queries still reading it end with it, since a screen mounted across a sign-out holds one, and `cleanup()` alone rejects while one reads it (`@tanstack/db` 1.0's `Collection.cleanup`).
     const collection = yield* Effect.acquireRelease(
       Effect.sync(() => createCollection<Row, Key>(keep === undefined ? config : keep(config))),
       (made) =>
@@ -235,8 +147,6 @@ export function syncedCollection<Row extends object, Key extends string>(
         }),
     );
 
-    // Note that a kept collection's persistence hands it its sync only once its database answered, so no row is taken before it can be written.
-    // A database that fails as it starts never hands it, so the failure ends the wait as a defect: the store opened that database, and nothing here goes on without it.
     const failed = (): void => {
       if (collection.status !== "error" && collection.status !== "crashed") return;
       const cause = collection.health.error;
@@ -250,7 +160,6 @@ export function syncedCollection<Row extends object, Key extends string>(
     failed();
     yield* Effect.ensuring(Deferred.await(handedSync), Effect.sync(unwatch));
 
-    /** Writes `changes` in one sync transaction, after a truncate where `truncated`, with `mark`, answering their keys; none where the collection is not synced or nothing moves. */
     const written = (
       changes: readonly RowChange<Row, Key>[],
       mark?: CollectionMark,
@@ -267,7 +176,6 @@ export function syncedCollection<Row extends object, Key extends string>(
       for (const change of changes) writer.write(change);
 
       if (mark !== undefined) writer.metadata?.collection.set(mark.name, mark.value);
-      // Note that the receipt is never awaited here, since a commit held behind a standing transaction lands only once that transaction settles; a kept collection waits for it to be on disk only as it closes.
       const receipt = writer.commit();
 
       if (keep !== undefined && receipt !== true) {

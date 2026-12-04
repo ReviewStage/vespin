@@ -1,15 +1,3 @@
-/**
- * use-pull-request-changes.ts -- a pull request's changed files as its Files screen lists them, read by its workspace, its repository, and its number, as the panel's Files changed reads them.
- *
- * The files are the host's held part of the pull request
- * (`PULL_REQUEST_PART.CHANGES`), followed while the Files screen is in
- * focus: every file GitHub lists, up to the read's bound, with its patch or
- * why it has none. What the phone kept from an earlier launch is drawn at
- * once, read again as the pull request's head moves, and a pull asks it
- * again; a read that failed stands beside the files read before it, which
- * stay drawn.
- */
-
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -23,23 +11,15 @@ import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { type PullRequestKey, partIn } from "./use-pull-request.js";
 
-/** A pull request's changed files as the Files screen draws them. */
 export interface PullRequestChanges {
-  /** The files GitHub lists, in its order; none until a read answered with them. */
   readonly files: readonly AgentChangedFile[] | undefined;
-  /** Whether GitHub listed more files than the read carries. */
   readonly truncated: boolean;
-  /** The pull request's address on GitHub, where a read gave it. */
   readonly url: string | undefined;
-  /** The head commit the files' patches were read at, which a comment on one of their lines names; none where the read gave none. */
   readonly headSha: string | undefined;
-  /** Whether the last read did not answer with the files. */
   readonly failed: boolean;
-  /** Reads the files again. */
   readonly refresh: () => Promise<void>;
 }
 
-/** What an answer that carries the files says of them. Note that a pull request GitHub no longer answers for reads as changing nothing. */
 function landedOf(answer: Exclude<RepositoryChangesAnswerView, { readonly failure: unknown }>) {
   const { pullRequest } = answer;
 
@@ -53,7 +33,6 @@ function landedOf(answer: Exclude<RepositoryChangesAnswerView, { readonly failur
       };
 }
 
-/** The changed files of the pull request `key` names as the host holds them, followed while the screen is in focus. */
 export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   const acts = useHostActs();
   const follow = useHostFollow();
@@ -101,25 +80,12 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   }, [held, acts, part, workspaceId, repository, number]);
 }
 
-/** A pull request's changed files as an earlier read holds them, which the page's rows count. */
 export interface PullRequestChangesHeld {
-  /** The files GitHub lists, in its order, as the Files screen last read them. */
   readonly files: readonly AgentChangedFile[];
-  /** Whether GitHub listed more files than the read carries. */
   readonly truncated: boolean;
-  /** The head commit the files were read at; none where the read gave none. */
   readonly headSha: string | undefined;
 }
 
-/**
- * The changed files of the pull request `key` names as the Files screen's
- * read holds them, as the panel's tabs count the files only once Files
- * changed has read them: none until that screen read them, and from then on
- * the host's held part the Files screen follows, which this follows too
- * while the calling screen is in focus once the host holds it, so the host
- * reads it again as the head moves. It starts no read of its own as the
- * page opens.
- */
 export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChangesHeld | undefined {
   const acts = useHostActs();
   const follow = useHostFollow();
@@ -140,7 +106,6 @@ export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChang
   const partAnswer = heldValue(heldAnswer(part));
   const partHeld = partAnswer !== undefined;
 
-  // Note that once the host holds the files the page follows them while in focus, so a push that moves the head reads them again here too, and holds none before, so its first open reads no files.
   useFocusEffect(
     useCallback(() => {
       if (!partHeld) return undefined;

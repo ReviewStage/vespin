@@ -96,7 +96,6 @@ export interface SandboxFirewall {
     session: FirewallSession,
     launch: FirewallLaunch,
   ) => Effect.Effect<void, SandboxError, DatabaseServices>;
-  /** The clone credentials an agent's background copy holds kept for the session, so every write sends them until the copy ends and keeps none. */
   readonly keepClones: (
     session: FirewallSession,
     agentId: string,
@@ -346,10 +345,8 @@ const launchKept = (session: FirewallOwner) =>
     return { agentId: row.agentId, swaps } satisfies KeptLaunch;
   });
 
-/** The slot each kept clone entry is sealed under, apart from a launch's swaps. */
 const CLONE_SLOT = "clone";
 
-/** The clone entries sealed as a launch's swaps are, each under the clone slot. */
 function sealedClones(
   ring: KeyRing,
   session: FirewallOwner,
@@ -365,7 +362,6 @@ function sealedClones(
   return sealFirewallEntries(ring, session, Redacted.make(encodeSwaps(kinds)));
 }
 
-/** The clone entries kept for the session, opened; none where none are kept, and none, said in the log, where they would not open. */
 const clonesKept = (session: FirewallOwner) =>
   Effect.gen(function* () {
     const column = yield* readFirewallClones(session);

@@ -1,18 +1,3 @@
-/**
- * hosted-route.ts -- one request answered by hosted procedures behind `hostedFetch`, as the web route answers it, over a test's own services.
- *
- * A resource's tests hand in a router of that resource alone
- * (`{ account: accountProcedures(seams) }`) and the layer of the services
- * its procedures yield, the test's clock among them; the answer is the
- * `Response` the handler wrote, its bytes as they left it. A request that
- * names no client is sent as a current build's (`hosted-client.ts`).
- *
- * A refusal a procedure answers that its contract does not declare, which
- * the deployment reports as a defect and answers all the same
- * (`orpc/errors.ts`'s `UndeclaredRefusal`), fails the test instead, so a
- * route test that provokes one names the refusal its contract is missing.
- */
-
 import type { Router } from "@orpc/server";
 import { Cause, Context, Effect, ErrorReporter, type Layer } from "effect";
 import type { HostedContext } from "../orpc/base.js";
@@ -20,7 +5,6 @@ import { UndeclaredRefusal } from "../orpc/errors.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
 
-/** The request answered by the router over the services the layer builds. */
 export function hostedAnswer<Services>(
   router: Router<HostedContext>,
   services: Layer.Layer<Services>,

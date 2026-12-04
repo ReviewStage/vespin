@@ -1,12 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * use-side-panel.test.ts -- a tab shown on another task's stop, as a link
- * pressed beside the Inbox feed opens a page on its task, stands open there
- * once the window lands on it, though the window passes through the task
- * open before it on its way. Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import { pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
@@ -37,10 +30,8 @@ test("A page shown on another task stands open once the window lands there, past
   const stand = (task: OpenTask, pages: readonly string[] = []) =>
     act(() => root.render(createElement(Probe, { task, pages })));
 
-  // The Inbox feed's panel, beside no task, where the link is pressed.
   stand({ id: undefined, holds: {}, bare: true, threads: true });
   act(() => panel?.onShow(LINKED, pageTab(PAGE)));
-  // Note that the window stands the task open before it while the linked task opens.
   stand({ id: BEFORE, holds: {} });
   stand({ id: LINKED, holds: {} }, [PAGE]);
 

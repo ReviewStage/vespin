@@ -1,4 +1,5 @@
 import {
+  drawableManagerFace,
   MANAGER_FACE_COLOR,
   type ManagerFaceColor,
   type ManagerFace as ManagerFaceValue,
@@ -56,7 +57,7 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
       <span
         className={`ui-manager-face-disc flex size-full items-center justify-center rounded-disc bg-current ${fill}`}
       >
-        <span className="ui-manager-face-emoji">{face.emoji}</span>
+        <span className="ui-manager-face-emoji font-emoji text-foreground">{face.emoji}</span>
       </span>
     );
   }
@@ -101,7 +102,7 @@ export function ManagerFace({
       data-size={size}
       aria-hidden="true"
     >
-      {faceDrawing(face, working, maskId)}
+      {faceDrawing(drawableManagerFace(face), working, maskId)}
       {working && TYPING_SEATS.has(size) ? (
         <span className="ui-manager-face-typing">
           {TYPING_DOTS.map((dot) => (

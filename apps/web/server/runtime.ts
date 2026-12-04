@@ -23,7 +23,6 @@ const sandboxLayer = deploymentSandboxLayer(
   process.env,
 );
 
-/** Where a workspace's drive is built and an agent's repositories are copied: their workflows on a Vercel deployment, whose system variables name it, and nowhere off one (`WorkspaceDriveBuilds`, `AgentRepositoryCopies`). */
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty

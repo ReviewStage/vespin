@@ -1,4 +1,3 @@
-# VespinKeyboardDock.podspec -- the dock that lifts a composer with the keyboard (`KeyboardDockModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinKeyboardDock'
   s.version        = '0.1.0'

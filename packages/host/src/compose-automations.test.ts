@@ -45,7 +45,6 @@ const ACCOUNT_ID = "account-1";
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
-/** Settled past the spacing a follow keeps between two polls, so a live read's next answer lands. */
 const polledAgain = Effect.andThen(TestClock.adjust("1 second"), settled);
 
 const SCHEDULE = {
@@ -125,13 +124,10 @@ type Replies = {
   create: Effect.Success<ReturnType<AutomationsClient["create"]>>;
   createAnswered: Effect.Effect<void>;
   run: Effect.Success<ReturnType<AutomationsClient["runNow"]>>;
-  /** What happens while a Run now is out, before it answers. */
   runAnswered: Effect.Effect<void>;
   runs: Effect.Success<ReturnType<AutomationsClient["runs"]>>;
-  /** What happens while an older page of runs is out, before it answers. */
   runsAnswered: Effect.Effect<void>;
   workspaceRuns: Effect.Success<ReturnType<AutomationsClient["workspaceRuns"]>>;
-  /** What happens while a page of a workspace's runs is out, before it answers. */
   workspaceRunsAnswered: Effect.Effect<void>;
 };
 
@@ -139,7 +135,6 @@ type Live = {
   readonly list: PolledLive<"automations", typeof LIVE_SIGNED_OUT>;
   readonly workspaceRuns: PolledLive<"runs">;
   runs?: AutomationRunsLiveAnswer;
-  /** The runs' live read as one that moves, answering in place of `runs` where set. */
   runsLive?: PolledLive<"runs">;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
   workspaceRunsUnanswered?: boolean;
@@ -380,7 +375,6 @@ it.effect(
     }),
 );
 
-/** The run fired at `at`, an id that sorts with it, as the live read answers it and as a page of the history does. */
 function runAt(at: number) {
   const id = `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
   const settledAt = at + 1;
@@ -416,11 +410,9 @@ function runAt(at: number) {
   return { id, summary, row };
 }
 
-/** The runs fired from `newest` down to `oldest`, newest first, as a history answers them. */
 const firedDown = (newest: number, oldest: number) =>
   Array.from({ length: newest - oldest + 1 }, (_, index) => runAt(newest - index));
 
-/** `runs`' summaries, each started by the one agent, at work, as a page of the history answers runs that agent took on in turn. */
 const byOneAgent = (runs: ReturnType<typeof firedDown>) =>
   runs.map(({ summary }) => ({
     ...summary,
@@ -453,7 +445,6 @@ it.effect(
 
       yield* settled;
 
-      // A run fired while the first older page is out moves where the window is read below, so that page lays nothing over it.
       paging.replies.runsAnswered = Effect.andThen(
         Effect.sync(() =>
           paging.live.runsLive?.set({ runs: firedDown(60, 11).map((run) => run.row) }),
@@ -521,7 +512,6 @@ it.effect(
 
       yield* settled;
 
-      // The press waits on the service, which is refused.
       running.replies.runAnswered = settled;
       const refused = yield* Effect.forkChild(running.acts.AUTOMATIONS_RUN(press));
       yield* settled;
@@ -540,7 +530,6 @@ it.effect(
       assert.equal(lastRun(running), null, "the refusal takes the run off the row");
       assert.deepEqual(drawn(running), [runAt(5).summary.id], "and off the runs");
 
-      // The service takes the next press, and the run it made stands in the queued one's place.
       const made = runAt(6).summary;
       running.replies.run = { run: made };
       yield* running.acts.AUTOMATIONS_RUN({ ...press, idempotencyKey: KEY.replace("7d", "8e") });
@@ -551,7 +540,6 @@ it.effect(
     }),
 );
 
-/** `runs` as runs across a workspace, each of the automation `of` names, the one automation where none, as the workspace's live read answers them (`row`) and a page of them does (`summary`). */
 const acrossWorkspace = (
   runs: ReturnType<typeof firedDown>,
   of: (firedAt: number) => string = () => AUTOMATION_ID,
@@ -638,7 +626,6 @@ it.effect(
           .at(-1)
           ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt) ?? [];
 
-      // The live page and six older pages of 100 runs each: 700 runs, every one read before the relaunch.
       yield* Effect.scoped(
         Effect.gen(function* () {
           paging.live.workspaceRuns.set({
@@ -691,7 +678,6 @@ it.effect(
       const sharedRow = { ...ROW, id: shared, createdAt: 0 };
       const workspaceRuns = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
       const older = { workspaceId: WORKSPACE_ID };
-      // Note that the first page's oldest run is the shared automation's, the one later made personal.
       const of = (firedAt: number) => (firedAt === 20 ? shared : AUTOMATION_ID);
 
       const pageOf = (newest: number, oldest: number) =>
@@ -762,7 +748,6 @@ it.effect(
       });
       assert.deepEqual(drawn(), firedAts(120, 21), "made personal while its page was out");
 
-      // Note that a page read before an older automation was shared again carries none of its runs, so it lays nothing.
       olderPage(19, 0);
       subjected.replies.workspaceRunsAnswered = Effect.andThen(
         Effect.sync(() => listing(ROW, sharedRow)),
