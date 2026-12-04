@@ -753,6 +753,10 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (device === undefined || device.userId === userId) return userId;
   const owner = device.userId;
+  // Note that a retry of a Start already made there answers with its agent, whatever the Mac says now.
+  const made = yield* hostedStoreOrUnavailable(readAgentByKey(owner, ask.idempotencyKey));
+
+  if (Option.isSome(made)) return owner;
 
   const seen =
     ask.taskId === null
@@ -812,7 +816,10 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const startedAs = yield* startedAsOf(userId, ask);
 
   if (startedAs !== userId) {
-    return yield* startAgent(agentSessions, startedAs, { ...ask, forTeammate: true });
+    // Note that the asker's repository reach is left out, so the owner's own is read.
+    const { reached: _reached, ...asOwner } = ask;
+
+    return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
   }
 
   const taken = yield* takeoverOf(userId, ask);

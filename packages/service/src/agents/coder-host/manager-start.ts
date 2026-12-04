@@ -45,7 +45,8 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     instructions: request.instructions === "" ? undefined : request.instructions,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  if (created) yield* introduceMadeManager(agentSessions, agent.id, userId);
+  // Note that a Manager started on a teammate's Mac is that Mac's owner's, so it is introduced as theirs.
+  if (created) yield* introduceMadeManager(agentSessions, agent.id, agent.userId);
 
   const summary = yield* summaryOf(userId, agent);
 
