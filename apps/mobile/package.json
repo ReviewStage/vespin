@@ -1,6 +1,6 @@
 {
   "name": "@repo/mobile",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Vespin's iOS app: an Expo shell over the shared client host, drawn SwiftUI-first through @expo/ui",
   "main": "index.ts",
