@@ -1,6 +1,11 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, MANAGER_ROLE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type ListedAgent,
+  MANAGER_ROLE,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -332,6 +337,22 @@ function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
       stored: { ...settings.stored, setupFinished: true },
     },
   };
+}
+
+function withoutTasks(lists: TaskListParts): TaskListParts {
+  return lists.tasks.length === 0 ? lists : { ...lists, tasks: [] };
+}
+
+function servesAsChief(agent: ListedAgent): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (agents === undefined || !agents.some(servesAsChief)) return lists;
+
+  return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
@@ -870,17 +891,8 @@ export function stageFixture(
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
   const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
-  const emptied = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
-
-  const lists =
-    NO_CHIEF_OF_STAFF.has(state) && emptied.taskAgents !== undefined
-      ? {
-          ...emptied,
-          taskAgents: emptied.taskAgents.filter(
-            (agent) => agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF,
-          ),
-        }
-      : emptied;
+  const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
+  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
 
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
