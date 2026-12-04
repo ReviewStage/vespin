@@ -167,7 +167,6 @@ export function modelsInWorkspace<M extends { readonly provider: string }>(
 export interface SwitchReach {
   readonly permissionMode: AgentPermissionMode | undefined;
   readonly macProviders: readonly string[] | undefined;
-  /** The providers the agent's starter pays for; absent, a model's own `credentialMissing` says. */
   readonly paidProviders?: readonly string[] | undefined;
 }
 

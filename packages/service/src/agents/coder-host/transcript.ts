@@ -428,13 +428,6 @@ const routingOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
     ? Effect.succeed(Option.none<AgentRouting>())
     : readAgentRouting(target.userId, own.id);
 
-/**
- * What another provider's harness the agent may move to reaches, as its
- * starter, who keeps paying, reaches it: read only where its workspace
- * switches harnesses at all. An agent on a Mac moves to what the Mac's own
- * sign-ins run, so the starter's keys are not read for it. A read that
- * fails leaves the switch unoffered rather than failing the transcript.
- */
 const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
   Effect.gen(function* () {
     if (own === undefined) return undefined;

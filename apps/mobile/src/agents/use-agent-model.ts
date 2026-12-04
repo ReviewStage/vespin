@@ -95,7 +95,6 @@ export function useAgentModelPick(
     [transcriptRead, messages, older, runtime],
   );
 
-  // Note that the switch offers what its starter's keys and Mac reach, as the transcript reads them, whoever reads it.
   const reach = transcript?.word?.switchReach;
   const permissionMode = agent?.permissionMode;
 

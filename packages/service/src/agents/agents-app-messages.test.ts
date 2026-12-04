@@ -334,7 +334,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [owner],
         );
 
-        // The starter keeps no OpenAI key, while the teammate reading the agent does.
         yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
         yield* setWorkspaceExperiment({
           organizationId: task.workspaceId,
@@ -350,7 +349,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.deepEqual(userTexts(read), [SNAPSHOT]);
-        // The switch the teammate is offered is the starter's, who keeps paying.
         assert.deepEqual(
           ["anthropic", "openai"].map((each) => read.switchReach?.paidProviders.includes(each)),
           [true, false],
