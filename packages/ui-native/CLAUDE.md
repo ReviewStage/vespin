@@ -510,9 +510,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands its lists, Needs you, Unread,
-  and All, as the segmented control under its title, its ⋯ keeping Mark all
-  as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
+  Inbox feed stands the panel's views, Inbox with its count and All, as the
+  segmented control under its title, Inbox standing as its Needs you and New
+  sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
+  in its bar (Dean, Dec 4, 2026). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.

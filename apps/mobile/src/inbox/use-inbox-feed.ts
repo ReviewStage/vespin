@@ -2,11 +2,16 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
+  FEED_NOTHING_LAID,
+  FEED_VIEW,
   type FeedEntry,
-  type FeedList,
-  type FeedListShown,
+  type FeedLaid,
+  type FeedLaidOut,
   type FeedOrdered,
-  feedListed,
+  type FeedView,
+  feedInboxCount,
+  feedLaidRead,
+  feedLay,
   feedNeedsYouCount,
   feedOrder,
   feedUnreadCount,
@@ -22,6 +27,7 @@ import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
+import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
@@ -38,12 +44,13 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 
 const NO_THREADS: readonly never[] = [];
 
-const NO_KEYS: readonly string[] = [];
-
 export interface InboxFeedShown {
   readonly entries: readonly PhoneFeedEntry[];
+  readonly needsYou: readonly PhoneFeedEntry[];
+  readonly fresh: readonly PhoneFeedEntry[];
   readonly unreads: number;
   readonly needing: number;
+  readonly counted: number;
   readonly held: number;
   readonly unread: readonly PhoneFeedEntry[];
   readonly standing: HeldStanding;
@@ -54,6 +61,7 @@ export interface InboxFeedShown {
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
   readonly retryOlder: (() => void) | undefined;
+  readonly layRead: () => void;
 }
 
 interface FeedEntriesRead {
@@ -122,25 +130,36 @@ export function useInboxTabBadge(): number {
   return shown ? feedNeedsYouCount(entries) : 0;
 }
 
-interface HeldFeed {
+interface FeedStands {
+  readonly view: FeedView;
+  readonly away: boolean;
+  readonly landed: boolean;
+}
+
+interface HeldFeed extends FeedStands {
   readonly entries: readonly PhoneFeedEntry[];
-  readonly list: FeedList;
   readonly ordered: FeedOrdered<PhoneFeedEntry>;
-  readonly listed: FeedListShown<PhoneFeedEntry>;
+  readonly laidOut: FeedLaidOut<PhoneFeedEntry>;
+  readonly kept: FeedLaid;
 }
 
 function heldFeed(
   was: HeldFeed | undefined,
   entries: readonly PhoneFeedEntry[],
-  list: FeedList,
+  stands: FeedStands,
+  laid?: FeedLaid,
 ): HeldFeed {
   const ordered = feedOrder(was?.ordered.order, entries);
-  const kept = was?.list === list ? was.listed.held : NO_KEYS;
+  const returned = was?.away === true && !stands.away;
+  const fresh = was === undefined || was.view !== stands.view || returned;
+  const from = laid ?? (fresh ? FEED_NOTHING_LAID : was.kept);
+  const laidOut = feedLay(ordered.entries, from);
+  const kept = stands.landed || laid !== undefined ? laidOut.laid : from;
 
-  return { entries, list, ordered, listed: feedListed(ordered.entries, list, kept) };
+  return { ...stands, entries, ordered, laidOut, kept };
 }
 
-export function useInboxFeed(list: FeedList): InboxFeedShown {
+export function useInboxFeed(view: FeedView): InboxFeedShown {
   const {
     entries,
     groupsRead: read,
@@ -154,7 +173,7 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);
-  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(list, inbox, threads);
+  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(view, inbox, threads);
 
   const retry = useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
@@ -165,21 +184,37 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       );
   }, [threads, retryThreads, inbox, acts]);
 
+  const away = useAwayFromFront();
+  const landed = read && threads !== HELD_STANDING.NEVER;
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
 
-  if (standing === undefined || standing.entries !== entries || standing.list !== list) {
-    standing = heldFeed(standing, entries, list);
+  if (
+    standing === undefined ||
+    standing.entries !== entries ||
+    standing.view !== view ||
+    standing.away !== away ||
+    standing.landed !== landed
+  ) {
+    standing = heldFeed(standing, entries, { view, away, landed });
     setHeld(standing);
   }
 
-  const { ordered, listed } = standing;
+  const { ordered, laidOut } = standing;
+
+  const layRead = useCallback(
+    () => setHeld((was) => heldFeed(was, entries, { view, away, landed }, feedLaidRead(entries))),
+    [entries, view, away, landed],
+  );
 
   return useMemo(
     () => ({
-      entries: listed.entries,
+      entries: view === FEED_VIEW.INBOX ? [...laidOut.needsYou, ...laidOut.fresh] : ordered.entries,
+      needsYou: laidOut.needsYou,
+      fresh: laidOut.fresh,
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),
+      counted: feedInboxCount(ordered.entries),
       held: ordered.entries.length,
       unread: ordered.entries.filter((entry) => entry.unread),
       standing: drawnFrom,
@@ -190,10 +225,13 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       workspaceId,
       onAtEnd,
       retryOlder,
+      layRead,
     }),
     [
+      view,
       ordered,
-      listed,
+      laidOut,
+      layRead,
       drawnFrom,
       threadsFailed,
       inbox,
