@@ -978,13 +978,33 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   private func activeWord(_ before: String) -> OfferWord? {
-    if let query = wordQuery(Self.atWord, in: before) { return OfferWord(sigil: OfferSigil.mention, query: query) }
+    let slash = slashWord(before)
+    if let query = wordQuery(Self.atWord, in: before) {
+      if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
+      return OfferWord(sigil: OfferSigil.mention, query: query)
+    }
+    return slash
+  }
+
+  private func slashWord(_ before: String) -> OfferWord? {
     let atEnd = textView.selectedRange.location == textView.textStorage.length
     guard atEnd, let query = wordQuery(Self.slashWord, in: before) else { return nil }
     let string = textView.textStorage.string as NSString
     let mark = max(string.length - (query as NSString).length - 1, 0)
     let ahead = string.substring(to: mark)
+    guard !insideFence(ahead) else { return nil }
     return OfferWord(sigil: OfferSigil.skill, query: query, leads: ahead.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
+
+  private func insideFence(_ ahead: String) -> Bool {
+    var open = false
+    let lines = ahead.split(separator: "\n", omittingEmptySubsequences: false)
+    for line in lines.dropLast() {
+      let trimmed = line.drop(while: { $0 == " " })
+      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { open.toggle() }
+    }
+    let last = lines.last ?? ""
+    return open || last.filter({ $0 == "`" }).count % 2 == 1
   }
 
   private func treeFor(_ word: OfferWord) -> OfferTreeData? {
@@ -1048,6 +1068,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerList.hide()
       return
     }
+    if let word = offerWord, word.sigil != tree.sigil, let again = activeWord(caretLine().before), again.sigil == tree.sigil {
+      offerWord = again
+      offerLetGo = false
+      offerFoundNothing = false
+      offerHeld = nil
+    }
     guard let word = offerWord, word.sigil == tree.sigil else { return }
     let standing = shown(tree, for: word)
     if standing.blank {
@@ -1068,9 +1094,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   func takeOfferBare(_ json: String?) {
     let bares = readOfferBares(json)
     let first = offerBares == nil && bares != nil
+    let arrived = bares.map { now in
+      (offerBares?.mention == nil && now.mention != nil) || (offerBares?.skill == nil && now.skill != nil)
+    } ?? false
     offerBares = bares
-    if let bares, first, textView.isFirstResponder {
-      offerList.prepare()
+    if let bares, arrived, textView.isFirstResponder {
+      if first { offerList.prepare() }
       let sigil = activeWord(caretLine().before)?.sigil ?? OfferSigil.mention
       if offerList.model.tree == nil { offerList.model.tree = bares.tree(for: sigil) ?? bares.mention ?? bares.skill }
       followOffer(before: caretLine().before, selected: textView.selectedRange.length > 0)
