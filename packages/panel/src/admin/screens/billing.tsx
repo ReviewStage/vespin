@@ -1,12 +1,3 @@
-/**
- * billing.tsx -- the Billing screen: each workspace's sandbox usage in a UTC month, and what it would be billed past the allowance.
- *
- * The figures are the usage ledger's (`admin-billing-wire.ts`), the rows the
- * start gate reads, so the screen answers while billing is switched off and
- * before the invoicing provider is connected. Only admins read it; members
- * see none of it.
- */
-
 import type { AdminBilling, AdminBillingWorkspace } from "@repo/features/admin-billing-wire";
 import { formatCount, formatUsd } from "@repo/features/number-format";
 import { formatMonth } from "@repo/features/time-format";
@@ -37,16 +28,13 @@ const BILLING_ERROR = readFailedWords("billing");
 
 const BILLING_TITLE = "Billing";
 
-/** What every figure on the screen is, said once at the top of the page. */
 const BILLING_DESCRIPTION =
   "Each workspace's sandbox usage from the usage ledger, at what Vercel charges us, and what it would be billed past its monthly allowance. Nothing here is charged while billing is switched off.";
 
-/** How many workspaces the table's skeleton stands a row for. */
 const WORKSPACE_SKELETON_ROWS = 5;
 
 const WORKSPACES_LABEL = "Workspaces by sandbox usage";
 
-/** The table's column keys. */
 const WORKSPACE_COLUMN = {
   WORKSPACE: "workspace",
   USAGE: "usage",
@@ -55,7 +43,6 @@ const WORKSPACE_COLUMN = {
   GATE: "gate",
 } as const;
 
-/** The headline cards, in the order they stand. */
 const BILLING_STATS: readonly StatSpec<AdminBilling>[] = [
   {
     key: "usage",
@@ -123,7 +110,6 @@ function workspaceColumns(
   ]);
 }
 
-/** What the gate column means, under the table. */
 function GateNote(): React.JSX.Element {
   return (
     <Text tone={TEXT_TONE.MUTED}>
@@ -135,7 +121,6 @@ function GateNote(): React.JSX.Element {
   );
 }
 
-/** The screen's sections, drawn from `billing` once it is read and as their skeletons until then. */
 function BillingSections({
   billing,
   onOpenWorkspace,
@@ -186,7 +171,6 @@ export function BillingScreen({
   frame,
 }: AdminScreenShell & { onOpenWorkspace: (id: string) => void }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  // Note that no month chosen reads the current one, which the service names, since a client's clock may disagree on the month.
   const [month, setMonth] = useState<string | undefined>(undefined);
 
   const read = useQuery({

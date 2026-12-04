@@ -21,20 +21,8 @@ import { type InboxAgent, postInboxThread } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
-/**
- * The account's older inbox items as a client asks for them, page by page
- * through the live procedures: the settled items the items read leaves out
- * by the clock, newest first, each whole, every one read once across the
- * pages, ties on one instant broken by id, and none of an item the account
- * may not read, whether a teammate's it cannot see or another workspace's.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
-/** The instant each case reads at, so the live window stands where an instant is a whole count of milliseconds past the epoch. */
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
-/** A day, in milliseconds. */
 const DAY = 24 * 60 * 60 * 1000;
 
 const openUser = Effect.gen(function* () {
@@ -45,7 +33,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent of the account's on a task of its own in its test workspace. */
 const openAgent = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, {
@@ -60,7 +47,6 @@ const openAgent = (userId: string) =>
     return { agent, workspaceId: task.workspaceId };
   });
 
-/** An agent the account starts on the task named, or on no task in the workspace named; its id. */
 const startAgentOn = (
   userId: string,
   place: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
@@ -80,7 +66,6 @@ const startAgentOn = (
     (started) => Option.getOrThrow(started).agent.id,
   );
 
-/** The agent's notices under the keys given, each posted with a message opening its thread; their ids. */
 const postAll = (agent: InboxAgent, keys: readonly string[]) =>
   Effect.forEach(keys, (key) =>
     Effect.map(
@@ -89,7 +74,6 @@ const postAll = (agent: InboxAgent, keys: readonly string[]) =>
     ),
   );
 
-/** The items named, closed, and last changed and settled at `at`, as an item settled long ago stands. */
 const settleAt = (ids: readonly string[], at: Date) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -100,13 +84,11 @@ const settleAt = (ids: readonly string[], at: Date) =>
       .where(inArray(inboxItem.id, [...ids]));
   });
 
-/** One page of the account's older items asked as `bearer`, past `before` where named, by a build that names itself by `build`, none where left out: its answer decoded, or the status it was refused with. */
 const askOlder = (bearer: string, before?: string, build: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so the window the service binds stands where the test put it.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -134,12 +116,10 @@ const askOlder = (bearer: string, before?: string, build: Readonly<Record<string
       : Result.fail(response.status);
   });
 
-/** Each part's row ids, in the order answered. */
 // SAFETY: a part's rows are the read's own rows, each keyed by its `id` or, a file's, `attachmentId`.
 const idsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly id: string }).id);
 
-/** A page's items, by the ids its stamps and its rows name, sorted, the item each message is of, the tasks and agents holding them, and the page after it. */
 const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
   stamps: idsOf(answer.queries.stamps).toSorted(),
   items: idsOf(answer.queries.items).toSorted(),
@@ -173,7 +153,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const [sharedItem] = yield* postAll(shared.agent, ["shared"]);
         assert.ok(sharedItem !== undefined);
 
-        // A task of the owner's on their own GitHub token, which the teammate holds none to read through.
         const hidden = yield* openAgent(owner);
         const [hiddenItem] = yield* postAll(hidden.agent, ["hidden"]);
         assert.ok(hiddenItem !== undefined);
@@ -183,7 +162,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(taskTable.id, hidden.agent.taskId ?? ""));
 
-        // The outsider's own workspace, whose item no member of the owner's reads.
         const elsewhere = yield* openAgent(outsider);
         const [elsewhereItem] = yield* postAll(elsewhere.agent, ["elsewhere"]);
         assert.ok(elsewhereItem !== undefined);

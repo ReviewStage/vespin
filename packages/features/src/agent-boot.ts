@@ -22,7 +22,6 @@ export const WIRE_BOOT_PHASES = [
 
 export type WireBootPhase = (typeof WIRE_BOOT_PHASES)[number];
 
-/** A boot's phase as the wire says it: a boot an earlier build held for its workspace's drive (BUILDING), which nothing moves on, said as starting until the sweep fails it. */
 export function wireBootOf(phase: BootPhase): WireBootPhase {
   return phase === BOOT_PHASE.BUILDING ? BOOT_PHASE.STARTING : phase;
 }

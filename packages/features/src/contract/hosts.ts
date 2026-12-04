@@ -1,23 +1,3 @@
-/**
- * hosts.ts -- the account's hosts and machines as Settings › Machines draws them (`../host-wire.ts`): listed, removed, each machine's own settings changed, and a box's pairing read, approved, or denied by its code.
- *
- * Every procedure is the account's own, on its sign-in or its browser
- * session. The outputs are the wire schemas flipped, so oRPC's output
- * check encodes the handler's value into the bytes the wire carries
- * (`packages/service/src/orpc/base.ts`).
- *
- * Each declares its own refusals (`declaredProcedure`): the list, the
- * presence, the apps the account's machines always allow, and an app's icon refuse as not found only where the service answers before any
- * procedure matches, an older one without their path, which the window
- * has always read as not found; a remove refuses a host the account does
- * not hold as not found, and a machine's change or remove one it does not
- * hold, or removed, as not found; an ask a machine of the account holds is
- * answered from any device, the first answer standing, and one the account
- * does not hold is not found; and a pairing's read, approve, or deny refuses a
- * code no pending pairing has as not found and an account past its guesses
- * as held, with until when.
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -39,10 +19,8 @@ import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** Every body here: an id or a code, and room to spare. */
 const BODY_BYTES = 1_024;
 
-/** An ask's answer: a denial's words at their bound, and room for the rest. */
 const ANSWER_BODY_BYTES = 16 * 1_024;
 
 export const hostsContract = {

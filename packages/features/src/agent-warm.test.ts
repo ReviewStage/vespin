@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { agentWarmSayer } from "./agent-warm.js";
 
-/** Lets every promise already settled run on, as far as the sayer's chain reaches. */
 async function drained(): Promise<void> {
   for (let step = 0; step < 10; step += 1) await Promise.resolve();
 }

@@ -31,22 +31,7 @@ import { agentsProcedures } from "./agents-procedures.js";
 import { SessionSandboxes } from "./session-sandboxes.js";
 import { AgentSandbox, type AgentSandboxService, SHELL_REFUSAL } from "./terminal/agent-sandbox.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A coding agent's terminals as its tab reaches them, through the hosted
- * oRPC router as the web route answers it, over a real dialect and
- * a sandbox that answers from a script: the agent is reached by the one rule
- * every agent route keeps, so another account reads it as none, an archived
- * agent is gone, and a list answers the sandbox's shells and where it
- * stands; a list never wakes a stopped sandbox, and a shell started in one
- * resumes it first and opens there; and a sandbox that did not answer is the upstream's
- * failure, apart from the service's own. An agent on its starter's own
- * GitHub token gives its sandbox to its starter alone: a teammate who sees it
- * is refused, and one who does not reads it as none. Synthetic accounts,
- * tasks, and sessions throughout.
- */
 
 const ORIGIN = "https://app.test";
 
@@ -58,13 +43,10 @@ const SHELL: TerminalSummary = {
   running: false,
 };
 
-/** The ports a running sandbox listens on. */
 const PORTS = [3000, 5173];
 
-/** A sandbox standing as given, keeping what it was asked: lists, starts, and resumes, by session. */
 function scriptedSandbox(state: SandboxState) {
   const asked: { readonly what: string; readonly sessionId: string }[] = [];
-  // Note that a resume runs the sandbox, as the real one does once it answers.
   let standing = state;
   const shells = () => (standing === SANDBOX_STATE.RUNNING ? [SHELL] : []);
 
@@ -113,7 +95,6 @@ function scriptedSandbox(state: SandboxState) {
   return { layer: Layer.succeed(AgentSandbox, service), service, asked };
 }
 
-/** An account with an agent on a task, its session claimed unless it says none, as a started agent stands. */
 const openAgentWith = (options: { readonly claimed: boolean }) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser();
@@ -124,7 +105,6 @@ const openAgentWith = (options: { readonly claimed: boolean }) =>
       idempotencyKey: `start-${randomUUID()}`,
       model: "anthropic/claude-opus-5.5",
       effort: "high",
-      // Started blank, so no first turn is on its way and the agent can be archived at once.
       descriptionSnapshot: null,
       prompt: null,
       repository: "acme/relay",
@@ -148,11 +128,6 @@ const openAgentWith = (options: { readonly claimed: boolean }) =>
 
 const openAgent = openAgentWith({ claimed: true });
 
-/**
- * An agent on its starter's own GitHub token, its session claimed, in a
- * workspace with a teammate whose own verified token reads its repository
- * and one who keeps no token.
- */
 const openTokenAgent = Effect.gen(function* () {
   const userId = yield* openGithubUser();
   const reader = yield* openTokenMember({ token: "fixture-reader-token" });
@@ -194,10 +169,8 @@ const openTokenAgent = Effect.gen(function* () {
   return { userId, reader, tokenless, agent };
 });
 
-/** What the routes counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The deployment's environment with no key of its own, so a run action runs with no workspace variables. */
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -211,7 +184,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The agents procedures over the test's store and the sandbox given, each bearer answering for the account it maps to. */
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<SqlClient.SqlClient | Database>().pipe(
@@ -249,7 +221,6 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     // SAFETY: the terminal procedures yield the store and the network alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
-    /** One request's answer as it left the handler: its status, the two headers a caller reads, and its bytes. */
     const bytes = (
       path: string,
       bearer: string | undefined,

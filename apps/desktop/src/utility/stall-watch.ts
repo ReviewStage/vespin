@@ -1,6 +1,12 @@
 import { Session } from "node:inspector";
 import { parentPort, workerData } from "node:worker_threads";
-import { MAIN_STALL, type MainStall, type StallFrame, stallFrames } from "@repo/host/main-stall";
+import {
+  MAIN_STALL,
+  type MainStall,
+  type StallFrame,
+  stallClockMs,
+  stallFrames,
+} from "@repo/host/main-stall";
 
 export interface StallWatchData {
   readonly ticks: SharedArrayBuffer;
@@ -23,21 +29,21 @@ let caught: readonly StallFrame[] | undefined;
 let pausedAt = Number.NEGATIVE_INFINITY;
 
 function waitForStall(): void {
-  let ticked = Date.now();
+  let ticked = stallClockMs();
 
   for (;;) {
     const seen = Atomics.load(ticks, 0);
 
     if (Atomics.wait(ticks, 0, seen, STALLED_AFTER_MS) === "timed-out") break;
 
-    ticked = Date.now();
+    ticked = stallClockMs();
   }
 
   stalled = { since: ticked, count: Atomics.load(ticks, 0) };
   caught = undefined;
 
-  if (Date.now() - pausedAt >= MAIN_STALL.STACK_GAP_MS) {
-    pausedAt = Date.now();
+  if (stallClockMs() - pausedAt >= MAIN_STALL.STACK_GAP_MS) {
+    pausedAt = stallClockMs();
     session.post("Debugger.pause");
   }
 
@@ -53,7 +59,14 @@ function waitForTick(): void {
     return;
   }
 
-  const stall: MainStall = { durationMs: Date.now() - stalled.since - tickMs, frames: caught };
+  const endedAt = stallClockMs();
+
+  const stall: MainStall = {
+    startedAt: stalled.since,
+    endedAt,
+    durationMs: endedAt - stalled.since - tickMs,
+    frames: caught,
+  };
 
   stalled = undefined;
   parentPort?.postMessage(stall);

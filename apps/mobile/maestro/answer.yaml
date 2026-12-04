@@ -1,40 +1,20 @@
-# answer.yaml -- a thread's ask answered from the phone in the box under it, its controls over the field as the panel's box holds them, each kind once: a decide's pick, an unanswered approval (a yes or no drawn as its two presses) standing Not delivered with Try again, Edit and Delete, an answer's fields, a do's steps marked done and sent, an answer in words, a reply, and Resolve.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
-# Note that Send is pressed only once it stands lit, so words the field
-# kept without telling the app fail at the press's step rather than later.
-#
-# Launched on the host's Inbox fixture, as `inbox.yaml` is, so no server is
-# reached: the fixture takes each reply and resolve as the service would, but
-# for the migration's approval, which it refuses (`@repo/host/fixture-inbox`).
-# Each thread is opened from a fresh launch, so a compact window's pushed
-# thread and a regular window's split view are reached the same way, with no
-# back button between them. Note that a row is scrolled to rather than to the
-# list's middle, because the list's last rows, the expired invite page's and
-# the tax rounding's under it, can never stand there.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
-# A decide: the options as rows in the box over its field, the recommended
-# tagged; a pick lights Send, which sends it with the note typed, and the
-# thread reads it answered at once: the options gone from the box and
-# standing at the head of the reply under "You", the pick checked and taking
-# no press, as the panel's answered card, and the rule under the ask's
-# message counting that one reply.
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: "The member who sent it"
 - waitForAnimationToEnd
 - takeScreenshot: answer-decide
@@ -52,23 +32,17 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: answer-decide-sent
 
-# An answer no reply came back for: the approval is drawn answered at once,
-# then, as the fixture leaves it unanswered, its options stand in the box
-# again and the answer stays at the thread's foot marked Not delivered, never
-# back in the box, as the panel keeps it. Its mark's menu says why, with
-# Try again, which goes again under the same key and is left unanswered again,
-# Edit, which takes the pick back into the box, and Delete.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Run the memberships migration on preview\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
 - assertVisible: "Decline"
 - tapOn: "Approve"
 - tapOn: "Send"
@@ -97,8 +71,6 @@ env:
     enabled: true
 - waitForAnimationToEnd
 - takeScreenshot: answer-undelivered-edited
-# Sent again from the box, it stands Not delivered once more, and Delete
-# lets it go.
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Not delivered.*"
@@ -109,20 +81,17 @@ env:
     notVisible: "Not delivered.*"
     timeout: 5000
 
-# An answer's fields: a select's options as rows, its recommended one tagged
-# and none picked, a yes or no's checkbox, and a number on the decimal pad;
-# Send submits what was filled.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Invite limits"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000003"
 - assertVisible: "Every member, Recommended"
 - waitForAnimationToEnd
 - takeScreenshot: answer-fields
@@ -130,10 +99,6 @@ env:
 - assertVisible:
     text: "Every member, Recommended"
     selected: true
-# Note that the select's options stand as rows in the box's head, which
-# scrolls in place once tall, so the head is dragged from an option until
-# the yes or no shows; a swipe at the window's middle would scroll the
-# thread instead.
 - repeat:
     times: 3
     while:
@@ -145,18 +110,12 @@ env:
           direction: UP
 - tapOn: "Email the sender when an invite is accepted, Optional"
 - assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
-# The number comes last, since the decimal pad has no key that puts it away:
-# the composer rides above it, so Send is pressed with the pad still up.
-# Words that read as no number hold the answer back, rather than send it
-# without them. Note that the fields stand in the box's head, which scrolls in
-# place once tall, so the field is scrolled back to first where it ran out of sight.
 - scrollUntilVisible:
     element:
       id: "answer-field-Invites a member may send a day"
     direction: UP
 - tapOn:
     id: "answer-field-Invites a member may send a day"
-# The decimal pad stands before anything is typed, its Delete key found.
 - extendedWaitUntil:
     visible: "space|[Dd]elete"
     timeout: 15000
@@ -165,7 +124,6 @@ env:
     text: "Send"
     enabled: true
 - tapOn: "Send"
-# Note that at accessibility sizes the refusal stands under the tall card, below the keyboard, so it is scrolled to, and the field back to, which a person at that size does too; at the default size both already show.
 - scrollUntilVisible:
     element: "Write a number in Invites a member may send a day."
     direction: DOWN
@@ -185,7 +143,6 @@ env:
     text: "20"
 - takeScreenshot: answer-fields-filled
 - tapOn: "Send"
-# Note that the form stands at the head of the reply as it was filled, in the stamp's place, as the panel's answered card does, so the thread reads answered rather than "Submitted".
 - extendedWaitUntil:
     visible: "Answered"
     timeout: 5000
@@ -193,30 +150,22 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: answer-fields-sent
 
-# A do: its steps as checkbox rows, one ticked by hand, then Mark done, which
-# ticks every step and lights Send without sending, as the panel's press
-# attaches its answer, and Send, which sends it.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Verify the digest's sender domain"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - assertVisible: "Mark done"
 - tapOn: ".*Add the three DNS records.*"
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd
 - takeScreenshot: answer-do
-# Note that on a phone the box's head is drawn up at its middle until Mark
-# done stands above the composer's field, because on the folded Duo the
-# steps fill the head and Mark done stood at its foot under the field, where
-# Maestro counts it as shown and its tap pressed the field instead (#11718's
-# run 46789404860, light and dark).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -249,18 +198,17 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: answer-do-sent
 
-# An answer in words: the composer's own words are the answer.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "The digest's subject line"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000c"
 - tapOn:
     id: "composer-field"
 - waitForAnimationToEnd
@@ -274,25 +222,23 @@ env:
     visible: "Answered"
     timeout: 5000
 - assertVisible: "What shipped in Relay this week"
-# A drag down the thread puts the keyboard away, as the thread's scroll lets it.
 - swipe:
     start: "50%, 30%"
     end: "50%, 60%"
 - waitForAnimationToEnd
 - takeScreenshot: answer-words-sent
 
-# A reply on a notice, which asks nothing: drawn at the thread's foot at once.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "acceptInvite can add a member twice"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - assertVisible: "Reply"
 - tapOn:
     id: "composer-field"
@@ -303,27 +249,31 @@ env:
     enabled: true
 - tapOn: "Send"
 - assertVisible: "Thanks, one transaction sounds right."
-# A drag down the thread puts the keyboard away, as the thread's scroll lets it.
 - swipe:
     start: "50%, 30%"
     end: "50%, 60%"
 - waitForAnimationToEnd
 - takeScreenshot: reply-sent
 
-# Resolve, from the thread's ⋯ menu: the thread settles without an answer,
-# its heading saying so, and the menu offers it no more.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "What the expired invite page says"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Next inbox item"
+          timeout: 10000
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -331,31 +281,22 @@ env:
 - assertVisible: "Resolve"
 - takeScreenshot: resolve-menu
 - tapOn: "Resolve"
-# Note that the resolve is found by the thread's own line at its foot, which the thread opens at, rather than the "Resolved" beside its title, which the folded Duo's short window has scrolled out of sight.
 - assertVisible: "You resolved this without an answer.*"
 - waitForAnimationToEnd
 - takeScreenshot: resolve-sent
 
-# The decide's options at an accessibility size (AX3, Accessibility XL), from
-# a fresh launch: each option's label keeps its lines, and the Recommended tag
-# stands under its label rather than beside it. Note that the Inbox is known
-# by its first row, the do ask under Pinned, because the pinned tasks' threads
-# stand first and at this size push the decide's row below the window's foot,
-# so its row is reached through `open-row.yaml`, which draws an iPad's list
-# column rather than the page beside it and clears the row of the tab bar.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
-# Note that at this size the options run past the box's head, which scrolls in place, so the head is dragged from the first option until the recommended one, the last, shows; a swipe at the window's middle would scroll the thread instead.
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - extendedWaitUntil:
     visible: "The member who sent it.*"
     timeout: 5000
@@ -366,7 +307,9 @@ env:
     commands:
       - swipe:
           from:
-            text: "The member who sent it.*|Any admin.*"
+            text: "The member who sent it|Any admin"
+            above: "Add a note"
+            index: -1
           direction: UP
 - assertVisible: "Both, Recommended.*"
 - waitForAnimationToEnd:

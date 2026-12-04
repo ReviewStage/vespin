@@ -10,13 +10,6 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { ToastHost } from "../toast.js";
 import { AccountSection } from "./account-section.js";
 
-/**
- * Settings › Profile names the signed-in account on the face every other
- * place draws it on: its picture where the sign-in carried one, and its
- * letter on its hue where it carried none, as the sidebar's foot and a
- * workspace's member list draw the same account. Synthetic accounts.
- */
-
 type SignedIn = Parameters<typeof AccountSection>[0]["account"];
 
 const ADA: SignedIn = {
@@ -33,7 +26,6 @@ afterEach(() => {
 
 type MountSectionResult = { container: HTMLElement; root: Root };
 
-/** The section drawn with a toast host, over a Sign out of the given answer. */
 function mountSection(onSignOut: () => Promise<void>): MountSectionResult {
   const container = document.createElement("div");
   document.body.append(container);
@@ -78,7 +70,6 @@ test("Sign out signs the account out on the press, with no question first", asyn
   act(() => root.unmount());
 });
 
-/** A workspace of the account's, by name, role, and member count, as the Workspace page lists it. */
 const workspaceOf = (name: string, role: Workspace["role"], memberCount: number): Workspace => ({
   id: `workspace-${name}`,
   name,
@@ -87,7 +78,6 @@ const workspaceOf = (name: string, role: Workspace["role"], memberCount: number)
   memberCount,
 });
 
-/** The row's Delete, or the question's Delete account where `within` is its dialog. */
 const deleteButton = (within: ParentNode, words = "Delete") =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent === words) ??
   assert.fail(`a ${words} button stands`);

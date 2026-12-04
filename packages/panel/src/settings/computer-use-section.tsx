@@ -15,51 +15,19 @@ import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
 import { PERMISSION_STANDING, PermissionRow } from "./permission-row.js";
 import type { SettingRefusal } from "./row-write.js";
 
-/**
- * computer-use-section.tsx -- This Mac's computer use: whether macOS lets agents see and use apps here.
- *
- * The two grants macOS holds against the app, Screen Recording to see an
- * app's window and Accessibility to click and type in it, each say whether
- * they stand; one that does not offers Allow, which opens its System
- * Settings pane beside a panel holding the app to drag into the list, as only
- * macOS may grant them, and one that does holds Open System Settings under
- * its ⋯, opening that pane alone, where it is taken back. They are read
- * every second while shown, since the developer grants and takes them back
- * in System Settings, and one granted there from Allow… brings the app back
- * to the front as soon as it is read (`useForwardOnGrant`). The switch that
- * lets agents use apps, and the apps they use without asking, stand under
- * this Mac on Settings › Machines.
- */
-
-/** How often computer use is read while it is shown, in milliseconds. */
 const STATUS_READ_EVERY_MS = 1000;
 
-/** Computer use on this Mac as the grants read it. */
 interface ComputerUseRead {
   readonly status: ComputerUseStatus | undefined;
-  /** The status as read this session, never a launch's kept copy, which a grant flow takes as where it began. */
   readonly fresh: ComputerUseStatus | undefined;
-  /** Reads it again at once, as an ask of macOS that settled asks. */
   readonly readAgain: () => void;
 }
 
-/**
- * Computer use on this Mac as the grants draw it: the host holds it for
- * the account (`LIVE_READ.COMPUTER_USE_STATUS`) and keeps it across a
- * launch, so the grants draw at once, and it is asked again every second
- * through a query's schedule, so a hidden window asks nothing unless
- * `background`. Note that it is polled rather than read again on focus,
- * because the developer grants and takes back these in System Settings, and
- * a desktop window that another app covers stays visible, so the focus
- * refetch, which follows the document's visibility, never fires. None while
- * it was never read.
- */
 function useComputerUseStatus(background: boolean): ComputerUseRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useHeld(computerUseStatusQuery(accountId));
   const { mutateAsync: askAgain } = useMutation(computerUseStatusRetryMutation());
 
-  // Note that this query answers nothing the page draws: its schedule only asks the host's held read again, which the page draws through `useHeld`.
   useQuery({
     queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS_ASKED, accountId],
     queryFn: () =>
@@ -80,7 +48,6 @@ function useComputerUseStatus(background: boolean): ComputerUseRead {
   };
 }
 
-/** What each grant lets agents do, and what they cannot do without it. */
 const COMPUTER_USE_GRANTS = [
   {
     key: "screenRecording",
@@ -101,17 +68,9 @@ const COMPUTER_USE_GRANTS = [
   purpose: string;
 }[];
 
-/**
- * The two grants as This Mac's Permissions lists them, each as every
- * permission reads (`PermissionRow`): Allow… opens the pane, and the panel
- * to drag the app from, for the first one still missing, an allowed one's ⋯
- * opens its own pane, each read again as it answers and every second while
- * shown, and an ask that never reached macOS says why under that row.
- */
 export function ComputerUsePermissionRows(): React.JSX.Element | null {
   const flow = useGrantFlow();
 
-  // Note that an open grant flow reads on while System Settings covers the window, which macOS reads as hidden, so the grant is seen as it lands.
   const { status, fresh, readAgain } = useComputerUseStatus(flow.open);
 
   const asking = useMutation({
@@ -132,7 +91,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
     accessibility: () => openAccessibilitySettings(),
   } as const satisfies Record<(typeof COMPUTER_USE_GRANTS)[number]["key"], () => void>;
 
-  // Note that only a request that did not reach macOS is said here: a grant macOS was asked for stands as the developer leaves it in System Settings, which the status read says.
   const askRefused: SettingRefusal | undefined =
     asking.error === null
       ? undefined
@@ -140,13 +98,11 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
 
   const permissions = status?.permissions;
 
-  // Note that both grants are one flow, because Allow… on either row opens the pane of the first one missing; it watches the grants as read this session alone, so a launch's kept copy turning into the live answer is never taken for a grant given.
   useForwardOnGrant(
     flow,
     COMPUTER_USE_GRANTS.map((grant) => fresh?.permissions[grant.key] ?? true),
   );
 
-  // Note that a status that cannot be read lists no grant, as a permission whose standing cannot be read is left out.
   if (permissions === undefined) return null;
   const firstMissing = COMPUTER_USE_GRANTS.find((grant) => !permissions[grant.key]);
   const missing = firstMissing !== undefined;

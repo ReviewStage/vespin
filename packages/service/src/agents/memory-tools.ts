@@ -9,7 +9,6 @@ import {
   type StoredMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { dateTimeSchema } from "@repo/features/date-mention";
@@ -443,13 +442,10 @@ function agentMemory(
   call: AgentCall,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, never, DatabaseServices>,
   provenance: (agent: Agent) => Effect.Effect<MemoryProvenance, StoreFailure, DatabaseServices>,
-  member: (caller: AgentCall["caller"]) => Effect.Effect<string, StoreFailure, DatabaseServices> = (
-    caller,
-  ) => Effect.succeed(callerUserId(caller)),
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return orUnavailable(
     Effect.gen(function* () {
-      const userId = yield* member(call.caller);
+      const userId = callerUserId(call.caller);
       const agent = callerAgent(call.caller);
       const read = agent === undefined ? undefined : yield* provenance(agent);
 
@@ -474,21 +470,11 @@ const recallProvenance = (agent: Agent): Effect.Effect<MemoryProvenance, never, 
 const unguarded = (agent: Agent): Effect.Effect<MemoryProvenance, never, never> =>
   Effect.succeed({ refusal: undefined, source: { agentId: agent.id, messageId: null } });
 
-const keeperOf = (
-  caller: AgentCall["caller"],
-): Effect.Effect<string, StoreFailure, DatabaseServices> => {
-  const agent = callerAgent(caller);
-
-  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
-
-  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
-};
-
 export function runAgentRemember(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return agentMemory(call, (memory) => runRemember(memory, input), rememberProvenance, keeperOf);
+  return agentMemory(call, (memory) => runRemember(memory, input), rememberProvenance);
 }
 
 export function runAgentRecall(

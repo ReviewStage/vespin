@@ -25,7 +25,11 @@ import {
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
-import { iosAppRouteOf, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
+import {
+  IOS_NEW_AGENT_ROUTE,
+  iosAppRouteOf,
+  iosRepositoryPullRequestRoute,
+} from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
   LINK_DESTINATION,
@@ -33,6 +37,7 @@ import {
   linkWorkspaceStep,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
+import { rootOfThreadRead, threadRootOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_LANDING,
   chatMessageLanding,
@@ -61,7 +66,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
-  ArchivedBar,
+  ARCHIVED_SEND_LABEL,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -164,8 +169,10 @@ import {
   useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
+  useManagerChatThread,
   useOlderChatPages,
   useOlderPages,
+  useOpenThreadSummary,
   useSentFiles,
   useShownAgentRead,
   useTranscriptGaps,
@@ -185,7 +192,7 @@ import {
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
-import { useAgentRun } from "../agents/use-agent-run.js";
+import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
@@ -230,7 +237,7 @@ import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
-import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
+import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
@@ -445,6 +452,8 @@ function AgentComposerBar({
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
+  onUnarchive,
 }: {
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
@@ -460,43 +469,39 @@ function AgentComposerBar({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined;
 
-  const dock = useAgentDock(
-    {
-      composer,
-      approvals,
-      denies,
-      onShowWaiting,
-      threads,
-      pullRequest,
-      onOpenPullRequest,
-      apps,
-      ports,
-    },
-    picking,
-  );
-
-  const deniesLine = denies && !picking;
+  const dock = useAgentDock({
+    composer,
+    approvals,
+    denies,
+    onShowWaiting,
+    threads,
+    pullRequest,
+    onOpenPullRequest,
+    apps,
+    ports,
+    onUnarchive: archived ? onUnarchive : undefined,
+  });
 
   const lead =
-    otherCall === undefined && dock.held === undefined && !deniesLine ? undefined : (
+    otherCall === undefined && dock.held === undefined && !denies ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
-        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
+        {denies ? <HeadNote words={DENIES_WAITING} /> : null}
       </>
     );
 
   const head = composerHead({
     lead,
-    skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
@@ -506,7 +511,11 @@ function AgentComposerBar({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
-    onSend: composer.send,
+    onSend:
+      onUnarchive === undefined
+        ? composer.send
+        : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     addMenu,
     trailing,
     dictation,
@@ -514,7 +523,7 @@ function AgentComposerBar({
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
     stopping: composer.stopping,
-    call,
+    call: onUnarchive === undefined ? call : undefined,
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
@@ -543,11 +552,14 @@ function AgentComposerArea({
   call,
   otherCall,
   trailing,
+  openModels,
   ports,
   onOpenInbox,
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
+  onUnarchive,
 }: {
   readonly id: string;
   readonly agent: Parameters<typeof useAgentComposer>[1];
@@ -564,15 +576,30 @@ function AgentComposerArea({
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
+  readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
   readonly onOpenInbox: () => void;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
-  const composer = useAgentComposer(id, agent, transcript, status, messageSent, suggested);
+
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    messageSent,
+    suggested,
+    undefined,
+    undefined,
+    openModels,
+  );
+
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -598,6 +625,8 @@ function AgentComposerArea({
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
         threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        archived={archived}
+        onUnarchive={onUnarchive}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -857,14 +886,20 @@ const AgentConversation = memo(function AgentConversation({
   const threadReasons = useChatThreadReasons(id, chatView);
   const managerThreads = useManagerThreads(chatView !== undefined);
 
-  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
+  const inspectorRoot = useInspectorThread(id);
+  const inspectorSummary = useOpenThreadSummary(id, inspectorRoot);
+
   const readerThreads = useMemo(
     () => ({
       agentId: id,
       live: managerThreads.standing === HELD_STANDING.LIVE,
       threads: managerThreads.page?.threads ?? [],
+      open:
+        inspectorRoot === undefined || inspectorSummary === undefined
+          ? undefined
+          : { root: inspectorRoot, summary: inspectorSummary },
     }),
-    [id, managerThreads.standing, managerThreads.page],
+    [id, managerThreads.standing, managerThreads.page, inspectorRoot, inspectorSummary],
   );
 
   const chatItems = useMemo(
@@ -1201,7 +1236,6 @@ const AgentConversation = memo(function AgentConversation({
     else router.replace("/tasks");
   };
 
-  // Note that a Manager may be absent from the followed list, so its box reads the shown agent, as its composer does.
   const composerAgent = agent ?? (chat ? shown : undefined);
   const box = useAgentBox(id, composerAgent);
 
@@ -1291,6 +1325,40 @@ const AgentConversation = memo(function AgentConversation({
       params: { id, call: callId },
     });
 
+  const [landed, setLanded] = useState<string | undefined>(undefined);
+  const seeking = chat && message !== undefined && landed !== message;
+  const heldThreads = managerThreads.page?.threads;
+
+  const unplaced =
+    seeking &&
+    chatView !== undefined &&
+    chatMessageLanding(chatView, message, (each) => threadRootOf(heldThreads, id, each)).kind ===
+      CHAT_LANDING.UNREAD;
+
+  const soughtHeld = useManagerChatThread(id, unplaced ? message : undefined);
+  const sought = unplaced ? heldValue(soughtHeld) : undefined;
+  const soughtRoot = rootOfThreadRead(sought);
+  const soughtGone = sought !== undefined && soughtRoot === undefined;
+
+  const seeksInChat =
+    !unplaced || soughtRoot === message || soughtHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const soughtSeq = soughtRoot === message ? sought?.root?.seq : undefined;
+
+  const soughtGapAt =
+    soughtSeq === undefined
+      ? undefined
+      : chatPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
+
+  const readChatGap = chatGaps.onRead;
+
+  const rootOf = useCallback(
+    (each: string) =>
+      threadRootOf(heldThreads, id, each) ??
+      (each === message && soughtRoot !== message ? soughtRoot : undefined),
+    [heldThreads, id, message, soughtRoot],
+  );
+
   const landedOn = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -1298,10 +1366,12 @@ const AgentConversation = memo(function AgentConversation({
 
     const land = () => {
       landedOn.current = message;
+      setLanded(message);
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
-    const landing = chatView === undefined ? undefined : chatMessageLanding(chatView, message);
+    const landing =
+      chatView === undefined ? undefined : chatMessageLanding(chatView, message, rootOf);
 
     if (landing?.kind === CHAT_LANDING.CHAT) {
       land();
@@ -1311,6 +1381,7 @@ const AgentConversation = memo(function AgentConversation({
 
     if (landing?.kind === CHAT_LANDING.THREAD) {
       landedOn.current = message;
+      setLanded(message);
       router.push({
         pathname: onOwnTab("/tasks/agent/[id]/thread/[root]"),
         params: { id, root: landing.root, message },
@@ -1327,8 +1398,36 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
-    if (older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [message, shown, chat, chatView, items, older, router, onOwnTab, id]);
+    if (soughtGone) {
+      landedOn.current = message;
+      setLanded(message);
+
+      return;
+    }
+
+    if (soughtGapAt !== undefined) {
+      readChatGap(soughtGapAt);
+
+      return;
+    }
+
+    if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
+  }, [
+    message,
+    shown,
+    chat,
+    chatView,
+    items,
+    older,
+    router,
+    onOwnTab,
+    id,
+    rootOf,
+    soughtGone,
+    seeksInChat,
+    soughtGapAt,
+    readChatGap,
+  ]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
     const key = keyOf(url);
@@ -1346,7 +1445,10 @@ const AgentConversation = memo(function AgentConversation({
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
   const continueAgent = () =>
-    router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
+    router.push({
+      pathname: onOwnTab(IOS_NEW_AGENT_ROUTE),
+      params: { task: taskId, continueOf: id },
+    });
 
   const mediaSource = useCallback(
     (mediaId: string) =>
@@ -1388,8 +1490,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const composerBar = !composerStands ? (
     <LatestFoot />
-  ) : archived ? (
-    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
       id={id}
@@ -1416,11 +1516,13 @@ const AgentConversation = memo(function AgentConversation({
       call={talk.call}
       otherCall={otherCall}
       trailing={box.trailing}
+      openModels={box.openModels}
       ports={box.ports}
+      archived={archived}
+      onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
     />
   );
 
-  // Note that a chip naming a pull request one of the agent's task's agents opened, its own among them, lifts what the task's row holds of it.
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
       <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
@@ -1622,7 +1724,15 @@ const AgentConversation = memo(function AgentConversation({
                       actions: runActions.map((offered) => ({
                         label: runActionMenuLabel(offered.action, offered.runs),
                         symbol: offered.runs ? GLYPH.STOP : GLYPH.RUN,
-                        detail: offered.runs ? RUN_ACTION_WORDS.RUNNING : offered.action.command,
+                        detail:
+                          offered.pending === RUN_PRESS.STOP
+                            ? RUN_ACTION_WORDS.STOPPING
+                            : offered.pending === RUN_PRESS.RUN
+                              ? RUN_ACTION_WORDS.STARTING
+                              : offered.runs
+                                ? RUN_ACTION_WORDS.RUNNING
+                                : offered.action.command,
+                        disabled: offered.pending !== undefined,
                         onPress: offered.onPress,
                       })),
                     },

@@ -1,33 +1,3 @@
-/**
- * device-agents.ts -- a local agent's Mac (`device-agent-wire.ts`): it registers and beats, reads which of its agents should still stand, holds a read for its lines and one for its requests, claims each, says which step a launch it claimed has reached, and settles a line or answers a request.
- *
- * A host joins first (`../host-wire.ts`), a box pairing with a code
- * (`startPairing`, then `pollPairing` until a member approves it) for its
- * device secret, or a member's own desktop enrolling its device on its
- * sign-in (`enrollOwn`), and calls every other procedure on that secret,
- * `leave` among them, which removes the host from its account.
- * Every procedure names the Mac's device id, in the query of a held read
- * and in the body of every other call.
- *
- * Each declares the refusals its handler and caller middleware answer
- * beyond any procedure's (`packages/service/src/agents/device-agents-procedures.ts`,
- * `packages/service/src/orpc/base.ts`). A host's every call is refused as
- * needing an upgrade where its daemon is below the floor
- * (`auth/device-secret.ts`), the enroll and the pairing's included. A call
- * on the device secret is refused as not found where it names another
- * device or one the account no longer holds, and its refused bearer
- * carries `hostRemoved` where no standing host holds the secret
- * (`invalid-token`'s fields, which any procedure declares). The enroll is
- * refused as not found for an id it may not convert, and the pairing's
- * start is braked per address (`quota-exhausted`). Each also declares the
- * refusals the service's handler answers on its path before any procedure
- * matches (`packages/service/src/orpc/handler.ts`): `method-not-allowed`,
- * and for the pairing's calls `not-found`, a service from before the
- * route, which a host has always read as refused. The outputs are the wire schemas
- * flipped, so oRPC's output check encodes the handler's value into the
- * bytes the wire carries (`packages/service/src/orpc/base.ts`).
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -59,14 +29,11 @@ import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** A register's, a beat's, a claim's, or a settle's body: a few ids and paths, and room to spare. */
 const SMALL_BODY_BYTES = 4 * 1_024;
 
-/** An answer's body: a read at its bound in base64, or a command's two outputs at theirs, and room for the rest. */
 const ANSWER_BODY_BYTES =
   Math.ceil((DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES * 2 * 4) / 3) + 64 * 1_024;
 
-/** A call on the device secret: refused below the floor, not found for a device it may not act for or one gone, and under a method its path is not served on. */
 const deviceProcedure = declaredProcedure.errors(
   refuses(
     HOSTED_API_ERROR.HOST_UPGRADE_NEEDED,
@@ -75,7 +42,6 @@ const deviceProcedure = declaredProcedure.errors(
   ),
 );
 
-/** A pairing's call: refused below the floor, on a service from before the route, and under a method its path is not served on. */
 const pairingProcedure = declaredProcedure.errors(
   refuses(
     HOSTED_API_ERROR.HOST_UPGRADE_NEEDED,

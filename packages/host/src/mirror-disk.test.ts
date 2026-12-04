@@ -35,7 +35,6 @@ describe("mirror-disk", () => {
         assert.equal(yield* mirrorWritten(root, { path: refused, mode, bytes }), false, refused);
       }
 
-      // Note that a link the checkout holds beside the target is never written through.
       yield* fileSystem.makeDirectory(path.join(root, "bin"));
       yield* fileSystem.symlink(path.join(outside, "x"), path.join(root, "bin", "run.mirroring"));
       assert.equal(yield* mirrorWritten(root, { path: "bin/run", mode, bytes }), true);

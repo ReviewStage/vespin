@@ -1,4 +1,3 @@
-# leave-thread.yaml -- leaves a Manager chat's open thread for the chat: back on the thread's page in a compact window (`back.yaml`, since the folded iPhone Duo's back is a bare chevron with no "Back" to find), and on an iPad the ✕ of the split view's inspector it stands in, which hides the inspector.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}

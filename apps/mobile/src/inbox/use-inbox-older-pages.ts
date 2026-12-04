@@ -10,7 +10,6 @@ export interface InboxOlderPages {
   readonly reading: boolean;
 }
 
-/** Which page is out: the newest, or one below a cursor. */
 const PAGE_OUT = {
   NEWEST: "newest",
   OLDER: "older",
@@ -18,7 +17,6 @@ const PAGE_OUT = {
 
 type PageOut = (typeof PAGE_OUT)[keyof typeof PAGE_OUT];
 
-/** The pages read while `shown`; a newest page read over older rows the list already draws (`drawsOlder`) counts as no page out, as the panel's does. */
 export function useInboxOlderPages(
   accountId: string | undefined,
   shown: boolean,

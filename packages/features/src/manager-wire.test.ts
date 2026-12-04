@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import { test } from "vitest";
 import { managerCreateRequestSchema } from "./manager-wire.js";
 
-/** A workspace's id as the auth service mints an organization's: 32 letters and digits, no UUID. */
 const WORKSPACE_ID = "Q7mXk2vR9tLpW4nB8cYhJ3dF6sGzA1eU";
 
 test("a Manager's request names its workspace by the id the auth service minted", () => {

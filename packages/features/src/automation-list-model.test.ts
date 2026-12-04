@@ -4,7 +4,6 @@ import { AGENT_STATUS } from "./agent-wire.js";
 import { automationTriggerText, RUNS_SHOWN, shownRuns } from "./automation-list-model.js";
 import { AUTOMATION_FIRING, AUTOMATION_RUN_STATUS, AUTOMATION_TRIGGER } from "./automation-wire.js";
 
-/** The run fired at `at`, its agent at work. */
 function workingRun(at: number) {
   return {
     id: `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,

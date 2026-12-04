@@ -42,6 +42,7 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -189,12 +190,18 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         readonly method?: string;
         readonly body?: unknown;
         readonly cookie?: string;
+        readonly apiVersion?: number;
       } = {},
     ) =>
       Effect.gen(function* () {
         const headers = new Headers({ "content-type": "application/json" });
 
         if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+
+        if (init.apiVersion !== undefined) {
+          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.50.0`);
+          headers.set(CLIENT_HEADER.API_VERSION, String(init.apiVersion));
+        }
 
         if (init.cookie !== undefined) headers.set("cookie", init.cookie);
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
@@ -286,6 +293,51 @@ const pausedByAnOlderBuild = (id: string) =>
   );
 
 it.layer(getTestDB())("the automation routes", (it) => {
+  it.effect(
+    "keeps a member's own server off where an API 13 client's action drops it, and takes an API 14 client's action as it stands",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: {
+              ...weekdays(task.workspaceId),
+              action: {
+                kind: AUTOMATION_ACTION.AGENT,
+                prompt: PROMPT,
+                disabledServers: ["linear", "tracker"],
+              },
+            },
+          }),
+        );
+
+        const changed = (servers: readonly string[], apiVersion: number) =>
+          Effect.map(
+            ask(automationPath(automation.id), owner, {
+              method: "PATCH",
+              apiVersion,
+              body: {
+                action: {
+                  kind: AUTOMATION_ACTION.AGENT,
+                  prompt: "Triage the newest issue.",
+                  disabledServers: servers,
+                },
+              },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).automation.action
+                .disabledServers,
+          );
+
+        assert.deepEqual(yield* changed(["linear"], 13), ["linear", "tracker"]);
+        assert.deepEqual(yield* changed(["linear"], 14), ["linear"]);
+      }),
+  );
+
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
@@ -446,7 +498,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
 
-        // Note that the two runs either side of the page's cut fired at the same instant, so only their ids place them.
         const runId = (at: number) => `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
         const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, at === 4 ? 5 : at));
 
@@ -501,11 +552,9 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const triage = yield* made("Triage");
         const digest = yield* made("Digest");
-        // Note that these ids stand apart from those an automation's own runs test lays in the same database.
         const runId = (at: number) => `00000000-0000-4000-9000-${String(at).padStart(12, "0")}`;
         const ofRun = (at: number) => (at % 2 === 0 ? triage : digest);
 
-        // Note that runs 104 and 105 fired at the same instant, so only their ids place them either side of the page's cut.
         const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, at === 104 ? 105 : at));
 
         yield* Database.use((db) =>
@@ -655,7 +704,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
         yield* runOnce();
-        // A later run that took the first run's agent up again, as a same-agent automation's does: that agent's status is the newest run's to say, and the first run's reads completed.
         yield* Database.use((db) =>
           db.insert(automationRunTable).values({
             automationId: ran.id,

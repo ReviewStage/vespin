@@ -10,15 +10,6 @@ import { installShownFailureReporter } from "../failure-report.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { AgentEndRow } from "./agent-end-row.js";
 
-/**
- * agent-end-row.test.ts -- a failed turn's line reports its failure to
- * Sentry as it is first shown, through a recording SDK: a failure the
- * service's sweep settled and reported itself is logged but opens no second
- * issue, and still offers its details to copy, while any other turn failure
- * opens one. Synthetic throughout.
- */
-
-/** Every root a test mounted, unmounted after it. */
 const mounted: Root[] = [];
 
 afterEach(() => {
@@ -28,13 +19,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** What a recording SDK was told: the code of each issue opened, and of each log line. */
 interface Told {
   readonly issues: unknown[];
   readonly lines: unknown[];
 }
 
-/** A Sentry SDK that records what it is told, the issue's code read from its tags. */
 function recordingSentry(told: Told): ShownFailureSentry {
   return {
     captureException: (_error, hint) => {
@@ -53,7 +42,6 @@ function recordingSentry(told: Told): ShownFailureSentry {
   };
 }
 
-/** A turn's failed line for `failure`, on a turn of its own, drawn in a root of its own. */
 function mountFailedTurn(failure: AgentFailure): HTMLElement {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);

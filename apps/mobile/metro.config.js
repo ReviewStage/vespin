@@ -1,5 +1,3 @@
-// metro.config.js -- Metro for the monorepo: a workspace package through its `exports`, a `.js` import onto the `.ts` beside it, and Sentry's debug ids in the bundle and its source maps.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
@@ -8,15 +6,8 @@ const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const REPOSITORY_ROOT = path.resolve(__dirname, "..", "..");
 const WORKSPACE_SCOPE = "@repo/";
 
-/** The source a `.js` specifier may name, in the order Metro tries them. */
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js"];
 
-/**
- * Every workspace package under `packages/`, by name: its folder and its
- * `exports` table. Read once when Metro starts, since the table is what
- * `packages/AGENTS.md` fixes: every door names `./src/<file>.js`, and the
- * file beside it is the `.ts`.
- */
 function readWorkspacePackages() {
   const packages = new Map();
   const root = path.join(REPOSITORY_ROOT, "packages");
@@ -32,7 +23,6 @@ function readWorkspacePackages() {
   return packages;
 }
 
-/** The first source file `target` names once its `.js` is read as the `.ts` beside it, or undefined. */
 function sourceFileFor(directory, target) {
   const stem = target.replace(/\.js$/u, "");
 
@@ -45,9 +35,7 @@ function sourceFileFor(directory, target) {
   return undefined;
 }
 
-/** The `exports` entry's file for one subpath, through its conditions where it has them. */
 function exportTarget(exportsTable, subpath) {
-  // Note that a string is told by its own string, because Metro loads this config before any library it could decode by.
   const entry =
     String(exportsTable) === exportsTable && subpath === "."
       ? exportsTable
@@ -62,16 +50,8 @@ function exportTarget(exportsTable, subpath) {
 
 const workspacePackages = readWorkspacePackages();
 
-/** Expo's default config, its resolver taught the workspace's packages. */
 function workspaceConfig(projectRoot, options) {
   const config = getDefaultConfig(projectRoot, options);
-  // Note that workspace packages are resolved here rather than by Metro's own
-  // `exports` walk, because that walk takes an `exports` target literally and
-  // `./src/index.js` is not a file in this repository: the packages are written
-  // with `.js` specifiers naming the `.ts` beside them (`packages/AGENTS.md`),
-  // which TypeScript, Vite, and esbuild each read that way and Metro does not.
-  // A relative `./x.js` inside a package is read the same way once Metro has
-  // failed to find the `.js` itself.
   config.resolver.resolveRequest = (context, moduleName, platform) => {
     if (moduleName.startsWith(WORKSPACE_SCOPE)) {
       const slash = moduleName.indexOf("/", WORKSPACE_SCOPE.length);
@@ -108,12 +88,6 @@ function workspaceConfig(projectRoot, options) {
   return config;
 }
 
-// Note that the workspace's config is Sentry's base, rather than Sentry's
-// wrapped around it, because Sentry's resolvers then fall back on the
-// workspace's own; it writes a debug id into the bundle and its source map,
-// which is what Sentry matches a Hermes stack trace to its uploaded map by.
-// The SDK's web replay and feedback widget are left out of the bundle, and
-// no options file is read, since the app passes its options to `init`.
 module.exports = getSentryExpoConfig(__dirname, {
   getDefaultConfig: workspaceConfig,
   includeWebReplay: false,

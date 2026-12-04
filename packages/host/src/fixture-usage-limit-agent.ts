@@ -1,14 +1,3 @@
-/**
- * fixture-usage-limit-agent.ts -- the Inbox fixture's agent whose transcript holds each way a Codex agent meets its usage limit: moved on to its next payer, a worker stopped by it, stopped, and paused until a reset still to come, on a ChatGPT plan that holds reset credits.
- *
- * The Inbox fixture stages it on the rounding task, answering its page and
- * laying its transcript where the host holds one (`LIVE_READ.TRANSCRIPT`),
- * but lists it in no task's agents, so every list the fixture stages counts
- * as it did. Its plan stands among the account's keys only where a run asks
- * for it (`-resetCredits true` on the iOS app), so Settings › Agents reads
- * as it did everywhere else. Every word, name, and number here is invented.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_SENDER,
@@ -30,21 +19,16 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The agent's id, which a fixture run opens its page by (`-agent <id>`). */
 export const FIXTURE_USAGE_LIMIT_AGENT_ID = "3b1f9c2e-6a4d-4e8b-9f17-2c5d8e0a7b43";
 
-/** The agent's title, as its page names it in the bar. */
 const TITLE = "Migrate the billing exports to Parquet";
 
-/** The plan the agent ran out on first, and the key it went on with, as Settings names them. */
 const PLAN_NAME = "ChatGPT Pro";
 
 const KEY_NAME = "OpenAI API key";
 
-/** The id of the ChatGPT plan the agent runs on, which its pause offers a reset credit on. */
 const PLAN_ID = "b7e2a9d4-1c3f-4a6e-8d50-9f2b7c4e1a36";
 
-/** The account's ChatGPT plan the agent runs on, holding two reset credits, the sooner expiring in a week, as a run that asks for it stages among the account's keys. */
 export function fixtureResetPlan(now: number): SubscriptionKeySummary {
   return {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
@@ -63,12 +47,10 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
   };
 }
 
-/** The usage limit's notice, as the harness left it. */
 function limit(notice: Omit<UsageLimitNotice, "agent">): WireRecord {
   return { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, ...notice } };
 }
 
-/** A finished command the agent ran. */
 function ran(callId: string, command: string, stdout: string): WireRecord {
   return {
     type: `tool-${AGENT_TOOL.BASH}`,
@@ -79,7 +61,6 @@ function ran(callId: string, command: string, stdout: string): WireRecord {
   };
 }
 
-/** A line `starter` sent, `at` epoch milliseconds. */
 function said(
   id: string,
   at: number,
@@ -95,7 +76,6 @@ function said(
   };
 }
 
-/** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, paused at its limit. */
 export function fixtureUsageLimitAgent(base: AgentSummary): AgentSummary {
   return {
     ...base,
@@ -105,12 +85,6 @@ export function fixtureUsageLimitAgent(base: AgentSummary): AgentSummary {
   };
 }
 
-/**
- * The agent's transcript, its instants counted from `startedAt`, its pause
- * resuming two hours after `now`: a first turn that moves from the plan to
- * the key, a second whose worker the limit stops, a third that stops at
- * the key's limit, and a last, on the plan again, paused until its reset.
- */
 export function fixtureUsageLimitTranscript(
   startedAt: number,
   now: number,

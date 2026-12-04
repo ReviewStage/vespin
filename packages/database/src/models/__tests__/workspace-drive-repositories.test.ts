@@ -1,7 +1,3 @@
-/**
- * workspace-drive-repositories.test.ts -- what a workspace's drive holds and what its builds could not copy, over a real dialect: a failure never takes a landed repository off the drive, and one that lands afterwards is held. Synthetic accounts and repository names throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

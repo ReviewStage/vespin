@@ -20,7 +20,6 @@ import { ManagerChatTab } from "./manager-chat-tab.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
 
-// A Manager made blank whose first launch failed before it ran a turn, as the service reads it: failed, with no turn.
 const FAILED_BOOT: AgentSummary = {
   id: MANAGER,
   taskId: null,

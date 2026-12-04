@@ -6,12 +6,6 @@ import { temporaryDirectory } from "@repo/runtime/testing";
 import { test } from "vitest";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "./checkout-branch.js";
 
-/**
- * The branch a cloud agent's checkout is made at (`on_branch`), run on real
- * git in a temp folder against a local origin: a repository with history,
- * and an empty one. Synthetic history throughout.
- */
-
 const GIT_ENVIRONMENT = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -29,7 +23,6 @@ function git(folder: string, args: readonly string[]): string {
   return execFileSync("git", args, { cwd: folder, env: GIT_ENVIRONMENT, encoding: "utf8" }).trim();
 }
 
-/** `on_branch` run for the branch given in the checkout; answers its exit. */
 function onBranch(checkout: string, branch: string): number | null {
   const script = `${CHECKOUT_BRANCH_FUNCTIONS}\non_branch "$1"`;
 
@@ -39,7 +32,6 @@ function onBranch(checkout: string, branch: string): number | null {
   }).status;
 }
 
-/** An origin, with a commit on `trunk` unless it is to stand empty, and a checkout made afresh with it as its origin. */
 async function originAndCheckout(t: Parameters<typeof temporaryDirectory>[0], empty: boolean) {
   const scratch = await temporaryDirectory(t, "checkout-branch-");
   const origin = path.join(scratch, "origin");

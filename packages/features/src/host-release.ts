@@ -1,6 +1,5 @@
 export const RELEASE_REPOSITORY = "ReviewStage/vespin";
 
-/** Where the host installs itself under an account's home, as path segments. */
 export const HOST_INSTALL_PATH = {
   COMMAND_LINK: [".local", "bin", "vespin-host"],
   RELEASES: [".local", "share", "vespin-host"],
@@ -25,11 +24,11 @@ export interface HostRelease {
 }
 
 export const HOST_RELEASE: HostRelease | undefined = {
-  VERSION: "0.19.0",
+  VERSION: "0.20.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "99c0ec0f6c5610cf724f039c165501849009999d0a94f6b7e53d5698ee711acc",
-    [HOST_TARGET.LINUX_ARM64]: "886893e44458c5dbdc1538ae26230721885c12b3b4044ccf488deead057369b9",
-    [HOST_TARGET.DARWIN_ARM64]: "e1303e606f636a2bd0684e937e48b2934b334a68ea88ad632965d08373db0e8f",
+    [HOST_TARGET.LINUX_X64]: "ca60b53dbd31ff3cb20f8f35f4890ab75bc7fc42962314b38a9025fe80e19366",
+    [HOST_TARGET.LINUX_ARM64]: "7b486229f815a6b565caf8e03d41ef7a4c731f8bb0c608f6f0babc2ef6e7c46b",
+    [HOST_TARGET.DARWIN_ARM64]: "b16e12433ccf7c214660e20cb57e5e91552c7ddd53574c3b51e4bc17678a7d80",
   },
 };
 

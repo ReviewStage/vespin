@@ -3,12 +3,6 @@ import { CheckGlyph, GAP, Inline, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * check-glyphs.tsx -- where a check stands, as one glyph in its standing's
- * ink, each beside the word it stands for: passed, failed, running, and
- * skipped, as a pull request's Checks tab leads its rows with it.
- */
-
 const STATES = [
   { state: CHECK_STATE.PASSED, word: "Passed" },
   { state: CHECK_STATE.FAILED, word: "Failed" },

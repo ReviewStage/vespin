@@ -1,5 +1,3 @@
-// document-field-model.test.ts -- a document laid into a rich field's lines and told back unchanged writes the same bytes, and a Return typed in it makes the block a rich editor's Return makes.
-
 import {
   BLOCK_KIND,
   documentBlocks,
@@ -9,7 +7,6 @@ import {
 import { describe, expect, it } from "vitest";
 import { editedBlocks, editedLines, type FieldLine, fieldLines } from "./document-field-model.js";
 
-/** A description holding each block the field draws, and a table it stands as a card. */
 const DOCUMENT = [
   "# Plan",
   "",

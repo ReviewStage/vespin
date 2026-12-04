@@ -24,7 +24,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 
-/** What a new workspace's form says beyond the title and name field it shares with the desktop's onboarding. */
 export const NEW_WORKSPACE_FORM_WORDS = {
   TITLE: NEW_WORKSPACE_WORDS.TITLE,
   WORKSPACE: "Workspace",
@@ -39,7 +38,6 @@ const NAME_FIELD_ID = "new-workspace-name";
 
 type Said = { words?: string };
 
-/** A new workspace's form: the name typed, whether Create may be pressed, what it is labeled, why the service refused it, and Create, which hands the workspace made to `made`. */
 export interface NewWorkspaceForm {
   readonly name: string;
   readonly onName: (words: string) => void;
@@ -49,12 +47,6 @@ export interface NewWorkspaceForm {
   readonly create: () => void;
 }
 
-/**
- * The form a new workspace is made in, as the New workspace sheet and
- * setup's team step both hold it: Create sends the name typed, and the
- * workspace the service makes goes to `made`; a refusal stands under the
- * field until the name is typed again.
- */
 export function useNewWorkspaceForm(made: (workspaceId: string) => void): NewWorkspaceForm {
   const acts = useHostActs();
   const write = useWrite();
@@ -92,7 +84,6 @@ export function useNewWorkspaceForm(made: (workspaceId: string) => void): NewWor
   };
 }
 
-/** A new workspace's name field under Workspace, its refusal under it. */
 export function NewWorkspaceSection({
   form,
   autoFocus = false,

@@ -1,18 +1,3 @@
-/**
- * push-device-store.ts -- an account's phones that take pushes: register one, unregister one, read them, and delete a token Apple says is gone.
- *
- * Every function but the last is an effect over the ambient `SqlClient`,
- * keyed by the account, so no account reads or unregisters another's phone.
- * A register is idempotent: a token on its gateway is one row, so one the
- * account already holds only stamps `last_seen_at`, and one another account
- * holds moves to this account, since the phone is now signed in here
- * (`../schemas/push-device.ts`). The delete by token alone is the sender's,
- * for a token Apple has said will never take another push, whichever account
- * holds it, as are the records of what became of a push, a delivery or a
- * failure, by token alone. The phone's own "Notify me" and its standing are
- * read and set by the account that holds it alone.
- */
-
 import {
   PUSH_FAILURE_REASON_MAX_CHARS,
   type PushDeviceStatusAnswer,
@@ -31,13 +16,11 @@ import { InstantColumnSchema } from "./columns.js";
 
 type PushDeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** A token on the gateway it belongs to, which names one phone. */
 export interface PushDeviceToken {
   readonly token: string;
   readonly environment: PushEnvironment;
 }
 
-/** What a phone registers: its token and gateway, the app Apple issued the token to, and the hosted API version that app was built against, none where its request named none. */
 export interface PushDeviceRegistration extends PushDeviceToken {
   readonly bundleId: string;
   readonly apiVersion?: number;
@@ -48,7 +31,6 @@ const TokenKeySchema = Schema.Struct({
   environment: pushEnvironmentSchema,
 });
 
-/** One phone as a push reads it: whose it is, where to address it, when it last registered and the API version it named then, and when it takes an alert. */
 const PushDeviceSchema = Schema.Struct({
   id: Schema.String,
   userId: Schema.String,
@@ -61,7 +43,6 @@ const PushDeviceSchema = Schema.Struct({
   notify: pushNotifySchema,
 });
 
-/** What became of the phone's pushes, as its row keeps it. */
 const PushDeviceStandingSchema = Schema.Struct({
   notify: pushNotifySchema,
   lastDeliveredAt: Schema.NullOr(InstantColumnSchema),
@@ -106,7 +87,6 @@ const upsertDevice = SqlSchema.void({
         })
         .onConflictDoUpdate({
           target: [pushDevice.environment, pushDevice.token],
-          // The phone is signed in to this account now, whichever held the token before, and runs the build that named its version now.
           set: { userId, bundleId, apiVersion, lastSeenAt: now },
         }),
     ),
@@ -240,7 +220,6 @@ const updateFailed = SqlSchema.void({
     Database.use((db) =>
       db
         .update(pushDevice)
-        // A failing run keeps the instant it began through every later failure.
         .set({
           failingSince: sql`coalesce(${pushDevice.failingSince}, ${now})`,
           failureReason: reason,
@@ -249,11 +228,6 @@ const updateFailed = SqlSchema.void({
     ),
 });
 
-/**
- * The phone registered under the account, stamped as seen now; a token
- * another account held moves to this one, leaving behind the Live Activity
- * it kept for that account (`./live-activity-store.ts`).
- */
 export function registerPushDevice(
   userId: string,
   registration: PushDeviceRegistration,
@@ -266,7 +240,6 @@ export function registerPushDevice(
   });
 }
 
-/** The account's phone unregistered, answering whether the account held it; another account's token is left standing. */
 export function unregisterPushDevice(
   userId: string,
   key: PushDeviceToken,
@@ -274,17 +247,14 @@ export function unregisterPushDevice(
   return Effect.map(deleteOwnDevice({ userId, ...key }), (rows) => rows.length > 0);
 }
 
-/** The account's phones, the one that registered most recently first. */
 export function listPushDevices(userId: string): PushDeviceEffect<readonly PushDevice[]> {
   return findDevices(userId);
 }
 
-/** A token Apple has said is gone, deleted whichever account holds it, answering whether a row stood. */
 export function deletePushDeviceToken(key: PushDeviceToken): PushDeviceEffect<boolean> {
   return Effect.map(deleteDeviceByToken(key), (rows) => rows.length > 0);
 }
 
-/** The account's phone's standing, its "Notify me" and what became of its pushes; nothing where the account holds no such phone. */
 export function readPushDeviceStatus(
   userId: string,
   key: PushDeviceToken,
@@ -300,7 +270,6 @@ export function readPushDeviceStatus(
   );
 }
 
-/** The account's phone's "Notify me" set, answering whether the account held it; another account's phone is left standing. */
 export function setPushDeviceNotify(
   userId: string,
   key: PushDeviceToken,
@@ -309,12 +278,10 @@ export function setPushDeviceNotify(
   return Effect.map(updateOwnNotify({ userId, ...key, notify }), (rows) => rows.length > 0);
 }
 
-/** A push to the token reached Apple now, ending any failing run, whichever account holds it. */
 export function recordPushDelivered(key: PushDeviceToken): PushDeviceEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => updateDelivered({ ...key, now }));
 }
 
-/** A push to the token failed now, for the reason given, whichever account holds it; a run already failing keeps when it began. */
 export function recordPushFailed(key: PushDeviceToken, reason: string): PushDeviceEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     updateFailed({ ...key, now, reason: reason.slice(0, PUSH_FAILURE_REASON_MAX_CHARS) }),

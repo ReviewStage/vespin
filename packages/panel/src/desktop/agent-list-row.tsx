@@ -89,11 +89,6 @@ export const AGENT_ROW_CELLS = [
 
 const AGENT_THING = "Agent";
 
-/**
- * Whether the reader may pin `agent` or put it in a section: an archived
- * agent stands in neither, and a Chief of Staff heads the sidebar's list
- * apart from both, so a pin or a section of its own would stand nowhere.
- */
 function placeable(agent: AgentSummary): boolean {
   return agent.archivedAt === undefined && !isChiefOfStaff(agent);
 }
@@ -165,7 +160,6 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
-  /** The app's key that opens the agent, drawn on the sidebar's row: a Chief of Staff's Home. */
   shortcut?: ListRowShortcut | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
@@ -254,7 +248,6 @@ export function AgentListRow({
       />
     );
 
-  // Note that the sidebar draws the pull request's mark alone, its number left to the card and the mark's words.
   const pullRequestChip =
     pullRequest === undefined ? null : (
       <ReplayMask>

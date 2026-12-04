@@ -10,17 +10,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { expectTypeOf } from "vitest";
 
-/**
- * Drizzle's own Effect driver over the `SqlClient` the test database stands
- * on, on whichever dialect this run was pointed at: Postgres through
- * `drizzle-orm/effect-postgres`, PGlite through `drizzle-orm/effect-pglite`.
- * The schema modules are tested elsewhere, so the table here is the test's
- * own: what is under test is that a statement lands on the same client and
- * the same transaction as a raw one, that its refusal still says what the
- * database said, that the refusal carries no bound parameter, and that it
- * leaves its caller in the async context a raw statement does.
- */
-
 const driverRow = pgTable("drizzle_driver_row", {
   id: text("id").primaryKey(),
   tally: integer("tally").notNull(),
@@ -28,16 +17,13 @@ const driverRow = pgTable("drizzle_driver_row", {
 
 const TABLE_ROLLBACK = "The transaction is ended so the Drizzle insert in it is undone";
 
-/** What a test binds where an account's secret would stand, so its absence can be read back. */
 const SECRET_PARAMETER = "sk-live-never-in-a-failure";
 
-/** The throwaway table the driver is exercised over, made by the client rather than the builder. */
 const makeTable = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`create table if not exists drizzle_driver_row (id text primary key, tally integer not null)`;
 });
 
-/** A second insert of a row that already stands, refused by the primary key; the id binds the secret. */
 const refusedInsert = (test: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -50,13 +36,6 @@ const refusedInsert = (test: string) =>
     return refused.failure;
   });
 
-/**
- * A query's failure as the compiler infers it, from the driver's own
- * declarations: a statement fails with the driver's error, and a transaction
- * around one with the client's `SqlError` beside it. Each is named, not `any`,
- * which is what a declaration importing a module path Effect 4.0.4 does not
- * have would collapse it to under `skipLibCheck`.
- */
 const insideTransaction = Effect.gen(function* () {
   const db = yield* Database;
 
@@ -96,8 +75,6 @@ it.layer(getTestDB())("Drizzle's Effect driver over the test database's client",
           Effect.gen(function* () {
             yield* db.insert(driverRow).values({ id: "rolled-back", tally: 9 });
 
-            // The read sees a row no other connection could: the insert is in
-            // this transaction rather than beside it.
             const inside = yield* db
               .select()
               .from(driverRow)

@@ -48,19 +48,8 @@ import type { GitHubApp } from "./github-app.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type PullRequestLinks, pullRequestLinksLayer } from "./pull-request-links.js";
 
-/**
- * The repositories route over the real `GitHubApp`, a GitHub the test
- * scripts, and the account and workspace rows on a real dialect: the bearer
- * names the account, the workspace named (or the account's personal one) is
- * whose installation is listed, with where to install the App, and a
- * workspace the account is not in is refused by name.
- *
- * Synthetic accounts, bearers, tokens, and repositories throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** An installation of the App granting what it asks today: issues write beside the rest. */
 const GRANTING_ISSUES = {
   contents: "write",
   metadata: "read",
@@ -73,7 +62,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** The route over the test's own database and the GitHub given: one request in, its response out. */
 const routeOver = (
   bearers: ReadonlyMap<string, string>,
   github: FakeGitHub,
@@ -82,7 +70,6 @@ const routeOver = (
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The handler runs on oRPC's own fiber, so it is handed the test's clock: the account rows hang off it.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -113,7 +100,6 @@ const routeOver = (
     return (request: Request) => handle(request, webServices);
   });
 
-/** One request answered on a route already standing. */
 const answerOn = (route: (request: Request) => Promise<Response>, request: Request) =>
   Effect.gen(function* () {
     const response = yield* Effect.promise(() => route(request));
@@ -124,11 +110,9 @@ const answerOn = (route: (request: Request) => Promise<Response>, request: Reque
     return { status: response.status, body } satisfies Answer;
   });
 
-/** The route over the test's own database and the GitHub given, answering one request. */
 const answer = (bearers: ReadonlyMap<string, string>, github: FakeGitHub, request: Request) =>
   Effect.flatMap(routeOver(bearers, github), (route) => answerOn(route, request));
 
-/** The owner signed in with GitHub through the App, which reaches nothing on its own; the other signed in with Google alone. */
 const openAccounts = (github: FakeGitHub) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -156,7 +140,6 @@ const openAccounts = (github: FakeGitHub) =>
       );
     };
 
-    /** A read of one repository at the path given (its tree or its skills), with the queries given in order. */
     const read = (
       userId: string,
       path: string,
@@ -178,7 +161,6 @@ const openAccounts = (github: FakeGitHub) =>
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** One repository's read answered, as the wire declares it, failing the test where it is not one. */
 function readOf<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   answered: Answer,
@@ -191,7 +173,6 @@ function readOf<S extends Schema.ConstraintDecoder<unknown>>(
   return read.success;
 }
 
-/** The answer read as the wire declares it, failing the test where it is not one. */
 function listed(answered: Answer) {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(githubRepositoriesAnswerSchema)(unparsedWire(answered.body));
@@ -599,10 +580,8 @@ it.layer(getTestDB())("the repositories route", (it) => {
   );
 });
 
-/** `octo-member`'s repositories as the member's own token reads them: `side` it may push to, `fork` it may not. */
 const MEMBER_REPOSITORY = /^\/repos\/octo-member\/(side|fork)$/u;
 
-/** A GitHub where the workspace's App is on `acme` alone, plus any installation given, and the member's token reads `octo-member`'s two repositories. */
 const tokenGitHub = (installationId: number, also: readonly InstallationFixture[] = []) =>
   githubReaching(
     [
@@ -635,7 +614,6 @@ const tokenGitHub = (installationId: number, also: readonly InstallationFixture[
     },
   );
 
-/** The owner's `acme` workspace, with the member who saved a token and the Google-only account both members of it. */
 const openTokenWorkspace = (github: FakeGitHub, installationId: number) =>
   Effect.gen(function* () {
     const accounts = yield* openAccounts(github);
@@ -654,7 +632,6 @@ const openTokenWorkspace = (github: FakeGitHub, installationId: number) =>
     return { ...accounts, member, workspace };
   });
 
-/** The token repositories route asked as the account given: a read, or an add or removal. */
 const askTokenRepositories = (
   bearers: ReadonlyMap<string, string>,
   github: FakeGitHub,
@@ -821,7 +798,6 @@ it.layer(getTestDB())("the token repositories route", (it) => {
   );
 });
 
-/** The App repositories route asked as the account given: a check or an uncheck. */
 const askAppRepository = (
   bearers: ReadonlyMap<string, string>,
   github: FakeGitHub,

@@ -10,6 +10,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@rep
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Exit, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
+import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
 import type { HostedEnvironment } from "../../environment.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -32,7 +33,7 @@ import {
   REPLY_TO_COMMENT_TOOL,
   UPDATE_COMMENT_TOOL,
 } from "../../tasks/comment-tools.js";
-import { CODER_SHOW_PAGE_TOOL } from "../../tasks/page-tool.js";
+import { CODER_SHOW_PAGE_TOOL, showPageToolOf } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
   lookNamedOnly,
@@ -517,8 +518,12 @@ const CATALOG = [
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
-    (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
-    { ...LOADED, gates: [TOOL_GATE.TASK] },
+    (admitted, input, { sandbox, standing, callKey }) =>
+      runAgentShowPage(admitted, input, sandbox, { agent: standing.agent, callKey }),
+    {
+      ...LOADED,
+      variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
+    },
   ),
   agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
   agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
@@ -569,7 +574,6 @@ const CATALOG = [
     COMPUTER_TOOL,
     (admitted, input, { sandbox }) => runComputerTool(admitted.target, input, sandbox),
     {
-      gates: [TOOL_GATE.COMPUTER_USE],
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
       refused: machineCommandNotRun,
@@ -591,6 +595,7 @@ const CATALOG = [
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
+  agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,

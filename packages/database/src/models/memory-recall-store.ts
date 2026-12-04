@@ -7,27 +7,13 @@ import { memory, memoryRecall } from "../schemas/memory.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { MemorySource, MemoryStoreEffect } from "./memory-store.js";
 
-/**
- * memory-recall-store.ts -- each time a coding agent was handed one of its workspace's memories, logged one row per memory and counted for Settings.
- *
- * An agent's `search_memory` logs every memory it answers, and a turn
- * handed memories as it opens logs those; a member's own search logs
- * nothing, since what is counted is what the workspace's agents were shown.
- * Every function is keyed by the workspace, as `memory-store.ts`'s are, so
- * a memory of another workspace is never logged under this one nor counted
- * for it. A memory's recalls go with it when it is forgotten.
- */
-
-/** How often a memory was recalled in the window, and when last; null where it never was. */
 export interface MemoryRecallTally {
   readonly recalls30d: number;
   readonly lastRecalledAt: number | null;
 }
 
-/** A memory never recalled. */
 const NEVER_RECALLED: MemoryRecallTally = { recalls30d: 0, lastRecalledAt: null };
 
-/** One row per memory named that the workspace holds, as recalled now by the agent; an id of another workspace's or of a memory gone writes none. */
 const insertRecalls = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -58,7 +44,6 @@ const insertRecalls = SqlSchema.void({
     ),
 });
 
-/** Each memory named's recalls since the window opened, and its latest ever, for those recalled at all. */
 const findTallies = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -89,12 +74,6 @@ const findTallies = SqlSchema.findAll({
     ),
 });
 
-/**
- * Logs each memory named as recalled now by the coding agent in `source`,
- * one row per memory the workspace holds; an empty list writes nothing.
- * It fails as any store write does, so a caller whose own work must not
- * fail on it, such as a search, catches its failure.
- */
 export function logMemoryRecalls(
   organizationId: string,
   memoryIds: readonly string[],
@@ -113,11 +92,6 @@ export function logMemoryRecalls(
   );
 }
 
-/**
- * How often each of the workspace's memories named was recalled in the
- * last `MEMORY_RECALL_WINDOW_DAYS` days, and when it last was, by its id;
- * one never recalled, or not the workspace's, answers none and no time.
- */
 export function tallyMemoryRecalls(
   organizationId: string,
   memoryIds: readonly string[],

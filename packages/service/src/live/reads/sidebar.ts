@@ -1,23 +1,3 @@
-/**
- * sidebar.ts -- the account's sidebar's live read bound: its four statements, the tables they read, and the topic that wakes it.
- *
- * The account's sections, the tasks it keeps in them, and its pinned
- * repositories: the same rows and rule of who may read them as
- * `listTaskSections` and `listRepositoryPins` (`SIDEBAR_READ`). A section
- * reads while its account reaches its workspace, an entry while its task is
- * one the account reaches in its section's own workspace, and an agent's
- * entry, a Manager's as the sidebar draws it, while the account may see its
- * agent in that workspace (`agentVisibleTo`).
- *
- * It is woken by a write to any of them or to what admits the account to a
- * workspace or a repository, all of which name the account. Note that a
- * task written itself wakes no sidebar, because a description's
- * save rewrites its task every few seconds and every member keeping it
- * would read again for nothing: a task moved or deleted leaves its sections
- * by its entries' own delete, and the rare change that hides an entry
- * without one shows at the hold's end.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import {
   entryReadableBy,

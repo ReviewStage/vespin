@@ -1,12 +1,7 @@
-/**
- * agent-failures.ts -- a coding agent's failure classes as a breakdown draws them, for Reliability and Agents alike, and how a breakdown sets its retired rows apart.
- */
-
 import { AGENT_FAILURE, type AgentFailure } from "@repo/features/agent-wire";
 import { retiredTitle } from "../chrome/notes.js";
 import type { BreakdownRow, BreakdownSeries } from "./breakdown-chart.js";
 
-/** A coding agent's failure class, as the breakdown names it. */
 const AGENT_FAILURE_LABEL = {
   [AGENT_FAILURE.MODEL]: "Model call",
   [AGENT_FAILURE.SANDBOX]: "Sandbox or checkout",
@@ -28,18 +23,12 @@ const AGENT_FAILURE_LABEL = {
   [AGENT_FAILURE.OTHER]: "Other",
 } as const satisfies Record<AgentFailure, string>;
 
-/** The failure classes no agent fails with now, which only older rows still hold. */
 const RETIRED_AGENT_FAILURES: readonly AgentFailure[] = [AGENT_FAILURE.FAST_ON_OWN_KEY];
 
-/** A breakdown of failed agent runs: one series, in the failure ink. */
 export const AGENT_FAILURES_SERIES: readonly BreakdownSeries[] = [
   { key: "count", label: "Failed runs", color: "var(--ui-color-danger)" },
 ];
 
-/**
- * A breakdown's rows with the retired ones moved under every live one, each
- * marked retired, the answer's order otherwise kept.
- */
 export function retiredLast<Row>(
   rows: readonly Row[],
   retired: (row: Row) => boolean,
@@ -58,7 +47,6 @@ export function retiredLast<Row>(
   return [...live, ...old];
 }
 
-/** Failed agent runs by class as a breakdown's rows, the answer's order kept and the retired classes last. */
 export function agentFailureRows(
   failures: readonly { failure: AgentFailure; count: number }[],
 ): BreakdownRow[] {

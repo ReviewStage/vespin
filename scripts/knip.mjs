@@ -1,5 +1,3 @@
-// knip.mjs -- fail on unused code knip finds that `knip-baseline.json` does not already list.
-
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,12 +7,10 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const BASELINE_FILE = path.join(REPOSITORY_ROOT, "knip-baseline.json");
 const PRUNE_FLAG = "--prune";
 
-/** knip exits 0 with nothing found and 1 with findings; anything else is a run that failed. */
 const KNIP_FOUND_NOTHING = 0;
 const KNIP_FOUND_ISSUES = 1;
 const KNIP_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-/** A report row's array that is metadata, not an issue type: its CODEOWNERS owners, where the repository has any. */
 const ROW_METADATA = new Set(["owners"]);
 
 function runKnip() {
@@ -37,7 +33,6 @@ function runKnip() {
   return JSON.parse(knip.stdout).issues;
 }
 
-/** knip's findings as `{ [issue type]: { [file]: [name, ...] } }`, sorted so the file diffs cleanly. */
 function findingsOf(issues) {
   const findings = {};
 
@@ -66,7 +61,6 @@ function sorted(findings) {
   return out;
 }
 
-/** Every `[type, file, name]` in `findings` that `other` does not list. */
 function missingFrom(findings, other) {
   const missing = [];
 
@@ -83,7 +77,6 @@ function missingFrom(findings, other) {
   return missing;
 }
 
-/** `baseline` without the entries `findings` no longer holds. */
 function pruned(baseline, findings) {
   const out = {};
 
@@ -105,15 +98,6 @@ function lines(entries) {
   return entries.map(([type, file, name]) => `  ${file}  ${name}  (${type})\n`).join("");
 }
 
-/**
- * Note that the baseline is a ratchet: code knip already reported unused when
- * it was written is listed there and blocks no one, and anything else it
- * reports fails the check. It only shrinks: `--prune` takes out the entries
- * knip no longer reports, which until then only print a note, never a
- * failure, so a PR that fixes a finding never breaks another in the merge
- * queue. A false positive is never added here: knip.json's
- * `entry`, `ignore`, and `ignoreDependencies` are where knip is told about it.
- */
 function main() {
   const prune = process.argv.slice(2).includes(PRUNE_FLAG);
   const baseline = JSON.parse(readFileSync(BASELINE_FILE, "utf8"));
@@ -123,7 +107,6 @@ function main() {
 
   if (prune) {
     writeFileSync(BASELINE_FILE, JSON.stringify(pruned(baseline, findings)));
-    // Note that biome formats the file as lint checks it, so a prune never fails lint.
     spawnSync("pnpm", ["--silent", "exec", "biome", "format", "--write", BASELINE_FILE], {
       cwd: REPOSITORY_ROOT,
       stdio: "inherit",

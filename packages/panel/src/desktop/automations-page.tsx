@@ -143,7 +143,6 @@ const AUTOMATIONS = "Automations";
 const NEW_AUTOMATION = "New automation";
 const CREATE_WITH_AGENT = CREATE_WITH_AGENT_WORDS.TITLE;
 
-/** What Create with an agent lays in the Chief of Staff's box for the member to finish, sending nothing. */
 const ASK_CHIEF_FOR_AUTOMATION = "Make me an automation that ";
 
 const UNREAD_LINE = "The automations could not be read.";
@@ -340,12 +339,10 @@ function AutomationsHead({
 
   const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried).agent;
 
-  // Note that Create with an agent asks the reader's Chief of Staff, its box laid with the ask's opening words after any already written and focused, and sends nothing.
   const askChief =
     chief === undefined
       ? undefined
       : () => {
-          // Note that a second press leaves the words it already laid, so they are never doubled.
           drafts.update({ kind: DRAFT_PLACE.AGENT, taskId: null, agentId: chief.id }, (was) =>
             was.text.trimEnd().endsWith(ASK_CHIEF_FOR_AUTOMATION.trimEnd())
               ? was

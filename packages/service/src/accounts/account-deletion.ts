@@ -1,3 +1,4 @@
+import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { accountScheduledAutomations } from "@repo/database/models/automation-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { Effect, Redacted } from "effect";
@@ -61,6 +62,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
 export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountDeletion")(
   function* (userId: string, pending: AccountDeletionPending) {
     const signIns = yield* SignInRevocation;
+    yield* attachmentBlobPurgeNudged;
     yield* Effect.all(
       [revokeIntegrationGrants(userId, pending.grants), signIns.revoke(pending.signIns)],
       { concurrency: "unbounded", discard: true },

@@ -1,32 +1,3 @@
-/**
- * manager-threads-follow.ts -- the Manager chat threads the account is in, across every Manager it reaches, their newest page followed over the service's held poll and told whole on its app-state slice, under the account signed in.
- *
- * The threads are the service's `managerThreads` read
- * (`@repo/features/manager-threads-live`): one page, the latest active
- * first, each with its root, its latest replies, and the account's own mark
- * on it. The windows hold the page under the account signed in
- * (`accountHeld`), and the host follows it while any window holds it and a
- * while after (`heldSlice`), so the Inbox opened again draws its threads in
- * its first frame.
- *
- * The page is kept across a launch where the account keeps held reads
- * (`keptHeld`), so a launch draws the threads' cards and mentions from what
- * the device kept, and the service's page replaces them in place.
- *
- * The threads are held as a chat client holds a channel list. Each newest page is joined onto the threads
- * this session read by their Manager and root (`threadsJoined`), never in
- * their place, so a thread moves only where the service moved it and the
- * older pages a reader scrolled to (`older`) stand below it. A mark or a
- * reminder is a write of the pool's, drawn over every answer of the read
- * beside it (`fetch-beside.ts`) from the moment it is asked until the read
- * carries it (`carried`), and taken back where the service refuses it. The
- * older pages are kept across a launch with the newest (`keptRunOf`), and a
- * page kept from a launch before is joined as one this session read, so no
- * thread it drew goes: where the service's newest page meets none of them,
- * the threads that may stand between are a gap, read before those under it
- * (`ManagerThreadsGap`).
- */
-
 import { AGENT_CALL_FAILURE, type AgentTranscriptOlderAnswer } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -47,35 +18,27 @@ import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./li
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
-/** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the client said. */
 interface ThreadsUnanswered {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
-/** The parts of the threads' read: its threads and their messages. */
 type ThreadsPart = keyof typeof MANAGER_THREADS_READ.parts;
 
 export interface ManagerThreadsFollowDependencies {
-  /** The read of the account's newest page of threads sealed, or the page older than `before` where it names one, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
     before?: number,
   ) => Effect.Effect<SealedRead<ThreadsPart> | ThreadsUnanswered>;
-  /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
-  /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
-  /** Epoch milliseconds now, which a look is drawn through. */
   readonly now: () => number;
   readonly tell: (held: AppManagerThreads) => void;
-  /** Where the account keeps its held reads' last answers across a launch, its threads' page among them; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
 }
 
-/** A look at one thread, or Mark unread from one of its messages, as the window names it: its Manager, its root's id, and the mark it asks. */
 export interface ThreadMarkPress {
   readonly agentId: string;
   readonly thread: string;
@@ -83,42 +46,31 @@ export interface ThreadMarkPress {
   readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
 }
 
-/** A reminder on one thread set for an instant, in epoch milliseconds, or cleared where `until` is null, as the window names it. */
 export interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
   readonly until: number | null;
-  /** The message of the thread it is set on; absent where it is set on the thread as a whole. */
   readonly messageId?: string | undefined;
 }
 
-/** The held threads, by the account, their rows, and a write of a thread's mark drawn on its row as it is asked. */
 export type HeldManagerThreads = HeldSlice<string> &
   HeldRows<string, AppManagerThreadsPage> & {
-    /** The page of the account's threads older than `before` laid below those held, where they still end there: whether it landed. */
     readonly older: (before: number) => Effect.Effect<AgentTranscriptOlderAnswer>;
-    /** The read's next answer from now on, which carries a write the service has just taken, or `CARRY_WAIT` at most, so a write never stands for good on a read that never moves. */
     readonly carried: Effect.Effect<void>;
-    /** `change`, a write the service took for `userId`, laid on the threads that account holds as the service answered them while it is still the one signed in, so a thread below the newest page, which no newest page carries again, keeps it once the write stands down. */
     readonly taken: (userId: string | undefined, change: ThreadsChange) => Effect.Effect<void>;
   };
 
-/** A change to the account's page of threads, as a write draws it over each answer while it stands. */
 export type ThreadsChange = (page: ManagerThreadsPageView) => ManagerThreadsPageView;
 
-/** The account's threads, as their read stands beside the pool, which a thread's mark and reminder are written on. */
 export const MANAGER_THREADS_KIND: FetchedKind<ManagerThreadsPageView> =
   fetchedKind<ManagerThreadsPageView>();
 
-/** One thread of a page as the reader draws it. */
 type ThreadView = ManagerThreadsPageView["threads"][number];
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREADS_READ.rows);
 
-/** How long a write the service took stands at most waiting for the read to carry it: past the service's longest hold, so a read that moved answers before it. */
 const CARRY_WAIT = Duration.seconds(30);
 
-/** A sealed answer as a follow reads it, a failure as `pushedFailure` reads it while the account still `stands` or not. */
 function sealedOrGone(
   sealed: SealedRead<ThreadsPart> | ThreadsUnanswered,
   stands: boolean,
@@ -126,13 +78,10 @@ function sealedOrGone(
   return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
-/** How far the threads a reader scrolled to are kept, in characters of JSON of those kept past the newest page: about one more page of threads with their latest replies. */
 const KEPT_OLDER_CHARACTERS = 256 * 1024;
 
-/** The most the threads kept may come to, in characters of JSON, one past it kept not at all: the newest page whole and the older ones `KEPT_OLDER_CHARACTERS` allows. */
 const KEPT_RUN_CHARACTERS = 512 * 1024;
 
-/** `threads` with where older than them is read and the gaps between them, each left out where it is none. */
 function heldOf(
   threads: readonly ThreadView[],
   before: number | undefined,
@@ -145,14 +94,6 @@ function heldOf(
   };
 }
 
-/**
- * The run of threads a launch keeps: those over the
- * newest gap, read unbroken from the newest, the newest page whole and the
- * older pages under it as far as `KEPT_OLDER_CHARACTERS` allows, cut at a
- * thread so the cut names where older than it is read. Note that a gap and
- * the threads under it are left out, since a launch reads them again below
- * the run's own cursor.
- */
 function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
   const { before } = held;
 
@@ -180,12 +121,6 @@ function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
   return before === undefined ? { threads: run } : { threads: run, before };
 }
 
-/**
- * The account's threads kept in `store` across a launch, under the
- * account's own database, which holds no other account's: the newest page
- * and the older pages a reader scrolled to (`keptRunOf`), since a newest
- * page is joined onto them.
- */
 function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
   return keptHeld(store, {
     read: "managerThreadsRun",
@@ -199,7 +134,6 @@ function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPa
   });
 }
 
-/** The threads of `page` by their Manager, then their root, since a root's id is unique only within its Manager's chat. */
 function threadsByRoot(
   page: Pick<ManagerThreadsPageView, "threads">,
 ): ReadonlyMap<string, ReadonlyMap<string, ThreadView>> {
@@ -214,22 +148,11 @@ function threadsByRoot(
   return byManager;
 }
 
-/** Where the threads held are read below, none where they reach the account's first thread, and the gaps still standing between them. */
 interface ThreadsReached {
   readonly before: number | undefined;
   readonly gaps: readonly ManagerThreadsGap[];
 }
 
-/**
- * Where the threads held are read below, and the gaps still standing, once
- * a page holding every thread last active from `floor` on was laid over
- * them: each gap from the newest that the page reaches through, down to the
- * latest active thread under it, closed, read on where the threads under it
- * end (`after`); the newest gap the page reaches into narrowed to below
- * `floor`; and, where no gap stands, below `floor` where the page reaches
- * past the threads held. None where the page reached the account's first
- * thread.
- */
 function reachedTo(held: AppManagerThreadsPage, floor: number | undefined): ThreadsReached {
   if (floor === undefined) return { before: undefined, gaps: [] };
   let before = held.before;
@@ -246,7 +169,6 @@ function reachedTo(held: AppManagerThreadsPage, floor: number | undefined): Thre
   return { before, gaps };
 }
 
-/** `held` and `fresh`, each the latest active first, as one list in that order, a thread of `held` before one of `fresh` last active at once. */
 function mergedByActivity(
   held: readonly ThreadView[],
   fresh: readonly ThreadView[],
@@ -265,24 +187,6 @@ function mergedByActivity(
   return [...merged, ...fresh.slice(at)];
 }
 
-/**
- * A newest page joined onto the threads held, whether this session read
- * them or a launch before kept them, the latest active first: the page's
- * threads, each standing as the one held where nothing in it changed, so a
- * thread drawn keeps its identity; then those held last active before the
- * page's oldest that it does not carry, each where it was drawn. Note that a
- * thread is placed by its latest message alone, so one moves only where the
- * service moved it, and none held under the page is let go.
- *
- * Where the page meets a thread held as it stood, every thread active since
- * the threads held were read is on it, so those held under it run on from
- * it unbroken. Where it meets none, as over a page kept from a launch before
- * that more threads than a page moved past, a thread moved since may have
- * gone under the page's oldest yet stand over those held: those threads are
- * a gap (`ManagerThreadsGap`), read through the page's own `before` before
- * the threads under it. Only where the page holds every thread does it take
- * the place of all held.
- */
 function threadsJoined(
   held: AppManagerThreadsPage | undefined,
   page: ManagerThreadsPageView,
@@ -324,23 +228,6 @@ function threadsJoined(
   return heldOf([...threads, ...below], floor, [gap, ...(held.gaps ?? [])]);
 }
 
-/**
- * `held` with the page read below `before` laid on it, where its threads or
- * its newest gap are still read there; none where they no longer are, as
- * once a newer page took their place. Each thread of the page is laid where
- * its latest message places it, among those held: below them where no gap
- * stands, inside the newest gap where one does, and those under a gap the
- * page reached through after them. Note that a thread held as a launch
- * before kept it, under a gap, is the page's word where the page carries it:
- * one that moved into the gap since is laid where the page places it, its
- * old copy let go, as the service moved it; and one last active as held
- * takes the page's copy in its place, as a mark written elsewhere changes
- * it, but only where it stands as it did when the page was `asked`, so a
- * mark the account wrote while the page was read is never undone. One held
- * more lately than the page holds it stands as it is, and so does one the
- * page reaches past without carrying, which may have moved above `before`
- * as the page was read (`readPast`).
- */
 function olderThreadsLaid(
   held: AppManagerThreadsPage | undefined,
   before: number,
@@ -378,13 +265,6 @@ function olderThreadsLaid(
   return heldOf(mergedByActivity(standing, fresh), reached.before, reached.gaps);
 }
 
-/**
- * The threads of `held` the page read below `before` reached past without
- * carrying: last active, as held, from the page's oldest up to `before`,
- * where the page holds every thread. Each was deleted since, or moved above
- * `before` as the page was read, which a newest page tells apart
- * (`settledGone`).
- */
 function readPast(
   held: AppManagerThreadsPage | undefined,
   before: number,
@@ -401,7 +281,6 @@ function readPast(
   );
 }
 
-/** The page an older page's answer stands for, its rows inline; none where it carries none, or a row does not decode. */
 function pageAnswered(sealed: SealedRead<ThreadsPart>): Option.Option<ManagerThreadsPageView> {
   const { threads, messages } = sealed.queries;
 
@@ -413,7 +292,6 @@ function pageAnswered(sealed: SealedRead<ThreadsPart>): Option.Option<ManagerThr
   );
 }
 
-/** Follows `userId`'s newest page of threads live until let go, each page told through `answers`, joined onto the threads held, and unanswered where a page could not be read; one held for an account no longer signed in reads nothing. Each page told is told `answered` too. */
 function followThreads(
   dependencies: ManagerThreadsFollowDependencies,
   userId: string,
@@ -425,7 +303,6 @@ function followThreads(
     joined: AppManagerThreadsPage,
   ) => AppManagerThreadsPage,
 ): Effect.Effect<void> {
-  /** Whether the account the threads are read for still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
 
   return pushLive({
@@ -439,7 +316,6 @@ function followThreads(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) return answers.unanswered(cause);
-        // Note that a page kept from a launch before is joined as one read this session is, a gap standing where the page does not meet it (`threadsJoined`), so no thread it drew goes.
         const held = answers.rows();
 
         answers.answered(settled(page, held, threadsJoined(held, page)));
@@ -448,7 +324,6 @@ function followThreads(
   });
 }
 
-/** `page` with `change` made to the thread of `agentId` rooted at `thread`: the very page where it holds no such thread. */
 function withThread(
   page: ManagerThreadsPageView,
   agentId: string,
@@ -461,13 +336,6 @@ function withThread(
   return held === undefined ? page : { ...page, threads: page.threads.with(at, change(held)) };
 }
 
-/**
- * A thread's row with the mark `press` asks drawn on it, as the service
- * writes it: a look reads it through `now`, never moved back, Read taking a
- * mark by hand back and Seen leaving it; Mark unread from a message reads it
- * through just before that message and marks it unread by hand; Mark unread
- * from none leaves it as it stands, as the service does.
- */
 function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): ThreadView {
   const readThrough = Math.max(held.readThrough ?? now, now);
 
@@ -488,19 +356,16 @@ function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): Th
   }
 }
 
-/** The change drawing the mark `press` asks on the thread it names, read through `now` where a look reads it. */
 export function threadMarkChange(press: ThreadMarkPress, now: number): ThreadsChange {
   return (page) =>
     withThread(page, press.agentId, press.thread, (held) => threadMarked(held, press, now));
 }
 
-/** The change drawing the reminder `press` sets or clears on the thread it names. */
 export function threadReminderChange(press: ThreadReminderPress): ThreadsChange {
   return (page) =>
     withThread(page, press.agentId, press.thread, (held) => threadReminded(held, press));
 }
 
-/** A thread's row with the reminder `press` asks drawn on it: due at `until`, over the thread as it last changed, or none where it clears it; whether it is read stands. */
 function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPress): ThreadView {
   return until === null
     ? { ...held, remindAt: null, remindThrough: null, remindMessageId: null }
@@ -512,17 +377,10 @@ function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPr
       };
 }
 
-/**
- * The held lifetime over the account's threads (`heldSlice`), told whole on
- * its slice by the account: the newest page as its follow last told it, kept
- * where a later read does not answer, and failed where it never answered,
- * with the account's own writes of a thread's mark drawn over it.
- */
 export function heldManagerThreads(
   dependencies: ManagerThreadsFollowDependencies,
 ): Effect.Effect<HeldManagerThreads, never, Scope.Scope> {
   return Effect.gen(function* () {
-    /** Done as the read next answers, and made anew, so a write waiting on it hears the answer after the service took it. */
     let answered = Deferred.makeUnsafe<void>();
 
     const answeredNow = () => {
@@ -530,7 +388,6 @@ export function heldManagerThreads(
       answered = Deferred.makeUnsafe<void>();
     };
 
-    /** The threads an older page reached past without carrying, by the account, then their Manager and root: deleted, or moved above where the page was read, which a newest page settles (`settledGone`). */
     const suspected = new Map<string, Map<string, Set<string>>>();
 
     const suspect = (userId: string, threads: readonly ThreadView[]) => {
@@ -546,7 +403,6 @@ export function heldManagerThreads(
       if (byManager.size > 0) suspected.set(userId, byManager);
     };
 
-    /** Each of `userId`'s threads suspected gone that `carried` names cleared, since it stands, or since it was let go; those still suspected, if any. */
     const clearedBy = (userId: string, carried: readonly ThreadView[]) => {
       const byManager = suspected.get(userId);
 
@@ -561,14 +417,6 @@ export function heldManagerThreads(
       return still ? byManager : undefined;
     };
 
-    /**
-     * `joined`, a newest page joined onto `held`, with each thread suspected
-     * gone that it does not carry let go where the page proves it: the page
-     * met the threads held, leaving no new gap, so it carries every thread
-     * that moved since those it met were read, and no gap stands over the
-     * thread, under which a thread that moved may yet stand unread. Note
-     * that a suspicion the page cannot settle stands for the next.
-     */
     const settledGone = (
       userId: string,
       page: ManagerThreadsPageView,
@@ -606,7 +454,6 @@ export function heldManagerThreads(
       kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
     });
 
-    // Note that the page is polled with no `after`, so its rows come inline at once rather than held for a move.
     const older = (before: number) =>
       Effect.gen(function* () {
         const userId = dependencies.accountId();
@@ -642,7 +489,6 @@ export function heldManagerThreads(
         clearedBy(userId, page.value.threads);
         suspect(userId, past);
 
-        // Note that a thread suspected gone is settled by the newest page read again at once, since one deleted below it moves nothing the read would otherwise answer; and again after each page that closes a gap over one still suspected, which an earlier read could not settle.
         if (suspected.has(userId)) yield* slice.retry(userId);
 
         return { landed };
@@ -655,7 +501,6 @@ export function heldManagerThreads(
       ),
     );
 
-    // Note that a write is laid only on the threads of the account that asked it, so one answered after another account signed in never marks that account's.
     const taken = (userId: string | undefined, change: ThreadsChange) =>
       Effect.sync(() => {
         if (userId !== undefined && dependencies.accountId() === userId) {

@@ -1,5 +1,3 @@
-// github-line-card.tsx -- what GitHub said on an agent's pull request, as the transcript's folding card: its head saying who did what to which pull request, opening on their words, each inline comment, and the checks it names.
-
 import {
   CONCLUSION_WORDS,
   type GitHubLineFold,
@@ -18,14 +16,12 @@ import { toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
-/** What VoiceOver hears of a card's fold and its press. */
 const HEARD = {
   COLLAPSED: "Collapsed",
   HINT: "Shows or hides what GitHub said",
   OPEN_ON_GITHUB: { name: "openOnGitHub", label: "Open on GitHub" },
 } as const;
 
-/** How far a card's words stand in from its edge. */
 const CARD_PADDING = SPACE.ROW;
 
 const styles = StyleSheet.create({
@@ -62,7 +58,6 @@ const styles = StyleSheet.create({
   check: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW - 2 },
 });
 
-/** A mark in the card's ink for what it says, through the system's symbol view, so a card costs no SwiftUI host. */
 function LookGlyph({ look, size }: { readonly look: MarkLook; readonly size: number }) {
   const colors = useColors();
 
@@ -76,7 +71,6 @@ function LookGlyph({ look, size }: { readonly look: MarkLook; readonly size: num
   );
 }
 
-/** What the card holds once opened: their words, each inline comment under its file and line, then the checks it names, each saying how it ended, as the panel's card lists them. */
 function FoldBody({
   fold,
   width,
@@ -104,7 +98,6 @@ function FoldBody({
         />
       )}
       {fold.comments.map((comment, at) => (
-        // Note that two comments may share a file and a line, so each is keyed by its place.
         <View key={`${at}`} style={styles.comment}>
           <Press
             onPress={() => onOpenLink(comment.url)}
@@ -146,7 +139,6 @@ function FoldBody({
         </View>
       ))}
       {fold.checks.map((check, at) => (
-        // Note that two checks may share a name across Apps, so a row is keyed by its place too.
         <Press
           key={`${at}`}
           disabled={check.url === undefined}
@@ -170,15 +162,6 @@ function FoldBody({
   );
 }
 
-/**
- * What GitHub said on the agent's pull request, as the panel's folding card:
- * the chevron where it folds anything, its mark, who did it, what they did,
- * the pull request's chip, which opens it, and how many inline comments it
- * holds; a press on the head opens it onto what it holds. Closed as it lands,
- * since its head already says what happened, and its body is drawn only once
- * opened, so a long transcript lays out no review it keeps shut. A long press
- * copies the line as the panel's copy reads it.
- */
 export function GitHubLineCard({
   fold,
   open,
@@ -191,18 +174,15 @@ export function GitHubLineCard({
   readonly fold: GitHubLineFold;
   readonly open: boolean;
   readonly copy: string;
-  /** How wide the card stands, known before it is laid out. */
   readonly width: number;
   readonly repository: string | null | undefined;
   readonly onToggle: () => void;
-  /** Opens a link the card names, such as its pull request's page on GitHub. */
   readonly onOpenLink: (address: string) => void;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
   const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
-  // Note that at an accessibility size the head's words wrap rather than cut to a word or two.
   const lines = large ? undefined : 1;
   const openPage = () => onOpenLink(fold.page);
 
@@ -211,7 +191,6 @@ export function GitHubLineCard({
       <View
         style={[styles.card, { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE }]}
       >
-        {/* Note that Select text selects the card's words inside its frame, as the panel copies them (`MessageWords`). */}
         <MessageWords inset={CARD_PADDING}>
           <>
             <Press
@@ -274,7 +253,6 @@ export function GitHubLineCard({
                   </Text>
                 </Press>
               </View>
-              {/* Note that the count gives way first where the head runs out of room, as the panel's fades first. */}
               {fold.count === undefined ? null : (
                 <Text
                   numberOfLines={lines}

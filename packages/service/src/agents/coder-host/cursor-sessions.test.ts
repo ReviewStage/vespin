@@ -41,14 +41,6 @@ import { AgentImage } from "./agent-image.js";
 import { cursorSessions } from "./cursor-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/**
- * A coding agent's sessions on Cursor, against a fake of Vercel Sandbox's
- * REST API over a real store: the launch on the account's Cursor key, held
- * at the firewall on both of Cursor's hosts behind a placeholder, and its
- * config on Cursor's own model and mode. Synthetic accounts and keys
- * throughout.
- */
-
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const INSTRUCTIONS = "You are a Vespin coding agent.";
@@ -62,6 +54,7 @@ const OPTIONS = {
   picturesUrl: "https://app.test/api/agents/runner-pictures",
   tokenUrl: "https://app.test/api/agents/runner-token",
   integrations: () => Effect.succeed([]),
+  agyToolLists: () => Effect.succeed({}),
   instructions: () => Effect.succeed(INSTRUCTIONS),
   nextSequence: () => Effect.succeed(0),
 };
@@ -87,7 +80,6 @@ function ring(): KeyRing {
   return parsed.success;
 }
 
-/** Everything but the store: Vercel behind one client, the agent's machine, and the image. */
 function services(api: ReturnType<typeof runnerSandboxApi>) {
   const http = Layer.provideMerge(vercelSandboxOver(api.respond), fakeHttpClientLayer(api.respond));
 
@@ -103,7 +95,6 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
   );
 }
 
-/** What the newest policy the sandbox's firewall was sent sets on the host given. */
 const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
   // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
   const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
@@ -166,7 +157,6 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           Effect.provide(services(api)),
         );
 
-        // The Start's line, written awaiting the turn its send queues, and that turn delivered.
         const clientKey = randomUUID();
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
         yield* writer.writeAwaitingLine(
@@ -265,7 +255,6 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
         }).pipe(Layer.provide(http));
 
-        // Note that the machines are provided innermost, so the Mac's machine answers rather than the fake sandbox's.
         const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
           Effect.provide(machines),
           Effect.provide(services(runnerSandboxApi())),

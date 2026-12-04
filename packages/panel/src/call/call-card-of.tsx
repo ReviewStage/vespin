@@ -1,14 +1,3 @@
-/**
- * call-card-of.tsx -- the call card's props, from the standing call as the document carries it and the presses its owner answers.
- *
- * The one reading of a standing call into `@repo/ui`'s `CallCard`, so the
- * card docked in a window and the card alone in the floating window are the
- * same card in every word: the agent's chip, its tile wearing the working
- * mark while the agent works, the task's name, the stage's word while the
- * call comes up or goes down, the agent's line while it works, and the mutes
- * as they stand, each press asking for the mute's other side.
- */
-
 import { CALL_LIVE_WORD } from "@repo/features/voice-call-words";
 import { type StandingCall, VOICE_CALL_STAGE } from "@repo/features/voice-wire";
 import type { CallAgent, CallCard, CallStatus } from "@repo/ui";
@@ -16,19 +5,15 @@ import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import type { ComponentProps } from "react";
 import { ActorMark } from "../actor-ref.js";
 
-/** What the card's presses ask of the call's owner. */
 export interface CallCardPresses {
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly setSpeakerMuted: (muted: boolean) => void;
   readonly end: () => void;
-  /** Opens the call's agent. */
   readonly open: () => void;
 }
 
-/** The card's props, but where it is drawn. */
 export type CallCardOf = Omit<ComponentProps<typeof CallCard>, "surface">;
 
-/** The stage's word while the call comes up or goes down; none while it is up. */
 function stageWord(call: StandingCall): string | undefined {
   if (call.stage === VOICE_CALL_STAGE.CONNECTING) return CALL_LIVE_WORD.CONNECTING;
 
@@ -37,7 +22,6 @@ function stageWord(call: StandingCall): string | undefined {
   return undefined;
 }
 
-/** The card's line: the stage's word, and the agent's line while it works. */
 function statusOf(call: StandingCall): CallStatus {
   return {
     stageWord: stageWord(call),
@@ -45,7 +29,6 @@ function statusOf(call: StandingCall): CallStatus {
   };
 }
 
-/** The agent as its chip names it: its tile wearing the working mark while it works, as every place naming an agent draws it (`ActorRef`). */
 function agentOf(call: StandingCall): CallAgent {
   const actor = {
     kind: ACTOR_KIND.AGENT,
@@ -57,7 +40,6 @@ function agentOf(call: StandingCall): CallAgent {
   return { name: call.agentName, tile: <ActorMark actor={actor} /> };
 }
 
-/** The card as drawn from the standing call and its owner's presses. */
 export function callCardOf(call: StandingCall, presses: CallCardPresses): CallCardOf {
   return {
     agent: agentOf(call),

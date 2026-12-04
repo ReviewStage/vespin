@@ -1,19 +1,25 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAgentOfConversation } from "@repo/database/models/agent-store";
-import { ledByAnotherAccount } from "@repo/database/models/machine-command-store";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
-import { type HandedConnection, turnServers } from "../agents/agent-runtime/servers.js";
+import {
+  type HandedConnection,
+  type HandedCustomServer,
+  turnServers,
+} from "../agents/agent-runtime/servers.js";
 import { heldProjection, turnServersOf } from "../agents/native-events/native-projection.js";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import {
+  callCustomServerTool,
+  customServerInstructions,
+  customServerTools,
+} from "../custom-mcp/custom-mcp-door.js";
+import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
@@ -27,6 +33,7 @@ import {
 import { readStoredTools, storeTools } from "./integration-tool-store.js";
 import { INTEGRATION, integrationInstructions } from "./integrations.js";
 import {
+  bearerCredential,
   callMcpTool,
   listMcpToolSchemas,
   MCP_TOOLS_FAILURE,
@@ -46,13 +53,6 @@ const TOOLS_KEPT = Duration.days(7);
 
 const LIST_TIMEOUT = Duration.seconds(10);
 
-const LED_BY_TEAMMATE =
-  "Not run: this agent's integrations are its starter's own accounts, and they are off while " +
-  "the newest message to it is a teammate's. They come back once its starter writes to it " +
-  "again. Carry on without them. If this agent works on a task, tell the teammate they can take " +
-  "it over to go on with their own integrations; a Manager's integrations stay its owner's " +
-  "and are simply off while a teammate leads it.";
-
 export interface ConnectionRefusal {
   readonly status: typeof ACTION_RESULT_STATUS.REJECTED;
   readonly error: string;
@@ -68,27 +68,6 @@ function refused(error: string, extra: Partial<ConnectionRefusal> = {}): Connect
 
 function admissionOf(admitted: AdmittedConversation): IntegrationAdmission {
   return Effect.succeed(Result.succeed(admitted));
-}
-
-interface CallActor {
-  readonly admitted: AdmittedConversation;
-  readonly forAsker: boolean;
-}
-
-function callActor(
-  admitted: AdmittedConversation,
-): Effect.Effect<CallActor, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const starter: CallActor = { admitted, forAsker: false };
-    const { userId, conversationId } = admitted.target;
-    const agent = yield* readAgentOfConversation(userId, conversationId);
-
-    if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return starter;
-
-    const asker = yield* turnAsker(admitted.target);
-
-    return { admitted: { ...admitted, caller: asker }, forAsker: true };
-  });
 }
 
 function turnMentionsOf(
@@ -110,14 +89,21 @@ function turnMentionsOf(
   );
 }
 
-function handedConnections(
+interface Handed {
+  readonly connections: readonly HandedConnection[];
+  readonly customServers: readonly HandedCustomServer[];
+}
+
+const NONE_HANDED: Handed = { connections: [], customServers: [] };
+
+function handedServers(
   admitted: AdmittedConversation,
-): Effect.Effect<readonly HandedConnection[], never, ConnectionDoorServices> {
+): Effect.Effect<Handed, never, ConnectionDoorServices> {
   return Effect.map(
     Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
       turnServers(admissionOf(admitted), CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
     ),
-    (standing) => (standing.on ? standing.connections : []),
+    (standing) => (standing.on ? standing : NONE_HANDED),
   );
 }
 
@@ -125,8 +111,17 @@ function handedConnection(
   admitted: AdmittedConversation,
   name: string,
 ): Effect.Effect<Option.Option<HandedConnection>, never, ConnectionDoorServices> {
-  return Effect.map(handedConnections(admitted), (handed) =>
-    Option.fromUndefinedOr(handed.find((each) => each.connectionName === name)),
+  return Effect.map(handedServers(admitted), (handed) =>
+    Option.fromUndefinedOr(handed.connections.find((each) => each.connectionName === name)),
+  );
+}
+
+function handedCustomServer(
+  admitted: AdmittedConversation,
+  name: string,
+): Effect.Effect<Option.Option<HandedCustomServer>, never, ConnectionDoorServices> {
+  return Effect.map(handedServers(admitted), (handed) =>
+    Option.fromUndefinedOr(handed.customServers.find((each) => each.connectionName === name)),
   );
 }
 
@@ -250,18 +245,28 @@ export function connectionInstructions(
   admitted: AdmittedConversation,
   name: string,
 ): Effect.Effect<Option.Option<string>, never, ConnectionDoorServices> {
-  return Effect.map(
-    handedConnection(admitted, name),
-    Option.map(({ provider, accountNote }) => integrationInstructions(provider, accountNote)),
-  );
+  return Effect.gen(function* () {
+    const connection = yield* handedConnection(admitted, name);
+
+    if (Option.isSome(connection)) {
+      const { provider, accountNote } = connection.value;
+
+      return Option.some(integrationInstructions(provider, accountNote));
+    }
+
+    return Option.map(yield* handedCustomServer(admitted, name), (server) =>
+      customServerInstructions(server.connectionName, server.url),
+    );
+  }).pipe(Effect.catchCause(() => Effect.succeedNone));
 }
 
 export function nativeAgentConnections(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, ConnectionDoorServices> {
-  return Effect.map(handedConnections(admitted), (handed) =>
-    handed.map((each) => each.connectionName),
-  );
+  return Effect.map(handedServers(admitted), ({ connections, customServers }) => [
+    ...connections.map((each) => each.connectionName),
+    ...customServers.map((each) => each.connectionName),
+  ]);
 }
 
 export function listConnectionTools(
@@ -271,7 +276,12 @@ export function listConnectionTools(
   const listed = Effect.gen(function* () {
     const connection = yield* handedConnection(admitted, name);
 
-    if (Option.isNone(connection)) return [];
+    if (Option.isNone(connection)) {
+      const custom = yield* handedCustomServer(admitted, name);
+
+      return Option.isNone(custom) ? [] : yield* customServerTools(admitted.caller, name);
+    }
+
     const grant = yield* connectionGrant(admitted, connection.value);
 
     if (Result.isFailure(grant)) {
@@ -293,7 +303,7 @@ export function listConnectionTools(
     const url = INTEGRATION[connection.value.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      listMcpToolSchemas(url, token),
+      listMcpToolSchemas(url, bearerCredential(token)),
     );
 
     if (Result.isFailure(read)) {
@@ -332,32 +342,51 @@ export function listConnectionTools(
   );
 }
 
+function customServerCall(
+  caller: string,
+  name: string,
+  tool: string,
+  input: WireRecord,
+): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
+  return Effect.map(
+    callCustomServerTool(caller, name, tool, input),
+    Result.mapError((sentence) => refused(sentence, { connection: name })),
+  );
+}
+
 export function callConnectionTool(
   admitted: AdmittedConversation,
   name: string,
   tool: string,
   input: WireRecord,
-): Effect.Effect<ConnectionCall, never, ConnectionDoorServices> {
+): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
   return Effect.gen(function* () {
-    const actor = yield* callActor(admitted);
-    const connection = yield* handedConnection(actor.admitted, name);
+    const handed = yield* handedServers(admitted);
 
-    if (Option.isNone(connection)) {
+    const connection = Option.fromUndefinedOr(
+      handed.connections.find((each) => each.connectionName === name),
+    );
+
+    const custom = Option.fromUndefinedOr(
+      handed.customServers.find((each) => each.connectionName === name),
+    );
+
+    if (Option.isNone(connection) && Option.isNone(custom)) {
       return Result.fail(refused(`Connection "${name}" is not available to this agent.`));
     }
 
-    if (!actor.forAsker && (yield* ledByAnotherAccount(admitted.target))) {
-      return Result.fail(refused(LED_BY_TEAMMATE, { connection: name }));
+    if (Option.isNone(connection)) {
+      return yield* customServerCall(admitted.caller, name, tool, input);
     }
 
-    const grant = yield* connectionGrant(actor.admitted, connection.value);
+    const grant = yield* connectionGrant(admitted, connection.value);
 
     if (Result.isFailure(grant)) return Result.fail(grant.failure);
     const from = yield* DateTime.nowAsDate;
     const url = INTEGRATION[connection.value.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      callMcpTool(url, token, tool, input),
+      callMcpTool(url, bearerCredential(token), tool, input),
     );
 
     if (Result.isFailure(read)) return Result.fail(read.failure);

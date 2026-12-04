@@ -1,4 +1,4 @@
-import { Clock, Context, Duration, Effect, Ref, Schedule, type Scope } from "effect";
+import { Context, Duration, Effect, Schedule, type Scope } from "effect";
 import type { WebSocket } from "ws";
 import {
   type CommandAsk,
@@ -87,7 +87,12 @@ export interface SandboxService {
     target: SandboxTarget,
     expiresAfter: Duration.Duration,
   ) => Effect.Effect<string, SandboxError>;
-  readonly touch: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
+}
+
+export interface TouchBound {
+  readonly until?: number;
+  readonly endingWithin?: number;
 }
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
@@ -127,29 +132,21 @@ export const deletedIfStill = (read: ListedSandbox) =>
     return true;
   });
 
-export const touchSandbox = (name: string): Effect.Effect<void, never, Sandbox> =>
-  loggedIfUnconfirmed(Effect.flatMap(Sandbox, (sandbox) => sandbox.touch(name)));
+export const touchSandbox = (name: string, until?: number): Effect.Effect<void, never, Sandbox> =>
+  loggedIfUnconfirmed(
+    Effect.flatMap(Sandbox, (sandbox) =>
+      Effect.asVoid(sandbox.touch(name, until === undefined ? undefined : { until })),
+    ),
+  );
 
-export const touchedWhileUsed = (
+export const touchedWhileOpen = (
   touch: Effect.Effect<void, SandboxError>,
-  lastUsedAt: Effect.Effect<number>,
 ): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const touchedAt = yield* Ref.make(Number.NEGATIVE_INFINITY);
-
-    const touchIfUsed = Effect.gen(function* () {
-      if ((yield* lastUsedAt) <= (yield* Ref.get(touchedAt))) return;
-      const at = yield* Clock.currentTimeMillis;
-      yield* touch;
-      yield* Ref.set(touchedAt, at);
-    });
-
-    yield* Effect.forkScoped(
-      Effect.repeat(loggedIfUnconfirmed(touchIfUsed), {
-        schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY),
-      }),
-    );
-  });
+  Effect.asVoid(
+    Effect.forkScoped(
+      Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
+    ),
+  );
 
 export const deletedFilledDrive = (fill: { readonly name: string; readonly drive: string }) =>
   Effect.gen(function* () {

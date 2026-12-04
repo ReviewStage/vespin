@@ -991,7 +991,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
-      // Note that a drive whose builder could not be read is not forked, since a build may hold it.
       const driveState =
         drive === undefined
           ? Option.none()
@@ -999,7 +998,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
 
-      // A launch asks for its workspace's drive's build where it misses a repository, past the answer, unless one runs already; one forked from another agent's own drive asks nothing.
       if (workspaceId !== undefined && source === undefined && driveReady) {
         yield* launchDriveBuilt(workspaceId);
       }

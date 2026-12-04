@@ -1,4 +1,4 @@
-import { FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
+import { FEED_VIEW, type FeedView } from "@repo/features/inbox-feed-model";
 import {
   INBOX_SHOW,
   type InboxRun,
@@ -30,12 +30,12 @@ const DEVICE_KEPT = {
   SCOPE: deviceKept("inboxScope", Schema.Literals(Object.values(INBOX_SHOW))),
 } as const;
 
-const FEED_LIST_KEPT = "inboxFeedList";
+const FEED_VIEW_KEPT = "inboxFeedList";
 
-const keptFeedList = heldValue<FeedList | undefined>(
+const keptFeedView = heldValue<FeedView | undefined>(
   Option.getOrUndefined(
-    Schema.decodeUnknownOption(Schema.Literals(Object.values(FEED_LIST)))(
-      Settings.get(FEED_LIST_KEPT),
+    Schema.decodeUnknownOption(Schema.Literals(Object.values(FEED_VIEW)))(
+      Settings.get(FEED_VIEW_KEPT),
     ),
   ),
 );
@@ -123,18 +123,18 @@ export function useInboxRunFolds(): InboxRunFolds {
   return { folded, onFold };
 }
 
-export interface FeedListChoice {
-  readonly list: FeedList;
-  readonly chooseList: (list: FeedList) => void;
+export interface FeedViewChoice {
+  readonly view: FeedView;
+  readonly chooseView: (view: FeedView) => void;
 }
 
-export function useFeedList(): FeedListChoice {
-  const kept = useHeldValue(keptFeedList);
+export function useFeedView(): FeedViewChoice {
+  const kept = useHeldValue(keptFeedView);
 
-  const chooseList = (list: FeedList) => {
-    Settings.set({ [FEED_LIST_KEPT]: list });
-    keptFeedList.set(list);
+  const chooseView = (view: FeedView) => {
+    Settings.set({ [FEED_VIEW_KEPT]: view });
+    keptFeedView.set(view);
   };
 
-  return { list: kept ?? FEED_LIST.NEEDS_YOU, chooseList };
+  return { view: kept ?? FEED_VIEW.INBOX, chooseView };
 }

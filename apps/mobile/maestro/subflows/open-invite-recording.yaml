@@ -1,25 +1,14 @@
-# open-invite-recording.yaml -- opens the Inbox fixture's invite recording thread ("Recorded the invite flow") from the Inbox's list, and shows its first message, "I walked the invite flow…".
-#
-# Note that the Inbox is known by its first row, the pinned digest's, and
-# the thread's row is reached through `open-row.yaml`, because the Manager's
-# threads the fixture holds stand above it, leaving it at an iPhone's foot,
-# under the tab bar, where a tap opened a tab instead, or past it. Note too
-# that the thread is scrolled up to its first message only where it is not
-# in sight, since a thread opens on its newest message, which on an iPhone
-# leaves the first one above the window; on an iPad, inside the page beside
-# the list (`scroll-in.yaml`'s `BESIDE`), since a scroll at the window's
-# middle lands on the list in landscape.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - extendedWaitUntil:
-    visible: "Weekly digest email"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: open-row.yaml
+    file: open-item.yaml
     env:
-      ROW: "Recorded the invite flow"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
     when:
       notVisible: ".*walked the invite flow.*"

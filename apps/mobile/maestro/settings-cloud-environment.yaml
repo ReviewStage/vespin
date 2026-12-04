@@ -1,8 +1,3 @@
-# settings-cloud-environment.yaml -- Settings › Cloud environment on the Inbox fixture: the workspace's sandbox size, its variables by name with who changed each, its install and setup scripts read whole, and Add variable's value sheet, opened and canceled.
-#
-# Launched on the host's Inbox fixture, whose workspace's cloud environment
-# is staged (`@repo/host/fixture-inbox`'s `CLOUD_ENVIRONMENT`), so no server
-# is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -10,7 +5,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: "inbox"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -32,10 +27,6 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element: "Variables"
     direction: UP
-# Note that the scroll stops once the header stands anywhere on screen, which
-# on the iPhone 18 Pro was under the page's bar, with Add variable's + behind
-# it, where its tap opened nothing (run 46763338728); Variables stands near
-# the page's top, so the page is drawn the rest of the way down to it.
 - swipe:
     start: "50%, 30%"
     end: "50%, 60%"

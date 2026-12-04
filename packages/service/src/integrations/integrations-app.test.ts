@@ -41,53 +41,34 @@ import {
 } from "./integrations-app.js";
 import { integrationsProcedures } from "./integrations-procedures.js";
 
-/**
- * The integrations an account is offered, as the integrations group answers
- * them: where every provider stands, a sign-in begun, and a sign-in the
- * browser returns from. A provider's allowlist variable names the accounts
- * it is offered to, and every other account is answered as though the
- * deployment never set the provider up. The store is the real one over the
- * migrations on PGlite; the connectors are the production read of the
- * test's variables, asking a Connect that grants everything, or one that
- * holds no grant, as a sign-in declined or never finished leaves it. GitHub has no
- * connector: it stands where the account's own GitHub sign-in does, read
- * through the real GitHub App over the account rows a sign-in leaves.
- */
-
 const ORIGIN = "https://app.test";
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 const SLACK_CONNECTOR = { SLACK_CONNECTOR_UID: "oauth/slack" } as const;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
 
-/** The deployment the origin guard reads its own origins from. */
 const DEPLOYMENT = { VERCEL_ENV: "production", BETTER_AUTH_URL: ORIGIN } as const;
 const FOREIGN_ORIGIN = "https://evil.example";
 
-/** The name of the session cookie a browser signed in to an account sends, as the suite's resolver reads it. */
 const SESSION_COOKIE = "better-auth.session_token";
 
 function sessionCookieOf(userId: string): string {
   return `${SESSION_COOKIE}=${userId}`;
 }
 
-/** A request to the group: the account its bearer names, or the account a browser's session cookie names, and the page it came from. */
 interface Sent {
   readonly method?: string;
   readonly userId?: string;
   readonly cookieOf?: string;
   readonly origin?: string;
   readonly body?: string;
-  /** The length the request states for its body, where it states one. */
   readonly contentLength?: number;
 }
 
-/** One provider's word in a statuses answer. */
 function statusIn(body: WireBoundaryInput, provider: IntegrationProvider): string {
   return Schema.decodeUnknownSync(integrationStatusesAnswerSchema)(body).integrations[provider];
 }
 
-/** An account whose user row holds this email; its id. */
 const openAccount = (email: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -97,12 +78,6 @@ const openAccount = (email: string) =>
     return userId;
   });
 
-/**
- * The group over the test's database and a deployment with these variables
- * and this GitHub App, none unless given, each bearer the account it names,
- * over a Connect that grants everything unless it `declines`, and over the
- * real store unless `seams` stands in for part of it.
- */
 const standing = (
   variables: Readonly<Record<string, string>>,
   githubApp: Layer.Layer<GitHubApp, never, HttpClient.HttpClient> = fixtureGitHubApp(undefined),
@@ -116,7 +91,6 @@ const standing = (
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
-    // Each account added is handed the next of these as its subject at Connect, unique to this group, since the suite's tests share one database.
     const minted = randomUUID();
     let subjects = 0;
 
@@ -129,7 +103,6 @@ const standing = (
     );
 
     const groupSeams: IntegrationsAppSeams = {
-      // The account read as `resolveHostedUserId` reads it: the bearer where one is carried, else the session cookie.
       resolveUserId: (incoming) =>
         Effect.succeed(
           incoming.headers.has("authorization")
@@ -152,12 +125,10 @@ const standing = (
 
         return `subject-${minted}-${subjects}`;
       },
-      // The test's own clock, which also stamps a sign-in begun.
       now: () => clock.currentTimeMillisUnsafe(),
       ...seams,
     };
 
-    // Connect's return to the browser stays on its route group; every other path is a hosted procedure.
     const app = HttpRouter.toWebHandler(
       integrationsApp(groupSeams).pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
@@ -176,7 +147,6 @@ const standing = (
         : procedures(request, procedureServices);
 
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
-    // Every request meets the deployment's origin guard first, as the web routes hand it on.
     const refuseCrossSite = cookieOriginGuard(DEPLOYMENT);
 
     const fetch = (path: string, init: Sent = {}) =>
@@ -189,7 +159,6 @@ const standing = (
 
         if (init.origin !== undefined) headers.set("origin", init.origin);
 
-        // Every client of the service names its body JSON, which is how a procedure is told to read it.
         if (init.body !== undefined) headers.set("content-type", "application/json");
 
         if (init.contentLength !== undefined) {
@@ -215,9 +184,7 @@ const standing = (
       });
 
     return {
-      /** Any of the group's paths, answered as status and body. */
       ask,
-      /** Any of the group's paths, answered as its status, the two headers a caller reads, and its bytes. */
       bytes: (path: string, init: Sent) =>
         Effect.gen(function* () {
           const response = yield* fetch(path, init);
@@ -229,7 +196,6 @@ const standing = (
             text: yield* Effect.promise(() => response.text()),
           };
         }),
-      /** Where GitHub stands for the account. */
       githubStatus: (userId: string) =>
         Effect.map(
           ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, { userId }),
@@ -238,14 +204,12 @@ const standing = (
         ),
       disconnectGithub: (userId: string) =>
         ask(`/api/account/integrations/${GITHUB}/disconnect`, { method: "POST", userId }),
-      /** The names of the tools GitHub's server offers the account. */
       githubTools: (userId: string) =>
         Effect.map(
           ask(`/api/account/integrations/${GITHUB}/tools`, { userId }),
           // SAFETY: a tools answer is a list of named tools.
           ({ body }) => (body as { tools: { name: string }[] }).tools.map((tool) => tool.name),
         ),
-      /** A Cancel of the account's Slack sign-in, answering where Slack then stands. */
       cancelSlack: (userId: string) =>
         Effect.map(
           ask(`/api/account/integrations/${SLACK}/cancel`, { method: "POST", userId }),
@@ -257,7 +221,6 @@ const standing = (
     };
   });
 
-/** The origin guard says at warn what it refused; the suite keeps those lines off its own output. */
 const quietGuard = Effect.acquireRelease(
   Effect.sync(() => vi.spyOn(console, "warn").mockImplementation(() => undefined)),
   () => Effect.sync(() => vi.restoreAllMocks()),
@@ -316,7 +279,6 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
           yield* group.bytes(`/api/account/integrations/${SLACK}/connect`, { method: "POST" }),
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
         );
-        // An unsigned caller with a body its schema refuses is still told it is unsigned.
         assert.deepEqual(
           yield* group.bytes(`/api/account/integrations/${SLACK}/rename?connection=slack`, {
             method: "POST",

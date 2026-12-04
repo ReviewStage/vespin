@@ -77,7 +77,6 @@ const NO_DEVICES: readonly never[] = [];
 
 const NAME_ASKED = "Name the Manager.";
 
-/** A refused create's toast action, which opens the form again as it was left. */
 const EDIT_AGAIN = "Edit";
 
 function createFailureWords(failure: AgentCallFailure): string {
@@ -357,19 +356,16 @@ export function useNewManagerDialog({
   onOpen,
 }: {
   tasks: Pick<TasksControl, "newTask" | "workspace" | "workspaces" | "signedIn">;
-  /** Opens the Manager made, under the workspace it was made in, by its slug or id. */
   onOpen: (agentId: string, home: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
 
-  // A workspace's step in an address, its slug where it has one, so a Manager made opens under the workspace it was made in.
   const homeOf = (id: string) => {
     const made = tasks.workspaces.find((each) => each.id === id);
 
     return made?.slug ?? id;
   };
 
-  // The workspace a refused create went to, which its Edit reopens the form in, whatever workspace stands now; none for a form asked afresh.
   const [sentIn, setSentIn] = useState<string | undefined>(undefined);
   const workspaceId = sentIn ?? tasks.workspace?.id;
   const [name, setName] = useState("");
@@ -400,12 +396,6 @@ export function useNewManagerDialog({
     [newTask.models, device, geminiOn],
   );
 
-  /**
-   * Reopens the form as the refused create left it, whatever the dialog was
-   * asked since, under the key it went under, so the same words sent again
-   * land once where an answer was lost; a change to any field takes a key of
-   * its own (`changed`).
-   */
   const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
     key.current = sent.idempotencyKey;
     sentOn.current = sent.runsOn;
@@ -487,7 +477,6 @@ export function useNewManagerDialog({
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       };
 
-      // Note that the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
       createAtOnce(request, choice);
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
@@ -537,7 +526,6 @@ export function useNewManagerDialog({
         template,
         pick: fill,
         createOwn: () => fill(undefined),
-        // Note that the grid holds no act, so leaving the form while Create runs would drop the button whose landing closes the dialog.
         changeTemplate: () => {
           if (!form.settling) setStep(MANAGER_STEP.TEMPLATES);
         },

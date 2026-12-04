@@ -184,7 +184,6 @@ const findAgentFailures = SqlSchema.findAll({
     ),
 });
 
-/** The agents started since the instant given with no turn yet, each with what it was handed and where its first launch stands, which its status is read with. */
 const findTurnlessAgents = SqlSchema.findAll({
   Request: Schema.Struct({ createdSince: Schema.Date, scope: AdminMetricsScopeSchema }),
   Result: Schema.Struct({

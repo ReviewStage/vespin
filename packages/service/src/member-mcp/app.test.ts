@@ -64,14 +64,11 @@ import {
 import { MEMBER_MCP_PATH, MEMBER_MCP_SCOPE } from "./resource.js";
 import { MEMBER_MCP_TOOL } from "./tools.js";
 
-/** The arguments an MCP tool call carries, as the client takes them. */
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
 
-/** The rows of a list read by their ids alone. */
 const IdsSchema = Schema.Array(Schema.Struct({ id: Schema.String }));
 const decodeTasks = Schema.decodeUnknownSync(Schema.Struct({ tasks: IdsSchema }));
 
-/** The inbox read, each thread by its id, the ask it holds open, and its messages' asks by their options. */
 const decodeInbox = Schema.decodeUnknownSync(
   Schema.Struct({
     threads: Schema.Array(
@@ -97,14 +94,12 @@ const decodeInbox = Schema.decodeUnknownSync(
 
 const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
 
-/** A weekly schedule, as an automation's trigger. */
 const WEEKLY = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
   cron: "0 9 * * 1",
   timezone: "Europe/London",
 } as const;
 
-/** The description a stranger's task and a member's both hold, and the words a thread stands on in it. */
 const DESCRIPTION_NOTE = { kind: NOTE_KIND.ADD, section: "Problem", text: "Seats drift." } as const;
 
 const decodeAnswer = Schema.decodeUnknownSync(
@@ -116,10 +111,8 @@ const decodeAnswer = Schema.decodeUnknownSync(
 
 const ORIGIN = MEMBER_MCP_TEST.ORIGIN;
 
-/** The server over its seeded rows and a GitHub nobody reaches, as most tests here stand it up. */
 const standing = memberMcpStanding();
 
-/** The metadata document's address a challenge must name for the resource (RFC 9728). */
 const METADATA_URL = `${ORIGIN}/.well-known/oauth-protected-resource${MEMBER_MCP_PATH}`;
 
 it.effect(
@@ -166,6 +159,33 @@ it.effect(
       );
       const page = yield* post(fetch, undefined, "https://page.test");
       assert.equal(page.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+    }),
+);
+
+it.effect(
+  "a listen for tool list changes is acknowledged with nothing honored and ends at once, never holding the function open",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch } = yield* standing;
+      const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const ended = yield* Effect.promise(async () => {
+        const subscription = await client.listen({ toolsListChanged: true });
+
+        return { honored: subscription.honoredFilter, closed: await subscription.closed };
+      });
+
+      assert.deepEqual(ended, { honored: {}, closed: "graceful" });
     }),
 );
 
@@ -299,7 +319,6 @@ it.effect(
 
       yield* Effect.promise(() => client.close());
 
-      // A list that names none of the member's workspaces is refused, naming both of theirs and no other.
       assert.equal(unnamed.refused, true);
       assert.ok(
         unnamed.text.includes(slugOf(rows.own)) && unnamed.text.includes(slugOf(rows.second)),
@@ -327,7 +346,6 @@ it.effect(
 
       for (const read of owns) assert.equal(read.refused, false, read.text);
 
-      // The stranger's thread stands as it was, its ask open and its thread its agent's alone.
       const after = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),
         Effect.provide(services),
@@ -376,7 +394,6 @@ it.effect(
           { userId: stranger.userId, taskId: task.id },
           { notes: [DESCRIPTION_NOTE] },
         );
-        // A later save, past the window that joins it to the first, so revision 1 holds text the description no longer does.
         yield* TestClock.adjust("11 minutes");
         yield* recordMemberDescriptionNotes(
           { userId: stranger.userId, taskId: task.id },
@@ -490,7 +507,6 @@ it.effect(
           [MEMBER_MCP_TOOL.UPDATE_COMMENT, { taskId, thread: threadId, resolved: true }],
           [MEMBER_MCP_TOOL.SEARCH_MEMORY, { workspace, query: "planted" }],
           [MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Planted." }],
-          // Note that the member's own workspace holds no memory of that id, so a correction of it is refused.
           [
             MEMBER_MCP_TOOL.SAVE_MEMORY,
             { workspace: `workspace-${rows.own}`, text: "Planted.", replaces: memoryId },
@@ -539,7 +555,6 @@ it.effect(
               edit: { operation: "add", label: "Planted", command: "pnpm planted" },
             },
           ],
-          // Note that the member's own workspace holds no action of that id, so an edit of it there is refused.
           [
             MEMBER_MCP_TOOL.EDIT_RUN_ACTION,
             {
@@ -561,7 +576,6 @@ it.effect(
           }),
       );
 
-      // A forget in the member's own workspace of a memory of another's forgets nothing there.
       yield* Effect.promise(() =>
         client.callTool({
           name: MEMBER_MCP_TOOL.FORGET_MEMORY,
@@ -585,7 +599,6 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      // A delete of a section the member keeps none of is deleted as nothing, as the sidebar's is.
       for (const answer of answers) {
         const deletes = answer.name === MEMBER_MCP_TOOL.DELETE_SECTION;
         assert.equal(answer.refused, !deletes, `${answer.name}: ${answer.text}`);
@@ -599,7 +612,6 @@ it.effect(
 
       const task = Option.getOrThrow(after.task);
       assert.equal(task.task.name, "A stranger's task");
-      // Revision 1 is the first save alone, so a restore of it would have changed the description and added a revision.
       assert.deepEqual(
         rows.revisions.revisions.map(({ seq }) => seq),
         [2, 1],
@@ -802,12 +814,10 @@ it.effect(
     }),
 );
 
-/** The names a workspace environment tool answers, never a value. */
 const decodeVariableNames = Schema.decodeUnknownSync(
   Schema.Struct({ variables: Schema.Array(Schema.Struct({ name: Schema.String })) }),
 );
 
-/** The server standing with a ring a set variable is sealed under, as a deployment's. */
 const keyedStanding = memberMcpStanding({ keyRing: AGENT_KEY_RING });
 
 it.effect(

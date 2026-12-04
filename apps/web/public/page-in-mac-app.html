@@ -1,13 +1,4 @@
 <!doctype html>
-<!-- What an agent's page frame shows in the web app where the deployment has no
-     sandbox to serve pages from: the page opens in the Mac app. The service's
-     frame of a page (`packages/service/src/pages/page-frame.ts`) sends the frame
-     here then. Note that the panel cannot tell beforehand that a frame lands
-     here, since the service decides on the frame's own load and the frame's
-     sandbox hides where it went, so this page draws the panel's empty state
-     itself: its room, mark, title and line, in @repo/ui's palette for the
-     scheme the browser asks for. It loads nothing and runs nothing, under the
-     policy the root `vercel.json` answers it with (one style, by digest). -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />

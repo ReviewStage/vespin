@@ -11,7 +11,13 @@ import {
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
-import { FEED_ENTRY, FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
+import {
+  FEED_ENTRY,
+  FEED_SECTION,
+  FEED_VIEW,
+  type FeedView,
+  INBOX_FEED_WORDS,
+} from "@repo/features/inbox-feed-model";
 import {
   EVERYONES,
   holderName,
@@ -76,6 +82,11 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  heldThreadRootOf,
+  rootOfThreadRead,
+  threadRootOf,
+} from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -89,13 +100,20 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
+  readFailedWords,
+  readingWords,
   SELECTION_WORDS,
   selectedWords,
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, standingHolds } from "@repo/host/held-read";
+import {
+  INBOX_FEED,
+  type InboxFeed,
+  selectManagerChat,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -108,13 +126,13 @@ import {
   CHIP_MARK,
   ChipPullRequestsProvider,
   EmptyState,
+  type FeedListSection,
   GLYPH,
   GlassDock,
   glyphIcon,
   glyphSymbol,
   isBarMenu,
   LIST_LOOK,
-  ListColumn,
   type ListLook,
   type ListScopes,
   ListSection,
@@ -163,18 +181,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
-  type FeedListChoice,
+  type FeedViewChoice,
   type InboxPinnedFirst,
   type InboxScope,
   type InboxWhoseChoice,
-  useFeedList,
+  useFeedView,
   useInboxPinnedFirst,
   useInboxRunFolds,
   useInboxScope,
@@ -197,9 +215,9 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
-import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
   useThreadAnswer,
@@ -218,15 +236,8 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
-import {
-  SPLIT_TAB,
-  STAYS_PAGE,
-  useHandToSplit,
-  usePickInPlace,
-  useSplitPicked,
-  useSplitSelection,
-} from "../split-route.js";
+import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -262,6 +273,8 @@ import { useRemind } from "./inbox-remind.js";
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
+
+const READING_THREAD = readingWords("the thread");
 
 const LIST_WORDS = {
   INBOX: {
@@ -946,12 +959,6 @@ export function threadRouteBar(rail: boolean) {
   );
 }
 
-/**
- * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the thread carries every message it
- * holds, and its words gone once every earlier
- * message is read, the first message still standing alone.
- */
 function olderLine(
   older: ThreadOlder,
   carried: readonly InboxMessage[],
@@ -991,7 +998,6 @@ function ThreadDetail({
   const carried = carriedItem.thread ?? NO_MESSAGES;
   const older = useThreadOlder(carriedItem.id, workspaceId, carried);
 
-  // Note that the earlier messages read are laid among those the item carries by the thread's order, so every part of the page reads the thread as one and none drawn moves.
   const item = useMemo(
     () =>
       older.messages.length === 0
@@ -1296,7 +1302,6 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
-  // Note that a chip naming a pull request one of the thread's task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
@@ -1455,7 +1460,7 @@ type InboxHeld = {
   readonly setSearch: (search: string) => void;
   readonly remind: ReturnType<typeof useRemind>;
   readonly scope: InboxScope;
-  readonly feedList: FeedListChoice;
+  readonly feedView: FeedViewChoice;
 };
 
 function useInboxLandingDrawn(listed: boolean, held: HeldStanding): void {
@@ -1735,140 +1740,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   );
 }
 
-function inboxListColumn(
-  screen: ReturnType<typeof useInboxScreen>,
-  selected: string | undefined,
-  select: (id: string) => void,
-) {
-  const {
-    show,
-    choose,
-    whose,
-    search,
-    setSearch,
-    listing,
-    acts,
-    menu,
-    scopes,
-    remind,
-    choosing,
-    chooseStart,
-  } = screen;
-
-  const rows = (
-    <InboxRows
-      look={LIST_LOOK.PLAIN}
-      listed={listing.shown}
-      runs={listing.runs}
-      readerId={listing.readerId}
-      selected={selected}
-      onSelect={select}
-      onRefresh={acts.refresh}
-      onMark={acts.mark}
-      remindMenu={remind.itemMenu}
-      onResolve={acts.resolve}
-      choosing={choosing?.rows}
-      scopes={scopes}
-      onChooseStart={chooseStart}
-      olderPages={listing.olderPages}
-      empty={
-        listing.listed.length === 0 ? (
-          <InboxEmpty
-            show={show}
-            whose={whose}
-            search={search}
-            searching={listing.searching}
-            held={listing.held}
-            counts={listing.counts}
-            onRetry={() => void acts.refresh()}
-            onShow={choose}
-          />
-        ) : undefined
-      }
-    />
-  );
-
-  return {
-    chosen: selected !== undefined,
-    view: rows,
-    bar:
-      choosing === undefined
-        ? {
-            title: INBOX_TITLE,
-            menu,
-            search: { placeholder: SEARCH_INBOX, text: search, onChange: setSearch },
-          }
-        : {
-            title: choosing.title,
-            lead: [choosing.all],
-            action: choosing.done,
-            foot: choosing.acts,
-          },
-  };
-}
-
-function InboxSplitScreen({
-  selected,
-  select,
-  held,
-}: {
-  readonly selected: string | undefined;
-  readonly select: (id: string) => void;
-  readonly held: InboxHeld;
-}) {
-  const screen = useInboxScreen(held, SCOPE_LOOK.MENU, selected);
-  const { listing, remind } = screen;
-
-  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
-
-  const focused = useIsFocused();
-  const shownIds = listing.shown.map(({ item }) => item.id);
-  const at = selected === undefined ? -1 : shownIds.indexOf(selected);
-  useStandFrontSteps(
-    at < 0 ? {} : { previous: shownIds[at - 1], next: shownIds[at + 1] },
-    select,
-    focused && at >= 0,
-  );
-
-  const list = inboxListColumn(screen, selected, select);
-
-  const detail =
-    selected === undefined ? (
-      <NoSelection title={noSelectionWords(TERM.INBOX_ITEM)} />
-    ) : (
-      <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
-    );
-
-  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
-
-  const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
-
-  const first = useListColumn(list);
-  const firstDetailBar = useDetailColumnBar(detailBar);
-  const build = useSplitBuild();
-
-  return (
-    <>
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />}
-      <TabColumns build={build} {...first} detail={detail} detailBar={firstDetailBar} />
-    </>
-  );
-}
-
-const FEED_LIST_WORDS = {
-  LABEL: "Show",
-  [FEED_LIST.NEEDS_YOU]: "Needs you",
-  [FEED_LIST.UNREAD]: "Unread",
-  [FEED_LIST.ALL]: "All",
-} as const;
-
-function showUnreadWords(count: number): string {
-  return `Show unread (${count})`;
-}
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
 function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
-  const { list, chooseList } = held.feedList;
-  const shown = useInboxFeed(list);
+  const { view, chooseView } = held.feedView;
+  const shown = useInboxFeed(view);
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
@@ -1900,44 +1776,43 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
           console.error("A feed entry was not marked read.", cause),
         );
     }
+
+    shown.layRead();
   };
 
   const counts = {
-    [FEED_LIST.NEEDS_YOU]: shown.needing,
-    [FEED_LIST.UNREAD]: shown.unreads,
-    [FEED_LIST.ALL]: undefined,
-  } as const satisfies Record<FeedList, number | undefined>;
+    [FEED_VIEW.INBOX]: shown.counted,
+    [FEED_VIEW.ALL]: undefined,
+  } as const satisfies Record<FeedView, number | undefined>;
+
+  const viewWords = {
+    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
+    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
+  } as const satisfies Record<FeedView, string>;
 
   const scopes: ListScopes = {
-    label: FEED_LIST_WORDS.LABEL,
+    label: INBOX_FEED_WORDS.LIST,
     look,
-    scopes: Object.values(FEED_LIST).map((each) => ({
-      label: FEED_LIST_WORDS[each],
+    scopes: Object.values(FEED_VIEW).map((each) => ({
+      label: viewWords[each],
       count: counts[each],
-      selected: each === list,
-      onPress: () => chooseList(each),
+      selected: each === view,
+      onPress: () => chooseView(each),
     })),
   };
 
-  const menu: BarMenu = {
-    ...MORE,
-    choices: [],
-    actions: [
-      {
-        label: MARK_ALL_READ,
-        symbol: GLYPH.MARK_ALL_READ,
-        disabled: shown.unread.length === 0,
-        onPress: markAll,
-      },
-    ],
+  const markAllAct: BarAction = {
+    label: MARK_ALL_READ,
+    symbol: GLYPH.MARK_ALL_READ,
+    disabled: shown.unread.length === 0,
+    onPress: markAll,
   };
 
-  return { shown, menu, scopes, list, chooseList, refresh: acts.refresh };
+  return { shown, markAllAct, scopes, view, chooseView, refresh: acts.refresh };
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
   const { standing, retry } = screen.shown;
-  const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
   const words = LIST_WORDS.INBOX;
 
   if (standing === HELD_STANDING.NEVER)
@@ -1958,7 +1833,21 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
-  // Note that a feed standing empty while its older Manager threads failed to read offers them again, since nothing else on it would.
+  if (screen.shown.retryThreads !== undefined) {
+    return (
+      <EmptyState
+        title={THREADS_NOT_READ}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: screen.shown.retryThreads,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
   if (screen.shown.retryOlder !== undefined) {
     return (
       <EmptyState
@@ -1974,35 +1863,46 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
-  if (needsYou) {
-    const { unreads } = screen.shown;
-
+  if (screen.view === FEED_VIEW.INBOX) {
     return (
       <EmptyState
         title={INBOX_FEED_EMPTY.CAUGHT_UP}
-        symbol={GLYPH.MARK_ALL_READ}
-        action={
-          unreads === 0
-            ? { label: INBOX_FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
-            : {
-                label: showUnreadWords(unreads),
-                onPress: () => screen.chooseList(FEED_LIST.UNREAD),
-              }
-        }
+        description={INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+        symbol={words.glyph}
+        action={{
+          label: INBOX_FEED_EMPTY.SHOW_ALL,
+          onPress: () => screen.chooseView(FEED_VIEW.ALL),
+        }}
       />
     );
   }
 
-  return (
-    <EmptyState
-      title={
-        screen.list === FEED_LIST.UNREAD
-          ? INBOX_FEED_EMPTY.NOTHING_UNREAD
-          : INBOX_FEED_EMPTY.NOTHING
-      }
-      symbol={words.glyph}
-    />
-  );
+  return <EmptyState title={INBOX_FEED_EMPTY.NOTHING} symbol={words.glyph} />;
+}
+
+function feedSections(
+  screen: ReturnType<typeof useInboxFeedScreen>,
+): readonly FeedListSection<PhoneFeedEntry>[] {
+  const { shown } = screen;
+
+  if (screen.view === FEED_VIEW.ALL) return [{ key: FEED_VIEW.ALL, entries: shown.entries }];
+
+  const needs = {
+    key: FEED_SECTION.NEEDS_YOU,
+    title: INBOX_FEED_WORDS.NEEDS_YOU,
+    count: shown.needsYou.filter((entry) => entry.need !== undefined).length,
+    entries: shown.needsYou,
+    quiet: INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
+  };
+
+  const fresh = {
+    key: FEED_SECTION.NEW,
+    title: INBOX_FEED_WORDS.NEW,
+    count: shown.fresh.filter((entry) => entry.unread).length,
+    entries: shown.fresh,
+  };
+
+  return shown.fresh.length === 0 ? [needs] : [needs, fresh];
 }
 
 function feedView(
@@ -2011,19 +1911,25 @@ function feedView(
   onOpenItem: (id: string) => void,
 ) {
   const { shown } = screen;
+  const listing = shown.entries.length > 0;
 
   return (
     <InboxFeedList
-      entries={shown.entries}
+      sections={feedSections(screen)}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
-      narrowing={screen.list !== FEED_LIST.ALL}
+      narrowing={screen.view === FEED_VIEW.INBOX}
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
-      empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      failure={
+        listing && shown.retryThreads !== undefined
+          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+          : undefined
+      }
+      empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={shown.onAtEnd}
     />
   );
@@ -2037,7 +1943,7 @@ function inboxFeedColumn(
   return {
     chosen: false,
     view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE, menu: screen.menu },
+    bar: { title: INBOX_TITLE, action: screen.markAllAct },
   };
 }
 
@@ -2059,10 +1965,10 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
+  const { markAllAct } = screen;
 
   return (
     <>
@@ -2070,7 +1976,14 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
-        {stackBarMenu(screen.menu, rail)}
+        <Stack.Toolbar.Button
+          icon={markAllAct.symbol === undefined ? undefined : glyphSymbol(markAllAct.symbol)}
+          accessibilityLabel={markAllAct.label}
+          disabled={markAllAct.disabled === true}
+          onPress={markAllAct.onPress}
+        >
+          {markAllAct.label}
+        </Stack.Toolbar.Button>
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
@@ -2097,7 +2010,7 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} />
+      <StackColumnBar bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -2183,30 +2096,25 @@ function InboxOwnRoot() {
 
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
-  const feedOn = useInboxFeedOn();
-  const feedAlone = feedOn && APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
+  const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
 
   if (feedAlone) return <InboxFeedPage held={held} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    return feedOn ? (
-      <InboxFeedSplitScreen selected={selected} select={select} held={held} />
-    ) : (
-      <InboxSplitScreen selected={selected} select={select} held={held} />
-    );
+    return <InboxFeedSplitScreen selected={selected} select={select} held={held} />;
   }
 
-  return feedOn ? <InboxFeedStack held={held} /> : <InboxStackList {...held} />;
+  return <InboxFeedStack held={held} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
   const [search, setSearch] = useState("");
-  const feedList = useFeedList();
+  const feedView = useFeedView();
   const remind = useRemind();
   const scope = useInboxScope();
 
-  return { agent, search, setSearch, remind, scope, feedList };
+  return { agent, search, setSearch, remind, scope, feedView };
 }
 
 export function AgentInboxScreen() {
@@ -2235,45 +2143,47 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
   );
 }
 
-export function InboxListColumn() {
-  const held = useContext(InboxHeldContext);
-  const selected = useSplitPicked(SPLIT_TAB.INBOX);
-  const pick = usePickInPlace(SPLIT_TAB.INBOX);
-  const feedOn = useInboxFeedOn();
-
-  if (held === undefined) throw new Error("An iPad's Inbox list stands under InboxHeldProvider.");
-
-  return feedOn ? null : <InboxRowsColumn held={held} selected={selected} pick={pick} />;
-}
-
-function InboxRowsColumn({
-  held,
-  selected,
-  pick,
-}: {
-  readonly held: InboxHeld;
-  readonly selected: string | undefined;
-  readonly pick: (id: string) => void;
-}) {
-  const list = inboxListColumn(useInboxScreen(held, SCOPE_LOOK.MENU, selected), selected, pick);
-
-  return <ListColumn view={list.view} bar={list.bar} />;
-}
-
 type ChatAskPlace = {
   readonly agentId: string;
   readonly message: string;
   readonly root: string | undefined;
+  readonly placed: boolean;
 };
 
 function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
+  const agentId = item?.agentId ?? "";
+  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
+
+  const listed =
+    message === undefined
+      ? undefined
+      : (threadRootOf(page?.threads, agentId, message) ??
+        (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
+          ? message
+          : undefined) ??
+        heldThreadRootOf(chatHeld, message));
+
+  const seeking = message !== undefined && listed === undefined;
+  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
+  const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
 
-  return { agentId: item.agentId, message, root: threadRootOf(page, item.agentId, message) };
+  return {
+    agentId: item.agentId,
+    message,
+    root: listed ?? soughtRoot,
+    placed:
+      !seeking ||
+      soughtRoot !== undefined ||
+      sought.standing === HELD_STANDING.LIVE ||
+      sought.standing === HELD_STANDING.NEVER_FAILED,
+  };
 }
 
 export function InboxThreadScreen() {
@@ -2284,21 +2194,30 @@ export function InboxThreadScreen() {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chat = useChatAskPlace(listed?.item);
-  const feedAlone = useInboxFeedOn() && APP_SIDEBAR;
+  const feedAlone = APP_SIDEBAR;
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
+  const chatPlaced = chat?.placed === true;
+  const focused = useIsFocused();
   const steppedAside = useRef(false);
 
   useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || steppedAside.current) return;
+    if (
+      chatAgent === undefined ||
+      chatMessage === undefined ||
+      !chatPlaced ||
+      !focused ||
+      steppedAside.current
+    )
+      return;
     steppedAside.current = true;
 
     router.replace({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot]);
+  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused]);
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
@@ -2312,14 +2231,18 @@ export function InboxThreadScreen() {
 
   return (
     <>
-      {listed !== undefined ? (
+      {listed !== undefined && (chat === undefined || chat.placed) ? (
         <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
           {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
-            <ThreadNotDrawn feed={feed} onRetry={retry} />
+            {chat === undefined || chat.placed ? (
+              <ThreadNotDrawn feed={feed} onRetry={retry} />
+            ) : (
+              <EmptyState title={READING_THREAD} symbol={GLYPH.THREAD} loading />
+            )}
           </Screen>
         </>
       )}

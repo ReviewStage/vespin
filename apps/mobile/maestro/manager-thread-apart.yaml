@@ -1,0 +1,65 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-apart
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: ".*turn 50 of the rollout.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin:///(inbox)/tasks/agent/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8/thread/fixture-long-manager-said-49"
+- extendedWaitUntil:
+    visible: "Reply 40: .*"
+    timeout: 60000
+- assertNotVisible: "Reply 28: .*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-thread-apart
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "(Reading e|E)arlier messages"
+      DIRECTION: UP
+- takeScreenshot: manager-thread-apart-gap
+- repeat:
+    while:
+      visible: "Earlier messages"
+    commands:
+      - tapOn: "Earlier messages"
+      - extendedWaitUntil:
+          notVisible: "Reading earlier messages"
+          timeout: 60000
+- extendedWaitUntil:
+    notVisible: "(Reading e|E)arlier messages"
+    timeout: 150000
+- extendedWaitUntil:
+    visible: "Reply ([1-9]|1[0-9]|2[0-8]): .*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-thread-apart-filled
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-apart
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: ".*turn 50 of the rollout.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin:///(inbox)/tasks/agent/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8?message=fixture-apart-reply-5"
+- extendedWaitUntil:
+    visible: "Reply 5: .*"
+    timeout: 120000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-thread-apart-link
+- waitForAnimationToEnd:
+    timeout: 10000
+- assertVisible: "Reply 5: .*"

@@ -1,45 +1,26 @@
-# message-reminder.yaml -- a message's own reminder: a Manager chat message's long press offering Remind me about this, which sets its thread's one reminder on it, the message then offering Change reminder with Remove reminder at its foot; and the message a reminder came due on standing on the attention tint with Reminder over it, in the thread's page and in its card on the Inbox feed.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture and opened on its release Manager's
-# chat by `-agent <id>`: the thread its message "On it. …" heads is the one
-# the threads read carries (`@repo/host/fixture-inbox`'s `MANAGER_THREADS`),
-# and a reminder the run sets on it is taken by the fixture and laid over
-# that read (`fixture-host.ts`'s `keepThreadReminder`); nothing reaches a
-# server.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
-# Note that the launch waits half a minute for its words, as every flow's
-# first wait does, because a loaded runner's 21-second launch left them
-# standing just after a 15-second wait ran out (run 46763338728, iPad, dark).
 - extendedWaitUntil:
     visible: "On it. The invitations agent has its pull request open.*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-# The message's long press offers Remind me about this, the Inbox's times
-# under it, and a time picked sets the thread's reminder on the message.
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Remind me about this"
 - tapOn: "Remind me about this"
-# Note that each time is heard with the moment it names after it ("Tomorrow,
-# Tomorrow 9:00 AM"), its subtitle, so it is found by its first words.
 - assertVisible: "Tomorrow, .*"
 - takeScreenshot: message-reminder-offer
 - tapOn: "Tomorrow, .*"
 - assertNotVisible: "The reminder wasn't set."
 - waitForAnimationToEnd:
     timeout: 5000
-# Held again, the message the reminder stands on offers Change reminder, its
-# times again and Remove reminder at their foot, which takes it away.
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
@@ -52,21 +33,12 @@ env:
 - assertVisible: "Remind me about this"
 - runFlow:
     file: subflows/dismiss.yaml
-# Launched again with `-dueReminder true`, which stands the thread's reminder
-# come due on the account's question in it (`dueThreadReminders`): its page
-# stands that reply on the attention tint with Reminder over it. Note that
-# the mark is read as "Reminder" with or without its time after it, since it
-# has drawn "Reminder · 4:30 PM" (run 46928635563) and "Reminder 8:56 PM"
-# (run 46965723820) as one line of words.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
-# Note that the summary counts the account's answers to the Manager's asks
-# in the Inbox among the thread's replies, as manager-thread.yaml reads it
-# since #11938.
 - extendedWaitUntil:
     visible: "3 replies.*"
     timeout: 30000
@@ -74,10 +46,6 @@ env:
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
-# Note that the folded Duo's thread opens with the reply's head under its
-# bar and its Reminder mark above the window, so the mark is scrolled to
-# clear under the bar where it isn't in view (run 47004709431, light and
-# dark).
 - runFlow:
     when:
       notVisible: "Reminder( .*)?"
@@ -89,20 +57,14 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: message-reminder-due-thread
-# The Inbox feed's card for the thread marks the same reply.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       dueReminder: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-# Note that the feed is drawn down in slow swipes (`slow-search.yaml`), since
-# a scroll from the window's middle swiped the decide card's options box,
-# which scrolls in place, and left the feed at its top (run 47004709431,
-# iPhone, light and dark).
 - runFlow:
     file: subflows/slow-search.yaml
     env:

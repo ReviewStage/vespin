@@ -27,7 +27,6 @@ export const ERROR_STATE_ELEMENT = {
 
 export type ErrorStateElement = (typeof ERROR_STATE_ELEMENT)[keyof typeof ERROR_STATE_ELEMENT];
 
-/** When the failure happened: `NOW` lands as an alert; `PAST` is history (a transcript's), mounted as it scrolls into view, so it is never announced. */
 export const ERROR_STATE_TIME = {
   NOW: "now",
   PAST: "past",
@@ -44,7 +43,6 @@ interface LineActions {
   remedy?: ErrorStateRemedy | undefined;
   onRemove?: (() => void) | undefined;
   onDismiss?: (() => void) | undefined;
-  /** A `@repo/ui` control after Try again, for a way on none of the others names. */
   also?: ReactNode;
   time?: ErrorStateTime | undefined;
   as?: ErrorStateElement | undefined;
@@ -142,8 +140,6 @@ export function ErrorState(
 
   const look = LINE[placement];
 
-  // Note that only a line with Try again is a size container, whose width folds it (`error-state.css`),
-  // because a container's own words no longer size it: one in a row sized to its words would fall to nothing.
   const folds =
     onRetry !== undefined && placement !== ERROR_STATE_PLACEMENT.TOOLBAR
       ? " @container/ui-error-state"

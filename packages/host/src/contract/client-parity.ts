@@ -62,6 +62,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  CUSTOM_MCP_SERVERS: notYet(
+    "Members add their own MCP servers from the desktop's and the web's Settings for now",
+  ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
@@ -120,9 +123,6 @@ const IOS = {
   ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
-  ),
-  MENTION_APPS: notYet(
-    "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
   ),
   BILLING: byDesign("iOS v1 leaves billing to the desktop and the web"),
   MENU_BAR: byDesign("iOS has no menu bar to dim"),
@@ -274,7 +274,7 @@ export const CLIENT_PARITY = {
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
-  [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: panel(IOS.MENTION_APPS),
+  [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_APP_ICON]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
@@ -290,27 +290,13 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: panel(
-    notYet("iOS v1's Inbox draws the newest page of Manager threads alone"),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
@@ -431,6 +417,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MCP_CLIENTS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_REVOKE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: panel(IOS.CUSTOM_MCP_SERVERS),
 
   [PORT_ACT_KIND.MACHINE_COMMAND_ANSWER]: desktopOnly(WEB.MACHINE_COMMAND, IOS.MACHINE_COMMAND),
   [PORT_ACT_KIND.COMPUTER_USE_STATUS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
@@ -652,10 +642,8 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
   [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
   [EXPERIMENT.GEMINI]: EVERYWHERE,
-  [EXPERIMENT.UNIFIED_SURFACES]: EVERYWHERE,
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
@@ -668,11 +656,6 @@ const EXPERIMENT_CLIENT_PARITY = {
       "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
     ),
   ),
-  [EXPERIMENT.COMPUTER_USE]: {
-    desktop: YES,
-    web: WEB.COMPUTER_USE,
-    ios: YES,
-  },
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {

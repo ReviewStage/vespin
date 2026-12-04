@@ -3,24 +3,19 @@ import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { ACT_KIND } from "@repo/host/acts";
-import type { RunProfile } from "@repo/host/app-state";
+import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Context, Effect, Layer } from "effect";
 import { expect, vi } from "vitest";
-import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
+import {
+  composeMobile,
+  type DeviceSeams,
+  type MobileHostOptions,
+  MobileHostTag,
+} from "./compose-mobile.js";
 import { STUB_ACCOUNT, stubAuthFetch, stubAuthSession } from "./stub-auth-server.js";
 
-/**
- * compose-mobile.test.ts -- the shared host as the Expo app composes it,
- * over seams a test answers on Node: a fixture run's document lists the
- * Inbox profile's threads, which the Inbox draws, with the Skills
- * experiment on that its composers' `/` offers stand behind, and an act the screens
- * send rides the in-process channel to the host and back, its settings
- * kept in the host's folder for the next launch.
- */
-
-/** The device as a test answers it: Node's files, no address opened, no socket reached, the app always in front, a network NetInfo has not read, a Keychain that keeps no tokens, a sign-in sheet closed at once, and no share token kept. */
 const testDevice: DeviceSeams = {
   fileSystem: NodeFileSystem.layer,
   createId: () => crypto.randomUUID(),
@@ -37,14 +32,13 @@ const testDevice: DeviceSeams = {
   keepShareToken: () => true,
 };
 
-/** The device a flow signs in on against the stubbed account service: its sheet granting at once. */
 const stubDevice: DeviceSeams = { ...testDevice, authSession: stubAuthSession };
 
-/** The host stood up in a scope of its own over `stateRoot`, reaching no network, its counts run on the test's own services. */
 const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
+  switches: Pick<MobileHostOptions, "fixtureEmptyTasks" | "fixtureNoChiefOfStaff"> = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -59,21 +53,57 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
+        ...switches,
       }),
     );
 
     return Context.get(built, MobileHostTag);
   });
 
-/** A folder of this test's own for the host's files, gone with the scope. */
 const ownFolder = Effect.provide(temporaryDirectoryScoped("mobile-host-"), NodeFileSystem.layer);
+
+const STAGE_TURNS = 8;
+
+const standsStillWithin = (turns: number, versionNow: Effect.Effect<number>) =>
+  Effect.gen(function* () {
+    let was = yield* versionNow;
+
+    for (let turn = 0; turn < turns; turn += 1) {
+      yield* Effect.yieldNow;
+      const now = yield* versionNow;
+
+      if (now === was) return true;
+      was = now;
+    }
+
+    return false;
+  });
+
+it.effect(
+  "stages the Inbox fixture's empty-tasks and no-Chief-of-Staff switches once, then stands still",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          fixtureEmptyTasks: true,
+          fixtureNoChiefOfStaff: true,
+        });
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      }),
+    ),
+);
 
 it.effect(
   "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, and signs out revoking its token and the share sheet's",
   () => {
-    // Each token the share sheet was handed, none standing for its removal.
     const shared: (string | undefined)[] = [];
-    // The tokens' text the Keychain keeps, as `keychain-tokens.ts` keeps it.
     let vaulted: string | undefined;
 
     const device: DeviceSeams = {
@@ -95,7 +125,6 @@ it.effect(
       },
     };
 
-    // Each OAuth form the host posted, by the endpoint it went to and the client it named.
     const posted: (readonly [string, string | null])[] = [];
 
     const recording: typeof globalThis.fetch = async (input, init) => {
@@ -112,7 +141,6 @@ it.effect(
 
     return Effect.scoped(
       Effect.gen(function* () {
-        // Note that the stub stands as the global `fetch`, as the app stands it, because the session's launch renewal reads the global.
         vi.spyOn(globalThis, "fetch").mockImplementation(recording);
         const root = yield* ownFolder;
 
@@ -143,7 +171,6 @@ it.effect(
           ["token", "ios"],
           ["revoke", "ios"],
         ]);
-        // The share sheet held the access token while signed in, never the refresh token, and holds nothing once signed out.
         expect(shared).toContain("stub-access");
         expect(shared).not.toContain("stub-refresh");
         expect(shared.at(-1)).toBeUndefined();

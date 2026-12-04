@@ -34,8 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -89,7 +88,7 @@ import {
   type ModelChoice,
   modelChoiceSchema,
 } from "@repo/features/models-wire";
-import { READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
@@ -151,7 +150,7 @@ import {
 } from "./agent-change.js";
 import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
-import { queueOnPage } from "./coder-host/agent-queue.js";
+import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
@@ -309,8 +308,7 @@ export const READ_PAGE_CHARS = 40_000;
 
 export const READ_PAGE_REFUSAL = {
   UNREADABLE: `Not read: name the page by its id in pageId, and the version to read in version: a whole number from 1, or "${READ_PAGE_VERSION.NEWEST}" for the newest.`,
-  NO_PAGE:
-    "Not read: no page of a task of your workspace has that id, or that page has no such version.",
+  NO_PAGE: "Not read: no page of your workspace has that id, or that page has no such version.",
 } as const;
 
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
@@ -462,6 +460,7 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.SETUP_FAILED]: `Not started: the device it would run on couldn't set up local agents, since its download of Claude Code, Codex, or GitHub's CLI failed. It tries again by itself, so try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
+  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
   Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
   string
@@ -1305,13 +1304,6 @@ function cut(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
 }
 
-/**
- * What a usage-limit notice says to an agent reading another: the limit the
- * panel's card names, then the payer the turn went on with, the instant it
- * resumes, or that it waits on a message. Note that the reset is an instant
- * rather than the card's clock time, because the reader is a model in no
- * time zone of the member's.
- */
 function usageLimitWords(notice: UsageLimitNotice): string {
   const next =
     notice.moved !== undefined
@@ -1323,12 +1315,6 @@ function usageLimitWords(notice: UsageLimitNotice): string {
   return `${usageLimitTitle(notice)}; ${next}`;
 }
 
-/**
- * What an agent whose open turn is held for its usage limit's reset says
- * beside its status, so a reader takes it for waiting, not for stalled:
- * the limit of the harness its model runs on, as the notice its runner
- * wrote names it, and when it resumes.
- */
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
   const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
@@ -1479,16 +1465,6 @@ export function callerAgent(caller: AgentCaller): Agent | undefined {
 
 export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
-}
-
-export function askingMember(
-  caller: AgentCaller,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  const agent = callerAgent(caller);
-
-  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
-
-  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
 
 export function callerWorkspaceId(caller: AgentCaller): string {
@@ -2301,26 +2277,6 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   return Result.succeed(runsOn);
 });
 
-const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =>
-  Effect.gen(function* () {
-    const calling = callerAgent(caller);
-    const owner = callerUserId(caller);
-
-    if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
-
-    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
-  });
-
-function askerCredentialWords(asker: string | undefined): string {
-  const who = asker ?? "the member who asked";
-
-  return (
-    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
-    `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
-    `they connected, or tell them to connect one in Settings › Agents.`
-  );
-}
-
 export function runStartAgent(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -2378,11 +2334,10 @@ export function runStartAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const account = yield* startAccountOf(caller, from);
       const elsewhere = from !== undefined || taskRef !== ownTask;
 
       if (elsewhere || asked.success.images !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         if (Option.isSome(before)) return before.value;
       }
@@ -2404,7 +2359,7 @@ export function runStartAgent(
           : undefined;
 
       if (branchless !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         return Option.isSome(before) ? before.value : agentToolRejected(branchless);
       }
@@ -2432,7 +2387,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(account, runsOnAsked);
+      const runsOn = yield* runsOnOfStart(userId, runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -2440,9 +2395,7 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
-      const sessions = account === userId ? agentSessions : call.agentSessionsAs(account);
-
-      const started = yield* startAgent(Effect.succeed(sessions), account, {
+      const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
         idempotencyKey: call.clientKey,
         choice,
@@ -2474,12 +2427,6 @@ export function runStartAgent(
               ? ownChoiceRefusal(choice, refusal.offered)
               : choiceRefusal(choice, refusal.offered),
           );
-        }
-
-        if (account !== userId && refusal.error === HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING) {
-          const names = yield* readAccountNames([account]);
-
-          return agentToolRejected(askerCredentialWords(names.get(account)));
         }
 
         return agentToolRejected(startFromRefusalWords(refusal, from));
@@ -2644,7 +2591,6 @@ function switchRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A choice `agentChoiceWritten` did not write, answered to the model in its words; a store failure fails, for the call's own refusal. */
 function choiceWriteRejected(
   failure: StoreFailure | ChoiceOffHarness | ChoiceRefused | HostedRefusal,
 ): Effect.Effect<WireRecord, StoreFailure> {
@@ -3139,7 +3085,6 @@ export function runUpdateAgent(
           ? undefined
           : { model, effort, ...(contextWindow === undefined ? undefined : { contextWindow }) };
 
-      // Note that the way the choice reaches the agent is read before the catalog's check, so a model no harness of its runs is refused in the harness's words.
       const routeRead =
         asked === undefined
           ? undefined
@@ -3179,7 +3124,7 @@ export function runUpdateAgent(
       }
 
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
-      const member = yield* askingMember(caller);
+      const member = callerUserId(caller);
 
       if (instructions !== undefined && !controlsAgent(member, found.value.agent)) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.INSTRUCTIONS_NOT_PERMITTED);
@@ -3422,10 +3367,13 @@ function pageCut(html: string): PageCut {
   return { html: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-interface PageStanding {
-  readonly task: { readonly id: string; readonly name: string | null };
-  readonly isYourTask: boolean;
-}
+type PageStanding =
+  | {
+      readonly task: { readonly id: string; readonly name: string | null };
+      readonly isYourTask: boolean;
+    }
+  | { readonly agent: { readonly id: string } }
+  | Record<string, never>;
 
 const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
@@ -3475,8 +3423,14 @@ export function runReadPage(
       );
 
       if (Option.isNone(found)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const { taskId, page, newestVersion } = found.value;
-      const standing = yield* pageStandingOf(caller, taskId);
+      const { workspaceId, home, page, newestVersion } = found.value;
+
+      if (workspaceId !== workspace.value) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
+
+      const standing =
+        home?.kind === PAGE_OWNER.TASK
+          ? yield* pageStandingOf(caller, home.taskId)
+          : Option.some<PageStanding>(home === null ? {} : { agent: { id: home.agentId } });
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const cut = pageCut(page.html);

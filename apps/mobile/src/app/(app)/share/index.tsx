@@ -1,5 +1,3 @@
-// index.tsx -- the share page on a draft the share sheet kept, which the app opens once it comes forward (`share-sheet.tsx`): its words, the places it ticked, its pictures, and the repository New task starts in.
-
 import { Predicate } from "effect";
 import { useLocalSearchParams } from "expo-router";
 import { ShareDraftScreen } from "../../../screens/share-screens.js";
@@ -7,7 +5,6 @@ import { draftPictures } from "../../../share/draft-pictures.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The place ids `param`, a JSON list, names; none where it reads as no list. */
 function draftDestinations(param: string | undefined): readonly string[] {
   if (param === undefined) return [];
 

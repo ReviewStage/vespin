@@ -47,31 +47,8 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { ActionMenu } from "./action-menu.js";
 
-/**
- * task-row-parts.tsx -- what the Tasks page's List row and Board card share: the chips that change a task's priority, status, assignee, and Manager where it stands, how many Inbox threads of it wait on the reader, and the door that sends a change.
- *
- * A row and a card draw the same task the same way, so a status picked on
- * either is picked from one menu, and a
- * change the service did not keep says so in one toast. A chip names its
- * value by its mark alone where its place has no room for words, its words
- * still its name, and drops a menu of every value, each with its mark, the
- * one standing checked. The assignee's chip is its face, or the dashed
- * unassigned mark, dropping the task page's assignee rows
- * (`task-standing.tsx`'s `assigneeRows`), and hangs the assignee's own
- * card. A task from a service before statuses stands as Todo, and one
- * before priorities as No priority, as everywhere else. Neither hangs the
- * task's own card, which says nothing the row or the card does not: each
- * chip hangs its own instead.
- */
-
-/** What a change the service did not keep says. */
 const UNCHANGED_LINE = "The task could not be changed. Try again.";
 
-/**
- * A task as its menu is headed when it rises as a phone's sheet, the way
- * its row and card read: its status's mark, its name, and under it its
- * repository, its status, and its key, each where the row has one.
- */
 export function taskSubject(
   task: Pick<TaskSummary, "name" | "status">,
   repository: string | undefined,
@@ -86,10 +63,8 @@ export function taskSubject(
   return { mark: <TaskStatusMark status={status} />, name: task.name, detail: detail.join(" · ") };
 }
 
-/** What a standing chip reads of a task: its status, priority, and assignee. */
 type ChipTask = Pick<TaskSummary, "status" | "priority" | "assignee">;
 
-/** Whether a task already stands where a standing would send it. */
 export function standsAt(task: TaskSummary, standing: TaskStanding): boolean {
   if (standing.status !== undefined) return statusOf(task) === standing.status;
 
@@ -104,7 +79,6 @@ export function standsAt(task: TaskSummary, standing: TaskStanding): boolean {
   return priorityOf(task) === standing.priority;
 }
 
-/** A change of where a task stands as the rows send it, and the question it may ask first. */
 export interface StandingDoor {
   readonly set: (
     task: TaskSummary,
@@ -114,16 +88,6 @@ export interface StandingDoor {
   readonly dialog: React.JSX.Element;
 }
 
-/**
- * Sends a task a change of where it stands, unless it stands there already,
- * which the tab draws at once, a member assigned by the directory's name for
- * them and a Manager by its face and title as the live list holds it, and puts back where the service did not keep it, and says so then.
- * What the caller moved with it to put back too, `onRefused`, runs only on
- * that refusal, or where a question it asked is withdrawn, which says
- * nothing. It settles once the service has answered, so a press may wait on it.
- * Done or Canceled on a task whose agents run asks first, and so does a move
- * off a Manager archived since, through the dialog the caller draws beside its rows.
- */
 export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): StandingDoor {
   const toast = useToast();
   const { members } = useMemberDirectory();
@@ -141,7 +105,6 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
       if (kept.kept) return;
       onRefused?.();
 
-      // Note that a change whose question was withdrawn was refused by no one, so it says nothing.
       if (kept.cause === STANDING_WITHDRAWN) return;
       toast({
         words: UNCHANGED_LINE,
@@ -159,7 +122,6 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
   return { set, dialog };
 }
 
-/** A chip that names one of a task's standings by its mark and drops the menu that changes it, each value with its mark, the one standing checked. */
 function StandingChip<T extends string>({
   label,
   value,
@@ -171,16 +133,13 @@ function StandingChip<T extends string>({
   masked,
   onPick,
 }: {
-  /** What it changes, Status, Priority, or Assignee, which its tooltip and its menu say before the value. */
   label: string;
   value: T;
   order: readonly T[];
   words: Readonly<Record<T, string>>;
   mark: (value: T) => React.JSX.Element;
   look: ChipLook;
-  /** The card the value standing hangs in its pill's place, as an assignee's face hangs theirs. */
   card?: ReactNode;
-  /** Whether a value names a person, its words and its face kept masked in a screen recording. */
   masked?: ((value: T) => boolean) | undefined;
   onPick: (value: T) => void;
 }): React.JSX.Element {
@@ -227,13 +186,11 @@ function StandingChip<T extends string>({
   );
 }
 
-/** The chip that says a task's priority and changes it. */
 export function PriorityChip({
   task,
   look,
   onStanding,
 }: {
-  /** What it says of the task: where it stands, as a card or a row holds it, or as a quick add's draft does before it is a task. */
   task: ChipTask;
   look: ChipLook;
   onStanding: (standing: TaskStanding) => void;
@@ -251,18 +208,11 @@ export function PriorityChip({
   );
 }
 
-/**
- * The chip that says who a task is assigned to by their face, or the dashed
- * unassigned mark, and changes it: No assignee, then the workspace's members,
- * the reader first. An assignee the members do not name, as while they are
- * unread, still stands checked by the name the task carries.
- */
 export function AssigneeChip({
   task,
   look,
   onStanding,
 }: {
-  /** What it says of the task: where it stands, as a card or a row holds it, or as a quick add's draft does before it is a task. */
   task: ChipTask;
   look: ChipLook;
   onStanding: (standing: TaskStanding) => void;
@@ -288,12 +238,6 @@ export function AssigneeChip({
   );
 }
 
-/**
- * The chip that says the Manager a task is under by its face and changes
- * it, drawn as the assignee's: No Manager, then the workspace's Managers. A
- * Manager they do not list, as one archived since, still stands checked by
- * the name the task carries.
- */
 export function ManagerChip({
   task,
   look,
@@ -322,13 +266,11 @@ export function ManagerChip({
   );
 }
 
-/** The chip that says a task's status by its mark and changes it. */
 export function StatusChip({
   task,
   look,
   onStanding,
 }: {
-  /** What it says of the task: where it stands, as a card or a row holds it, or as a quick add's draft does before it is a task. */
   task: ChipTask;
   look: ChipLook;
   onStanding: (standing: TaskStanding) => void;
@@ -346,12 +288,6 @@ export function StatusChip({
   );
 }
 
-/**
- * How many threads wait on the reader, as the sidebar's Inbox row counts
- * them: the figure in the attention tone, heard as "3 need you"; nothing at
- * none. A task's row and card, an agent's tab, and its Overview row all
- * draw it.
- */
 export function WaitingCount({ count }: { count: number }): React.JSX.Element | null {
   return (
     <RowCount
@@ -362,13 +298,6 @@ export function WaitingCount({ count }: { count: number }): React.JSX.Element | 
   );
 }
 
-/**
- * Who made a task, by their face: the member's, or the square of the app or the
- * agent that made it for them with the member's face on its corner, as every
- * task surface draws it. It hangs their card, and a press opens the member's
- * page where the window offers one, else the task, so it is never a press
- * that does nothing.
- */
 export function CreatorFace({
   task,
   onOpen,
@@ -379,7 +308,6 @@ export function CreatorFace({
   const creator = creatorActor(task, useMemberDirectory(), undefined);
   const maker = useTaskMaker(task);
   const shown = maker?.actor ?? creator;
-  // Note that the face opens the member it stands for, whoever made the task for them, since the app and an agent have no page.
   const door = useActorDoor(creator);
 
   return (

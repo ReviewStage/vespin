@@ -1,7 +1,3 @@
-/**
- * call-controls.tsx -- Talk at rest and with no OpenAI API key; each mute round and square, off and on, and ringed as its voice speaks, and the one red End call; a call bar at a card's width and at its narrowest, connecting, idle, while the agent thinks and works, and muted; and the call card at the sidebar's foot, narrow, and in the floating window, its agent's chip over its task.
- */
-
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_OUTLINE,
@@ -30,11 +26,9 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The task the catalog's card is about, and the agent it is with. */
 const TASK_NAME = "Voice mode for agents";
 const AGENT_NAME = "Redesign the call card";
 
-/** A press the catalog has nowhere to take. */
 function stay(): void {}
 
 const CONNECTING: CallStatus = { stageWord: "Connecting…", agent: undefined };
@@ -48,7 +42,6 @@ const WORKING: CallStatus = {
   agent: { action: "pnpm exec vitest run packages/ui/src/components/call" },
 };
 
-/** The two mutes as a call's owner would hold them, each toggling on its press, both on where `muted`. */
 function useMutes(muted = false) {
   const [microphone, setMicrophone] = useState(muted);
   const [speaker, setSpeaker] = useState(muted);
@@ -59,7 +52,6 @@ function useMutes(muted = false) {
   };
 }
 
-/** A bar whose mutes toggle, at `width`, both on where `muted`. */
 function OwnedBar({
   status,
   width,
@@ -78,7 +70,6 @@ function OwnedBar({
   );
 }
 
-/** The agent's tile as the panel draws it: its harness's mark on its square, the working mark in its place while it works. */
 function AgentTile({ working }: { working: boolean }): React.JSX.Element {
   return (
     <Avatar
@@ -91,7 +82,6 @@ function AgentTile({ working }: { working: boolean }): React.JSX.Element {
   );
 }
 
-/** A card whose mutes toggle, at `width`, drawn where `surface` says, both mutes on where `muted`. */
 function OwnedCard({
   status,
   width,
@@ -121,14 +111,12 @@ function OwnedCard({
   );
 }
 
-/** The levels a still frame of a call holds: the voice speaking loud, and the caller at half. */
 const SPEAKING: CallLevels = (draw) => {
   draw({ you: 0.5, voice: 1 });
 
   return () => undefined;
 };
 
-/** One mute that toggles, at the corners given, on from the start where `on`, ringed by `levels` where handed them. */
 function OwnedMute({
   device,
   corners,

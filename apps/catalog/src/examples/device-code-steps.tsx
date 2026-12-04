@@ -19,26 +19,15 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * device-code-steps.tsx -- a code entered on another site, said as the
- * steps a pasted key's are said in (a hint, then a code to copy over a page
- * to open) and the wait on the other site under them, as a ChatGPT plan
- * connects under its row; and the same ended in a failure with Try again.
- * The catalog's copy act is the browser's own clipboard, and its presses go
- * nowhere.
- */
-
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
 const VERIFICATION_URL = "https://example.com/device";
 
-/** The refusal an ended login says. */
 const EXPIRED = {
   words: "The code expired before it was entered. Try again.",
   failure: CATALOG_FAILURE,
 };
 
-/** The two steps, and the wait under them. */
 function CodeSteps(): React.JSX.Element {
   return (
     <OutsideSteps waiting="Waiting for the other site">

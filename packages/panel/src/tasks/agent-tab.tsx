@@ -2233,7 +2233,6 @@ function useReplySaid({
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
   useEffect(() => {
-    // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
     if (status === undefined || statusKept) return;
     const was = writing.current;
     writing.current = agentAtWork(status);
@@ -2281,7 +2280,6 @@ function transcriptPlacing(
   return { todos, first, opening, placed, writing, calls, delegated };
 }
 
-/** Each gap of a transcript by the message past it, oldest first, over which it is drawn. */
 function gapsOverOf(
   messages: readonly AgentTranscriptMessage[],
   gaps: readonly AppTranscriptGap[] | undefined,
@@ -2295,7 +2293,6 @@ function gapsOverOf(
   );
 }
 
-/** A transcript's gap over the message past it, where one stands there and a read of it is offered. */
 function TranscriptGapOver({
   gap,
   onGap,
@@ -2387,12 +2384,9 @@ function AgentTranscriptView({
   onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
-  /** Whether an older page is being read, while which the log asks for none, so the reader's move is left to a gap. */
   loadingOlder?: boolean;
   olderFailed?: boolean;
-  /** The runs of messages not read between those held, each drawn over the message past it and read as the reader reaches it; none while the messages held run unbroken. */
   gaps?: readonly AppTranscriptGap[] | undefined;
-  /** Reads a gap's next page, which the host lays inside it. */
   onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
   overComposer?: boolean;
@@ -2855,7 +2849,7 @@ function AgentTabView({
   delegationStarts: ReadonlyMap<string, number> | undefined;
   onStop: () => Promise<boolean>;
   onRetry: () => Promise<boolean>;
-  onUnarchive?: (() => void | Promise<void>) | undefined;
+  onUnarchive?: (() => Promise<boolean>) | undefined;
   onOpenSubagent?: DelegationDoors["onOpen"];
   onOpenTarget?: DelegationDoors["onOpenTarget"];
   cards?: TranscriptCards | undefined;
@@ -3076,7 +3070,7 @@ function AgentTabView({
   const wholeParts = useWholePartDoor(agent.id);
   const { members, former } = useMemberDirectory();
   const { door: replyDoor, reply: replyThroughBox } = useBoxReplyDoor();
-  const replies = boxOpen && !composer.sending;
+  const replies = continuedNote === undefined && composer.closed === undefined && !composer.sending;
 
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, readerId, former), sameFields);
   const callRoute = useCallRoute(agent.id);

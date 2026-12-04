@@ -14,12 +14,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * switches.tsx -- a switch off, on, unavailable, and locked in each, its why
- * its tooltip, the drawing alone as a menu row draws it, and the room a row
- * that offers none keeps for one.
- */
-
 function Held({ start, label }: { start: boolean; label: string }): React.JSX.Element {
   const [on, setOn] = useState(start);
 

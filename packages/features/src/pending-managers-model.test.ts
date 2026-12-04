@@ -41,7 +41,6 @@ it("a Manager asked for stands as Starting until the list carries the Manager it
   expect([row?.id, row?.title, row?.status]).toEqual(["create-1", "Triage", AGENT_STATUS.STARTING]);
   expect(managersWithPending([LISTED], asked, "workspace-2").managers).toEqual([LISTED]);
 
-  // The service answered; its read has not carried the Manager yet, so the row stands.
   const made = pendingMade(asked, "create-1", "6f2e3d4c-5b6a-4798-8b2c-3d4e5f607182");
   expect(managersWithPending([LISTED], made, WORKSPACE_ID).managers.some(isPendingManager)).toBe(
     true,
