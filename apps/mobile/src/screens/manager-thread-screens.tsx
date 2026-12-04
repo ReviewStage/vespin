@@ -221,7 +221,6 @@ export function ManagerThread({
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
 
-  // Note that a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
   const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
@@ -232,7 +231,6 @@ export function ManagerThread({
   const threadRead = apart ? heldValue(threadHeld) : undefined;
   const retryThread = useManagerChatThreadRetry(id, named);
 
-  // Note that the replies under a gap the thread holds stand only once its page is read, so none are skipped between those drawn (`threadAboveGaps`).
   const thread = useMemo(
     () =>
       threadRead === undefined
@@ -246,7 +244,6 @@ export function ManagerThread({
     [kept, thread],
   );
 
-  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message; it stands under the root that read found, since the route may name the ask's own reply in the root's place.
   const seeded = useMemo(
     () =>
       (live && !apart) || askRow === undefined

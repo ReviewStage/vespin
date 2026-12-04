@@ -12,14 +12,6 @@ import {
   removeCustomMcpServer,
 } from "../custom-mcp-server-store.js";
 
-/**
- * A member's own MCP servers, over a real dialect: a member lists only their
- * own, never a credential, a second server of a name they keep saves
- * nothing, and no member removes another's.
- *
- * Synthetic accounts and servers throughout.
- */
-
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const id = `user-${randomUUID()}`;

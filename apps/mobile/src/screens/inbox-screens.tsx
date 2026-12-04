@@ -938,12 +938,6 @@ export function threadRouteBar(rail: boolean) {
   );
 }
 
-/**
- * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the thread carries every message it
- * holds, and its words gone once every earlier
- * message is read, the first message still standing alone.
- */
 function olderLine(
   older: ThreadOlder,
   carried: readonly InboxMessage[],
@@ -983,7 +977,6 @@ function ThreadDetail({
   const carried = carriedItem.thread ?? NO_MESSAGES;
   const older = useThreadOlder(carriedItem.id, workspaceId, carried);
 
-  // Note that the earlier messages read are laid among those the item carries by the thread's order, so every part of the page reads the thread as one and none drawn moves.
   const item = useMemo(
     () =>
       older.messages.length === 0
@@ -1288,7 +1281,6 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
-  // Note that a chip naming a pull request one of the thread's task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
@@ -1830,7 +1822,6 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
-  // Note that a feed standing empty while its older Manager threads failed to read offers them again, since nothing else on it would.
   if (screen.shown.retryOlder !== undefined) {
     return (
       <EmptyState

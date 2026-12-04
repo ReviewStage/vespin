@@ -9,14 +9,6 @@ import { TOPIC } from "../notification.js";
 import { defineSyncTable } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
 
-/**
- * The drift check on sync's capture: on a table only these tests create,
- * whose row names its workspace and task itself and takes its agents from
- * the parents of its group, a column added or a trigger no declaration
- * renders fails it; and the migrated database carries exactly the capture
- * the declarations render.
- */
-
 const PROBE_PARENT = pgTable("sync_probe_parent", {
   id: uuid("id").primaryKey(),
   groupId: uuid("group_id").notNull(),
@@ -34,7 +26,6 @@ const probeColumns = {
 
 const PROBE = pgTable("sync_probe", probeColumns);
 
-/** The same table once a column is added to it. */
 const PROBE_WITH_NOTE = pgTable("sync_probe", { ...probeColumns, note: text("note") });
 
 const PROBE_SQL = [
@@ -42,7 +33,6 @@ const PROBE_SQL = [
   "create table sync_probe (id uuid primary key, workspace_id text not null, task_id text, group_id uuid, title text not null, touched_at timestamptz)",
 ];
 
-/** The probe declared synced. */
 const probeSync = defineSyncTable(PROBE, {
   topics: [
     { kind: TOPIC.WORKSPACE, column: PROBE.workspaceId },
@@ -71,7 +61,6 @@ const probeWithNoteSync = defineSyncTable(PROBE_WITH_NOTE, {
   ignore: [PROBE_WITH_NOTE.touchedAt],
 });
 
-/** The test database with the probe's tables created and their capture installed, as a migration would. */
 const probeDB = Layer.provideMerge(
   Layer.effectDiscard(
     Effect.gen(function* () {

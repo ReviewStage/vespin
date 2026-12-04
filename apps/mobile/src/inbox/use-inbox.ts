@@ -191,7 +191,6 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-/** Whether any item the kept older rows hold stands among `drawn`, the list's items the screen displays. */
 function holdsDrawn(
   older: AppInboxItems | undefined,
   drawn: readonly { readonly item: { readonly id: string } }[],
@@ -307,11 +306,9 @@ export function useInboxListing(view: {
     return { standing, list };
   }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
 
-  // Note that the row stays until an older item the list displays stands: rows kept for another workspace and rows in a folded run hide nothing.
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
   const keptOlder = useMemo(() => {
-    // Note that sections draw only their unfolded runs, and the flat list draws every item where no section stands.
     const runs = inboxPinnedRuns(list);
     const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
 

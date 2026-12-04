@@ -585,7 +585,6 @@ const markCommandsAway = SqlSchema.findAll({
         )
         .returning({
           id: device.id,
-          // Note that the stale listener the update found is the oldest one, since any one stale is enough to mark the device.
           listenerSeenAt:
             sql<Date>`(select min(${machineCommandDeviceListener.seenAt}) from ${machineCommandDeviceListener} where ${machineCommandDeviceListener.deviceId} = ${device.id})`.mapWith(
               machineCommandDeviceListener.seenAt,
@@ -738,7 +737,6 @@ export function beatDevice(
   );
 }
 
-/** Stamps the devices whose beats stopped `freshMs` before `now` away, answering when each was last seen. */
 export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
@@ -897,7 +895,6 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   );
 }
 
-/** Stamps the devices whose command listener went quiet `freshMs` before `now`, answering when each one's oldest listener was last seen. */
 export function markCommandsAwayDevices(
   now: number,
   freshMs: number,

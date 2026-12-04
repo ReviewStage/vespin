@@ -52,9 +52,7 @@ export interface InboxFeedShown {
   readonly retry: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
-  /** Told whether the feed's last card stands on the screen, which reads older Manager threads in; none where none are read. */
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  /** Reads the older Manager threads whose read failed again; none while none failed. */
   readonly retryOlder: (() => void) | undefined;
 }
 

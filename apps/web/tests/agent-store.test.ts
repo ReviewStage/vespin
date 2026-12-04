@@ -30,15 +30,6 @@ import {
 import { count, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
-/**
- * The coding agents of an account's tasks, through the store's public
- * functions against a real dialect. What is held to is that nothing of a
- * task another account owns is read or written, a workspace's non-member
- * reaches none of its agents, and a retry key is the starter's own.
- *
- * Synthetic accounts, tasks, repositories, and keys throughout.
- */
-
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -47,7 +38,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An account with one task started. */
 const openTask = Effect.gen(function* () {
   const userId = yield* openUser;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -55,7 +45,6 @@ const openTask = Effect.gen(function* () {
   return { userId, taskId: task.id };
 });
 
-/** What a Start hands the agent where the test names nothing: the description's text. */
 const TASK_BRIEF: AgentBriefText = {
   descriptionSnapshot: "# Teammate invitations\n\nAny member may invite by email.\n",
   prompt: null,
@@ -78,7 +67,6 @@ function start(
   };
 }
 
-/** The agent a Start answered and made, failing the test where it answered none or found one. */
 function started(answer: Option.Option<AgentStarted>): Agent {
   const start = Option.getOrElse(answer, () => assert.fail("the start answered no agent"));
   assert.equal(start.created, true);
@@ -86,7 +74,6 @@ function started(answer: Option.Option<AgentStarted>): Agent {
   return start.agent;
 }
 
-/** The agent a Start answered and found already made, failing the test where it answered none or made one. */
 function found(answer: Option.Option<AgentStarted>): Agent {
   const start = Option.getOrElse(answer, () => assert.fail("the start answered no agent"));
   assert.equal(start.created, false);
@@ -102,7 +89,6 @@ const agentRows = (userId: string) =>
     (rows) => rows[0]?.rows ?? 0,
   );
 
-/** A pull request as GitHub answered a read of it. */
 const PULL_REQUEST: AgentPullRequest = {
   number: 41,
   title: "Teammate invitations",
@@ -114,7 +100,6 @@ const PULL_REQUEST: AgentPullRequest = {
   changedFiles: 3,
 };
 
-/** What a list reads of an agent: its row without the text it was handed or a Manager's instructions, whether that was a prompt, and its automation's name. */
 function listedLine({
   descriptionSnapshot,
   prompt,
@@ -144,7 +129,6 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
 
         yield* updateAgentBranch(userId, agent.id, "agent/invitations");
         yield* openedPullRequest(userId, agent.id, PULL_REQUEST, "acme/web", "agent/invitations");
-        // Another account's write names no agent of theirs, and another account's read names none of this one's.
         yield* updateAgentBranch(userId, theirs.id, "agent/invitations");
         yield* openedPullRequest(userId, theirs.id, PULL_REQUEST, "acme/web", "agent/invitations");
         const standing = { ...listedLine(agent), branch: "agent/invitations" };
@@ -215,7 +199,6 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           "Invite emails",
         );
 
-        // The teammate's Start under the starter's key is a Start of their own, and the starter's retry still finds theirs.
         const theirs = started(
           yield* createAgent(teammate, start(task.id, { idempotencyKey: asked.idempotencyKey })),
         );
