@@ -446,6 +446,23 @@ export function PartedSections({ children }: { readonly children: ReactNode }) {
   ));
 }
 
+export function SidebarRule() {
+  const colors = useColors();
+  const inset = useRowInset();
+
+  return (
+    <Divider
+      modifiers={[
+        overlay({ color: colors.CHIP_EDGE }),
+        listRowInsets({ leading: inset.margin, trailing: inset.margin, top: SPACE.ROW, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        accessibilityHidden(true),
+      ]}
+    />
+  );
+}
+
 type RowForEachProps<Item> = {
   readonly data: readonly Item[];
   readonly keyOf: (item: Item) => string;

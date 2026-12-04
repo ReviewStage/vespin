@@ -1,20 +1,29 @@
-import { iosRouteOnTab, iosRouteTab } from "@repo/features/ios-app-links";
+import {
+  IOS_TAB,
+  iosAgentRoute,
+  iosRouteAgent,
+  iosRouteOnTab,
+  iosRouteTab,
+} from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import {
   type NativeStackNavigationProp,
   useFocusEffect,
   useLocalSearchParams,
   useNavigation,
+  usePathname,
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { lowerKeyboard } from "./native-interactions-module.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
 export const SPLIT_TAB = {
   INBOX: "/inbox",
   TASKS: "/tasks",
+  DMS: "/dms",
 } as const;
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
@@ -22,6 +31,8 @@ export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
 function itemRoute(tab: SplitTab, id: string): string {
+  if (tab === SPLIT_TAB.DMS) return iosRouteOnTab(iosAgentRoute(id), IOS_TAB.DMS);
+
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);
 }
 
@@ -71,8 +82,15 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   );
 }
 
-export function useSplitPicked(tab: SplitTab): string | undefined {
+function useSplitPicked(tab: SplitTab): string | undefined {
   return useSyncExternalStore(subscribe, () => picked.get(tab));
+}
+
+export function useShownAgent(): string | undefined {
+  const pathname = usePathname();
+  const picked = useSplitPicked(SPLIT_TAB.DMS);
+
+  return iosRouteAgent(pathname) ?? (pathname === SPLIT_TAB.DMS ? picked : undefined);
 }
 
 type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
@@ -153,7 +171,7 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
   const router = useRouter();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const own = useOwnTab();
-  const handing = regular && (own === undefined || own === iosRouteTab(tab));
+  const handing = !APP_SIDEBAR && regular && (own === undefined || own === iosRouteTab(tab));
 
   useFocusEffect(
     useCallback(() => {

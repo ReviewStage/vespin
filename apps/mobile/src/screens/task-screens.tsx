@@ -175,7 +175,6 @@ import {
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
-  ListColumn,
   type ListLook,
   ListRow,
   ListSection,
@@ -237,10 +236,8 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
-  createContext,
   type ReactElement,
   type ReactNode,
-  useContext,
   useDeferredValue,
   useMemo,
   useRef,
@@ -271,16 +268,10 @@ import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { SidebarTasksContext } from "../sidebar-tasks.js";
-import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
-import {
-  SPLIT_TAB,
-  useHandToSplit,
-  usePickInPlace,
-  useSplitPicked,
-  useSplitSelection,
-} from "../split-route.js";
+import { TabColumns } from "../split-columns.js";
+import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
+import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -1464,8 +1455,6 @@ function notRead(
 
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
-
-const NO_MANAGERS: readonly ListedAgent[] = [];
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
   const home = useHomeStands();
@@ -3635,12 +3624,13 @@ function TasksStackList({
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
+  const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
 
   return (
     <>
-      <Stack.Screen options={{ title: TASKS_TITLE }}>
+      <Stack.Screen options={{ title: TASKS_TITLE, headerShown: true }}>
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -3650,7 +3640,7 @@ function TasksStackList({
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {APP_SIDEBAR ? <StackBarLead lead={pageLead} /> : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {stackBarMenu(viewMenu, rail)}
@@ -3810,7 +3800,7 @@ function TasksSplitScreen({
 
   return (
     <>
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE }} />}
+      <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE }} />
       <InlineSplitView
         build={build}
         {...first}
@@ -3822,68 +3812,9 @@ function TasksSplitScreen({
   );
 }
 
-export function TasksListColumn() {
-  const shared = useContext(SharedTasksContext);
-  const selected = useSplitPicked(SPLIT_TAB.TASKS);
-  const pick = usePickInPlace(SPLIT_TAB.TASKS);
-
-  if (shared === undefined)
-    throw new Error("An iPad's task list stands under SidebarTasksProvider.");
-
-  const list = tasksListColumn(shared.screen, shared.hold, selected, pick);
-
-  return <ListColumn view={list.view} bar={list.bar} />;
-}
-
-type SharedTasks = { readonly screen: TasksScreenState; readonly hold: TreeHold };
-
-const SharedTasksContext = createContext<SharedTasks | undefined>(undefined);
-
-export function SidebarTasksProvider({ children }: { readonly children: ReactNode }) {
-  const [search, setSearch] = useState("");
-  const screen = useTasksScreen({ search, setSearch });
-  const hold = useTreeHold();
-  const home = useHomeGroups(screen.listing.tree, NO_MANAGERS);
-  const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
-
-  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} home={home} /> };
-
-  return (
-    <SharedTasksContext value={shared}>
-      <SectionIconAsking>
-        <SidebarTasksContext value={tasks}>{children}</SidebarTasksContext>
-        <StatusQuestionAsk question={screen.status} />
-        <StatusQuestionAsk question={screen.deletion} />
-      </SectionIconAsking>
-    </SharedTasksContext>
-  );
-}
-
-function TasksSharedRoot() {
-  const shared = useContext(SharedTasksContext);
-  const sizeClass = useWindowSizeClass();
-  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS);
-
-  useListOverEmptyPage(selected === undefined);
-
-  if (shared === undefined) throw new Error("An iPad's Tasks stands under SidebarTasksProvider.");
-
-  const { screen, hold } = shared;
-
-  return sizeClass === WINDOW_SIZE_CLASS.REGULAR ? (
-    <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
-  ) : (
-    <TasksStackList screen={screen} hold={hold} />
-  );
-}
-
 export function TasksListScreen() {
-  return APP_SIDEBAR ? <TasksSharedRoot /> : <TasksOwnRoot />;
-}
-
-function TasksOwnRoot() {
   const sizeClass = useWindowSizeClass();
-  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS);
+  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS, APP_SIDEBAR);
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
@@ -3891,7 +3822,7 @@ function TasksOwnRoot() {
   return (
     <FaceAsking>
       <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR ? (
+        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !APP_SIDEBAR ? (
           <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
         ) : (
           <TasksStackList screen={screen} hold={hold} />

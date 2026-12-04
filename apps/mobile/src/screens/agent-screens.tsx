@@ -715,6 +715,26 @@ export function AgentScreen() {
     message?: string;
   }>();
 
+  return (
+    <AgentConversationPage
+      id={id}
+      suggestedBy={suggestedBy}
+      button={button}
+      brief={brief}
+      message={message}
+    />
+  );
+}
+
+type AgentConversationPageProps = {
+  readonly id: string;
+  readonly suggestedBy?: string | undefined;
+  readonly button?: string | undefined;
+  readonly brief?: string | undefined;
+  readonly message?: string | undefined;
+};
+
+export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -746,9 +766,7 @@ export function AgentScreen() {
   return (
     <AgentConversation
       id={id}
-      suggestedBy={suggestedBy}
-      button={button}
-      brief={brief}
+      {...opening}
       message={switched ? undefined : message}
       views={views}
     />

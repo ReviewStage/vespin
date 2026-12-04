@@ -37,6 +37,7 @@ import {
   menuStyle,
   monospacedDigit,
   onGeometryChange,
+  onTapGesture,
   padding,
   tag,
   tint,
@@ -114,6 +115,7 @@ import {
 import {
   RowChoosingContext,
   RowOpenContext,
+  RowPickContext,
   RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
@@ -578,6 +580,7 @@ export function RowFrame({
   const inset = useRowInset();
   const fills = useSystemColors();
   const open = useContext(RowOpenContext);
+  const picked = useContext(RowPickContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
@@ -685,6 +688,14 @@ export function RowFrame({
           rowHeard(tree, pressMenu),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
+    ...(onSelection && open !== undefined && !choosing
+      ? [
+          onTapGesture(() => {
+            picked?.();
+            open(id);
+          }),
+        ]
+      : []),
     ...(open === undefined ? [] : [cellFocusRingOff()]),
   ];
 

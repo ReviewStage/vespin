@@ -61,10 +61,8 @@ import {
   glyphSymbol,
   LEAD_COLUMN,
   LIST_LOOK,
-  ListColumn,
   type ListScopes,
   ListSection,
-  NoSelection,
   ROW_ACTION_TONE,
   RowForEach,
   RowList,
@@ -74,14 +72,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import {
-  type ComponentProps,
-  createContext,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { askChief, useWorkspaceChief } from "../agents/chief-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
@@ -109,11 +100,11 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
+import { StackBarLead } from "../stack-column-bar.js";
+import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import { useDetailColumnBar } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
 
 const SEARCH_AUTOMATIONS = "Search automations";
@@ -127,8 +118,6 @@ const OPEN_MANAGER = "Open";
 const NO_MATCH = "No automations match.";
 
 const NEW_AUTOMATION = "New automation";
-
-const NO_AUTOMATION_SELECTED = "No automation selected";
 
 const VIEW_OPTIONS = "View options";
 
@@ -212,104 +201,7 @@ function automationsTabs(
 }
 
 export function AutomationsScreen() {
-  const own = useOwnTab();
-  const pushed = own !== IOS_TAB.AUTOMATIONS;
-
-  return APP_SIDEBAR && !pushed ? (
-    <AutomationsPageScreen />
-  ) : (
-    <AutomationsStackScreen pushed={pushed} />
-  );
-}
-
-function AutomationsPageScreen() {
-  const detailBar = useDetailColumnBar(undefined);
-  const build = useSplitBuild();
-
-  useListOverEmptyPage(true);
-
-  return (
-    <>
-      <TabColumns
-        build={build}
-        sidebar={null}
-        detail={<NoSelection title={NO_AUTOMATION_SELECTED} />}
-        detailBar={detailBar}
-      />
-    </>
-  );
-}
-
-const AutomationsSearchContext = createContext<
-  { readonly search: string; readonly setSearch: (search: string) => void } | undefined
->(undefined);
-
-export function AutomationsSearchProvider({ children }: { readonly children: ReactNode }) {
-  const [search, setSearch] = useState("");
-  const held = useMemo(() => ({ search, setSearch }), [search]);
-
-  return <AutomationsSearchContext value={held}>{children}</AutomationsSearchContext>;
-}
-
-export function AutomationsListColumn() {
-  const held = useContext(AutomationsSearchContext);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const { order, setOrder } = useAutomationsOrder();
-  const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
-  const router = useRouter();
-  const runs = useWorkspaceRuns(chosen?.id);
-
-  if (held === undefined)
-    throw new Error("An iPad's automations stand under AutomationsSearchProvider.");
-
-  const { search, setSearch } = held;
-
-  const tabs = automationsTabs(
-    tab,
-    runs.rows === undefined ? undefined : shownRuns(runs.rows, RUNS_SHOWN.RUNNING).length,
-    setTab,
-  );
-
-  return (
-    <ListColumn
-      view={
-        chosen === undefined ? null : (
-          <OwnTabContext value={IOS_TAB.AUTOMATIONS}>
-            {tab === AUTOMATIONS_TAB.RUNS ? (
-              <WorkspaceRunsList
-                key={chosen.id}
-                workspaceId={chosen.id}
-                read={runs}
-                tabs={tabs}
-                search={search}
-              />
-            ) : (
-              <AutomationsList
-                key={chosen.id}
-                workspace={chosen}
-                order={order}
-                search={search}
-                tabs={tabs}
-              />
-            )}
-          </OwnTabContext>
-        )
-      }
-      bar={{
-        title: AUTOMATION_PHONE_WORDS.TITLE,
-        menu: tab === AUTOMATIONS_TAB.LIST ? viewMenu(order, setOrder) : undefined,
-        acts: [
-          {
-            label: NEW_AUTOMATION,
-            symbol: GLYPH.ADD,
-            onPress: () => router.push(newAutomationRoute()),
-          },
-        ],
-        search: { placeholder: SEARCH_AUTOMATIONS, text: search, onChange: setSearch },
-      }}
-    />
-  );
+  return <AutomationsStackScreen pushed={useOwnTab() !== IOS_TAB.AUTOMATIONS} />;
 }
 
 function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
@@ -324,7 +216,9 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { field, placement } = useListSearchField(search, setSearch);
   const menu = viewMenu(order, setOrder);
   const router = useRouter();
+  const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const runs = useWorkspaceRuns(chosen?.id);
+  const ownBar = !pushed && !APP_SIDEBAR;
 
   const tabs = automationsTabs(
     tab,
@@ -335,7 +229,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   return (
     <>
       <Stack.Screen
-        options={{ title: AUTOMATION_PHONE_WORDS.TITLE, headerLargeTitleEnabled: !pushed }}
+        options={{ title: AUTOMATION_PHONE_WORDS.TITLE, headerLargeTitleEnabled: ownBar }}
       >
         <Stack.SearchBar
           ref={field}
@@ -346,7 +240,8 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {pushed ? null : <SettingsBarButton switcher={switcher} />}
+      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}

@@ -16,6 +16,17 @@ export function usePlaceStanding(): IosTab {
   return here ?? kept ?? landing;
 }
 
-export function useFeedStandsAlone(): boolean {
-  return usePlaceStanding() === IOS_TAB.INBOX;
+const LIST_ASIDE: ReadonlySet<IosTab> = new Set([
+  IOS_TAB.INBOX,
+  IOS_TAB.TASKS,
+  IOS_TAB.AUTOMATIONS,
+  IOS_TAB.DMS,
+]);
+
+export function listStandsAside(place: IosTab | undefined): boolean {
+  return place !== undefined && LIST_ASIDE.has(place);
+}
+
+export function useListStandsAside(): boolean {
+  return listStandsAside(usePlaceStanding());
 }

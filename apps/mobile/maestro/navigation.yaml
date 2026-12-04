@@ -78,7 +78,8 @@ onFlowComplete:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
-      - assertVisible: "Pinned"
+      - assertVisible: "Search tasks"
+      - assertNotVisible: "No task selected"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
       - assertVisible: "Created by .*"
@@ -89,13 +90,15 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - takeScreenshot: ipad-tabs-task-portrait
-      - assertNotVisible: "Pinned"
+      - assertNotVisible:
+          id: "place-row"
+          text: "Tasks"
       - tapOn:
-          point: "4%, 4%"
+          id: "BackButton"
       - waitForAnimationToEnd
       - assertNotVisible: "Created by .*"
-      - tapOn:
-          point: "85%, 50%"
+      - assertVisible: "Search tasks"
+      - tapOn: "Weekly digest email"
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - setOrientation: LANDSCAPE_LEFT

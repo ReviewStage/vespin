@@ -6,6 +6,7 @@ import {
 } from "@repo/ui-native";
 import { useEffectEvent, useLayoutEffect, useState } from "react";
 import type { SearchBarCommands, SearchBarPlacement } from "react-native-screens";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 export const TAB_ROOT_SEARCH = {
   allowToolbarIntegration: false,
@@ -55,7 +56,7 @@ export function useListSearchField(
   const [field] = useState(() => heldSearchField<SearchBarCommands>(search));
 
   const [stands] = useState<SearchFieldStands>(() =>
-    search === "" ? SEARCH_FIELD_STANDS.BEHIND_BUTTON : SEARCH_FIELD_STANDS.OPEN,
+    search === "" && !APP_SIDEBAR ? SEARCH_FIELD_STANDS.BEHIND_BUTTON : SEARCH_FIELD_STANDS.OPEN,
   );
 
   useStanding(field, search, stands, setSearch);
