@@ -1,18 +1,48 @@
 import {
+  GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
+  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
 } from "@repo/settings";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
-import { member } from "../schemas/auth.js";
+import { member, organization } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { InstantColumnSchema } from "./columns.js";
+
+const HARNESS_SWITCH = GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH;
+
+export const SERVED_EXPERIMENT_ROWS = queryBuilder
+  .select({
+    organizationId: workspaceExperiment.organizationId,
+    experiment: workspaceExperiment.experiment,
+    on: workspaceExperiment.on,
+    changedBy: workspaceExperiment.changedBy,
+    changedAt: workspaceExperiment.changedAt,
+  })
+  .from(workspaceExperiment)
+  .where(ne(workspaceExperiment.experiment, HARNESS_SWITCH))
+  .unionAll(
+    queryBuilder
+      .select({
+        organizationId: organization.id,
+        experiment: sql<typeof HARNESS_SWITCH>`${HARNESS_SWITCH}::text`.as("experiment"),
+        on: sql<boolean>`true`.as("on"),
+        changedBy: sql<string | null>`null::text`.as("changed_by"),
+        changedAt:
+          sql<Date>`${new Date(HARNESS_SWITCH_GRADUATED_AT).toISOString()}::timestamptz`.as(
+            "changed_at",
+          ),
+      })
+      .from(organization),
+  )
+  .as("served_experiment");
 
 export interface WorkspaceExperimentStanding {
   readonly experiment: WorkspaceExperiment;

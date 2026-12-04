@@ -643,7 +643,6 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
   [EXPERIMENT.GEMINI]: EVERYWHERE,
   [EXPERIMENT.CURSOR]: panel(
     notYet(

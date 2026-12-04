@@ -54,6 +54,7 @@ export {
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
+  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
   LISTED_EXPERIMENTS,

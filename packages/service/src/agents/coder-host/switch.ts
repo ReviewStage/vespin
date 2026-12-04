@@ -76,10 +76,6 @@ type Refusal = (typeof SERVER_SWITCH_REFUSAL)[keyof typeof SERVER_SWITCH_REFUSAL
 
 export const harnessSwitchOn = (agent: Pick<Agent, "organizationId">, to: Harness | undefined) =>
   Effect.gen(function* () {
-    if (!(yield* workspaceExperimentOn(agent.organizationId, EXPERIMENT.HARNESS_SWITCH))) {
-      return false;
-    }
-
     return (
       to !== RUNNER_HARNESS.GEMINI ||
       (yield* workspaceExperimentOn(agent.organizationId, EXPERIMENT.GEMINI))
