@@ -63,10 +63,28 @@ enum SharedItems {
   }
 
   private static func picture(from provider: NSItemProvider) async -> SharedPicture? {
+    if let fromFile = await fileProvided(provider) { return fromFile }
+    return await dataProvided(provider)
+  }
+
+  private static func fileProvided(_ provider: NSItemProvider) async -> SharedPicture?? {
     await withCheckedContinuation { continuation in
       _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-        let picture: SharedPicture? = autoreleasepool {
+        let picture: SharedPicture?? = autoreleasepool {
           guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, uncached)
+          else { return .none }
+          return .some(encoded(from: source))
+        }
+        continuation.resume(returning: picture)
+      }
+    }
+  }
+
+  private static func dataProvided(_ provider: NSItemProvider) async -> SharedPicture? {
+    await withCheckedContinuation { continuation in
+      _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+        let picture: SharedPicture? = autoreleasepool {
+          guard let data, let source = CGImageSourceCreateWithData(data as CFData, uncached)
           else { return nil }
           return encoded(from: source)
         }
