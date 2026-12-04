@@ -32,6 +32,7 @@ import type { SandboxProviderKey } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -65,6 +66,29 @@ const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
 const SAVED_SANDBOX_KEPT_FOR = Duration.days(30);
 
 const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
+
+const OWN_DRIVE_KEPT = "/var/tmp/vespin-workspace-kept";
+
+const OWN_DRIVE_MOVED_SCRIPT = [
+  'workspace="$1"',
+  `kept="${OWN_DRIVE_KEPT}"`,
+  'mountpoint -q "$workspace" || exit 0',
+  "set -e",
+  "for proc in /proc/[0-9]*; do",
+  '  pid="${proc#/proc/}"',
+  '  [ "$pid" = "$$" ] && continue',
+  '  if readlink "$proc/cwd" 2>/dev/null | grep -q "^$workspace\\(/\\|$\\)" || ls -l "$proc/fd" 2>/dev/null | grep -q " $workspace\\(/\\|$\\)"; then',
+  '    kill -KILL "$pid" 2>/dev/null || true',
+  "  fi",
+  "done",
+  "sleep 1",
+  'rm -rf -- "$kept"',
+  'mkdir -p -- "$kept"',
+  'cp -a -- "$workspace"/. "$kept"/',
+  'umount -- "$workspace"',
+  'find "$kept" -mindepth 1 -maxdepth 1 -exec mv -t "$workspace" -- {} +',
+  'rmdir -- "$kept"',
+].join("\n");
 
 export const ACTIVE_SANDBOX_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 
@@ -384,6 +408,27 @@ const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
       ),
     );
 
+const ownDriveMoved = (api: SandboxService, place: SandboxRunning) =>
+  Effect.gen(function* () {
+    const ran = yield* api.run(place, {
+      command: "sudo",
+      args: [
+        "bash",
+        "-c",
+        OWN_DRIVE_MOVED_SCRIPT,
+        "move",
+        REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+      ],
+    });
+
+    if (ran.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        retryable: true,
+        detail: "the agent's own drive was not moved onto its sandbox's disk",
+      });
+    }
+  });
+
 const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
   snapshotStillNeeded(snapshotId).pipe(
     Effect.flatMap((needed) => (needed ? Effect.void : deletedSnapshotOrLogged(api, snapshotId))),
@@ -531,6 +576,7 @@ export const putAwaySandbox = (
 
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        yield* restore(ownDriveMoved(api, place));
         const savedAs = yield* restore(api.snapshot(place, SAVED_SANDBOX_KEPT_FOR));
 
         const kept = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
