@@ -6,11 +6,16 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
+      - extendedWaitUntil:
+          visible:
+            id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+          timeout: 30000
+          optional: true
       - repeat:
           times: 10
           while:
             notVisible:
-              id: "${TAB == 'Automations' ? 'home' : TAB.toLowerCase()}-tab"
+              id: "${TAB.toLowerCase()}-tab"
           commands:
             - runFlow:
                 when:
@@ -22,17 +27,17 @@ env:
                   visible:
                     id: "BackButton"
                   notVisible:
-                    id: "${TAB == 'Automations' ? 'home' : TAB.toLowerCase()}-tab"
+                    id: "${TAB.toLowerCase()}-tab"
                 commands:
                   - tapOn:
                       id: "BackButton"
             - waitForAnimationToEnd
       - extendedWaitUntil:
           visible:
-            id: "${TAB == 'Automations' ? 'home' : TAB.toLowerCase()}-tab"
+            id: "${TAB.toLowerCase()}-tab"
           timeout: 30000
       - tapOn:
-          id: "${TAB == 'Automations' ? 'home' : TAB.toLowerCase()}-tab"
+          id: "${TAB.toLowerCase()}-tab"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -96,23 +101,6 @@ env:
     when:
       true: ${FLOATING_TABS != 'true' && TAB == 'Automations'}
     commands:
-      - extendedWaitUntil:
-          visible:
-            id: "home-tab"
-          timeout: 30000
-      - repeat:
-          times: 5
-          while:
-            visible:
-              id: "BackButton"
-          commands:
-            - tapOn:
-                id: "BackButton"
-            - waitForAnimationToEnd
-      - scrollUntilVisible:
-          element: "Automations"
-          direction: UP
-      - tapOn: "Automations"
       - extendedWaitUntil:
           visible: "Runs.*"
           timeout: 30000

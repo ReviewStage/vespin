@@ -164,7 +164,7 @@ export function noteSignedIn(): void {
   };
 }
 
-export function useAppReadyCount(shown: boolean): void {
+export function useAppReadyCount(shown: boolean, rowsKept?: boolean): void {
   const count = useHostCount();
 
   const splashGone = useSyncExternalStore(
@@ -184,10 +184,12 @@ export function useAppReadyCount(shown: boolean): void {
     return () => cancelAnimationFrame(frame);
   }, [shown]);
 
-  const { data: keptRows = false } = useQuery({
+  const { data: inboxKept = false } = useQuery({
     ...appStateQuery,
     select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
   });
+
+  const keptRows = rowsKept ?? inboxKept;
 
   const [active, setActive] = useState(AppState.currentState === "active");
   useEffect(() => {

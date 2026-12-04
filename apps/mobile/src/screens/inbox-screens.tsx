@@ -263,7 +263,7 @@ import {
 import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 

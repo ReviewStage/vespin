@@ -1,35 +1,37 @@
 import {
+  IOS_AGENTS_ROUTE,
+  IOS_TAB,
   iosAgentRoute,
-  iosAppRouteOf,
   iosPullRequestRoute,
   iosRouteOnTab,
 } from "@repo/features/ios-app-links";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { Redirect } from "expo-router";
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { useChiefOfStaff } from "../../agents/use-managers.js";
 import {
   launchAgent,
   launchPillField,
   launchPullRequest,
   launchSharePage,
 } from "../../host/launch-arguments.js";
-import { useInboxShown } from "../../inbox/inbox-shown.js";
-import { holdSplashForLanding } from "../../splash.js";
+import { holdSplashForLanding, releaseSplashForLanding } from "../../splash.js";
+import { useTasksWorkspace } from "../../tasks/use-tasks.js";
 
 const PILL_FIELD_ROUTE = "/pill-field";
 
 const SHARE_PAGE_ROUTE = "/share-page";
 
-function launchHref(inboxShown: boolean): string {
+const AGENTS_ROUTE = iosRouteOnTab(IOS_AGENTS_ROUTE, IOS_TAB.AGENTS);
+
+const CHIEF_READ_WAIT_MS = 3_000;
+
+function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
 
   if (launchSharePage()) return SHARE_PAGE_ROUTE;
   const agent = launchAgent();
 
-  if (agent === undefined) {
-    return iosAppRouteOf({ kind: inboxShown ? LINK_DESTINATION.INBOX : LINK_DESTINATION.BOARD });
-  }
-
+  if (agent === undefined) return undefined;
   const number = launchPullRequest();
 
   const route = number === undefined ? iosAgentRoute(agent) : iosPullRequestRoute(agent, number);
@@ -37,14 +39,42 @@ function launchHref(inboxShown: boolean): string {
   return iosRouteOnTab(route, undefined);
 }
 
-const INBOX_ROUTE = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX });
+function useWaited(ms: number): boolean {
+  const [waited, setWaited] = useState(false);
 
-export default function RootIndex() {
-  const href = launchHref(useInboxShown());
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), ms);
+
+    return () => clearTimeout(timer);
+  }, [ms]);
+
+  return waited;
+}
+
+function useChiefOpening(): string | undefined {
+  const workspaceId = useTasksWorkspace()?.id;
+  const { agent, read } = useChiefOfStaff(workspaceId);
+  const waited = useWaited(CHIEF_READ_WAIT_MS);
+
+  if (agent !== undefined) return iosRouteOnTab(iosAgentRoute(agent.id), IOS_TAB.AGENTS);
+
+  return waited || (read && workspaceId !== undefined) ? AGENTS_ROUTE : undefined;
+}
+
+function ChiefOpening() {
+  const href = useChiefOpening();
+
+  useLayoutEffect(holdSplashForLanding, []);
 
   useLayoutEffect(() => {
-    if (href === INBOX_ROUTE) holdSplashForLanding();
+    if (href === AGENTS_ROUTE) releaseSplashForLanding();
   }, [href]);
 
-  return <Redirect href={href} withAnchor />;
+  return href === undefined ? null : <Redirect href={href} withAnchor />;
+}
+
+export default function RootIndex() {
+  const launched = launchedHref();
+
+  return launched === undefined ? <ChiefOpening /> : <Redirect href={launched} withAnchor />;
 }

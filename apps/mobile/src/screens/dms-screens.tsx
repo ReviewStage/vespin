@@ -53,7 +53,7 @@ import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.js";
 
 const AGENTS_WORDS = {
-  TITLE: IOS_PLACE_WORDS.DMS,
+  TITLE: IOS_PLACE_WORDS.AGENTS,
   MORE: "More",
   ADD: "Add",
   NEW_MANAGER: "New Manager",
@@ -416,7 +416,7 @@ export function DmsListColumn() {
   return (
     <ListColumn
       view={
-        <OwnTabContext value={IOS_TAB.DMS}>
+        <OwnTabContext value={IOS_TAB.AGENTS}>
           <DmsRows placing={placing} acts={acts} open={open} />
         </OwnTabContext>
       }

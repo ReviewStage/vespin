@@ -2,6 +2,7 @@ import {
   iosAppRouteOf,
   iosHostConnectCode,
   iosRouteOnTab,
+  iosRouteRenamed,
   iosRouteTab,
 } from "@repo/features/ios-app-links";
 import { iosChiefAskOf } from "@repo/features/ios-chief-ask-link";
@@ -20,11 +21,12 @@ const WEB_ADDRESS = /^https?:\/\//iu;
 const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//iu;
 
 function onOwnTab(path: string): string {
-  const route = `/${path.replace(SCHEME_PREFIX, "").replace(/^\/+/u, "")}`;
+  const written = `/${path.replace(SCHEME_PREFIX, "").replace(/^\/+/u, "")}`;
+  const route = iosRouteRenamed(written);
 
-  return iosRouteTab(route) === undefined
-    ? path
-    : iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
+  if (iosRouteTab(route) === undefined) return route === written ? path : route;
+
+  return iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
 }
 
 export function redirectSystemPath({

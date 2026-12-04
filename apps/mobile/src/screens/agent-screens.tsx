@@ -26,6 +26,7 @@ import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
+  IOS_AGENTS_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
@@ -62,7 +63,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -211,6 +212,7 @@ import {
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
+import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
@@ -230,6 +232,7 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { releaseSplashForLanding } from "../splash.js";
 import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -286,7 +289,7 @@ const RENAME_WORDS = {
 
 const MERGE_WORD = "Merge";
 
-const AGENT_ROUTE = "tasks/agent/[id]/index";
+const AGENT_ROUTE = "agents/[id]/index";
 
 type ComposerConversation = { readonly agentId: string; readonly chat: boolean };
 
@@ -720,6 +723,18 @@ export function AgentScreen() {
   );
 }
 
+function useChatLandingDrawn(held: HeldRead<unknown>): void {
+  const shown = standingHolds(held.standing);
+  const drawn = held.standing !== HELD_STANDING.NEVER;
+
+  useAppReadyCount(shown, held.standing === HELD_STANDING.KEPT);
+
+  useEffect(() => {
+    if (drawn) releaseSplashForLanding();
+  }, [drawn]);
+  useEffect(() => releaseSplashForLanding, []);
+}
+
 const AgentConversation = memo(function AgentConversation({
   id,
   suggestedBy,
@@ -843,6 +858,7 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
+  useChatLandingDrawn(chatHeld);
   const reacting = useChatReact(id);
 
   const askLinks = useMemo(
@@ -1233,7 +1249,7 @@ const AgentConversation = memo(function AgentConversation({
     if (!navigation.isFocused()) return;
 
     if (router.canDismiss()) router.back();
-    else router.replace("/tasks");
+    else router.replace(IOS_AGENTS_ROUTE);
   };
 
   const composerAgent = agent ?? (chat ? shown : undefined);
@@ -1263,7 +1279,7 @@ const AgentConversation = memo(function AgentConversation({
   const openOverview = overviewShown
     ? () =>
         router.push({
-          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          pathname: onOwnTab("/agents/[id]/overview"),
           params: { id, workspace: shown.workspaceId },
         })
     : undefined;
@@ -1308,7 +1324,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const openPage = (item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.PAGE }>) => {
     router.push({
-      pathname: onOwnTab("/tasks/agent/[id]/page"),
+      pathname: onOwnTab("/agents/[id]/page"),
       params: { id, page: item.page, version: String(item.version), title: item.title },
     });
   };
@@ -1321,7 +1337,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const openWorker = ({ callId }: { readonly callId: string }) =>
     router.push({
-      pathname: onOwnTab("/tasks/agent/[id]/worker/[call]"),
+      pathname: onOwnTab("/agents/[id]/worker/[call]"),
       params: { id, call: callId },
     });
 
@@ -1383,7 +1399,7 @@ const AgentConversation = memo(function AgentConversation({
       landedOn.current = message;
       setLanded(message);
       router.push({
-        pathname: onOwnTab("/tasks/agent/[id]/thread/[root]"),
+        pathname: onOwnTab("/agents/[id]/thread/[root]"),
         params: { id, root: landing.root, message },
       });
 
@@ -1509,7 +1525,7 @@ const AgentConversation = memo(function AgentConversation({
       onShowWaiting={showWaiting}
       onOpenInbox={() => {
         notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+        router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
       }}
       submenus={box.submenus}
       note={note}

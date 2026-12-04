@@ -24,7 +24,7 @@ function PlaceList() {
       return null;
     case IOS_TAB.TASKS:
       return <TasksListColumn />;
-    case IOS_TAB.DMS:
+    case IOS_TAB.AGENTS:
       return <DmsListColumn />;
     case IOS_TAB.SEARCH:
       return <SearchListColumn />;

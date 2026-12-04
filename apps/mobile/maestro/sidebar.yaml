@@ -21,7 +21,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - tapOn: "Weekly digest email"
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd

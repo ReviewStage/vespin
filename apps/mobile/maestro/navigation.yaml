@@ -9,6 +9,69 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- assertVisible: "Chief of Staff"
+- waitForAnimationToEnd
+- takeScreenshot: opening-chief
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible:
+          id: "agents-tab"
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "agents-tab"
+          timeout: 10000
+      - assertVisible:
+          id: "inbox-tab"
+          rightOf:
+            id: "agents-tab"
+      - assertVisible:
+          id: "tasks-tab"
+          rightOf:
+            id: "inbox-tab"
+      - assertVisible:
+          id: "automations-tab"
+          rightOf:
+            id: "tasks-tab"
+      - assertVisible:
+          id: "search-tab"
+          rightOf:
+            id: "automations-tab"
+      - assertVisible: "Chief of Staff"
+      - waitForAnimationToEnd
+      - takeScreenshot: opening-agents
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            noChiefOfStaff: "true"
+      - extendedWaitUntil:
+          visible:
+            id: "agents-tab"
+          timeout: 30000
+      - assertNotVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - takeScreenshot: opening-no-chief
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
@@ -22,7 +85,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - assertVisible: "Pinned"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
@@ -95,7 +158,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - assertVisible: "Weekly digest email"
       - waitForAnimationToEnd
       - takeScreenshot: tab-bar

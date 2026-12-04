@@ -88,7 +88,7 @@ function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
   const waiting = useInboxTabBadge();
-  const unreadDms = useDmsBadge();
+  const unreadAgents = useDmsBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
@@ -112,20 +112,14 @@ function AppTabs() {
         </NativeTabs.BottomAccessory>
       ) : null}
       <NativeTabs.Trigger
-        name="(tasks)"
-        accessibilityLabel={iconOnly ? IOS_PLACE_WORDS.HOME : IOS_PLACE_WORDS.TASKS}
-        testID="home-tab"
+        name="(agents)"
+        accessibilityLabel={IOS_PLACE_WORDS.AGENTS}
+        testID="agents-tab"
       >
-        <NativeTabs.Trigger.Icon xcasset={iconOnly ? GLYPH.HOME : GLYPH.TASK} />
-        <NativeTabs.Trigger.Label>
-          {iconOnly ? IOS_PLACE_WORDS.HOME : IOS_PLACE_WORDS.TASKS}
-        </NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(dms)" accessibilityLabel={IOS_PLACE_WORDS.DMS} testID="agents-tab">
         <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.DMS}</NativeTabs.Trigger.Label>
-        {unreadDms === 0 ? null : (
-          <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AGENTS}</NativeTabs.Trigger.Label>
+        {unreadAgents === 0 ? null : (
+          <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
@@ -134,15 +128,22 @@ function AppTabs() {
         accessibilityLabel={IOS_PLACE_WORDS.INBOX}
         testID="inbox-tab"
       >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
         <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
         {waiting === 0 ? null : (
           <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
+        name="(tasks)"
+        accessibilityLabel={IOS_PLACE_WORDS.TASKS}
+        testID="tasks-tab"
+      >
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
+        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger
         name="(automations)"
-        hidden
         accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
         testID="automations-tab"
       >
