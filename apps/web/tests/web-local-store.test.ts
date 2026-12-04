@@ -105,6 +105,28 @@ const deleted = (on: Browser, name: string) =>
       }),
   );
 
+const metaWritten = (on: Browser, name: string, record: { key: string; value: string }) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const opening = on.databases.open(name);
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const transaction = database.transaction(["meta"], "readwrite");
+
+          transaction.objectStore("meta").put(record);
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+
 const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
   Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
     Effect.andThen(databaseNames(on)),
@@ -271,5 +293,35 @@ it.effect(
       yield* (writer.held.stored ?? writer.held.loaded)(buttons);
       yield* writer.held.kept(buttons, '{"b1":"Approve","b2":"Reject"}', bound);
       assert.equal(yield* reader.held.loaded(buttons), undefined);
+    }),
+);
+
+it.effect(
+  "keeps the rows an older build kept at older shapes, letting go of those that no longer read",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined } as const;
+      const pin = { repository: "acme/widgets", pinnedAt: 1 };
+
+      const older = yield* tabOpened(on);
+      yield* older.answered({
+        ...pins,
+        upserted: [
+          { key: pin.repository, row: pin },
+          { key: "gone/shape", row: {} },
+        ],
+        deleted: [],
+        held: { every: [pin.repository, "gone/shape"] },
+        cursor: { syncId: "s1" },
+      });
+      yield* older.close;
+      yield* metaWritten(on, `vespin.local:${ACCOUNT}`, {
+        key: "schemaHash",
+        value: "older shapes",
+      });
+
+      const later = yield* tabOpened(on);
+      assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
     }),
 );

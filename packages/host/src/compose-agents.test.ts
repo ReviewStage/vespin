@@ -59,7 +59,7 @@ import {
 } from "./app-state.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
-import { LocalDatabaseDriver } from "./local-database.js";
+import { LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { AGENT as AGENT_KIND } from "./task-list-collections.js";
@@ -1105,6 +1105,60 @@ it.effect(
         ["task-inbox-sync:11"],
       );
       yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+function inboxLaunch(stateRoot: string) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(stateRoot);
+
+    const pool = yield* entityPool({
+      mintKey: () => "key",
+      replayRefused: Effect.void,
+      store: store.local.store,
+    });
+
+    const launch = yield* subject({ ...LISTED, pool, held: store.local.held });
+    yield* store.local.open("user-dana", launch.refused);
+
+    return { ...launch, quit: store.quit };
+  });
+}
+
+it.effect(
+  "the Inbox kept before an update that let go of its cursor draws its items under their task at once, before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-inbox-");
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const before = yield* inboxLaunch(stateRoot);
+          before.sealItems(LIVE_ANSWERED);
+          yield* before.open;
+          yield* settled;
+          deliverItems(before.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+          yield* toldTimes(before.accountItems, 1);
+          yield* before.quit;
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.map(openLocalDatabase(stateRoot, "user-dana"), (database) =>
+          database.exec("UPDATE meta SET value = 'older shapes' WHERE key = 'schemaHash';"),
+        ),
+      );
+
+      const after = yield* inboxLaunch(stateRoot);
+      yield* after.open;
+      yield* settled;
+
+      const [first] = after.accountItems();
+      assert.deepEqual(
+        { kept: isRecord(first) ? first.kept : undefined, item: heldItemTold(() => [first])?.id },
+        { kept: true, item: HELD_ITEM.id },
+      );
+      yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 
