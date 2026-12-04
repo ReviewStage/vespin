@@ -80,8 +80,8 @@ builds a control of its own.
   stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
   Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
   reply, and a pull request thread's, `BAR_HEIGHT` tall and `BAR_MARGIN` in
-  from the edges, as Messages stands its field: the +, the field, which grows
-  as its words wrap with the presses on its last line, the model chip on an
+  from the edges, as Messages stands its field: the +, the field, the model
+  chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
   regular window, `ModelChoicePopover`), Dictate, and
@@ -89,7 +89,12 @@ builds a control of its own.
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
-  while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
+  while a call stands, all on one row while its words fit one line; once
+  they wrap, the field stands on a full-width line of its own with that row
+  under it (Dean, Dec 3, 2026), until it is emptied, so the field keeps its
+  place in the view tree, its focus and its caret through the change, and
+  never flips back and forth at the width where its words just fit. Its +
+  is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
   chip hold them). A page that composes a new item, the share
   page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
