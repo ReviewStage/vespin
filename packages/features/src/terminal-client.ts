@@ -2,25 +2,6 @@ import type { HostedServiceOptions } from "./account-call.js";
 import { hostedCall } from "./hosted-call.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { TERMINAL_RENAMES } from "./terminal-view.js";
-import { TERMINAL_RELAY } from "./terminal-wire.js";
-
-export interface TerminalRelayAsk {
-  readonly agentId: string;
-  readonly terminalId: string;
-  readonly cols: number;
-  readonly rows: number;
-}
-
-export function terminalRelayAddress(socketOrigin: string, ask: TerminalRelayAsk): string {
-  const query = new URLSearchParams({
-    [TERMINAL_RELAY.QUERY.AGENT]: ask.agentId,
-    [TERMINAL_RELAY.QUERY.TERMINAL]: ask.terminalId,
-    [TERMINAL_RELAY.QUERY.COLUMNS]: String(ask.cols),
-    [TERMINAL_RELAY.QUERY.ROWS]: String(ask.rows),
-  });
-
-  return `${socketOrigin}${TERMINAL_RELAY.PATH}?${query}`;
-}
 
 export class HostedTerminalClient {
   readonly #hosted: HostedClient;
@@ -41,6 +22,14 @@ export class HostedTerminalClient {
     return hostedCall(
       this.#hosted.agents.endTerminal,
       { id: agentId, terminal: terminalId },
+      { as: TERMINAL_RENAMES },
+    );
+  }
+
+  output(agentId: string, terminalId: string, at: number | undefined) {
+    return hostedCall(
+      this.#hosted.agents.runActionOutput,
+      { id: agentId, action: terminalId, ...(at === undefined ? undefined : { at: String(at) }) },
       { as: TERMINAL_RENAMES },
     );
   }

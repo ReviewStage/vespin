@@ -2,7 +2,7 @@ import type { CommandAsk, DetachedCommandAsk } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
-import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
+import { RUN_ACTION_PROCESS_NAME } from "./run-action-log.js";
 
 const RELAY_MARKER = "vespin-preview-relay";
 

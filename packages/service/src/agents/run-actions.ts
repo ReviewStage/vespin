@@ -88,7 +88,7 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   const ran = yield* sandboxOrUpstream(
     startedWaking(
       sessionId,
-      sandbox.run(sessionId, action.id, {
+      sandbox.run(sessionId, {
         actionId: action.id,
         label: action.label,
         command: action.command,
@@ -127,4 +127,22 @@ export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
   if (Result.isFailure(stopped)) return yield* Effect.fail(shellRefusal(stopped.failure));
 
   return yield* listedShells(sessionId);
+});
+
+export const runActionOutput = Effect.fn("web/runActionOutput")(function* (
+  userId: string,
+  agentId: string,
+  actionId: string,
+  at: number | undefined,
+) {
+  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
+  yield* runActionRepositoryOf(agent);
+
+  if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  const sandbox = yield* AgentSandbox;
+  const read = yield* sandboxOrUpstream(sandbox.output(sessionId, actionId, at));
+
+  if (Result.isFailure(read)) return yield* Effect.fail(shellRefusal(read.failure));
+
+  return read.success;
 });

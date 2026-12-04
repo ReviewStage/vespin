@@ -76,6 +76,7 @@ function scriptedSandbox(state: SandboxState) {
     kill: () => Effect.succeed(Result.succeed(undefined)),
     run: () => Effect.die("no test runs a run action here"),
     stop: () => Effect.die("no test stops a run action here"),
+    output: () => Effect.die("no test reads a run action's output here"),
     resume: (sessionId) =>
       Effect.sync(() => {
         asked.push({ what: "resume", sessionId });

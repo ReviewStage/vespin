@@ -181,7 +181,9 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
 
         const asked = sandbox.state.commands.map((each) => each.ask.args.join(" "));
         assert.deepEqual(
-          asked.filter((each) => each.includes("new-session") || each.includes("respawn-pane")),
+          sandbox.state.commands
+            .filter((each) => each.detached)
+            .map((each) => each.ask.args.join(" ")),
           asked.filter((each) => each.includes("pnpm dev:cloud")),
         );
         assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);
