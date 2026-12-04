@@ -4,6 +4,7 @@ import {
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
+import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import {
   callAccountNames,
   INTEGRATION_GRANT,
@@ -17,6 +18,7 @@ import {
 } from "@repo/features/integration-wire";
 import { andList } from "@repo/features/words";
 import { causeKind } from "@repo/runtime/effect";
+import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option, Result } from "effect";
 import type { GitHubApp } from "../../github/github-app.js";
 import { githubOffered } from "../../integrations/github-integration.js";
@@ -29,6 +31,7 @@ import {
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
 import type { ConversationAdmission } from "../sessions/admitted-conversation.js";
+import { experimentOnIn } from "../workspace-experiment-on.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
 export interface HandedConnection {
@@ -38,11 +41,18 @@ export interface HandedConnection {
   readonly accountNote?: string;
 }
 
+/** A member's own MCP server an agent is handed, by its name (`custom-mcp-door.ts`). */
+export interface HandedCustomServer {
+  readonly connectionName: string;
+  readonly url: string;
+}
+
 export type ServerStanding =
   | {
       readonly on: true;
       readonly account: string;
       readonly connections: readonly HandedConnection[];
+      readonly customServers: readonly HandedCustomServer[];
     }
   | { readonly on: false };
 
@@ -163,21 +173,31 @@ export function turnServers(
     const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
     if (policy === CONNECTION_POLICY.ALWAYS_ON) {
-      return { on: true, account: userId, connections: handed } as const;
+      return { on: true, account: userId, connections: handed, customServers: [] } as const;
     }
 
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
     if (Option.isNone(agent)) return SERVERS_OFF;
-    const { disabledServers } = agent.value;
+    const { disabledServers, organizationId } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 
-    const connections = handed.filter(
-      ({ connectionName }) =>
-        !disabledServers.includes(connectionName) || mentioned.includes(connectionName),
-    );
+    const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
+      !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    return { on: true, account: userId, connections } as const;
+    // Note that a member's own servers follow the experiment in the agent's own workspace, never another of the member's.
+    const custom = (yield* experimentOnIn(organizationId, EXPERIMENT.CUSTOM_MCP_SERVERS))
+      ? yield* listConnectedCustomMcpServers(caller)
+      : [];
+
+    return {
+      on: true,
+      account: userId,
+      connections: handed.filter(switchedOn),
+      customServers: custom
+        .map((row) => ({ connectionName: row.name, url: row.url }))
+        .filter(switchedOn),
+    } as const;
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.as(

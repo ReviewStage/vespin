@@ -31,8 +31,10 @@ export const CUSTOM_MCP_BOUNDS = {
   MAX_HEADER_NAME_CHARS: 128,
   /** The longest header value taken: 8 KB of characters. */
   MAX_HEADER_VALUE_CHARS: 8 * 1024,
-  /** The most servers one member keeps. */
+  /** The most servers one member keeps, drafts left out. */
   MAX_SERVERS: 20,
+  /** The most drafts agents may leave for one member, apart from their servers. */
+  MAX_DRAFTS: 3,
   /** The longest OAuth client ID or secret taken. */
   MAX_CLIENT_CHARS: 2048,
 } as const;
@@ -57,6 +59,8 @@ export const CUSTOM_MCP_STATUS = {
   SIGN_IN: "sign-in",
   /** Its OAuth grant no longer refreshes; the member signs in again, and no agent is handed it meanwhile. */
   EXPIRED: "expired",
+  /** An agent drafted it, by its name and address alone, for its member to set up and add; no agent is handed it. */
+  DRAFT: "draft",
 } as const;
 
 export type CustomMcpStatus = (typeof CUSTOM_MCP_STATUS)[keyof typeof CUSTOM_MCP_STATUS];
@@ -120,18 +124,21 @@ function headerNameHeld(name: string): boolean {
 }
 
 /** Whether a name is free of every name the service's own servers and built-in integrations go by. */
-function customMcpNameReserved(name: string): boolean {
+export function customMcpNameReserved(name: string): boolean {
   return WORKSPACE_MCP_SERVER_NAMES.has(name) || integrationConnectionOf(name) !== undefined;
 }
 
 /** A server's name: a lowercase slug of letters, digits, and inner hyphens, no built-in name. */
-const customMcpNameSchema = EffectSchema.String.check(
+export const customMcpNameSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_NAME_CHARS),
   EffectSchema.isPattern(NAME_PATTERN),
   EffectSchema.makeFilter((name: string) => !customMcpNameReserved(name), {
     message: "a built-in integration or the service's own server goes by this name",
   }),
 );
+
+/** Whether a connection's name is one a member's own server may go by, as the service's route for it reads its path. */
+export const isCustomMcpName = EffectSchema.is(customMcpNameSchema);
 
 function isHttpsAddress(value: string): boolean {
   if (!URL.canParse(value)) return false;
@@ -141,10 +148,13 @@ function isHttpsAddress(value: string): boolean {
 }
 
 /** A server's address: an https URL with no credential in it. */
-const customMcpUrlSchema = EffectSchema.String.check(
+export const customMcpUrlSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_URL_CHARS),
   EffectSchema.makeFilter(isHttpsAddress, { message: "an https address with no credential in it" }),
 );
+
+/** Whether an address is one a member's own server may stand at, as an agent's draft is checked. */
+export const isCustomMcpUrl = EffectSchema.is(customMcpUrlSchema);
 
 const customMcpServerSchema = EffectSchema.Struct({
   name: EffectSchema.String,
@@ -164,8 +174,8 @@ export const customMcpServersAnswerSchema = EffectSchema.Struct({
 
 export type CustomMcpServersAnswer = typeof customMcpServersAnswerSchema.Type;
 
-/** A credential's header name: a token, and none that routes or frames the request. */
-const headerNameSchema = EffectSchema.String.check(
+/** A credential's header name: an HTTP token such as `Authorization` or `X-API-Key`, and none that routes or frames the request. */
+export const customMcpHeaderNameSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_HEADER_NAME_CHARS),
   EffectSchema.isPattern(HEADER_NAME_PATTERN),
   EffectSchema.makeFilter((name: string) => !headerNameHeld(name)),
@@ -198,7 +208,7 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
-    headerName: headerNameSchema,
+    headerName: customMcpHeaderNameSchema,
     headerValue: headerValueSchema,
   }),
   EffectSchema.Struct({

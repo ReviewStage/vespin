@@ -1142,13 +1142,6 @@ export function needsYou(
   return needsReader(listed.item, readerId);
 }
 
-export function taskGroups<Holder extends InboxAnyHolder>(
-  groups: readonly InboxGroup<Holder>[],
-  taskId: string,
-): readonly InboxGroup<Holder>[] {
-  return groups.filter(({ holder }) => holderTask(holder)?.id === taskId);
-}
-
 export function openItems<Holder extends InboxAnyHolder>(
   groups: readonly InboxGroup<Holder>[],
 ): readonly InboxListed<Holder>[] {
@@ -1722,13 +1715,6 @@ export const NEEDS_YOU = {
   },
   NONE: "Nothing needs you",
 } as const;
-
-export const INBOX_SHOW_COUNT = {
-  [INBOX_SHOW.NEEDS_ME]: NEEDS_YOU.COUNT,
-  [INBOX_SHOW.OPEN]: { one: "open", many: "open" },
-  [INBOX_SHOW.ALL]: { one: "thread", many: "threads" },
-  [INBOX_SHOW.REMINDERS]: { one: "reminder", many: "reminders" },
-} as const satisfies Record<InboxShow, { readonly one: string; readonly many: string }>;
 
 export function needsYouWords(count: number): string {
   return countWords(count, NEEDS_YOU.COUNT);

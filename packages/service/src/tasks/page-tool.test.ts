@@ -51,6 +51,7 @@ const openTask = Effect.gen(function* () {
   return {
     userId,
     taskId: task.id,
+    home: taskPageOwner(task.id),
     workspaceId: task.workspaceId,
     agent: { kind: PAGE_SHOWER.AGENT, agentId } satisfies PageShower,
   };
@@ -118,7 +119,7 @@ it.layer(getTestDB())("show_page", (it) => {
         yield* show(
           {
             userId: other.userId,
-            taskId: task.taskId,
+            home: taskPageOwner(task.taskId),
             sandbox: sandboxWith({ [`${CHECKOUT}/funnel.html`]: FUNNEL }).sandbox,
           },
           { title: "Funnel", path: "funnel.html" },

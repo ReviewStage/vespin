@@ -51,12 +51,13 @@ import {
   setFollowerMachines,
 } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { readPageById, writePage } from "../task-pages.js";
+import { listPages, readPageById, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
   createTask,
   createTaskCommittedOnce,
+  deleteTask,
   listTasks,
   nameUntitledTask,
   readTask,
@@ -614,8 +615,8 @@ it.layer(getTestDB())(
 
       const shownByAgent = (agentId: string): PageShower => ({ kind: PAGE_SHOWER.AGENT, agentId });
 
-      /** A coding agent of the workspace, on the task named. */
-      const openAgent = (userId: string, organizationId: string, taskId: string) =>
+      /** A coding agent of the workspace, on the task named, or on none. */
+      const openAgent = (userId: string, organizationId: string, taskId: string | null) =>
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
@@ -677,13 +678,14 @@ it.layer(getTestDB())(
 
             assert.deepEqual(
               [
+                newest.workspaceId,
                 newest.taskId,
                 newest.page.version,
                 newest.page.title,
                 newest.page.html,
                 newest.newestVersion,
               ],
-              [task.id, 2, "Invites by week", "<h1>Two</h1>", 2],
+              [workspace, task.id, 2, "Invites by week", "<h1>Two</h1>", 2],
             );
             assert.deepEqual(
               [earlier.page.version, earlier.page.html, earlier.newestVersion],
@@ -693,6 +695,128 @@ it.layer(getTestDB())(
             assert.ok(Option.isNone(yield* readPageById(teammate, first.id, 3)));
             assert.ok(Option.isNone(yield* readPageById(teammate, randomUUID(), undefined)));
           }),
+      );
+
+      it.effect(
+        "a page on a task a member does not see through GitHub reads to every member of its workspace, and goes with its task",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            yield* openWorkspace(outsider);
+
+            // The owner's own token reached this repository, which the teammate's never read.
+            const hidden = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Hidden",
+              repository: "dean/side",
+              githubAccess: GITHUB_ACCESS.TOKEN,
+            });
+
+            const page = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                onTask(hidden.id),
+                { title: "Side", html: "<h1>One</h1>" },
+                shownByAgent(yield* openAgent(owner, workspace, hidden.id)),
+              ),
+            );
+
+            assert.ok(Option.isNone(yield* readTaskHeader(teammate, hidden.id)));
+            assert.ok(Option.isSome(yield* readPageById(teammate, page.id, undefined)));
+            assert.ok(Option.isNone(yield* readPageById(outsider, page.id, undefined)));
+
+            assert.ok(yield* deleteTask(owner, hidden.id));
+            assert.ok(Option.isNone(yield* readPageById(owner, page.id, undefined)));
+          }),
+      );
+
+      it.effect(
+        "a page shown on no task stands on its agent, any agent of its workspace revises it in place, and an agent of another workspace of the same account cannot",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            const elsewhere = yield* openWorkspace(owner);
+            const task = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
+            const manager = yield* openAgent(owner, workspace, null);
+            const coder = yield* openAgent(owner, workspace, task.id);
+            const stranger = yield* openAgent(owner, elsewhere, null);
+            const atManager: PageOwner = { kind: PAGE_OWNER.AGENT, agentId: manager };
+
+            const shown = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                atManager,
+                { title: "Plan", html: "<h1>One</h1>" },
+                shownByAgent(manager),
+              ),
+            );
+
+            const revised = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                onTask(task.id),
+                { pageId: shown.id, title: "Plan, revised", html: "<h1>Two</h1>" },
+                shownByAgent(coder),
+              ),
+            );
+
+            assert.deepEqual([shown.home, revised.id, revised.version], [atManager, shown.id, 2]);
+            assert.deepEqual(revised.home, atManager);
+            assert.deepEqual(
+              (yield* listPages(owner, atManager)).map((page) => [page.id, page.version]),
+              [[shown.id, 2]],
+            );
+            assert.deepEqual(yield* listPages(owner, onTask(task.id)), []);
+
+            assert.ok(
+              Option.isNone(
+                yield* writePage(
+                  owner,
+                  { kind: PAGE_OWNER.AGENT, agentId: stranger },
+                  { pageId: shown.id, title: "Theirs", html: "<p/>" },
+                  shownByAgent(stranger),
+                ),
+              ),
+            );
+            assert.equal(
+              Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
+              2,
+            );
+          }),
+      );
+
+      it.effect("a task's pages move with it to another workspace", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const teammate = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          yield* joinWorkspace(workspace, teammate);
+
+          const task = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
+
+          const page = Option.getOrThrow(
+            yield* writePage(
+              owner,
+              onTask(task.id),
+              { title: "Invites", html: "<h1>One</h1>" },
+              shownByAgent(yield* openAgent(owner, workspace, task.id)),
+            ),
+          );
+
+          const elsewhere = yield* openWorkspace(owner);
+          yield* updateTask(owner, task.id, { organizationId: elsewhere });
+
+          assert.equal(
+            Option.getOrThrow(yield* readPageById(owner, page.id, undefined)).workspaceId,
+            elsewhere,
+          );
+          assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
+        }),
       );
     });
 

@@ -48,6 +48,7 @@ import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -740,6 +741,21 @@ export function taskReachedByJoin(userId: string): SQL {
   const membership = sql`(${eq(member.organizationId, task.organizationId)} and ${eq(member.userId, userId)})`;
 
   return taskReachedThrough(userId, membership);
+}
+
+export function pageReadableBy(userId: string): SQL {
+  return memberOfWorkspace(userId, taskPageVersion.workspaceId);
+}
+
+export function pageRevisableIn(userId: string, workspaceId: string): SQL {
+  return and(pageReadableBy(userId), eq(taskPageVersion.workspaceId, workspaceId)) ?? sql`false`;
+}
+
+export function agentOfMemberWorkspace(userId: string, agentId: string): SQL {
+  return (
+    and(eq(agentTable.id, agentId), memberOfWorkspace(userId, agentTable.organizationId)) ??
+    sql`false`
+  );
 }
 
 export function reachableTask(userId: string, taskId: string): SQL | undefined {

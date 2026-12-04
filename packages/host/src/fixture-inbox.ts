@@ -113,7 +113,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
@@ -250,7 +250,12 @@ import {
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
-import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
+import {
+  FIXTURE_IDS,
+  FIXTURE_MANAGER_PAGE,
+  FIXTURE_PAGE,
+  FIXTURE_TASK_NAME,
+} from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
   fixtureSteeredAgent,
@@ -2285,6 +2290,16 @@ const INVITES_PAGES: readonly PageLine[] = [
   },
 ];
 
+const MANAGER_PAGES: readonly PageLine[] = [
+  {
+    id: FIXTURE_MANAGER_PAGE.id,
+    title: FIXTURE_MANAGER_PAGE.title,
+    version: FIXTURE_MANAGER_PAGE.version,
+    at: MANAGER_STARTED + 6 * MINUTE,
+    shownBy: { kind: PAGE_SHOWER.AGENT, agentId: AGENT.MANAGER },
+  },
+];
+
 const STAGED_DOCUMENTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
   AppStateSnapshot[typeof LIVE_READ.HELD_TASK]
@@ -2322,6 +2337,7 @@ function stagedPages(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ
   const laid = {
     ...held,
     [PAGE_OWNER.TASK]: { ...held[PAGE_OWNER.TASK], [TASK.INVITES]: { rows: INVITES_PAGES } },
+    [PAGE_OWNER.AGENT]: { ...held[PAGE_OWNER.AGENT], [AGENT.MANAGER]: { rows: MANAGER_PAGES } },
   };
 
   STAGED_PAGES.set(held, laid);
@@ -2627,6 +2643,50 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: "e0a7c3d9",
+      clientKey: "fixture-manager-chat-e0a7c3d9",
+      seq: 7,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: mentionMarkdownLink(
+        FIXTURE_PAGE.title,
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: TASK.INVITES, pageId: FIXTURE_PAGE.id },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+      ),
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 7 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "d4f8b2a6",
+      clientKey: "fixture-manager-chat-d4f8b2a6",
+      seq: 6,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: mentionMarkdownLink(
+        FIXTURE_MANAGER_PAGE.title,
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, agentId: AGENT.MANAGER, pageId: FIXTURE_MANAGER_PAGE.id },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+      ),
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 6 * MINUTE,
+      editedAt: null,
+    },
     {
       id: "c81f0b37",
       clientKey: "fixture-manager-chat-c81f0b37",

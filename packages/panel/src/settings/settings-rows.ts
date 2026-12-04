@@ -110,5 +110,10 @@ export function settingsRowsInput({
       (workspace?.workspaces ?? []).some((each) =>
         experimentOn(workspaceExperimentChoices([each], each.id), EXPERIMENT.GEMINI),
       ),
+    customMcpServers:
+      accountDrawn &&
+      (workspace?.workspaces ?? []).some((each) =>
+        experimentOn(workspaceExperimentChoices([each], each.id), EXPERIMENT.CUSTOM_MCP_SERVERS),
+      ),
   };
 }
