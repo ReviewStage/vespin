@@ -50,49 +50,86 @@ enum SharedItems {
     var bytes = 0
     for provider in items.flatMap({ $0.attachments ?? [] })
     where provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-      guard kept.count < maxPictures, let data = await data(from: provider, as: .image),
-        let source = CGImageSourceCreateWithData(data as CFData, nil),
-        let jpeg = jpeg(source), bytes + jpeg.count <= maxBytes
+      guard kept.count < maxPictures, let picture = await picture(from: provider),
+        bytes + picture.jpeg.count <= maxBytes
       else {
         leftOut += 1
         continue
       }
-      bytes += jpeg.count
-      kept.append(SharedPicture(jpeg: jpeg, preview: scaled(source, side: previewSide)))
+      bytes += picture.jpeg.count
+      kept.append(picture)
     }
     return SharedPictures(kept: kept, leftOut: leftOut)
   }
+
+  private static func picture(from provider: NSItemProvider) async -> SharedPicture? {
+    await withCheckedContinuation { continuation in
+      _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+        let made: SharedPicture? = autoreleasepool {
+          guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, uncached)
+          else { return nil }
+          return made(from: source)
+        }
+        continuation.resume(returning: made)
+      }
+    }
+  }
+
+  private static func made(from source: CGImageSource) -> SharedPicture? {
+    guard let jpeg = jpeg(source) else { return nil }
+    return SharedPicture(jpeg: jpeg, preview: autoreleasepool { scaled(source, side: previewSide) })
+  }
+
+  private static let uncached = [kCGImageSourceShouldCache: false] as CFDictionary
 
   private static func scaled(_ source: CGImageSource, side: Int) -> CGImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: side,
+      kCGImageSourceShouldCache: false,
+      kCGImageSourceShouldCacheImmediately: false,
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
   }
 
   private static func jpeg(_ source: CGImageSource) -> Data? {
-    for encoding in encodings {
-      let out = NSMutableData()
-      guard let image = scaled(source, side: encoding.side),
-        let destination = CGImageDestinationCreateWithData(
-          out, UTType.jpeg.identifier as CFString, 1, nil)
-      else { return nil }
-      let quality: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: encoding.quality]
-      CGImageDestinationAddImage(destination, image, quality as CFDictionary)
-      guard CGImageDestinationFinalize(destination) else { return nil }
-      if out.length <= maxImageBytes { return out as Data }
+    autoreleasepool {
+      guard let largest = scaled(source, side: encodings[0].side) else { return nil }
+      for encoding in encodings {
+        let encoded: Data?? = autoreleasepool {
+          guard let image = resized(largest, side: encoding.side) else { return .some(nil) }
+          let out = NSMutableData()
+          guard
+            let destination = CGImageDestinationCreateWithData(
+              out, UTType.jpeg.identifier as CFString, 1, nil)
+          else { return .some(nil) }
+          let quality: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: encoding.quality]
+          CGImageDestinationAddImage(destination, image, quality as CFDictionary)
+          guard CGImageDestinationFinalize(destination) else { return .some(nil) }
+          return out.length <= maxImageBytes ? .some(out as Data) : nil
+        }
+        if let encoded { return encoded }
+      }
+      return nil
     }
-    return nil
   }
 
-  private static func data(from provider: NSItemProvider, as type: UTType) async -> Data? {
-    await withCheckedContinuation { continuation in
-      _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-        continuation.resume(returning: data)
-      }
-    }
+  private static func resized(_ image: CGImage, side: Int) -> CGImage? {
+    let longest = max(image.width, image.height)
+    guard longest > side else { return image }
+    let scale = Double(side) / Double(longest)
+    let width = Int((Double(image.width) * scale).rounded())
+    let height = Int((Double(image.height) * scale).rounded())
+    guard
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    return context.makeImage()
   }
 
   private static func load<Value>(_: Value.Type, from provider: NSItemProvider, as type: UTType) async
