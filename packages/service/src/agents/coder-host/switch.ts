@@ -1,4 +1,4 @@
-import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
@@ -17,7 +17,6 @@ import { latestCompactSummary } from "@repo/database/models/claude-session-entri
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
 import {
@@ -27,7 +26,6 @@ import {
 } from "@repo/features/agent-wire";
 import { GOAL_REACH, HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -73,14 +71,6 @@ const writeHanded = Schema.encodeUnknownResult(TurnHandedSchema);
 const writePending = Schema.encodeUnknownResult(PendingSwitchSchema);
 
 type Refusal = (typeof SERVER_SWITCH_REFUSAL)[keyof typeof SERVER_SWITCH_REFUSAL];
-
-export const harnessSwitchOn = (agent: Pick<Agent, "organizationId">, to: Harness | undefined) =>
-  Effect.gen(function* () {
-    return (
-      to !== RUNNER_HARNESS.GEMINI ||
-      (yield* workspaceExperimentOn(agent.organizationId, EXPERIMENT.GEMINI))
-    );
-  });
 
 export function harnessOfModel(model: string): Harness | undefined {
   const named = providerModelOf(model);
@@ -274,10 +264,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 
   const to = harnessOfModel(choice.model);
 
-  if (!(yield* hostedStoreOrUnavailable(harnessSwitchOn(agent, to)))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
-
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
   const from = harnessOf(Option.getOrUndefined(routing)?.runtime);
 
@@ -371,8 +357,7 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
     from !== undefined &&
     pending.value.to !== from &&
     agent.archivedAt === null &&
-    harnessTakesMode(pending.value.to, permissionModeOf(agent)) &&
-    (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent, pending.value.to)));
+    harnessTakesMode(pending.value.to, permissionModeOf(agent));
 
   if (!stands) {
     yield* hostedStoreOrUnavailable(recordPendingSwitch(target, null));

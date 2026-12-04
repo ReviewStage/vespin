@@ -11,7 +11,6 @@ import {
 import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -27,7 +26,6 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
@@ -320,13 +318,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const { userId, agent } = yield* accountWith({
         keys: EVERY_KEY,
         model: row.model,
-      });
-
-      yield* setWorkspaceExperiment({
-        organizationId: agent.organizationId,
-        experiment: EXPERIMENT.GEMINI,
-        on: true,
-        by: userId,
       });
 
       const { reached } = yield* harnessesOf(userId);
