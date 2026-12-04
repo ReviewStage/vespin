@@ -1,17 +1,17 @@
 import { formatCount } from "@repo/features/number-format";
+import { andListParts } from "@repo/features/words";
 import type { ReactNode } from "react";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
-import { HoverCard, HoverCardHead, HoverCardList, HoverCardRow } from "../hover-card/hover-card.js";
+import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
-const REACTORS_WORDS = "Who reacted";
 
 export interface ReactionCardReactor {
-  readonly face: ReactNode;
-  readonly name: ReactNode;
+  readonly face?: ReactNode;
+  readonly name: string;
 }
 
 export interface ReactionCardWords {
@@ -31,19 +31,44 @@ export interface ReactionChipProps {
   disabled?: boolean | undefined;
 }
 
+function ReactorWords({
+  reactors,
+}: {
+  reactors: readonly ReactionCardReactor[];
+}): React.JSX.Element {
+  return (
+    <>
+      {andListParts(reactors.length).map((part, at) => {
+        if ("words" in part) return part.words;
+        const reactor = reactors[part.item];
+
+        return (
+          <span key={at}>
+            {reactor?.face}
+            {reactor?.face === undefined ? null : "\u00a0"}
+            {reactor?.name}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Element {
+  const { reactors } = words;
+
   return (
     <HoverCard data-reaction-card="">
-      <HoverCardHead name={words.who} sub={<span>{words.what}</span>} />
-      {words.reactors === undefined || words.reactors.length === 0 ? null : (
-        <HoverCardList label={REACTORS_WORDS}>
-          {words.reactors.map((reactor, at) => (
-            <li key={at}>
-              <HoverCardRow glyph={reactor.face} label={reactor.name} />
-            </li>
-          ))}
-        </HoverCardList>
-      )}
+      <HoverCardHead
+        name={
+          reactors === undefined || reactors.length === 0 ? (
+            words.who
+          ) : (
+            <ReactorWords reactors={reactors} />
+          )
+        }
+        sub={<span>{words.what}</span>}
+      />
     </HoverCard>
   );
 }

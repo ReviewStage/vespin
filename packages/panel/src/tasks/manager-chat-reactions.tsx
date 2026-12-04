@@ -16,6 +16,7 @@ import {
   CHAT_REACTION_UNNAMED_WORDS,
   chatReactionCard,
   chatReactionEmoji,
+  chatReactionOthers,
   chatReactionWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
@@ -39,7 +40,13 @@ import {
   STATUS_TONE,
   useEmojiGroups,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  personActor,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -354,32 +361,55 @@ export interface ChatReactingAgent {
   readonly face: ManagerFace | undefined;
 }
 
+const READER_WORDS = "You";
+
 function useReactorCard(agent: ChatReactingAgent | undefined) {
   const { members, readerId, former } = useMemberDirectory();
 
-  const actorOf = (name: string, userId: string | undefined): Actor =>
-    userId === undefined || userId === ""
-      ? {
-          kind: ACTOR_KIND.AGENT,
-          agentId: agent?.agentId,
-          name,
-          provider: undefined,
-          state: ACTOR_STATE.REST,
-          face: agent?.face,
-        }
-      : personActor({ userId, name }, members, readerId, former);
+  const actorOf = (name: string, userId: string | undefined): Actor => {
+    if (userId === undefined) {
+      return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name };
+    }
+
+    if (userId !== "") return personActor({ userId, name }, members, readerId, former);
+
+    return {
+      kind: ACTOR_KIND.AGENT,
+      agentId: agent?.agentId,
+      name,
+      provider: undefined,
+      state: ACTOR_STATE.REST,
+      face: agent?.face,
+    };
+  };
 
   return (reaction: ManagerChatReactionCount): readonly ReactionCardReactor[] => {
+    const face = (actor: Actor) => <ActorMark actor={actor} size={ACTOR_SIZE.MARK} />;
+
     const you = reaction.reacted
-      ? [personActor({ userId: readerId ?? "", name: "" }, members, readerId, former)]
+      ? [
+          {
+            face: face(
+              personActor(
+                { userId: readerId ?? "", name: READER_WORDS },
+                members,
+                readerId,
+                former,
+              ),
+            ),
+            name: READER_WORDS,
+          },
+        ]
       : [];
 
-    const others = (reaction.by ?? []).map((name, at) => actorOf(name, reaction.byUserIds?.[at]));
-
-    return [...you, ...others].map((actor) => ({
-      face: <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />,
-      name: actorName(actor),
+    const others = (reaction.by ?? []).map((name, at) => ({
+      face: face(actorOf(name, reaction.byUserIds?.[at])),
+      name,
     }));
+
+    const rest = chatReactionOthers(reaction);
+
+    return [...you, ...others, ...(rest === undefined ? [] : [{ name: rest }])];
   };
 }
 

@@ -89,14 +89,24 @@ export function orList(names: readonly string[]): string {
   return OR.format(names);
 }
 
-export function orListParts(
-  count: number,
-): readonly ({ readonly item: number } | { readonly words: string })[] {
+type ListPart = { readonly item: number } | { readonly words: string };
+
+function listParts(format: Intl.ListFormat, count: number): readonly ListPart[] {
   const keys = Array.from({ length: count }, (_, index) => String(index));
 
-  return OR.formatToParts(keys).map((part) =>
-    part.type === "element" ? { item: Number(part.value) } : { words: part.value },
-  );
+  return format
+    .formatToParts(keys)
+    .map((part) =>
+      part.type === "element" ? { item: Number(part.value) } : { words: part.value },
+    );
+}
+
+export function andListParts(count: number): readonly ListPart[] {
+  return listParts(AND, count);
+}
+
+export function orListParts(count: number): readonly ListPart[] {
+  return listParts(OR, count);
 }
 
 export const SIGNED_OUT_WORDS = "Sign in to use this page.";

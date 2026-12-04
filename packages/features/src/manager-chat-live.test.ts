@@ -32,4 +32,12 @@ describe("managerChatMessageOf", () => {
     expect(reactions?.[0]?.by).toEqual(["Ada", "Atlas", "Grace"]);
     expect(reactions?.[0]?.byUserIds).toEqual(["user-ada", "", "user-grace"]);
   });
+
+  it("leaves the user ids out when the row carries none", () => {
+    const { reactorUserIds: _, ...older } = ROW;
+    const { reactions } = managerChatMessageOf(older);
+
+    expect(reactions?.[0]?.by).toEqual(["Ada", "Atlas", "Grace"]);
+    expect(reactions?.[0]?.byUserIds).toBeUndefined();
+  });
 });

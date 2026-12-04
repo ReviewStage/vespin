@@ -129,10 +129,15 @@ function ReactionPill({
       ? [personActor({ userId: readerId ?? "", name: READER_WORDS }, members, readerId, former)]
       : [];
 
-  const reactors = [...reader, ...actors].map((actor, at) => ({
-    face: <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />,
-    name: names[at],
-  }));
+  const others = reaction.count - names.length;
+
+  const reactors = [
+    ...[...reader, ...actors].map((actor, at) => ({
+      face: <ActorMark actor={actor} size={ACTOR_SIZE.MARK} />,
+      name: names[at] ?? "",
+    })),
+    ...(others > 0 ? [{ name: `${others} more` }] : []),
+  ];
 
   return (
     <ReactionChip

@@ -529,7 +529,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
       reactionsReacted?.[index] === true,
       reactionEmoji?.[index],
       given?.map((giver) => giver.name),
-      given?.map((giver) => giver.userId),
+      reactorUserIds === undefined ? undefined : given?.map((giver) => giver.userId),
     );
   });
 
