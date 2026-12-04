@@ -33,11 +33,14 @@ import {
   Screen,
   TRY_AGAIN_WORDS,
   useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { SPLIT_TAB, usePickInPlace } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskLive } from "../tasks/task-live.js";
@@ -124,6 +127,8 @@ export function TaskRelationScreen({
 }) {
   const router = useRouter();
   const onTab = useOnTab();
+  const pickInPlace = usePickInPlace(SPLIT_TAB.TASKS);
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const handTask = useHandTask();
   const colors = useColors();
   const overview = useTaskOverview(taskId);
@@ -220,9 +225,12 @@ export function TaskRelationScreen({
         onPress={() => {
           handTask(task);
           askSubTaskAdd(subject.id);
-          router.dismissTo(
-            onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: subject.id })),
-          );
+
+          if (regular) pickInPlace(subject.id);
+          else
+            router.dismissTo(
+              onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: subject.id })),
+            );
         }}
       />
     ) : null;

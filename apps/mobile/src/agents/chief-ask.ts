@@ -1,7 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_CHIEF_ASK } from "@repo/features/ios-chief-ask-link";
-import { suggestedWords } from "@repo/features/suggestion-model";
 import type { Action } from "expo-quick-actions";
 import { useIsFocused, usePathname, useRouter } from "expo-router";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
@@ -17,7 +16,7 @@ export interface ChiefAsk {
 
 interface OwedAsk {
   readonly ask: ChiefAsk;
-  readonly until: number;
+  readonly until: number | undefined;
 }
 
 const ASK_WAITS_MS = 30_000;
@@ -46,14 +45,32 @@ function toldNow(): number {
   return told;
 }
 
+function carries(ask: ChiefAsk): boolean {
+  return (ask.words?.trim() ?? "") !== "" || (ask.pictures?.length ?? 0) > 0;
+}
+
 export function askChief(ask: ChiefAsk = {}): void {
-  owed = { ask, until: Date.now() + ASK_WAITS_MS };
+  owed = { ask, until: carries(ask) ? undefined : Date.now() + ASK_WAITS_MS };
   tell();
 }
 
 export function forgetChiefAsk(): void {
   owed = undefined;
   tell();
+}
+
+let wasSignedIn = false;
+
+export function useChiefAsksSignOut(signedIn: boolean): void {
+  useEffect(() => {
+    if (wasSignedIn && !signedIn) {
+      owed = undefined;
+      laid.clear();
+      tell();
+    }
+
+    wasSignedIn = signedIn;
+  }, [signedIn]);
 }
 
 export function hearChiefQuickAction(action: Action): boolean {
@@ -63,12 +80,6 @@ export function hearChiefQuickAction(action: Action): boolean {
   return true;
 }
 
-export function chiefWordsLaid(typed: string, asked: string): string {
-  if (asked.trim() === "") return typed;
-
-  return typed.trimEnd().endsWith(asked.trimEnd()) ? typed : suggestedWords(typed, asked);
-}
-
 export interface WorkspaceChief {
   readonly chief: ListedAgent | undefined;
   readonly none: boolean;
@@ -76,9 +87,9 @@ export interface WorkspaceChief {
 
 export function useWorkspaceChief(): WorkspaceChief {
   const workspaceId = useTasksWorkspace()?.id;
-  const { agent, read } = useChiefOfStaff(workspaceId);
+  const { agent, listed } = useChiefOfStaff(workspaceId);
 
-  return { chief: agent, none: workspaceId !== undefined && read && agent === undefined };
+  return { chief: agent, none: workspaceId !== undefined && listed && agent === undefined };
 }
 
 export function useChiefAsks(): void {
@@ -101,7 +112,7 @@ export function useChiefAsks(): void {
   useEffect(() => {
     if (asked === undefined) return;
 
-    if (Date.now() > asked.until) {
+    if (asked.until !== undefined && Date.now() > asked.until) {
       owed = undefined;
 
       return;

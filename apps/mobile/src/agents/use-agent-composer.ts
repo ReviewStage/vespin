@@ -29,6 +29,7 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
+import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -68,7 +69,7 @@ import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-att
 import { useComposerPills } from "../use-composer-pills.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { chiefWordsLaid, useChiefAskLaid } from "./chief-ask.js";
+import { useChiefAskLaid } from "./chief-ask.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 

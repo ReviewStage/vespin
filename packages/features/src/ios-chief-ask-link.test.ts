@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { iosChiefAskOf } from "./ios-chief-ask-link.js";
+import { chiefWordsLaid, iosChiefAskOf } from "./ios-chief-ask-link.js";
 
 describe("iosChiefAskOf", () => {
   it("reads the words a Siri prompt carries, decoded", () => {
@@ -14,5 +14,19 @@ describe("iosChiefAskOf", () => {
 
   it("leaves every other link alone", () => {
     expect(iosChiefAskOf("vespin://tasks/agent/a1?words=hi")).toBeUndefined();
+  });
+});
+
+describe("chiefWordsLaid", () => {
+  it("lays the asked words under a draft already typed", () => {
+    expect(chiefWordsLaid("Check the deploy", "Make me an automation that ")).toBe(
+      "Check the deploy\n\nMake me an automation that ",
+    );
+  });
+
+  it("lays them once when the draft already ends with them", () => {
+    expect(chiefWordsLaid("Make me an automation that ", "Make me an automation that ")).toBe(
+      "Make me an automation that ",
+    );
   });
 });

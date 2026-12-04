@@ -1,3 +1,5 @@
+import { suggestedWords } from "./suggestion-model.js";
+
 export const IOS_CHIEF_ASK = {
   HOST: "message-chief",
   WORDS: "words",
@@ -34,4 +36,10 @@ export function iosChiefAskOf(address: string): IosChiefAsk | undefined {
     ?.trim();
 
   return { words: said === undefined || said === "" ? undefined : said };
+}
+
+export function chiefWordsLaid(typed: string, asked: string): string {
+  if (asked.trim() === "") return typed;
+
+  return typed.trimEnd().endsWith(asked.trimEnd()) ? typed : suggestedWords(typed, asked);
 }
