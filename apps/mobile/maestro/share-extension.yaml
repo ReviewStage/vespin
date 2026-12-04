@@ -1,33 +1,17 @@
-# share-extension.yaml -- the share sheet itself: a picture shared from Photos into Vespin's share extension, which stands the app's share page under the system's bar, the picture as a pill in its field and the places the app left in its snapshot; New task ticked, the "To" capsule naming it; then closed with nothing sent.
-#
-# The share comes from Photos, whose sheet a tap on "Vespin" by its label
-# reaches. Safari's share sheet stands in a hosted scene whose labels' frames
-# are the scene's, not the screen's, so a tap there by label lands on the page
-# above the sheet and closes it (STAG-5860).
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as every flow is, so no server is
-# reached; leaving the front for Photos, the app writes the share sheet's
-# snapshot of the fixture's places into the App Group (`src/share-sheet.tsx`).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-# Note that the fixture opens on the Inbox feed, whose first card is the Release manager's.
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd
-# Photos picks one of the simulator's sample pictures, as a person would
-# share one; its first launch is the simulator's own cold start, so it is
-# waited on for half a minute, as every launch is.
 - launchApp:
     appId: com.apple.mobileslideshow
-# Note that Photos may stand its What's New sheet over the grid as it opens or after any tap, which Continue puts away.
 - extendedWaitUntil:
     visible: "Select|Continue"
     timeout: 30000
@@ -38,7 +22,6 @@ env:
       - tapOn: "Continue"
       - waitForAnimationToEnd
 - tapOn: "Select"
-# Note that a photo is tapped by its own label, a date and a time, since the grid's label is every photo's joined, and a tap on its middle lands between two rows.
 - tapOn:
     text: "Photo, [^,]+, [^,]+, [^,]+"
     index: 0
@@ -48,7 +31,6 @@ env:
     commands:
       - tapOn: "Continue"
       - waitForAnimationToEnd
-# Note that putting What's New away after the pick drops the pick, ending Select mode or leaving it with nothing picked, so the photo is picked again either way.
 - runFlow:
     when:
       visible: "Select"
@@ -64,30 +46,25 @@ env:
       - tapOn:
           text: "Photo, [^,]+, [^,]+, [^,]+"
           index: 0
-# The toolbar counts the photo picked, so a tap that picked none fails here rather than at the share sheet.
 - assertVisible: "Show Selected.*"
 - tapOn: "Share"
 - extendedWaitUntil:
     visible: "Vespin"
     timeout: 10000
 - tapOn: "Vespin"
-# The extension's cold start runs React Native's first frame; the gate holds it under a second, but a loaded runner's is slower.
 - extendedWaitUntil:
     visible:
       id: "share-field"
     timeout: 30000
 - assertVisible: "Send to"
 - assertVisible: "New task"
-# Recent stands only over places the snapshot holds, so a sheet the app left no places for fails here.
 - assertVisible: "Recent"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension
-# A tap ticks New task, and the "To" capsule names it.
 - tapOn: "New task"
 - assertVisible:
     id: "share-to"
 - takeScreenshot: share-extension-new-task
-# The bar's close ends the sheet with nothing sent; it is tapped by its name, since Photos' own Cancel stands under the sheet.
 - tapOn:
     id: "share-close"
 - assertNotVisible:

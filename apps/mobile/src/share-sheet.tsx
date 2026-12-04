@@ -168,7 +168,6 @@ function useOpenDraft(accountId: string | undefined): void {
     const open = () => {
       const kept = readAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
 
-      // Note that a draft the share sheet removed after it was read is being replaced, so it is left, its pictures with it, for the next time the app comes forward, as its sweep would take the new draft's.
       if (kept === undefined || !removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT)) return;
       const draft = shareDraftOf(kept, accountId);
       removeDraftPictures(draft?.pictures);

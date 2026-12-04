@@ -1,19 +1,3 @@
-// SharePage.swift -- the share sheet's page, drawn in SwiftUI: the places a share may go, from the snapshot the app left, over a composer that holds what was shared, each place ticked sent under the access token read as it sends.
-//
-// It is the app's own share page (`src/share/share-page.tsx`) drawn natively,
-// since a share extension is held to a small memory and a quick start, and
-// React Native in it was neither (STAG-5860): New task first, then the five
-// places last worked in as Recent, then Managers, the Inbox's threads, tasks
-// and agents, each newest first, narrowed by the bar's search. A tap ticks a
-// place, and the composer's "To" names it, or counts several. Send sends each
-// place ticked (`ShareSends`) and ends the sheet once every place took it.
-// Where any did not, or no token stood, the share is kept as a draft naming
-// the places it did not reach, under the keys they were sent under, its
-// pictures beside it, which the app opens its share page on the next time it
-// comes forward (`src/share-sheet.tsx`); the page says so and sends nothing
-// more, since the app's own send of the draft is the one that goes. A task
-// New task made is told in a notification whose tap opens it.
-
 import SwiftUI
 import UIKit
 
@@ -50,32 +34,26 @@ private enum Words {
   }
 }
 
-/// The ids the share-extension flow finds the page's parts by (`maestro/share-extension.yaml`).
 enum ShareTestId {
   static let field = "share-field"
   static let to = "share-to"
   static let close = "share-close"
 }
 
-/// How many places Recent names.
 private let recentCount = 5
 private let thumbnailSide: CGFloat = 56
-/// The thumbnail's longest side in pixels, three times its points for the sharpest screen.
 private let thumbnailPixels = 168
 private let markSide: CGFloat = 24
 
-/// A kind's places, under its heading.
 struct ShareKindSection: Identifiable {
   let kind: SharePlaceKind
   let rows: [SharePlace]
   var id: SharePlaceKind { kind }
 }
 
-/// A picture shared, by its marker's name and the JPEG file the extension wrote.
 struct SharedPictureFile: Identifiable {
   let name: String
   let file: String
-  /// Its thumbnail, decoded small once as it is read.
   let thumbnail: CGImage?
   var id: String { file }
 }
@@ -92,14 +70,12 @@ final class SharePageModel: ObservableObject {
   @Published private(set) var phase = Phase.reading
   @Published private(set) var note: String?
   private let finish: () -> Void
-  /// The words the sends went out with, the key each place went under with them, and New task's task id: the same while the words are, so a send again is the same write.
   private var keyed = (words: "", keys: [String: String](), taskId: UUID().uuidString.lowercased())
 
   init(finish: @escaping () -> Void) {
     self.finish = finish
   }
 
-  /// Lays what was shared into the field, and reads the snapshot.
   func read(_ shared: SharedRead, snapshot json: String?) {
     snapshot = json.flatMap(ShareWire.snapshot)
     let texts = distinct(shared.texts)
@@ -118,7 +94,6 @@ final class SharePageModel: ObservableObject {
 
   var places: [SharePlace] { snapshot?.places ?? [] }
 
-  /// The places drawn: Recent, then each kind, newest first, narrowed by the search.
   var sections: (recent: [SharePlace], kinds: [ShareKindSection]) {
     let tokens = search.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
     let found = tokens.isEmpty ? places : places.filter { place in
@@ -135,7 +110,6 @@ final class SharePageModel: ObservableObject {
     return (recent, kinds)
   }
 
-  /// What the composer's To names: the one place ticked, or how many.
   var toLabel: String? {
     let names = chosen.compactMap { id in
       id == ShareSends.newTaskId ? Words.newTask : places.first { $0.id == id }?.name
@@ -164,7 +138,6 @@ final class SharePageModel: ObservableObject {
     phase = .sending
     note = nil
     let sent = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
     if sent != keyed.words {
       keyed = (sent, [:], UUID().uuidString.lowercased())
     }
@@ -182,7 +155,6 @@ final class SharePageModel: ObservableObject {
     let text = Self.withMarkers(sent, renamed)
     let to = chosen
     let place = newTaskPlace(snapshot)
-    // Note that the token is read here, as the share is sent, and handed to nothing but the sends; one that could not be read is none, so the share is kept for the app.
     let result: ShareSent
     if let token = ShareToken.read() {
       result = await ShareSends.send(
@@ -204,7 +176,6 @@ final class SharePageModel: ObservableObject {
       finish()
       return
     }
-    // Note that the places the send reached are unticked, so a send again never goes again to a place that took it.
     chosen.removeAll { to.contains($0) && !result.failed.contains($0) }
     let kept = keep(result.failed, words: text, pictures: renamed, attached: attached, snapshot, place)
     note = kept ? Words.kept(result.failed.count) : Words.notKept
@@ -218,7 +189,6 @@ final class SharePageModel: ObservableObject {
     return key
   }
 
-  /// The draft for the app: the places not reached, under the keys they went under, and New task's id where it was not reached.
   private func keep(
     _ failed: [String], words: String, pictures: [SharedPictureFile], attached: [SharePicture],
     _ snapshot: ShareSnapshot, _ place: (workspaceId: String, repository: String?)
@@ -235,14 +205,12 @@ final class SharePageModel: ObservableObject {
     return AppGroupFiles.keep(json, pictures: attached.map(\.jpeg))
   }
 
-  /// Where New task starts: the workspace the places were read for, else the one the phone works in, and the repository a task there starts in first.
   private func newTaskPlace(_ snapshot: ShareSnapshot) -> (workspaceId: String, repository: String?) {
     let workspaceId =
       snapshot.placesWorkspaceId ?? snapshot.chosenWorkspaceId ?? snapshot.workspaces.first?.id ?? ""
     return (workspaceId, snapshot.workspaces.first { $0.id == workspaceId }?.repositories.first)
   }
 
-  /// `words` with each picture's marker after them, as the app's page writes a share's pictures into its words (`fileMarker`).
   private static func withMarkers(_ words: String, _ pictures: [SharedPictureFile]) -> String {
     guard !pictures.isEmpty else { return words }
     let markers = pictures.map { "[\($0.name)]" }.joined(separator: " ")
@@ -282,7 +250,6 @@ struct SharePage: View {
       }
     }
     .listStyle(.insetGrouped)
-    // Note that the headers stand in the words' own case, as the app's page draws them, rather than the list's upper case.
     .textCase(nil)
     .safeAreaInset(edge: .bottom) { composer }
     .tint(Color("AccentColor"))
@@ -358,7 +325,6 @@ struct SharePage: View {
     }
   }
 
-  /// `name` where the catalog holds it, else `fallback`, since a newer app may name a face this build's catalog lacks.
   private static func held(_ name: String, _ fallback: String) -> String {
     UIImage(named: name) != nil || UIColor(named: name) != nil ? name : fallback
   }
@@ -440,7 +406,6 @@ struct SharePage: View {
 }
 
 extension SharePage {
-  /// The page's bar words, for the controller that stands the system's bar.
   static let barTitle = Words.title
   static let searchPrompt = Words.search
   static let closeLabel = Words.close

@@ -1,35 +1,20 @@
-// ShareSends.swift -- the share sheet's sends: each place ticked sent the write its own composer makes in the app (`@repo/features/ios-share-send`), through the service's own routes, under the access token read as the share is sent.
-//
-// A Manager is sent a chat message, an agent a message, an Inbox thread a
-// reply, a task an agent started on it, and New task a task with its agent.
-// Each place's write goes under a key minted once for it while the words
-// stand, and New task's under the task id minted with them, so a write sent
-// again, here or by the app from the kept draft, is that same write and never
-// a second. Every place's write goes at once; one that is refused, or gets no
-// answer in its time, is a place not reached. Nothing of a request or its
-// answer is logged, since a request carries the token.
-
 import Foundation
 
-/// A picture a share sends: its name as its marker names it, and its JPEG.
 struct SharePicture {
   let name: String
   let jpeg: Data
 }
 
-/// The task New task made, for its notification: its id, and its agent's where one started.
 struct ShareStarted {
   let taskId: String
   let agentId: String?
 }
 
-/// What a share's sends came to: the places not reached, and the task New task made.
 struct ShareSent {
   let failed: [String]
   let started: ShareStarted?
 }
 
-/// Where New task starts: its task's id, its workspace, and the repository it starts in.
 struct ShareNewTask {
   let taskId: String
   let workspaceId: String
@@ -37,16 +22,12 @@ struct ShareNewTask {
 }
 
 enum ShareSends {
-  /// New task's place id, as the app's page names it (`SHARE_NEW_TASK_ID`).
   static let newTaskId = "new-task"
-  /// How long a write is waited on, and how much longer each picture it carries adds.
   private static let limit: Duration = .seconds(20)
   private static let limitPerPicture: Duration = .seconds(10)
-  /// The answer the service gives a key it already took (`HOSTED_API_ERROR.ALREADY_WRITTEN`), which means the write landed.
   private static let alreadyWritten = 409
   private static let session = URLSession(configuration: .ephemeral)
 
-  /// Sends `text` and `pictures` to each place in `to`, each under its key in `keys`, under `token`, at once; what they came to.
   static func send(
     _ to: [String], places: [SharePlace], text: String, pictures: [SharePicture],
     keys: [String: String], newTask: ShareNewTask, service: ShareService, token: String
@@ -100,14 +81,12 @@ enum ShareSends {
     }
   }
 
-  /// Whether New task's write took the share: its task was made, and no agent refused it, since New task's words go only to its agent.
   private static func newTaskWent(_ answer: Answer) -> Bool {
     guard (200..<300).contains(answer.status), let read = taskAnswer(answer), read["task"] != nil
     else { return false }
     return read["agentRefusal"] == nil
   }
 
-  /// The answer to New task's write (`taskStartAnswerSchema`): the task made, its agent where one started, and why not where it was refused; read loosely, so a field a newer service adds is ignored.
   private static func taskAnswer(_ answer: Answer) -> [String: Any]? {
     guard let body = answer.body else { return nil }
     return (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
@@ -177,7 +156,6 @@ enum ShareSends {
   }
 }
 
-/// Refuses every redirect, so the token goes to the service's own origin and nowhere a redirect names.
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,

@@ -1,16 +1,6 @@
-// ShareViewController.swift -- the share extension's principal class: the system's share sheet hands it what was shared, and it stands the share page, drawn in SwiftUI (`SharePage.swift`), under the system's own bar.
-//
-// It reads what was shared and the snapshot the app left as the page stands,
-// and stands the bar as the app's stack stands it: the title, the system's
-// search field stacked under it, and the close button, which cancels. The
-// page sends, keeps a draft for the app where a send did not go, and ends the
-// sheet once every place took the share. No public API opens the app from an
-// extension, so the way back is the notification and the draft.
-
 import SwiftUI
 import UIKit
 
-/// How tall the sheet asks to stand on an iPad, in points: the places to tick over the composer, rather than a form sheet's default.
 private let padSheetHeight: CGFloat = 640
 
 final class ShareViewController: UIViewController, UISearchResultsUpdating {
@@ -23,7 +13,6 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
     super.viewDidLoad()
     gate.start()
     gate.phase(.controller)
-    // Note that an iPhone's share sheet stands at the system's own height, while an iPad's form sheet takes the height its controller asks for.
     if traitCollection.userInterfaceIdiom == .pad {
       preferredContentSize = CGSize(width: preferredContentSize.width, height: padSheetHeight)
     }
@@ -39,17 +28,14 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    // Note that the sheet's cold start is measured to the first frame its page drew, its bar and list before what was shared lands.
     DispatchQueue.main.async { [weak self] in self?.gate.drawn() }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    // Note that a sheet swiped away ends here, with neither finish nor cancel, and leaves a send still out to keep its draft for the app before the system ends the process.
     gate.end()
   }
 
-  /// The page in a navigation controller of its own, under the system's bar with its search field and close button.
   private func standPage(_ model: SharePageModel) {
     let page = UIHostingController(rootView: SharePage(model: model))
     page.navigationItem.title = SharePage.barTitle
@@ -69,7 +55,6 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
     page.navigationItem.leftBarButtonItem = close
 
     let navigation = UINavigationController(rootViewController: page)
-    // Note that the bar's buttons wear the ink, as the app's stack tints its own.
     navigation.view.tintColor = .label
     addChild(navigation)
     navigation.view.translatesAutoresizingMaskIntoConstraints = false
@@ -103,7 +88,6 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
     tearDown()
   }
 
-  /// Logs the sheet's measurements, and lets what was shared go.
   private func tearDown() {
     gate.end()
     reading?.cancel()

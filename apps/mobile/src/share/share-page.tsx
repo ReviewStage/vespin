@@ -185,7 +185,6 @@ export interface SharePageProps {
   readonly holdsPictures: boolean;
   readonly initialTicked?: readonly string[] | undefined;
   readonly note?: string | undefined;
-  /** Sends the words to the places ticked; whether it took them. A send that went to some places and not others hands `leftTicked` the places it did not reach: the places it reached are unticked, so a send again never goes again to a place that took it, while those it did not reach, and any ticked while it was out, stay. */
   readonly onSend: (
     to: readonly string[],
     words: string,

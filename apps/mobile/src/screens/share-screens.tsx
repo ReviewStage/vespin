@@ -14,9 +14,7 @@ export interface ShareDraftOpened {
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
   readonly repository: string | undefined;
-  /** The key each place's write went under in the share sheet, by its id, which a send here reuses, so a write that landed unanswered is never made twice. */
   readonly keys: ReadonlyMap<string, string>;
-  /** The id New task's task was minted under in the share sheet, where it sent New task. */
   readonly taskId: string | undefined;
 }
 
@@ -59,7 +57,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   ) => {
     if (destinations === undefined || sending || pictures.opening) return false;
 
-    // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
     if (sent.trim() !== keyed.current.words.trim()) {
       keyed.current = { words: sent, keys: new Map(), taskId: randomUUID() };
     }
@@ -86,7 +83,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
         return;
       }
 
-      // Note that the places it reached are unticked, since a send again with the words edited goes under fresh keys and New task's fresh id, and would make a second task of one that went.
       leftTicked(failed);
       setNote(SHARE_PAGE_WORDS.notSent(failed.length));
     });

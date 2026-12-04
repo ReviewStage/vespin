@@ -463,14 +463,6 @@ if [[ -n "$provider_shaped_literals" ]]; then
     exit 1
 fi
 
-# The iOS share extension holds the account's access token only while its
-# page sends a share (apps/mobile/AGENTS.md, "The share extension"): its Swift
-# reads it in one place, as the page sends (`SharePage.swift`), and nothing in
-# it logs but its measure of itself, which logs numbers. So a second read, or a
-# log line beside one, fails here rather than in a review. `ShareToken.swift`
-# itself is where the read is defined, and the Live Activity's module reads the
-# same item for its own calls. Each match is its own line (`-o`), so two on one
-# line count as two.
 share_extension="$APP_REPO_ROOT/apps/mobile/share-extension"
 share_token_reads=$(grep -rno --include='*.swift' 'ShareToken\.read()' "$share_extension" |
     sed "s|^$APP_REPO_ROOT/||" || true)
@@ -488,16 +480,6 @@ if [[ -n "$share_logs" ]]; then
     exit 1
 fi
 
-# The service deploys from `main` on merge, while a client ships only when its
-# tag is pushed, so a `HOSTED_API_FLOOR` above what a released client sends
-# refuses that client before any build it could update to exists. So the floor
-# may not pass the `HOSTED_API_VERSION` the newest `v*`, `host-v*`, `cli-v*`,
-# or `ios-v*` tag was built with. A build from before `client-identity.ts`
-# sends no version and is served at every floor, so a tag without the file is
-# passed over; one whose version can no longer be read fails. Note that the
-# tags and files are read from GitHub rather than the checkout, which CI clones
-# shallow and without tags, and which a shallow fetch here would cut the
-# history of; and that a TestFlight build dispatched with no tag is not seen.
 api_floor=$(sed -n 's/^const HOSTED_API_FLOOR = \([0-9][0-9]*\);$/\1/p' \
     "$APP_REPO_ROOT/packages/service/src/orpc/handler.ts")
 if [[ -z "$api_floor" ]]; then

@@ -291,7 +291,6 @@ const SHARE_EXTENSION: AppExtension = {
     AccentColor: "ACCENT",
     DangerText: "DANGER_TEXT",
   },
-  // Note that these are the share page's marks: an Inbox thread's, a Manager's or agent's with no face or harness of its own, and each task status's.
   SYMBOLS: [
     "Inbox",
     "HardHat",

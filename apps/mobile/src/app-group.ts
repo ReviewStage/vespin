@@ -30,7 +30,6 @@ export function readAppGroupFile(name: AppGroupFile): string | undefined {
 
   if (file?.exists !== true) return undefined;
 
-  // Note that an extension may remove the file between the check and the read, as the share sheet does before it keeps a new draft, which reads as no file.
   try {
     return file.textSync();
   } catch {
@@ -38,13 +37,11 @@ export function readAppGroupFile(name: AppGroupFile): string | undefined {
   }
 }
 
-/** Removes the file named, where it stands; whether this call removed it, rather than finding it gone. */
 export function removeAppGroupFile(name: AppGroupFile): boolean {
   const file = groupFile(name);
 
   if (file?.exists !== true) return false;
 
-  // Note that an extension may remove the file between the check and the delete, which leaves it removed as asked, though not by this call.
   try {
     file.delete();
 

@@ -1,5 +1,3 @@
-// index.tsx -- the share page on a draft the share sheet kept, which the app opens once it comes forward (`share-sheet.tsx`): its words, the places it ticked, its pictures, the repository New task starts in, and the keys the sheet sent each place under.
-
 import { Predicate } from "effect";
 import { useLocalSearchParams } from "expo-router";
 import { ShareDraftScreen } from "../../../screens/share-screens.js";
@@ -19,7 +17,6 @@ function draftDestinations(param: string | undefined): readonly string[] {
   }
 }
 
-/** The key each place's write went under in the share sheet, from `param`, a JSON object of them by place; none where it reads as no object of words. */
 function draftKeys(param: string | undefined): ReadonlyMap<string, string> {
   if (param === undefined) return new Map();
 
