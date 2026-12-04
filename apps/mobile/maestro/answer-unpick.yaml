@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -36,7 +36,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -80,7 +80,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -121,7 +121,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml

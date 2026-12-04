@@ -5,7 +5,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 60000
     optional: true
 - runFlow:

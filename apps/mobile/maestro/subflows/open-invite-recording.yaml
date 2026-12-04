@@ -3,7 +3,7 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: open-item.yaml

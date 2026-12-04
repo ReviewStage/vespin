@@ -6,7 +6,7 @@ appId: dev.vespin.ios
       fixture: inbox
       liveActivity: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - retry:
     maxRetries: 1
@@ -53,5 +53,5 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000

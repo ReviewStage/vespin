@@ -63,7 +63,7 @@ env:
       fixture: inbox
       dueReminder: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/slow-search.yaml
