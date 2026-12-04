@@ -204,11 +204,15 @@ export {
 } from "./schema-access.js";
 
 export {
+  joinedTeamOf,
   SETUP_GATE,
   SETUP_STEP,
   type SetupGate,
   type SetupStep,
+  setupAtOf,
   setupGate,
+  setupInvitedOf,
+  setupPlaceOf,
   setupSteps,
 } from "./setup-model.js";
 
