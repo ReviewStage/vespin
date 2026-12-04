@@ -133,8 +133,9 @@ function offerMarks(
   book: PresenceBook,
 ): Pick<MenuRow, "icon" | "disabled" | "why"> {
   const { icon, unready } = deviceMark(device, book);
+  const refused = device.commandsOff === true ? RUNS_ON_WORDS.COMMANDS_OFF : unready;
 
-  return unready === undefined ? { icon } : { icon, disabled: unready, why: MENU_ROW_WHY.MARK };
+  return refused === undefined ? { icon } : { icon, disabled: refused, why: MENU_ROW_WHY.MARK };
 }
 
 function runsOnRows(

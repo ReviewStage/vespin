@@ -323,6 +323,7 @@ export const RUNS_ON_WORDS = {
   FAILED: "Failed",
   REMOVED: "Removed device",
   NO_MATCH: "No devices match",
+  COMMANDS_OFF: "Commands set to Never",
 } as const;
 
 type RunsOnMac = NonNullable<AgentSummary["mac"]>;

@@ -5,6 +5,7 @@ import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
+import { machineName } from "@repo/features/machine-name";
 import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
 import { providerOf } from "@repo/features/model-label";
 import {
@@ -19,6 +20,7 @@ import {
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelsAnswer,
+  macsIn,
   pickableMacs,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
@@ -194,7 +196,9 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: pickableMacs(read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
+    devices: pickableMacs(macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId)).filter(
+      (device) => device.setup === undefined,
+    ),
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
@@ -205,7 +209,13 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
 export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption[] {
   return [
     { id: CLOUD, label: RUNS_ON_WORDS.CLOUD },
-    ...devices.map((device) => ({ id: device.deviceId, label: device.name })),
+    ...devices.map((device) => ({
+      id: device.deviceId,
+      label: machineName(device, [], undefined),
+      ...(device.commandsOff === true
+        ? { hint: RUNS_ON_WORDS.COMMANDS_OFF, disabled: true }
+        : undefined),
+    })),
   ];
 }
 

@@ -28,6 +28,7 @@ import type {
   MacOffer,
   ModelChoice,
   ModelProvider,
+  TeammateMac,
 } from "@repo/features/models-wire";
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -586,6 +587,7 @@ export interface AgentsControl {
   models: readonly CatalogModel[] | undefined;
   modelsFailed: boolean;
   macs: readonly MacOffer[] | undefined;
+  teammateMacs: readonly TeammateMac[] | undefined;
   readModels: () => void;
   draft: AgentDraft | undefined;
   onNewDraft: () => string;
@@ -1992,6 +1994,7 @@ export function useAgents(input: {
     models: offered.data?.models,
     modelsFailed: offered.isError || modelsRead.state === MODELS_READ.FAILED,
     macs: offered.data === undefined ? undefined : (offered.data.macs ?? []),
+    teammateMacs: offered.data?.teammateMacs,
     readModels,
     onUnarchive: undefined,
     continueAgent: taskId === undefined ? undefined : steadyContinueAgent,

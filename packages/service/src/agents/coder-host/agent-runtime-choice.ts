@@ -5,7 +5,12 @@ import {
   deviceLoginLimitedUntil,
   recordDeviceLoginLimit,
 } from "@repo/database/models/device-login-limit-store";
-import { type Device, deviceLayout, devicesSeenSince } from "@repo/database/models/device-store";
+import {
+  type Device,
+  deviceLayout,
+  devicesSeenSince,
+  workspaceMachinesOf,
+} from "@repo/database/models/device-store";
 import {
   type KeyRing,
   openProviderKey,
@@ -16,6 +21,7 @@ import {
   listProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
+import { memberWorkspaceIds, readAccountNames } from "@repo/database/models/workspace-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
@@ -34,7 +40,13 @@ import {
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
-import { type MacOffer, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import {
+  type MacOffer,
+  MODEL_PROVIDER,
+  type ModelProvider,
+  type TeammateMac,
+} from "@repo/features/models-wire";
 import {
   apiKeyName,
   PLAN_NAME,
@@ -277,6 +289,52 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
+});
+
+/**
+ * The Macs of the reader's teammates an agent may be started on: each one's
+ * owner shares a workspace with the reader, and it runs agents, is online,
+ * and is not paused. One whose commands are Never is still listed, marked,
+ * since it takes no agent from a teammate.
+ */
+export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
+  readerId: string,
+): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {
+  const shared = new Map<string, { readonly userId: string; readonly workspaceIds: string[] }>();
+
+  for (const workspaceId of yield* memberWorkspaceIds(readerId)) {
+    for (const machine of yield* workspaceMachinesOf(readerId, workspaceId, new Date(0))) {
+      if (machine.userId === readerId) continue;
+      const kept = shared.get(machine.id) ?? { userId: machine.userId, workspaceIds: [] };
+      kept.workspaceIds.push(workspaceId);
+      shared.set(machine.id, kept);
+    }
+  }
+
+  const owners = [...new Set([...shared.values()].map((each) => each.userId))];
+
+  if (owners.length === 0) return [];
+  const now = yield* Clock.currentTimeMillis;
+  const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
+  const names = yield* readAccountNames(owners);
+  const offers: TeammateMac[] = [];
+
+  for (const owner of owners) {
+    for (const device of yield* devicesSeenSince(owner, since)) {
+      const share = shared.get(device.id);
+
+      if (share === undefined || !runsAgentsWhenPicked(device)) continue;
+
+      offers.push({
+        ...offerOf(device),
+        owner: { userId: owner, name: names.get(owner) ?? "" },
+        workspaceIds: share.workspaceIds,
+        ...(device.commandMode === MACHINE_COMMAND_MODE.NEVER ? { commandsOff: true } : undefined),
+      });
+    }
+  }
+
+  return offers;
 });
 
 const MISSING_HARNESS_REFUSAL = {

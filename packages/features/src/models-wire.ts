@@ -109,17 +109,46 @@ const macOfferSchema = EffectSchema.Struct({
   machineId: EffectSchema.optionalKey(EffectSchema.String),
   model: EffectSchema.optionalKey(EffectSchema.String),
   paused: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /** A teammate's Mac, by its owner: an agent started there is theirs. */
+  owner: EffectSchema.optionalKey(
+    EffectSchema.Struct({ userId: EffectSchema.String, name: EffectSchema.String }),
+  ),
+  /** A teammate's Mac whose terminal commands are Never, which takes no agent from a teammate. */
+  commandsOff: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type MacOffer = typeof macOfferSchema.Type;
+
+/** A teammate's Mac that runs agents, online and not paused, with the workspaces its owner shares with the reader. */
+const teammateMacSchema = EffectSchema.Struct({
+  ...macOfferSchema.fields,
+  workspaceIds: arrayReadingKnown(EffectSchema.String),
+});
+
+export type TeammateMac = typeof teammateMacSchema.Type;
 
 export function pickableMacs(macs: readonly MacOffer[]): readonly MacOffer[] {
   return macs.filter((mac) => mac.paused !== true);
 }
 
+/** The reader's own Macs and, where the place is a workspace's, its teammates' Macs there, as a start's Machine picker lists them. */
+export function macsIn(
+  macs: readonly MacOffer[],
+  teammates: readonly TeammateMac[] | undefined,
+  workspaceId: string | undefined,
+): readonly MacOffer[] {
+  const theirs =
+    teammates === undefined || workspaceId === undefined
+      ? []
+      : teammates.filter((mac) => mac.workspaceIds.includes(workspaceId));
+
+  return theirs.length === 0 ? macs : [...macs, ...theirs];
+}
+
 export const modelsAnswerSchema = EffectSchema.Struct({
   models: arrayReadingKnown(catalogModelSchema),
   macs: EffectSchema.optionalKey(EffectSchema.Array(macOfferSchema)),
+  teammateMacs: EffectSchema.optionalKey(arrayReadingKnown(teammateMacSchema)),
 });
 
 export type ModelsAnswer = typeof modelsAnswerSchema.Type;
