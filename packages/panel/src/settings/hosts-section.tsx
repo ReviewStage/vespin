@@ -7,6 +7,7 @@ import type { MachineLine } from "@repo/features/machine-live";
 import { isThisMac, type ListedMachine, machineName, THIS_MAC } from "@repo/features/machine-name";
 import {
   type HostStanding,
+  MACHINE_SETTINGS_WORDS,
   MACHINE_STANDING_WORDS,
   MACHINES_WORDS,
   removeMachineQuestion,
@@ -80,6 +81,7 @@ import {
   DefaultMachineRow,
   MachineAgentRows,
   MachineRemoveRow,
+  MachineRunsAgentsRow,
   machineAgentFacts,
   machineListedOf,
   useMachineRemove,
@@ -148,12 +150,14 @@ function StandingLine({
   book,
   joined,
   runsAgents,
+  agentsPaused,
   facts,
 }: {
   host: HostLine;
   book: PresenceBook;
   joined: boolean;
   runsAgents: boolean;
+  agentsPaused: boolean;
   facts: MachineAgentFacts | undefined;
 }): React.JSX.Element {
   return (
@@ -161,13 +165,13 @@ function StandingLine({
       standing={standingOf(host, book, joined)}
       platform={host.platform}
       runsAgents={runsAgents}
+      agentsPaused={agentsPaused}
       facts={facts}
     />
   );
 }
 
 const THIS_MAC_WORDS = {
-  SWITCH: "Run agents here when picked",
   TURN_ON_FAILED: "Could not turn on this Mac. Try again.",
   NEEDS_APPROVAL: `macOS won't run agents on this Mac until you allow ${PRODUCT_NAME} in System Settings › General › Login Items.`,
   OPEN_LOGIN_ITEMS: "Open Login Items",
@@ -177,11 +181,11 @@ const THIS_MAC_WORDS = {
   FOLDER_LEFT: "This Mac is off, but an agent's folder couldn't be deleted.",
 } as const;
 
-const THIS_MAC_OFF = {
-  title: "Turn off agents on this Mac?",
-  body: `This Mac stops running your agents, and any agent running here stops. Their tasks and transcripts stay in ${PRODUCT_NAME}.`,
-  verb: "Turn off",
-  running: "Turning off",
+const THIS_MAC_REMOVE = {
+  title: `Remove ${THIS_MAC}?`,
+  body: `It stops taking agents now, any agent running here stops, and ${PRODUCT_NAME} removes its host from this Mac. Their tasks and transcripts stay in ${PRODUCT_NAME}.`,
+  verb: "Remove machine",
+  running: "Removing",
 } as const;
 
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
@@ -198,6 +202,7 @@ function HostRow({
   label,
   book,
   joined,
+  agentsPaused,
   facts,
   chevron,
 }: {
@@ -207,6 +212,7 @@ function HostRow({
   facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
   joined: boolean;
+  agentsPaused: boolean;
 }): React.JSX.Element {
   return (
     <MenuRow
@@ -216,7 +222,14 @@ function HostRow({
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
         label: <ReplayMask>{label}</ReplayMask>,
         description: (
-          <StandingLine host={host} book={book} joined={joined} runsAgents facts={facts} />
+          <StandingLine
+            host={host}
+            book={book}
+            joined={joined}
+            runsAgents
+            agentsPaused={agentsPaused}
+            facts={facts}
+          />
         ),
         landed: joined,
         end: chevron,
@@ -233,9 +246,11 @@ function ThisMacRow({
   needsApproval,
   setupFailed,
   wontStart,
+  agentsPaused,
   facts,
   chevron,
 }: {
+  agentsPaused: boolean;
   facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
   host: HostLine | undefined;
@@ -280,7 +295,14 @@ function ThisMacRow({
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.SETTING_UP]}
     </SettingsRowStateLine>
   ) : (
-    <StandingLine host={host} book={book} joined={true} runsAgents facts={facts} />
+    <StandingLine
+      host={host}
+      book={book}
+      joined={true}
+      runsAgents
+      agentsPaused={agentsPaused}
+      facts={facts}
+    />
   );
 
   const standing = !on
@@ -350,7 +372,7 @@ function ThisMacAgentsRow({
           <RunAgentsIcon />
         </SettingsRowMark>
       }
-      label={THIS_MAC_WORDS.SWITCH}
+      label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
       labelReplayUnmasked
       checked={on}
       onChange={onChange}
@@ -595,11 +617,12 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     confirmFailure(FAILURE_SURFACE.THIS_MAC_SET),
   );
 
-  const switchThisMac = (next: boolean) => {
-    if (next) return turnThisMacOn();
+  const askRemoveThisMac = () => {
     setDeleteFolders(true);
     turningOff.ask();
   };
+
+  const switchThisMac = (next: boolean) => (next ? turnThisMacOn() : askRemoveThisMac());
 
   const listed = hosts?.map(machineOf) ?? [];
   const machineSettings = useMachineSettings(signedIn);
@@ -656,6 +679,14 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     );
   };
 
+  const runsAgentsRow = (id: string | undefined) => {
+    const machine = machineOfId(id);
+
+    return machine === undefined ? null : <MachineRunsAgentsRow machine={machine} />;
+  };
+
+  const pausedOf = (id: string | undefined) => machineOfId(id)?.agentsPaused === true;
+
   const agentFacts = (id: string | undefined) => {
     const machine = machineOfId(id);
 
@@ -665,6 +696,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   };
 
   const thisMacId = thisMac?.deviceId ?? thisMacMachine?.id;
+
+  const thisMacHosts =
+    thisMac?.enrolled === true && !turningOn.isPending && thisMacMachine?.host === true;
 
   const drawnIds = [
     thisMacId,
@@ -692,8 +726,15 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                 opened={openedFor(thisMacId)}
                 rows={
                   <>
-                    <ThisMacAgentsRow on={thisMacOn} onChange={switchThisMac} />
+                    {thisMacHosts ? (
+                      runsAgentsRow(thisMacMachine?.id)
+                    ) : (
+                      <ThisMacAgentsRow on={thisMacOn} onChange={switchThisMac} />
+                    )}
                     {agentRows(thisMacMachine?.id)}
+                    {thisMac.enrolled === true ? (
+                      <MachineRemoveRow onRemove={askRemoveThisMac} locked={turningOff.busy} />
+                    ) : null}
                   </>
                 }
                 head={(chevron) => (
@@ -705,6 +746,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                     needsApproval={thisMac.needsApproval === true}
                     setupFailed={thisMac.setupFailed === true}
                     wontStart={thisMac.wontStart === true}
+                    agentsPaused={thisMacHosts && pausedOf(thisMacMachine?.id)}
                     facts={agentFacts(thisMacMachine?.id)}
                     chevron={chevron}
                   />
@@ -722,6 +764,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                   opened={openedFor(host.id)}
                   rows={
                     <>
+                      {runsAgentsRow(host.id)}
                       {agentRows(host.id)}
                       <MachineRemoveRow
                         onRemove={() => askRemove(host, label)}
@@ -735,6 +778,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                       label={label}
                       book={book}
                       joined={joinedNow(host)}
+                      agentsPaused={pausedOf(host.id)}
                       facts={agentFacts(host.id)}
                       chevron={chevron}
                     />
@@ -822,15 +866,16 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       <ConfirmDialog
         open
         confirm={turningOff}
-        question={{ ...THIS_MAC_OFF, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
+        question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
       >
         {agentFolders === 0 ? null : (
           <Checkbox
             checked={deleteFolders}
             onChange={setDeleteFolders}
-            label={deleteFoldersWords(agentFolders).label}
             detail={deleteFoldersWords(agentFolders).detail}
-          />
+          >
+            {deleteFoldersWords(agentFolders).label}
+          </Checkbox>
         )}
       </ConfirmDialog>
       {connecting === undefined || !signedIn ? null : (

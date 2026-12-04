@@ -189,9 +189,19 @@ const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(func
   if (!on) return CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF;
   const standing = yield* hostedStoreOrUnavailable(listCustomMcpServers(userId));
 
-  if (standing.some((each) => each.name === request.name)) return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  const named = standing.find((each) => each.name === request.name);
 
-  if (standing.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  // Note that a draft an agent left under the name is the server the member now adds, which replaces it.
+  if (named !== undefined && named.status !== CUSTOM_MCP_STATUS.DRAFT) {
+    return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  }
+
+  // Note that drafts count apart, so an agent's drafts never take the slots of the servers a member adds.
+  const servers = standing.filter((each) => each.status !== CUSTOM_MCP_STATUS.DRAFT);
+
+  if (named === undefined && servers.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) {
+    return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  }
 
   return (yield* resolvesPublicly(request.url))
     ? undefined

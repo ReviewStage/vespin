@@ -1,7 +1,7 @@
 import { forkChoice, startingWords } from "@repo/features/agent-fork-model";
 import { AGENT_STATUS, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { rejectedFailure } from "@repo/features/failure-remedy";
-import type { MacOffer } from "@repo/features/models-wire";
+import { type MacOffer, pickableMacs } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { useSecond } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
@@ -98,10 +98,11 @@ export function DraftAgentTab({
   useEffect(() => {
     if (latest.current.macs === undefined) latest.current.readModels();
   }, []);
-  const devices = control.macs ?? NO_DEVICES;
+  const macs = control.macs;
+  const devices = useMemo(() => (macs === undefined ? NO_DEVICES : pickableMacs(macs)), [macs]);
 
-  const [device, choosePlace] = useStartRunsOn(
-    devices,
+  const [device, choosePlace, runsOn] = useStartRunsOn(
+    macs ?? NO_DEVICES,
     draft.runsOn,
     {
       source,
@@ -137,7 +138,7 @@ export function DraftAgentTab({
           draft.choice,
           draft.attachments,
           draft.disabledServers,
-          draft.runsOn,
+          runsOn,
           draft.permissionMode,
         ),
       );
@@ -148,7 +149,6 @@ export function DraftAgentTab({
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
       const { id, choice, attachments, disabledServers, permissionMode } = draft;
-      const runsOn = draft.runsOn;
 
       const started =
         fork === undefined
@@ -183,7 +183,7 @@ export function DraftAgentTab({
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, disabledServers, runsOn, permissionMode } = draft;
+      const { id, choice, disabledServers, permissionMode } = draft;
 
       return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
     });

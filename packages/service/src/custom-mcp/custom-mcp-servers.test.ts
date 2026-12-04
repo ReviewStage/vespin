@@ -19,6 +19,7 @@ import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import {
   addCustomMcpServer,
@@ -28,6 +29,7 @@ import {
   settleCustomMcpSignIn,
   signInCustomMcpServer,
 } from "./custom-mcp-servers.js";
+import { DRAFT_REFUSAL, runDraftMcpServer } from "./draft-tool.js";
 
 /**
  * A member's own MCP server is saved only once it answered with its tools:
@@ -158,6 +160,17 @@ const keyedServer = fakeHttpClientLayer(async (url, init) => {
 
   return mcpAnswer(url, init);
 });
+
+/** A tool call made for the member, as their own agent's would be. */
+function memberCall(member: string) {
+  return { caller: { kind: AGENT_CALLER.MEMBER, userId: member, workspaceId: "", clientId: "" } };
+}
+
+/** The member's servers by name and where each stands. */
+const namesAndStatuses = (member: string) =>
+  Effect.map(listCustomMcpServersAnswer(member), ({ servers }) =>
+    servers.map(({ name, status }) => ({ name, status })),
+  );
 
 function withKey(name: string, headerValue: string) {
   return {
@@ -310,5 +323,45 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           [{ status: CUSTOM_MCP_STATUS.CONNECTED, tools: 2 }],
         );
       }).pipe(Effect.provide(oauthServer)),
+  );
+  it.effect("an agent's draft is kept once, at a public address alone", () =>
+    Effect.gen(function* () {
+      const member = yield* openWithExperiment;
+      const call = memberCall(member);
+
+      const drafted = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
+      const again = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
+
+      const internal = yield* runDraftMcpServer(call, {
+        name: "wiki",
+        url: "https://10.0.0.7/mcp",
+      });
+
+      assert.equal(drafted.status, "accepted");
+      assert.deepEqual(again, { status: "rejected", reason: DRAFT_REFUSAL.TAKEN });
+      assert.deepEqual(internal, { status: "rejected", reason: DRAFT_REFUSAL.PRIVATE });
+      assert.deepEqual(yield* namesAndStatuses(member), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
+      ]);
+    }).pipe(Effect.provide(noNetwork)),
+  );
+
+  it.effect("a member's add under a draft's name replaces their own draft and no one else's", () =>
+    Effect.gen(function* () {
+      const member = yield* openWithExperiment;
+      const other = yield* openWithExperiment;
+      yield* runDraftMcpServer(memberCall(member), { name: "tracker", url: SERVER_URL });
+      yield* runDraftMcpServer(memberCall(other), { name: "tracker", url: SERVER_URL });
+
+      const added = yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+
+      assert.equal(added.added, true);
+      assert.deepEqual(yield* namesAndStatuses(member), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.CONNECTED },
+      ]);
+      assert.deepEqual(yield* namesAndStatuses(other), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
+      ]);
+    }).pipe(Effect.provide(keyedServer)),
   );
 });
