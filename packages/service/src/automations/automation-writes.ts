@@ -102,11 +102,6 @@ const checkedAction = /* @__PURE__ */ Effect.fnUntraced(function* (
   return action;
 });
 
-/**
- * The agent a run started, as its status reads now. Note that a run whose
- * agent a later run took up again reads as completed (`handedOnRuns`), as
- * the live runs read it, since the agent's own status is the newest run's.
- */
 function agentOf(
   id: string,
   title: string | null,

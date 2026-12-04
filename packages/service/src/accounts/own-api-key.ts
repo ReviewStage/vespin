@@ -20,11 +20,6 @@ export type AccountKeyEnvironment = Pick<
   "providerKeyEncryptionKeys" | "previewApiKeys"
 >;
 
-/**
- * The environment a launch on the machine given opens the account's key
- * under: a Preview's stand-in key is ours, so it is handed to no member's
- * own machine, and a local agent's launch opens the account's own key alone.
- */
 export function keyEnvironmentOn(
   machine: AgentMachineKind | undefined,
   environment: AccountKeyEnvironment,

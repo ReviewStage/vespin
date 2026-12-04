@@ -1,7 +1,3 @@
-/**
- * checkout-diff.test.ts -- git's diff of a turn's checkouts read into the files the Changes view draws: each kind of change named with its paths and counts, a binary and an oversized patch left out by name, and a diff cut short losing its last file.
- */
-
 import assert from "node:assert/strict";
 import { CHANGED_FILE_STATUS, PATCH_OMITTED } from "@repo/features/agent-wire";
 import { test } from "vitest";

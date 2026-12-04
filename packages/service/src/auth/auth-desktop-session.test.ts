@@ -37,6 +37,14 @@ const PKCE = {
 const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
 const decodeTokens = Schema.decodeUnknownSync(Schema.Struct({ access_token: Schema.String }));
 
+const decodeKept = Schema.decodeUnknownSync(
+  Schema.Struct({
+    account: Schema.Array(Schema.Struct({ accessToken: Schema.String })),
+    jwks: Schema.NonEmptyArray(Schema.Struct({ privateKey: Schema.String })),
+    oauthClient: Schema.Array(Schema.Struct({ clientId: Schema.String })),
+  }),
+);
+
 const decodeTransfer = Schema.decodeUnknownSync(
   Schema.Struct({ electron_authorization_code: Schema.String }),
 );
@@ -51,24 +59,28 @@ const decodeSession = Schema.decodeUnknownSync(
   ),
 );
 
-function desktopAuth() {
+function desktopTables() {
+  return {
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+    jwks: [],
+    oauthClient: [oauthClientRecord(DESKTOP_OAUTH_CLIENT, NOW)],
+    oauthAccessToken: [],
+    oauthRefreshToken: [],
+    oauthConsent: [],
+    oauthClientResource: [],
+    oauthResource: [],
+  };
+}
+
+function desktopAuth(tables = desktopTables()) {
   return betterAuth({
     appName: "Vespin",
     baseURL: SERVICE_URL,
     secret: "desktop-session-test-secret-of-enough-length",
-    database: memoryAdapter({
-      user: [],
-      session: [],
-      account: [],
-      verification: [],
-      jwks: [],
-      oauthClient: [oauthClientRecord(DESKTOP_OAUTH_CLIENT, NOW)],
-      oauthAccessToken: [],
-      oauthRefreshToken: [],
-      oauthConsent: [],
-      oauthClientResource: [],
-      oauthResource: [],
-    }),
+    database: memoryAdapter(tables),
     account: ACCOUNT_TOKEN_STORAGE,
     disabledPaths: [...DISABLED_AUTH_PATHS],
     socialProviders: {
@@ -298,4 +310,33 @@ test("no browser session, no transfer; and the plugin's own sign-in start is not
   );
 
   assert.equal(proxied.status, 404);
+});
+
+test("a member's GitHub token and the signing key are kept encrypted, and a signed-in member registers no OAuth client", async () => {
+  const tables = desktopTables();
+  const auth = desktopAuth(tables);
+  const { browser } = await desktopSignsIn(auth);
+
+  const created = await auth.handler(
+    new Request(`${SERVICE_URL}/api/auth/oauth2/create-client`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: SERVICE_URL, cookie: browser },
+      body: JSON.stringify({ client_name: "Intruder", redirect_uris: [LOOPBACK] }),
+    }),
+  );
+
+  assert.equal(created.status, 401);
+
+  const kept = decodeKept(tables);
+
+  assert.deepEqual(
+    kept.oauthClient.map((client) => client.clientId),
+    [DESKTOP_OAUTH_CLIENT.id],
+  );
+  assert.equal(kept.account.length, 1);
+  assert.equal(JSON.stringify(kept.account).includes(GITHUB_TOKEN), false);
+  assert.equal(
+    kept.jwks.some((key) => key.privateKey.includes('"d"')),
+    false,
+  );
 });

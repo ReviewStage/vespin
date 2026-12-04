@@ -1,11 +1,3 @@
-# settings-memory-edit.yaml -- Settings › Memory on the Inbox fixture: a memory's words edited from its row and saved over it, then a new memory written from the bar's + and saved, landing back on Memory.
-#
-# Launched on the host's Inbox fixture, whose act door keeps a memory's
-# words as the service would (`@repo/host/fixture-inbox`), so no server is
-# reached. The fixture lays a correction over its memory the moment it is
-# sent, as the host draws one (`fixture-host.ts`), and a new memory only as
-# the next read carries it, which the fixture never sends, so the new one
-# is not looked for on the list.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -13,7 +5,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -24,7 +16,6 @@ appId: dev.vespin.ios
     element: "Memory"
 - tapOn: "Memory"
 - waitForAnimationToEnd
-# A press on a memory opens its words to be changed.
 - tapOn: "The staging database is reset every Sunday night."
 - waitForAnimationToEnd
 - assertVisible: "Edit memory"
@@ -37,7 +28,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - assertVisible: "The staging database is reset every Saturday night."
 - assertNotVisible: "The staging database is reset every Sunday night."
-# The bar's + writes a new one.
 - tapOn: "Add memory"
 - waitForAnimationToEnd
 - assertVisible: "New memory"

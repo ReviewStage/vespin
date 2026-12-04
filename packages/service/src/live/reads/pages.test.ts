@@ -14,17 +14,6 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { taskPagesRead } from "./pages.js";
 
-/**
- * A task's pages as a live read answers them, over the real migrations on
- * PGlite: the statement run as raw SQL, its rows decoded and ordered
- * as the desktop does, beside `listPages`, the held read the Inbox read them
- * with. The two agree as pages are shown, as a page's next version lands,
- * and for an account that does not reach the task.
- *
- * Synthetic accounts, pages, and words throughout.
- */
-
-/** A new account, as the store holds one. */
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -33,11 +22,9 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** A coding agent of the account's, on the task named. */
 const openAgent = (userId: string, place: { taskId: string }) =>
   Effect.map(
     createAgent(userId, {
@@ -53,7 +40,6 @@ const openAgent = (userId: string, place: { taskId: string }) =>
     (started) => Option.getOrThrow(started).agent.id,
   );
 
-/** The pages as a live read answers them to `reader`, as the desktop orders them. */
 const liveRowsOf = (statement: LiveStatement) =>
   Effect.gen(function* () {
     const rows = yield* Schema.decodeUnknownEffect(TASK_PAGES_READ.rows)({
@@ -63,7 +49,6 @@ const liveRowsOf = (statement: LiveStatement) =>
     return pagesOfLiveRows(rows);
   });
 
-/** The task's pages as a live read answers them to `reader`, as the desktop orders them. */
 const livePagesOf = (reader: string, taskId: string) =>
   liveRowsOf(Option.getOrThrow(taskPagesRead.statements({ userId: reader, id: taskId })).pages);
 

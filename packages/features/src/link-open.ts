@@ -17,7 +17,6 @@ export const LINK_OPEN_LABEL = {
   [LINK_OPEN.MAC_APP]: "Mac app",
 } as const satisfies Record<LinkOpen, string>;
 
-/** The words every link that opens the Mac app is offered in. */
 export const OPEN_IN_MAC_APP = "Open in the Mac app";
 
 export const LINK_PLATFORM = {

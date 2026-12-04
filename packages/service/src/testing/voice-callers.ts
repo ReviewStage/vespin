@@ -1,7 +1,3 @@
-/**
- * voice-callers.ts -- a signed-in account with its own OpenAI key sealed under a fixed ring, as a voice call's caller is, and the environment that opens it; a call that caller opened on an agent, and a fake GPT-Live session for the lease holding it to attach to.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
@@ -21,16 +17,12 @@ import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } 
 import type { HostedEnvironmentValues } from "../environment.js";
 import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
 
-/** How many of its last events the fake session replays to a new connection, as GPT-Live replays its last few seconds. */
 export const LIVE_REPLAYED = 2;
 
-/** A synthetic OpenAI key, sealed for each caller who keeps one. */
 export const VOICE_CALLER_KEY = "sk-proj-account-test-key-00000000000voice";
 
-/** The deployment's ring the caller's key is sealed under: fixed bytes written for these tests. */
 const RING = `1:${Buffer.alloc(32, 5).toString("base64")}`;
 
-/** A deployment whose only configuration is the ring that opens a caller's key. */
 export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -44,7 +36,6 @@ export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** A signed-in account, with its own OpenAI key saved unless told otherwise; its id. */
 export const openVoiceCaller = (options: { readonly key?: boolean } = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -74,13 +65,6 @@ export const openVoiceCaller = (options: { readonly key?: boolean } = {}) =>
     return userId;
   });
 
-/**
- * A fake GPT-Live session: what it says, under the event id given or one of
- * its own, reaches every attached connection, a new one hears its last
- * `LIVE_REPLAYED` events first, every event it is sent is written down,
- * whole into `told` where a test hands one, and a close it is sent is
- * answered with `session.closed` carrying the seconds given.
- */
 export function fakeLiveSession(
   closingSeconds: number | undefined,
   told?: Queue.Queue<{ readonly type: string }>,
@@ -129,7 +113,6 @@ export function fakeLiveSession(
               if (event.type === LIVE_SIDEBAND_EVENT.CLOSE)
                 Deferred.doneUnsafe(askedToClose, Effect.void);
 
-              // A session given no seconds to close with never confirms the close.
               if (event.type === LIVE_SIDEBAND_EVENT.CLOSE && closingSeconds !== undefined) {
                 yield* say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: closingSeconds } });
               }
@@ -141,7 +124,6 @@ export function fakeLiveSession(
   return { say, sent, askedToClose, layer };
 }
 
-/** A call opened by the route on a Claude Code agent, its row at epoch 1. */
 export const openVoiceCall = Effect.gen(function* () {
   const db = yield* Database;
   const callerId = yield* openVoiceCaller();

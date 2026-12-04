@@ -18,26 +18,13 @@ import { useMemo, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * icon-picker-glyphs.tsx -- the icon picker's Lucide glyphs, a section's
- * icon and a Manager's face alike: a glyph drawn by its name in each ink,
- * a suggested one at once and any other once Lucide has loaded; and the
- * grid of them with nothing searched, Suggested then every other by name,
- * a glyph's press floating its colors and a color pressed choosing it.
- * Lucide loads on a Query client of the example's own, as a window's root
- * provides one.
- */
-
-/** A suggested glyph, drawn at once, and one Lucide draws once it has loaded. */
 const NAMED = ["rocket", "book-open"] as const;
 
-/** The inks a glyph is drawn in: the text's own, then the palette's. */
 const INKS: readonly (TaskSectionIconColor | undefined)[] = [
   undefined,
   ...Object.values(TASK_SECTION_ICON_COLOR),
 ];
 
-/** The inks as a glyph's colors are asked, each by its name. */
 const ASKED: readonly IconPickerColor<TaskSectionIconColor | undefined>[] = INKS.map((value) => ({
   value,
   label: value ?? "Text",
@@ -45,7 +32,6 @@ const ASKED: readonly IconPickerColor<TaskSectionIconColor | undefined>[] = INKS
 
 const QUERIES = new QueryClient();
 
-/** A glyph in a color, as the example keeps the one chosen. */
 interface Chosen {
   readonly glyph: string;
   readonly color: TaskSectionIconColor | undefined;

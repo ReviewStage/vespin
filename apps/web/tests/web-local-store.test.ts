@@ -1,4 +1,3 @@
-// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: a sign-out deletes it, another account's sign-in deletes the last one's, a held read's answer loads at its version in its own account alone, and the writer tab's waiting writes are laid back after its reload, by it alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { LocalQueues } from "@repo/host/effect";
@@ -16,14 +15,12 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
 
-/** A rename waiting for the service, as the pool hands it to be kept. */
 const RENAME: QueuedEntry = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** An answer of the task list in `w1`, as `change` names it. */
 const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
   ...TASK_LIST,
   upserted: [],
@@ -33,7 +30,6 @@ const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
   ...change,
 });
 
-/** The task list answered whole as `rows`, at `syncId`. */
 const wholeAnswer = (rows: readonly { readonly id: string }[], syncId: string) =>
   answer({
     upserted: rows.map((row) => ({ key: row.id, row })),
@@ -41,13 +37,11 @@ const wholeAnswer = (rows: readonly { readonly id: string }[], syncId: string) =
     cursor: { syncId },
   });
 
-/** What a load of the task list answers when it kept `rows` at `syncId`. */
 const keptLoad = (rows: readonly object[], syncId: string): KeptLoad => ({
   rows,
   cursor: { syncId },
 });
 
-/** Web Locks as one browser holds them across its tabs: a name held is granted to no other tab until its holder lets go. */
 function browserLocks(): TabLocks {
   const held = new Set<string>();
 
@@ -65,7 +59,6 @@ function browserLocks(): TabLocks {
   };
 }
 
-/** One browser's IndexedDB and Web Locks, which every tab opened on it shares. */
 const browser = () => ({
   databases: new IDBFactory(),
   keyRange: IDBKeyRange,
@@ -74,7 +67,6 @@ const browser = () => ({
 
 type Browser = ReturnType<typeof browser>;
 
-/** A tab of `on` with `account`'s store open, Dana's where none is named, until its `close`, as its page closing closes it. */
 const tabOpened = (on: Browser, account = ACCOUNT) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -92,21 +84,17 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
     };
   });
 
-/** The waiting writes `tab` lays back as it opens, none where it keeps no queues. */
 const restored = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.succeed([]) : tab.queues.outbox.restored;
 
-/** `tab`'s queues, which only the tab that writes keeps. */
 const queuesOf = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.die("the tab keeps no queues") : Effect.succeed(tab.queues);
 
-/** The names of every database `on` keeps. */
 const databaseNames = (on: Browser) =>
   Effect.promise(() => on.databases.databases()).pipe(
     Effect.map((databases) => databases.flatMap(({ name }) => (name === undefined ? [] : [name]))),
   );
 
-/** Deletes `on`'s database `name`, as an older build's sign-out deletes the rows' store alone. */
 const deleted = (on: Browser, name: string) =>
   Effect.promise(
     () =>
@@ -117,7 +105,6 @@ const deleted = (on: Browser, name: string) =>
       }),
   );
 
-/** Waits until the databases `on` keeps satisfy `until`, as a delete one tab asks of another settles. */
 const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
   Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
     Effect.andThen(databaseNames(on)),
@@ -148,13 +135,11 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     yield* dana.answered(wholeAnswer([FIRST], "1"));
     yield* dana.close;
 
-    // Dana's session ended with no tab open; Lee signs in on the same browser.
     const lee = yield* tabOpened(on, "user-lee");
     yield* lee.answered(wholeAnswer([SECOND], "2"));
 
     yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
       Effect.andThen(databaseNames(on)),
-      // Lee's store, its held reads' store, and its queues' are all that stand once Dana's go.
       Effect.repeat({ until: (names) => names.length === 3, times: 100 }),
     );
 
@@ -191,7 +176,6 @@ it.effect(
       const chat = { read: "managerChat", version: 1, key: "agent-1" };
       const bound = { entries: 4, characters: 1024 };
 
-      // An older build's tab signs out while this build's tab stands open, deleting only the rows' store.
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
       yield* (yield* queuesOf(open)).outbox.added(RENAME);
@@ -200,7 +184,6 @@ it.effect(
       assert.deepEqual(yield* databaseNames(on), []);
       yield* open.close;
 
-      // An older build's tab signs out with none of this build's open, and the account signs in again.
       const closed = yield* tabOpened(on);
       yield* closed.held.kept(chat, '{"messages":[]}', bound);
       yield* (yield* queuesOf(closed)).outbox.added(RENAME);
@@ -212,7 +195,6 @@ it.effect(
       yield* (yield* queuesOf(again)).outbox.added(RENAME);
       yield* again.close;
 
-      // An older build's tab signs out, and the tab that makes the rows' store again never deletes the queues beside it, as an older build's would not.
       yield* deleted(on, "vespin.local:user-dana");
       const deleteDatabase = on.databases.deleteDatabase.bind(on.databases);
 
@@ -234,15 +216,12 @@ it.effect(
       const reader = yield* tabOpened(on);
       const kept = yield* queuesOf(writer);
 
-      // The writer keeps a rename asked offline, twice under its key as a resend would, and an agent message the service refused.
       yield* kept.outbox.added(RENAME);
       yield* kept.outbox.added(RENAME);
       yield* kept.refused.keep([refusedMessage]);
 
-      // A tab beside the writer keeps its writes in memory and lays none of the writer's back, so it never sends them too.
       assert.equal(reader.queues, undefined);
 
-      // The writer reloads while the rename still waits, and its next page lays it back once, beside the reader still open.
       yield* writer.close;
       const reloaded = yield* tabOpened(on);
       const laidBack = yield* queuesOf(reloaded);
@@ -250,14 +229,12 @@ it.effect(
       assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
 
-      // Once it is sent and stands down, no later page lays it back.
       yield* laidBack.outbox.removed(RENAME);
       yield* reloaded.close;
       yield* reader.close;
       const later = yield* tabOpened(on);
       assert.deepEqual(yield* restored(later), []);
 
-      // A write kept more than a week before its page opens again is let go unsent, while the service still remembers its key.
       yield* (yield* queuesOf(later)).outbox.added(RENAME);
       yield* later.close;
       yield* TestClock.adjust("8 days");
@@ -280,16 +257,13 @@ it.effect(
       yield* reader.held.forgotten(chat);
       assert.equal(yield* writer.held.loaded(chat), undefined);
 
-      // The writer lets go of the answer it held from before the delete, which keeps it no more.
       yield* writer.held.kept(chat, '{"messages":[]}', bound);
       assert.equal(yield* writer.held.loaded(chat), undefined);
 
-      // The writer's own read is refused for good, then answers again once access comes back, which is kept.
       yield* writer.held.forgotten(chat);
       yield* writer.held.kept(chat, '{"messages":["again"]}', bound);
       assert.equal(yield* writer.held.loaded(chat), '{"messages":["again"]}');
 
-      // A keep that first reads what it rewrites (`stored`, as `keptNested` does) after another tab let the key go is still from before it, so it is not kept.
       const buttons = { read: "replyButtons", version: 1, key: "agent-2" };
       yield* writer.held.kept(buttons, '{"b1":"Approve"}', bound);
       yield* reader.held.forgotten(buttons);

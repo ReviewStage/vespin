@@ -1,23 +1,3 @@
-/**
- * manager-create.ts -- `create_manager`: a Manager a Manager makes for the member who asked it for one, on the app's own New Manager path.
- *
- * The Manager is made by `startManager`, the one function the app's
- * `createManager` runs, so it is refused and kept as one made at New
- * Manager is: in the calling Manager's own workspace, as the member who
- * asked for the turn under way (`askingMember`, its owner standing in only
- * where no member asked), who owns it and pays for it, in the cloud, under
- * the call's own key, so a call run again makes one. Its model and effort
- * are the ones named or else that member's own default, as New Manager
- * draws it (`acceptedAgentChoice`); like every Manager, it works in the
- * workspace's repositories. A starter template (`MANAGER_TEMPLATE`), where
- * one is named, fills in its name, face, and instructions, as picking it
- * at New Manager does, and each of them passed overrides the template's.
- * It is handed no first message: like one made at New Manager, it
- * introduces itself to the member as it is made, and a caller with work for
- * it messages it after (`message_agent`). The answer names the new Manager
- * by its id and its mention link.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_MACHINE, managerInstructionsSchema } from "@repo/features/agent-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
@@ -39,8 +19,8 @@ import {
   type AgentCall,
   type AgentToolServices,
   agentToolRejected,
-  askingMember,
   callerAgent,
+  callerUserId,
   callerWorkspace,
   choiceRefusal,
   orStoreRefusal,
@@ -50,14 +30,13 @@ import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
 
-/** Why `create_manager` made nothing, in words the model can act on. */
 const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
     "Not made: pass a name or a template, and optionally a face, " +
     "instructions, and a model with its effort; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
-  NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
+  NO_DEFAULT: `Not made: the default model of the member who started you is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
 function templateWords(template: ManagerTemplate): string {
@@ -105,25 +84,18 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
 
 const readCreate = Schema.decodeUnknownResult(CREATE_MANAGER_INPUT);
 
-/** `create_manager` as a Manager is offered it: its name, its words, and its input. */
 export const CREATE_MANAGER_TOOL = {
   name: AGENT_TOOL.CREATE_MANAGER,
   description:
-    "Make a new Manager in your workspace, owned by the member who asked this turn, only when a member asks you for one. " +
+    "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. " +
     "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
     "It answers the new Manager's id and mention link.",
   inputSchema: CREATE_MANAGER_INPUT,
 } as const;
 
-/**
- * The choice the Manager runs on, read as the asking member's: the one
- * named, or their own default, either checked against the models they are
- * offered; or why it is refused, with every model offered where the
- * catalog refused it.
- */
-const acceptedAgentChoiceOf = (asker: string, named: ModelChoice | undefined) =>
-  acceptedAgentChoice(asker, named).pipe(
+const acceptedAgentChoiceOf = (userId: string, named: ModelChoice | undefined) =>
+  acceptedAgentChoice(userId, named).pipe(
     Effect.map((choice) => Result.succeed(choice)),
     Effect.catch((refusal) =>
       Effect.succeed(
@@ -138,7 +110,6 @@ const acceptedAgentChoiceOf = (asker: string, named: ModelChoice | undefined) =>
     ),
   );
 
-/** What the call asks, each field it left out filled in from the template it names, if any; none where it names neither a name nor a template. */
 function filledFromTemplate(asked: typeof CREATE_MANAGER_INPUT.Type) {
   const draft = asked.template === undefined ? undefined : MANAGER_TEMPLATE_DRAFT[asked.template];
   const name = asked.name ?? draft?.name;
@@ -155,19 +126,16 @@ function filledFromTemplate(asked: typeof CREATE_MANAGER_INPUT.Type) {
   };
 }
 
-/** One call of `create_manager`: a Manager made in the caller's workspace as the member who asked, or why nothing was made. */
 export function runCreateManager(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
-  // Note that a session still holding the schema that took a first message is refused, rather than made a Manager that never hears it.
   if (isRecord(input) && "message" in input) {
     return Effect.succeed(agentToolRejected(CREATE_MANAGER_REFUSAL.MESSAGE_GONE));
   }
 
   const asked = readCreate(input);
 
-  // A choice is one thing: a model without its effort, or the reverse, names nothing to run on.
   if (
     Result.isFailure(asked) ||
     (asked.success.model === undefined) !== (asked.success.effort === undefined)
@@ -193,20 +161,18 @@ export function runCreateManager(
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
 
-      // The Manager is the asking member's, as one they made at New Manager would be.
-      const asker = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
 
       const named =
         made.model === undefined || made.effort === undefined
           ? undefined
           : { model: made.model, effort: made.effort };
 
-      // Note that the choice is read as the asker's, so one left out is their own default, as New Manager draws it.
-      const choice = yield* acceptedAgentChoiceOf(asker, named);
+      const choice = yield* acceptedAgentChoiceOf(userId, named);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
 
-      const started = yield* startManager(Effect.succeed(call.agentSessionsAs(asker)), asker, {
+      const started = yield* startManager(Effect.succeed(call.agentSessions), userId, {
         idempotencyKey: call.clientKey,
         workspaceId: workspace.value,
         name: made.name,
@@ -219,7 +185,7 @@ export function runCreateManager(
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
       const { id } = started.success.agent;
-      const step = yield* workspaceStepOf(asker, workspace.value);
+      const step = yield* workspaceStepOf(userId, workspace.value);
 
       const manager = {
         id,

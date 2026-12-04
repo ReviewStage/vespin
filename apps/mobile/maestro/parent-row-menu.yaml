@@ -1,15 +1,3 @@
-# parent-row-menu.yaml -- a sub-task parent's long press opens its own menu, Show sub-tasks among its acts, and a sub-task's long press under it opens the sub-task's menu rather than its parent's.
-#
-# Launched on the host's Inbox fixture, whose Teammate invitations holds the
-# sub-task Invite email copy (`@repo/host/fixture-inbox`), so no server is
-# reached. A parent stands as the label of SwiftUI's disclosure
-# (`RowDisclosure`), its menu on the label as every row's is: a menu on the
-# disclosure falls on the rows nested under it too, so a sub-task's long
-# press opened its parent's menu (run 46920290337), and the sub-task is
-# checked for its own menu, which holds no Hide sub-tasks. Note that Show
-# sub-tasks leads the parent's menu after Open (`TaskRow`), because a menu
-# handed whole, as every list of tasks hands it, once left the fold out: the
-# menu opened, with no Show sub-tasks in it (run 46871980527).
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -19,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml

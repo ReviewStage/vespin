@@ -9,50 +9,21 @@ import { taskFollower } from "../schemas/task-follower.js";
 import { InstantColumnSchema } from "./columns.js";
 import { reachableTask, taskReachableBy } from "./workspace-store.js";
 
-/**
- * task-follower-store.ts -- the members following a task, and the tasks a member follows, read and written for the account that asks, and the follows a task's start and assignment write.
- *
- * Every statement a member's own call runs names the account it runs for
- * and gates on its reach of the task (`taskReachableBy`), so a task the
- * account does not reach reads as no task, its followers among it. A
- * follower is a member of the task's workspace: one who left reads as no
- * follower, and a member of no other workspace is ever added. Any member who
- * reaches the task may add another member as a follower, as an assignment
- * or a mention does, and take any follower away again, but `machines`,
- * whether the task's agents may use a follower's machines, is switched by
- * that follower alone, and the task's assignee never stops following while
- * assigned.
- * Following again keeps the row as it stands, its switch among it, but for
- * an assignment, which turns the new assignee's switch on and the previous
- * assignee's off. Each write answers the task's followers as they then
- * stand and the transaction it committed in, none where it changed no row.
- * Every function is an effect over the ambient `SqlClient` and names no
- * database of its own.
- */
-
-/** What a follower store operation answers: an effect over the ambient client, failing as every store does. */
 export type TaskFollowerEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
 
-/** The task's assignee asked to unfollow it, which they follow while assigned; nothing was written. */
 export class TaskFollowerIsAssignee extends Data.TaggedError("TaskFollowerIsAssignee") {}
 
-/** One member following a task, as the task's readers read them. */
 export interface TaskFollower {
   readonly userId: string;
-  /** Whether they are the task's assignee. */
   readonly assignee: boolean;
-  /** Whether the task's agents may use this member's machines. */
   readonly machines: boolean;
-  /** When they began following, in milliseconds since the epoch. */
   readonly followedAt: number;
 }
 
-/** A follower as an agent's tool names them: by the name their account holds now beside their id. */
 export interface NamedTaskFollower extends TaskFollower {
   readonly name: string;
 }
 
-/** A task's followers as a write left them, and the transaction it committed in; none where it changed no row. */
 export interface TaskFollowersWritten {
   readonly followers: readonly TaskFollower[];
   readonly txid?: string;
@@ -74,7 +45,6 @@ const ReachedRowSchema = Schema.Struct({
   assigneeId: Schema.NullOr(Schema.String),
 });
 
-/** The condition that the member a statement names is a member of the workspace of the task it reads. */
 function memberOfTaskWorkspace(userId: string | typeof taskFollower.userId) {
   return exists(
     queryBuilder
@@ -84,7 +54,6 @@ function memberOfTaskWorkspace(userId: string | typeof taskFollower.userId) {
   );
 }
 
-/** The task under this id and its assignee, where the account reaches it; any other id reads as no task. */
 const findReachableTask = SqlSchema.findOneOption({
   Request: KeySchema,
   Result: ReachedRowSchema,
@@ -98,11 +67,6 @@ const findReachableTask = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The task under this id and its assignee, where the account reaches it,
- * its row held for update, so an assignment under way commits first and an
- * unfollow reads the assignee it left.
- */
 const lockReachableTask = SqlSchema.findOneOption({
   Request: KeySchema,
   Result: ReachedRowSchema,
@@ -117,7 +81,6 @@ const lockReachableTask = SqlSchema.findOneOption({
     ),
 });
 
-/** The task under this id, where the account reaches it and the follower is a member of its workspace. */
 const findFollowableTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...KeySchema.fields, followerId: Schema.String }),
   Result: IdRowSchema,
@@ -131,7 +94,6 @@ const findFollowableTask = SqlSchema.findOneOption({
     ),
 });
 
-/** The task's followers who are members of its workspace, the earliest to follow first. */
 const findFollowers = SqlSchema.findAll({
   Request: Schema.String,
   Result: FollowerRowSchema,
@@ -151,7 +113,6 @@ const findFollowers = SqlSchema.findAll({
     ),
 });
 
-/** The followers of the tasks named that the account reaches, each with their name, who are members of the task's workspace, the earliest to follow each first. */
 const findNamedFollowers = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -184,7 +145,6 @@ const findNamedFollowers = SqlSchema.findAll({
     ),
 });
 
-/** The tasks of the workspace the account follows and reaches, the earliest followed first. */
 const findFollowedTasks = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   Result: IdRowSchema,
@@ -205,7 +165,6 @@ const findFollowedTasks = SqlSchema.findAll({
     ),
 });
 
-/** A follower's row written where none stands, and the transaction it was written in; nothing where one stands, which keeps its switch. */
 const insertFollower = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean, now: Schema.Date }),
   Result: TxidRowSchema,
@@ -219,7 +178,6 @@ const insertFollower = SqlSchema.findOneOption({
     ),
 });
 
-/** A follower's row written with its switch on, an existing row's switch turned on, as an assignment does. */
 const upsertFollowerMachinesOn = SqlSchema.void({
   Request: Schema.Struct({ ...KeySchema.fields, now: Schema.Date }),
   execute: ({ taskId, userId, now }) =>
@@ -234,7 +192,6 @@ const upsertFollowerMachinesOn = SqlSchema.void({
     ),
 });
 
-/** A follower's switch set as asked, and the transaction it was written in; nothing where they do not follow the task or the switch stood so. */
 const updateMachines = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean }),
   Result: TxidRowSchema,
@@ -254,7 +211,6 @@ const updateMachines = SqlSchema.findOneOption({
     ),
 });
 
-/** The follower's row taken away, and the transaction it went in; nothing where they did not follow the task. */
 const deleteFollower = SqlSchema.findOneOption({
   Request: KeySchema,
   Result: TxidRowSchema,
@@ -267,7 +223,6 @@ const deleteFollower = SqlSchema.findOneOption({
     ),
 });
 
-/** A follower row as its readers read it. */
 function followerOf(row: typeof FollowerRowSchema.Type): TaskFollower {
   return {
     userId: row.userId,
@@ -277,7 +232,6 @@ function followerOf(row: typeof FollowerRowSchema.Type): TaskFollower {
   };
 }
 
-/** The task's followers as they stand after a write, with the transaction it committed in, none where it changed nothing. */
 function writtenOf(
   taskId: string,
   written: Option.Option<{ readonly txid: string }>,
@@ -292,17 +246,12 @@ function writtenOf(
   });
 }
 
-/** The effect run in one transaction of the ambient client. */
 function transaction<A, E>(
   effect: Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
 }
 
-/**
- * The task's followers, as the account reads them, the earliest to follow
- * first; nothing where the account does not reach the task.
- */
 export function listTaskFollowers(
   userId: string,
   taskId: string,
@@ -314,12 +263,6 @@ export function listTaskFollowers(
   });
 }
 
-/**
- * The followers of each of the tasks named that the account reaches, each
- * by the name their account holds now, the earliest to follow first, keyed
- * by the task's id; a task it reaches none of is absent, and one no one
- * follows reads as none.
- */
 export function listTasksFollowersNamed(
   userId: string,
   taskIds: readonly string[],
@@ -338,7 +281,6 @@ export function listTasksFollowersNamed(
   });
 }
 
-/** The tasks of the workspace the account follows, by id, each one it reaches, the earliest followed first. */
 export function listFollowedTasks(
   userId: string,
   organizationId: string,
@@ -348,13 +290,6 @@ export function listFollowedTasks(
   );
 }
 
-/**
- * Makes the follower follow the task, with machines as asked, and answers
- * the task's followers as they then stand. A follower already following
- * keeps their row as it was, their switch among it. Nothing where the
- * account does not reach the task, or the follower is no member of its
- * workspace.
- */
 export function followTask(
   userId: string,
   write: { readonly taskId: string; readonly followerId: string; readonly machines: boolean },
@@ -374,13 +309,6 @@ export function followTask(
   );
 }
 
-/**
- * Stops the follower following the task, the account itself where it names
- * no one else, and answers the task's followers as they then stand; one not
- * following stays so. Nothing where the account does not reach the task;
- * its assignee is refused with `TaskFollowerIsAssignee`, since they follow
- * it while assigned.
- */
 export function unfollowTask(
   userId: string,
   taskId: string,
@@ -400,11 +328,6 @@ export function unfollowTask(
   );
 }
 
-/**
- * Switches whether the task's agents may use the account's own machines,
- * and answers the task's followers as they then stand; nothing where the
- * account does not reach the task or does not follow it.
- */
 export function setFollowerMachines(
   userId: string,
   taskId: string,
@@ -423,14 +346,6 @@ export function setFollowerMachines(
   );
 }
 
-/**
- * The follows a task's start writes, in the transaction that inserts it:
- * its starter follows it, and so does the assignee it starts with, where it
- * names one, each with their machines on. Note that it takes no account to
- * gate on, because the caller wrote the task in the same transaction and
- * admitted its assignee as a member of its workspace; nothing else may call
- * it.
- */
 export function followStartedTask(started: {
   readonly taskId: string;
   readonly starterId: string;
@@ -446,14 +361,6 @@ export function followStartedTask(started: {
   });
 }
 
-/**
- * The follows an assignment writes, in the transaction that changes the
- * task's assignee: the new assignee follows the task with their machines
- * on, an existing row's switch turned on, and the previous assignee keeps
- * following with theirs turned off. Note that, as `followStartedTask`, it
- * gates on nothing, because the caller holds the task's row under its lock
- * and admitted the new assignee; nothing else may call it.
- */
 export function followReassignedTask(assignment: {
   readonly taskId: string;
   readonly assigneeId: string | null;

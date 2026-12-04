@@ -204,7 +204,6 @@ function threadMessageIds(
   );
 }
 
-/** The messages kept of each thread `threadIds` names, oldest first, by the thread. */
 function keptThreads(
   pool: EntityPool,
   threadIds: readonly string[],
@@ -268,9 +267,7 @@ export interface StoredItemsFollow {
   readonly seal: (
     sync: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
-  /** One thread read by itself, for one a paged answer left short (`threadsLaid`). */
   readonly thread: InboxThreadRead;
-  /** Takes whether an answer's threads were laid whole (`threadsLaid`), answering whether its sync id is kept: none until an answer read whole lands after one left a thread short. */
   readonly laidAt: (whole: boolean, standing: SyncStanding | undefined) => boolean;
   readonly pool: EntityPool;
   readonly items: HeldRows<PlacedInboxRow, InboxChange>;

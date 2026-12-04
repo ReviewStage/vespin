@@ -74,7 +74,6 @@ export function useAgentArchive(
   const press = useArchivePress(agents);
 
   const archiving = useMutation(agents.archiveAgent);
-  // Note that the question goes as Stop and archive is pressed, the agent already drawn archived, and a refusal, the agent back, is said in a toast.
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id });
 
   const confirmAct = useConfirmAct(

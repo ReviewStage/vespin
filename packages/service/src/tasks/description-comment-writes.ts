@@ -1,16 +1,3 @@
-/**
- * description-comment-writes.ts -- a description's comment thread started or acted on with the files a comment carries put in the Blob store first.
- *
- * A comment's files travel as base64 (`AgentAttachment`); each is put in the
- * store under a fresh id before the thread's write
- * (`@repo/database/models/description-comments`), which takes them stored
- * and writes their rows in the same transaction as the comment. A write that
- * keeps no row of an upload (a refusal, a retry under a key taken, a
- * failure) leaves it tombstoned for the sweep (`attachment-uploads.ts`).
- * Every caller that writes a comment, a member's, an agent's, or the
- * assistant's, writes it here.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   actOnDescriptionCommentThread as actStored,
@@ -40,7 +27,6 @@ type CommentWriteEffect = Effect.Effect<
   DatabaseServices
 >;
 
-/** Each file put in the store under a fresh id, as a comment's write takes it. */
 function storedFiles(
   files: readonly AgentAttachment[],
 ): Effect.Effect<readonly StoredCommentFile[], BlobStoreFailure, AttachmentUploads> {
@@ -52,12 +38,6 @@ function storedFiles(
   );
 }
 
-/**
- * The request with its files put in the store, every other field as it
- * came. Note that a request that carries none is handed an empty list, which
- * every write reads as carrying none, an edit's as leaving the comment's
- * files as they stand in their order.
- */
 function withStoredFiles<Request extends object>(
   request: Request,
   attachments: readonly AgentAttachment[] | undefined,
@@ -68,7 +48,6 @@ function withStoredFiles<Request extends object>(
   }));
 }
 
-/** A thread started on the description, as `startDescriptionCommentThread` in the database starts one, its first comment's files put in the store first. */
 export function startDescriptionCommentThread(
   writer: DescriptionCommentWriterRef,
   taskId: string,
@@ -81,7 +60,6 @@ export function startDescriptionCommentThread(
   );
 }
 
-/** What a writer does to a thread, as `actOnDescriptionCommentThread` in the database does it, a reply's or an edit's files put in the store first. */
 export function actOnDescriptionCommentThread(
   writer: DescriptionCommentWriterRef,
   taskId: string,

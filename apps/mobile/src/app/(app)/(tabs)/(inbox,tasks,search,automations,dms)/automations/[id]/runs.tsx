@@ -1,5 +1,3 @@
-// runs.tsx -- every run of the automation the route's `id` names, in the `workspace` a link names it under, newest first, pushed over its page.
-
 import { useLocalSearchParams } from "expo-router";
 import { AutomationRunsScreen } from "../../../../../../screens/automation-page-screens.js";
 

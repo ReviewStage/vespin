@@ -13,7 +13,7 @@ import {
 import { TASK_FILE_BOUNDS } from "@repo/features/task-wire";
 import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import { ARCHIVED_AGENT_WORDS, UNHEARD_OFFLINE } from "./agent-model.js";
+import { UNHEARD_OFFLINE } from "./agent-model.js";
 import type { SnippetLines } from "./code-snippet-model.js";
 import { refusalLine, refusalPasses } from "./file-tab-model.js";
 
@@ -22,22 +22,18 @@ export interface InboxNote {
   readonly failure?: AgentCallFailure | undefined;
 }
 
-export interface InboxNoteReading {
-  readonly words: string;
-  readonly unarchive: boolean;
-}
-
-export function inboxNoteReading(
+export function inboxNoteWords(
   note: InboxNote,
   agent: AgentSummary | undefined,
   connected: boolean,
-): InboxNoteReading {
-  const archived = note.failure === AGENT_CALL_FAILURE.NOT_FOUND && agent?.archivedAt !== undefined;
+): string | undefined {
+  if (note.failure === AGENT_CALL_FAILURE.NOT_FOUND && agent?.archivedAt !== undefined) {
+    return undefined;
+  }
 
-  if (archived) return { words: ARCHIVED_AGENT_WORDS.NOTE, unarchive: true };
   const offline = !connected && note.failure === AGENT_CALL_FAILURE.UNANSWERED;
 
-  return { words: offline ? UNHEARD_OFFLINE.ALONE : note.words, unarchive: false };
+  return offline ? UNHEARD_OFFLINE.ALONE : note.words;
 }
 
 type InboxFile = NonNullable<InboxMessage["files"]>[number];

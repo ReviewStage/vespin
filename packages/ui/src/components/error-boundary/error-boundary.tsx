@@ -18,17 +18,14 @@ export const RELOAD_ROOM = {
 
 export type ReloadRoom = (typeof RELOAD_ROOM)[keyof typeof RELOAD_ROOM];
 
-/** The heading's level: the page's own in the whole window, a region's under the window's. */
 const HEADING_ELEMENT = {
   [RELOAD_ROOM.WINDOW]: TEXT_ELEMENT.H1,
   [RELOAD_ROOM.REGION]: TEXT_ELEMENT.H2,
 } as const satisfies Record<ReloadRoom, TextElement>;
 
-/** The whole window's ground, with a strip along its top that drags the desktop's window, since a failed window has no title bar of its own; Reload is never dragged, so a short window whose words reach under the strip still takes its press. */
 const WINDOW =
   "ui-reload-state fixed inset-0 flex flex-col overflow-x-hidden overflow-y-auto bg-ground in-data-[ui-profile=desktop]:[&_.ui-button]:[-webkit-app-region:no-drag]";
 
-/** A place that failed to draw: the product's mark over the failure's words and Reload, as an empty state is drawn, over the window's ground where it stood in the whole window. */
 export function ReloadState({
   failure = SHOWN_FAILED,
   room = RELOAD_ROOM.REGION,

@@ -62,7 +62,6 @@
           "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
-          "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/subflows/switcher.yaml",
           "apps/mobile/maestro/subflows/switcher-shown.yaml",
           "apps/mobile/maestro/task-agent-row.yaml",
@@ -103,6 +102,7 @@
           "apps/mobile/maestro/managers.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/message-menu.yaml",
+          "apps/mobile/maestro/navigation.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
@@ -153,6 +153,10 @@
       "flows": ["agent", "page-comment"]
     },
     {
+      "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
+      "flows": ["manager-chat-dock"]
+    },
+    {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
     },
@@ -195,7 +199,15 @@
         "apps/mobile/maestro/tab-bar-conversation.yaml",
         "patches/react-native-screens"
       ],
-      "flows": ["tab-bar-conversation", "navigation", "select", "transcript-open"]
+      "flows": [
+        "tab-bar-conversation",
+        "navigation",
+        "select",
+        "transcript-open",
+        "portrait-detail",
+        "sidebar",
+        "manager-chat-dock"
+      ]
     },
     {
       "paths": [
@@ -572,6 +584,10 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/"],
+      "flows": ["pill-field", "compose", "mention-list", "description-edit"]
+    },
+    {
       "paths": ["apps/mobile/modules/pill-field/ios/Document"],
       "flows": [
         "description-edit",
@@ -590,7 +606,7 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field", "description-edit"]
     },
     {
       "paths": [
@@ -717,7 +733,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off", "start-work"]
     },
     {
       "paths": [

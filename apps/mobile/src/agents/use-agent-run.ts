@@ -73,7 +73,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     workspaceId !== undefined &&
     runActionsAsked({ machine: agent.machine, repository: agent.repository });
 
-  // Note that the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
   const heldId = asks ? workspaceId : undefined;
 
   useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));

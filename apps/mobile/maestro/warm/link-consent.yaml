@@ -1,14 +1,3 @@
-# link-consent.yaml -- answers the system's "Open in “Vespin”?" once on a simulator before any flow runs, so every flow's link opens the app with no question and reaches it in a second or two.
-#
-# Note that the system asks before a custom scheme opens the app only the
-# first time on a simulator, and remembers the answer through each flow's
-# clean launch, but that the link it was asked for reached the app 22 and
-# 37 seconds after Open (runs 46842042718 and 46764403329) or not within 84
-# (run 46867313741's inbox-feed-open), while each later link, asked nothing,
-# landed in one to three. So the question is answered here, where nothing
-# waits on its link, rather than in whichever flow opens a link first.
-# `scripts/simulator-screenshots.sh` runs it as it readies a simulator, and
-# only says so where it fails, since the flows can still answer it.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -16,15 +5,13 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Release manager"
     timeout: 60000
     optional: true
 - runFlow:
     file: ../subflows/open-link.yaml
     env:
       LINK: "vespin://settings"
-# Note that the link is let land, however long the system takes, so it never
-# lands in the first flow instead.
 - extendedWaitUntil:
     visible: ".*Signed in with GitHub.*"
     timeout: 120000

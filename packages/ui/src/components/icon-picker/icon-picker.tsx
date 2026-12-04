@@ -12,7 +12,7 @@ import { joinRefs } from "../../join-refs.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
 import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
-import { ScrollArea } from "../scroll-area/scroll-area.js";
+import { SCROLL_GUTTER, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
@@ -362,7 +362,9 @@ export function IconPicker({
         >
           <VisuallyHidden as="legend">{legend}</VisuallyHidden>
           <div className="ui-icon-picker-scroll flex h-section-icon-scroll flex-col">
-            <ScrollArea ref={holdScroller}>{children}</ScrollArea>
+            <ScrollArea ref={holdScroller} gutter={SCROLL_GUTTER.STABLE}>
+              {children}
+            </ScrollArea>
           </div>
         </fieldset>
       </div>

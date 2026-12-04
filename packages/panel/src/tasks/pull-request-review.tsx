@@ -34,27 +34,6 @@ import {
 } from "./review-panel.js";
 import { TaskMentions } from "./task-mentions.js";
 
-/**
- * pull-request-review.tsx -- the review a member submits on an agent's pull request from its Pull request tab: the Review press at the end of its tabs' row and the panel it opens (`review-panel.tsx`), as stage-cli's review panel.
- *
- * The panel asks what the review says of the pull request, Comment,
- * Approve, or Request changes, and its optional words, written as
- * Markdown on the description's editor (`comment-editor.tsx`), and sends both as one change
- * (`PULL_REQUEST_ACTION.SUBMIT_REVIEW`), which the service submits on
- * GitHub as the member pressing it: their own pending review where they
- * hold one, else a new one (`pull-request-writes.ts`). Nothing is refused
- * here that GitHub might allow: GitHub's own rules, approving one's own
- * pull request among them, come back as its words on the panel's own
- * line, with the sign-in offered where GitHub would not take the member's.
- * Once GitHub took it the panel closes and lets go of its words, and the
- * tab reads the conversation again (`usePullRequestWrites`); until then
- * what was written stands, the panel closed and opened again included.
- * Under the line counting the member's pending comments stand the comments
- * themselves, each with Edit and Delete (`pending-comments.tsx`); a Delete's
- * question over the window leaves the panel open.
- */
-
-/** The press's and the panel's words on a pull request. */
 const REVIEW_WORDS: ReviewWords = {
   open: REVIEW_SUBMIT_WORDS.REVIEW,
   openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
@@ -66,10 +45,8 @@ const REVIEW_WORDS: ReviewWords = {
   sending: "Submitting review",
 };
 
-/** The legend of what the review says. */
 const EVENTS_LEGEND = "What the review says";
 
-/** What Discard asks before it throws the member's pending review away. */
 const DISCARD_QUESTION: DialogQuestion = {
   title: DISCARD_REVIEW_WORDS.QUESTION,
   body: DISCARD_REVIEW_WORDS.MESSAGE,
@@ -79,7 +56,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-/** What the review may say, in the order GitHub's own review box offers it. */
 const EVENT_OPTIONS = [
   { value: REVIEW_EVENT.COMMENT, label: REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT] },
   { value: REVIEW_EVENT.APPROVE, label: REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE] },
@@ -89,34 +65,25 @@ const EVENT_OPTIONS = [
   },
 ] as const satisfies readonly ChoiceOption<ReviewEvent>[];
 
-/** The field's prompt, by what the review says: changes asked for want their summary. */
 function placeholderOf(event: ReviewEvent): string {
   return event === REVIEW_EVENT.REQUEST_CHANGES
     ? REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER
     : REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER;
 }
 
-/**
- * The tabs' row's Review press and the panel it opens, holding the review being
- * written for as long as the tab stands, so a panel closed by a stray
- * click opens again on the same words.
- */
 export function PullRequestReview({
   writes,
   pending,
   pendingItems,
 }: {
   writes: PullRequestWrites;
-  /** The member's own pending review, which the panel publishes or discards. */
   pending: PendingReview;
-  /** Its comments as the panel lists them, under the line counting them; none lists none. */
   pendingItems?: readonly PendingItem[] | undefined;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [event, setEvent] = useState<ReviewEvent>(REVIEW_EVENT.COMMENT);
   const [body, setBody] = useState("");
 
-  // Note that the question stands, busy, until GitHub answers the discard, says its refusal in GitHub's words, and holds the panel open meanwhile as a review on its way does.
   const discarding = useConfirmDialog(
     { subject: pending != null, surfaceOpen: open },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW }),
@@ -125,7 +92,6 @@ export function PullRequestReview({
 
   const sending = writes.pending !== undefined || discarding.stage !== CONFIRM_STAGE.RESTING;
 
-  // Note that the task's `@` list names what GitHub cannot read, so the summary stands under none, as a thread's reply does.
   return (
     <TaskMentions value={undefined}>
       <ReviewPress
@@ -158,7 +124,6 @@ export function PullRequestReview({
         note={<PullRequestWriteNote writes={writes} className="pull-request-review-note" />}
         onDiscard={pending == null ? undefined : discarding.ask}
         onSent={(done) =>
-          // Note that the words go trimmed, as every box's do, so a line left open after them writes nothing.
           writes.write(
             { action: PULL_REQUEST_ACTION.SUBMIT_REVIEW, event, body: body.trim() },
             () => {

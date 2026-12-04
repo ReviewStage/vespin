@@ -138,7 +138,6 @@ const AGENT_COLUMNS = {
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
   pullRequestState: PULL_REQUEST_STATE_OF,
-  // What it was handed and where its first launch stands, which its status is read with.
   brief: AGENT_BRIEF_OF_ROW,
   boot: agentBootTable.phase,
 };

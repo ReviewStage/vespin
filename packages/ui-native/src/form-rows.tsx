@@ -1,5 +1,3 @@
-// form-rows.tsx -- the rows a sheet's Form holds: the words to send, the pictures attached to them, a choice among many in the system's menu picker, and a day or a time of day in the system's compact date picker.
-
 import {
   Button,
   DatePicker,
@@ -45,10 +43,8 @@ import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** How many lines the words take before anything is typed, and the most they grow to before they scroll. */
 const WORDS_LINES = { min: 4, max: 12 } as const;
 
-/** Where a sheet's words stand: a row of a Form on the surface, a row holding one line such as a name, or a row holding one line kept from sight such as a key or a token, as a password field keeps it. */
 export const WORDS_LOOK = {
   ROW: "row",
   LINE: "line",
@@ -58,40 +54,20 @@ export const WORDS_LOOK = {
 type WordsLook = (typeof WORDS_LOOK)[keyof typeof WORDS_LOOK];
 
 type WordsFieldProps = {
-  /** What the field says before anything is typed: "Describe the task". */
   readonly placeholder: string;
-  /** Called with the words as they are typed. */
   readonly onWords: (words: string) => void;
-  /** The words it opens on, such as a draft kept elsewhere; none where it opens empty. */
   readonly initialWords?: string | undefined;
-  /** The words its holder keeps, written into the field where they move apart from what was typed, as a skill picked writes its `/name`; the field keeps its own where none are given. */
   readonly words?: string | undefined;
-  /** Whether the keyboard rises on it as the sheet opens. */
   readonly autoFocus?: boolean | undefined;
-  /** The name a flow finds the field by. */
   readonly testId?: string | undefined;
-  /** What VoiceOver hears the field as, where its placeholder alone would not say what it holds once words are typed. */
   readonly label?: string | undefined;
-  /** Holds the words as they stand, such as while they are being sent. */
   readonly disabled?: boolean | undefined;
-  /** Whether the words are taken as typed, such as a command or a name, with no correction, capital, or smart dash or quote. */
   readonly verbatim?: boolean | undefined;
-  /** Where the words stand: a Form's row, a row of one line, or a row of one line kept from sight (`WORDS_LOOK`). */
   readonly look?: WordsLook | undefined;
-  /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
-  /** The most characters it holds, such as the words beside a survey's Other; no bound where none is given. */
   readonly maxLength?: number | undefined;
 };
 
-/**
- * The words a sheet sends, as a row of the system's own multi-line field on
- * the surface: a few lines tall before anything is typed, growing with its
- * words; or a row of one line, such as a name or a secret kept from sight.
- * The field keeps its
- * own words, as a composer's does, and hands each change to its holder,
- * taking the holder's back only where they moved apart from what was typed.
- */
 export function WordsField({
   placeholder,
   onWords,
@@ -111,7 +87,6 @@ export function WordsField({
   const shown = useRef(words ?? initialWords);
   const field = useRef<TextFieldRef>(null);
 
-  // Note that a field that leaves the screen is forgotten, so a later close never lowers a handle no longer drawn.
   useEffect(() => {
     const drawn = field.current;
 
@@ -120,19 +95,16 @@ export function WordsField({
     };
   }, []);
 
-  // Note that the field is handed the holder's words only where they moved apart from what was typed, so typing never fights its own echo.
   useEffect(() => {
     if (words === undefined || words === shown.current) return;
     shown.current = words;
     text.set(words);
   }, [words, text]);
 
-  // Note that a long paste its holder took as a file is taken back out of the words at once, since the field hears no paste of its own, only its words as they change.
   const type = (next: string) => {
     const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
     const taken = pasted !== undefined && onLongPaste?.(pasted.words) === true;
     const kept = taken ? pasted.kept : next;
-    // Note that words past the most the field holds are cut back as they are typed or pasted, so the field stands still at its bound.
     const words = maxLength === undefined ? kept : kept.slice(0, maxLength);
     shown.current = words;
 
@@ -147,7 +119,6 @@ export function WordsField({
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
   ];
 
-  // Note that a secret stands in the system's secure field, which keeps its words from sight and from the screen's recording, as a password field does; it takes no long paste and no correction.
   if (look === WORDS_LOOK.SECRET) {
     return (
       <SecureField
@@ -160,7 +131,6 @@ export function WordsField({
     );
   }
 
-  // Note that a row of one line, such as a name, stands as one line, as Settings' name fields do, rather than in a box a few lines tall.
   const bounds = {
     [WORDS_LOOK.ROW]: [lineLimit(WORDS_LINES), listRowBackground(colors.RAISED)],
     [WORDS_LOOK.LINE]: [listRowBackground(colors.RAISED)],
@@ -180,7 +150,6 @@ export function WordsField({
       modifiers={[
         ...marks,
         ...bounds,
-        // Note that turning correction off turns iOS's smart dashes and quotes off with it, so `--skill` stays two hyphens.
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
       ]}
     />
@@ -189,23 +158,12 @@ export function WordsField({
 
 type AttachRowProps = {
   readonly pictures: readonly AttachedPicture[];
-  /** Opens what the + adds: the system's photo picker. */
   readonly onAdd: () => void;
   readonly onDetach: (id: string) => void;
-  /** The name a flow finds the + by. */
   readonly testId?: string | undefined;
-  /** Called with the file addresses of pictures dropped on the row from Photos, Files, or another app, on an iPad; it takes no drop where none is given. */
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
 };
 
-/**
- * The pictures a sheet sends with its words, as a row under them: the +, as
- * a composer's field leads with it, then each picture attached as the
- * composer's head draws it, a capsule taken off on a press. While nothing
- * is attached, the + takes a tap across the whole row, since the row is
- * heard as Add picture from edge to edge. Pictures dropped on the row, on
- * an iPad, are attached as the + attaches them.
- */
 export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }: AttachRowProps) {
   const colors = useColors();
 
@@ -244,7 +202,6 @@ export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }:
   );
 }
 
-/** What leads an option in a menu picker: the entity's own mark, the panel's glyph, or nothing. */
 function optionLook(option: PickOption): ChoiceLook | undefined {
   if (option.lead !== undefined) return markLook(option.lead);
 
@@ -252,28 +209,13 @@ function optionLook(option: PickOption): ChoiceLook | undefined {
 }
 
 type PickRowProps = {
-  /** The row's name, beside what is picked. */
   readonly label: string;
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
   readonly onPick: (id: string) => void;
-  /** Whether it stands dimmed and opens no menu. */
   readonly disabled?: boolean | undefined;
 };
 
-/**
- * A choice among many, such as a repository or a model, in a Form's row: its
- * name, and what is picked at its end in the muted ink beside the system's
- * up-and-down chevron, opening the system's menu of every option on a press,
- * each led by its glyph or its entity's mark where it has one, the picked one
- * checked, as the panel's picker leads a permission mode. Note that it stands
- * the system's `Menu` around an inline `Picker` rather than a menu-style
- * picker, because a menu picker reads its picked value into the system's
- * button, which stands a mark flush against its words, a harness's mark or a
- * repository's picture with no symbol's margins worst of all; the menu's own
- * label draws the value as `PickedValue`, its mark `GLYPH_GAP.ROW` from its
- * words.
- */
 export function MenuPickRow({
   label,
   options,
@@ -290,7 +232,6 @@ export function MenuPickRow({
     onPick(id);
   });
 
-  // Note that the closed value reads the held pick, so it stands as the menu just picked while the caller's value catches up.
   const chosen = options.find((option) => option.id === picker.selection);
 
   return (
@@ -331,7 +272,6 @@ export function MenuPickRow({
   );
 }
 
-/** What a date picker's row picks: a day, or a time of day. */
 export const DATE_PICK_PART = {
   DAY: "day",
   TIME: "time",
@@ -339,31 +279,19 @@ export const DATE_PICK_PART = {
 
 type DatePickPart = (typeof DATE_PICK_PART)[keyof typeof DATE_PICK_PART];
 
-/** The system picker's component for each part. */
 const DATE_PICK_COMPONENT = {
   [DATE_PICK_PART.DAY]: "date",
   [DATE_PICK_PART.TIME]: "hourAndMinute",
 } as const satisfies Record<DatePickPart, "date" | "hourAndMinute">;
 
 type DatePickRowProps = {
-  /** The row's name, beside the value picked. */
   readonly label: string;
-  /** The day or the time picked, read on this device's own clock: its day, or its hour and minute. */
   readonly value: Date;
   readonly part: DatePickPart;
-  /** The first day it offers; every day where none is given. */
   readonly earliest?: Date | undefined;
   readonly onPick: (picked: Date) => void;
 };
 
-/**
- * A day or a time of day as a Form's row, as Calendar's and Clock's forms
- * ask for one: its name, and the system's compact picker at its end, the
- * value in a capsule that opens the calendar or the wheel on a press. Note
- * that the picker reads its value on this device's clock, so a holder that
- * keeps a day and a time in another zone hands it their wall clock as a
- * local date and reads the wall clock back.
- */
 export function DatePickRow({ label, value, part, earliest, onPick }: DatePickRowProps) {
   const colors = useColors();
 

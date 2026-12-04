@@ -25,19 +25,6 @@ import { hostedAnswer } from "../testing/hosted-route.js";
 import { memberGitHubToken } from "./github-token.js";
 import { githubTokenProcedures } from "./github-token-procedures.js";
 
-/**
- * The member's own GitHub token, answered by the procedures the way the
- * hosted oRPC route answers them, over a real dialect and GitHub faked at
- * its HTTP door: a token is kept only where GitHub accepts it with `repo` as
- * the member's own linked account, kept sealed, answered only as a summary,
- * and opened again by the service-side read until a use marks it invalid;
- * and no answer, refusal, or logged
- * line carries the token.
- *
- * Synthetic accounts and tokens, built at run time so no literal is shaped
- * like a real one; the key-encryption key is fixed bytes written for this file.
- */
-
 const ORIGIN = "https://app.test";
 const TOKEN_PATH = "/api/github/token";
 const RING = `1:${Buffer.alloc(32, 1).toString("base64")}`;
@@ -67,7 +54,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** What the fake GitHub answers `GET /user` with, per token; a token it does not know is refused. */
 function github(token: string): Response {
   const user = (id: number, scopes: string) =>
     new Response(JSON.stringify({ id, login: `login-${id}` }), {
@@ -90,7 +76,6 @@ function github(token: string): Response {
   }
 }
 
-/** A request to the token's path, as `userId`'s bearer where one is named, carrying the body given as JSON. */
 function tokenRequest(
   userId: string | undefined,
   method: string,
@@ -106,7 +91,6 @@ function tokenRequest(
   });
 }
 
-/** A member with GitHub linked and the group answering both. */
 const openMembers = Effect.gen(function* () {
   const db = yield* Database;
   const owner = `user-${randomUUID()}`;
@@ -138,14 +122,12 @@ const openMembers = Effect.gen(function* () {
 
   const logged: string[] = [];
 
-  // Every line the procedures log is kept, so a test can read what they say.
   const recorder = Logger.make(({ message, cause }) => {
     logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
   });
 
   const send = (request: Request, environment: HostedEnvironmentValues = ENVIRONMENT) =>
     Effect.gen(function* () {
-      // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
       const services = Layer.mergeAll(
         Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
         Layer.succeed(Database, db),
@@ -176,7 +158,6 @@ const openMembers = Effect.gen(function* () {
   return { owner, ask, send, checks: fake.requests, logged };
 });
 
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 const countedFor = (userId: string) =>

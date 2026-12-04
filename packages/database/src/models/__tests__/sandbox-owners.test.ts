@@ -1,7 +1,3 @@
-/**
- * sandbox-owners.test.ts -- whom each sandbox is billed to, over a real dialect: the first record of a name stands, and it outlives its agent. Synthetic accounts, agents, and sandbox names throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

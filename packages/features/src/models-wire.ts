@@ -108,9 +108,14 @@ const macOfferSchema = EffectSchema.Struct({
   ),
   machineId: EffectSchema.optionalKey(EffectSchema.String),
   model: EffectSchema.optionalKey(EffectSchema.String),
+  paused: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type MacOffer = typeof macOfferSchema.Type;
+
+export function pickableMacs(macs: readonly MacOffer[]): readonly MacOffer[] {
+  return macs.filter((mac) => mac.paused !== true);
+}
 
 export const modelsAnswerSchema = EffectSchema.Struct({
   models: arrayReadingKnown(catalogModelSchema),

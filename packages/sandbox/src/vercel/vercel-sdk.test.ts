@@ -12,7 +12,6 @@ const NAME = "luke-native-fixture";
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
 
-/** The longest drive name Vercel's API takes, as its OpenAPI states it. */
 const DRIVE_NAME_MOST = 64;
 
 const RUNNING_SANDBOX = {

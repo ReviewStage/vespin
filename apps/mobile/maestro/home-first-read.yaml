@@ -1,21 +1,7 @@
-# home-first-read.yaml -- Home read down while its tasks still read, its Unread Managers alone drawn, counts none of the old tasks the read lands as "↑ N new": the first read of the workspace's tasks is the list's baseline, not news.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-#
-# Note that Home stands on a compact window alone, so an iPad, whose
-# sidebar lists the tasks, launches and checks nothing more.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture with `-holdTasksRead true`, which
-# holds the task list's first read at READING, the list holding the
-# workspace's Managers alone, fourteen more of them unread
-# (`fixture-host.ts`'s `HELD_READ_MANAGERS`), until the flow opens
-# `vespin://fixture/land-tasks-read`, which lands the fixture's tasks and
-# leaves the app where it stood (`land-tasks-read-link.ts`); nothing reaches
-# a server.
 - launchApp:
     clearState: true
     arguments:
@@ -32,9 +18,6 @@ env:
       - extendedWaitUntil:
           visible: "Unread manager 1"
           timeout: 15000
-      # Read down Unread's Managers while the tasks still read, to the list's
-      # Reading tasks row under them, which proves the read still held with
-      # the reader well past the list's top (`new-above.tsx`'s `LIST_AWAY`).
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
@@ -42,10 +25,6 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: home-first-read-reading
-      # The read lands under the reader as the link asks: Reading tasks
-      # goes, the tasks standing in its place. Note that the wait is a
-      # minute, since a loaded runner hands the app a link long after it
-      # opens (`subflows/open-link.yaml`).
       - runFlow:
           file: subflows/open-link.yaml
           env:
@@ -53,7 +32,6 @@ env:
       - extendedWaitUntil:
           notVisible: "Reading tasks"
           timeout: 60000
-      # Read on down to My tasks, which stands only once the read landed.
       - runFlow:
           file: subflows/scroll-in.yaml
           env:

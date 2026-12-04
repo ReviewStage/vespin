@@ -63,12 +63,10 @@ export function pastedTokenFits(pasted: string): boolean {
   return Option.isSome(readPastedToken(pasted));
 }
 
-/** The prefix a classic token's hint keeps. */
 const CLASSIC_HINT_PREFIX = "ghp_";
 
 const HINT_TAIL_CHARS = 4;
 
-/** The hint a member is shown of a token, as the service makes it: the classic prefix where it has it and its last four characters, as `ghp_…abcd`, never the token. */
 export function pastedTokenHint(pasted: string): string {
   const token = pasted.trim();
   const prefix = token.startsWith(CLASSIC_HINT_PREFIX) ? CLASSIC_HINT_PREFIX : "";

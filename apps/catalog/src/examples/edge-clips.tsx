@@ -2,12 +2,6 @@ import { EDGE_CLIP_LAYOUT, EdgeClip, TEXT_VARIANT, Text } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * edge-clips.tsx -- what a rounded frame holds, clipped inside its edge:
- * a card's head over a body drawn to its foot's corners, and a thumb's
- * picture filling its shape, each frame's edge whole at every corner.
- */
-
 function EdgeClips(): React.JSX.Element {
   return (
     <CatalogSection id="edge-clip" title="Clipped inside a frame's edge">

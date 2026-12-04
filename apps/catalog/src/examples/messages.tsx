@@ -1,7 +1,3 @@
-/**
- * messages.tsx -- a chat's bubbles in runs, and a turn of a conversation, the line over a received one naming who sent it and what they did, and the line under every one: when, then its actions, or, where a sent one did not go, Not delivered before when and a red alert beside it, flush with an agent's words where they stand on no bubble, the actions hidden until the pointer rests on the turn or the keyboard is on one of them, and on a touch screen shown by a tap on the turn.
- */
-
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -33,6 +29,8 @@ import {
   ReminderGlyph,
   ReminderMark,
   RetryIcon,
+  SlackThreadMark,
+  SlackThreadNote,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -51,7 +49,6 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The other side's face beside its run, as a Manager's chat stands it: beside the run's last bubble, its room kept beside the others. */
 const MANAGER_AVATAR = (
   <ManagerFace
     face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
@@ -59,10 +56,8 @@ const MANAGER_AVATAR = (
   />
 );
 
-/** Oct 14, 2026, 3:42 PM, on the viewer's own clock. */
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
-/** A sender as the transcript names one: their face and name, one wash target. */
 const ADA = (
   <InlineRef
     look={INLINE_REF_LOOK.WASH}
@@ -72,10 +67,8 @@ const ADA = (
   />
 );
 
-/** One sender's run of short messages, as a chat stands them together. */
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
-/** A turn's Copy, drawn once the turn's first frame has painted or the pointer comes onto it, a box of its size standing in until then. */
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
@@ -426,6 +419,34 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-slack-thread"
+        title="A thread a Slack thread mirrors: Slack's mark in its root's header, and the line over its reply box saying a reply there is posted to Slack too"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Release manager"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            mark={<SlackThreadMark />}
+            under={
+              <>
+                <ThreadReplies
+                  count={2}
+                  faces={[
+                    <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+                  ]}
+                  lastAt={SENT_AT}
+                  onOpen={() => {}}
+                />
+              </>
+            }
+          >
+            <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
+          </ChannelMessage>
+          <SlackThreadNote />
         </div>
       </CatalogSection>
     </>

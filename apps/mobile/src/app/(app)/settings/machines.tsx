@@ -1,5 +1,3 @@
-// machines.tsx -- Settings' Machines page: the account's machines, each by its name, where it stands, and what it is, and Remove, asked first, as the panel's Machines page offers it; a machine is added from the machine itself, so the phone offers no Add, and a machine's pairing link opens its question here (`machine-connect.tsx`).
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
@@ -39,40 +37,33 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** What the page says while it reads the machines, and where the read failed, as the panel names them. */
 const READ_WORDS = {
   READING: readingWords("your machines"),
   FAILED: readFailedWords("your machines"),
 } as const;
 
-/** A machine Remove was asked of: the host, what it is called, and whether it reads offline, which hears it only once it is online again. */
 interface RemoveAsked {
   readonly host: HostLine;
   readonly label: string;
   readonly offline: boolean;
 }
 
-/** The account's machines the host holds, as a `select`; none until read. */
 function heldHosts(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.HOSTS][accountId];
 }
 
-/** A host as the list of machines names it. */
 function machineOf(host: HostLine): ListedMachine {
   return { deviceId: host.id, name: host.name, machineId: host.machineId, model: host.model };
 }
 
-/** A machine's platform; a Linux server where the service named none, as one older than platforms listed only those. */
 function platformOf(host: HostLine): DevicePlatform {
   return host.platform ?? DEVICE_PLATFORM.LINUX;
 }
 
-/** The quiet line under a machine's name: where it stands, such as Online, its platform standing above it on a line of its own rather than joined to it. */
 function machineLine(host: HostLine, now: number): string {
   return MACHINE_STANDING_WORDS[hostStanding(host, now)];
 }
 
-/** What Remove asks, and for a machine that reads offline the command that removes it by hand. */
 function removeMessage(asked: RemoveAsked | undefined): string {
   const { body } = removeMachineQuestion(asked?.label ?? "");
 
@@ -104,7 +95,6 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
   const hosts = held?.rows?.hosts;
   const listed = (hosts ?? []).map(machineOf);
   const now = Date.now();
-  // Note that a machine that has not called in reads failed once its wait runs out, which no read moves, so the page draws again then.
   const [, setLapsed] = useState(0);
   const lapse = hosts === undefined ? undefined : nextCallInLapse(hosts, now);
   useEffect(() => {

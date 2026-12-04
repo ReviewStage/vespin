@@ -33,18 +33,6 @@ import { AddMenuButton } from "./add-menu-button.js";
 import { MenuRow } from "./menu-row.js";
 import { Picker, PickerRow } from "./picker-row.js";
 
-/**
- * slack-bot-channels.tsx -- where an owner or admin sends the workspace's Slack starts: the channels the bot is in, each with its repository, and the repository every other start works in.
- *
- * Drawn on Settings › Workspace › Slack's Channels, whose head holds Add
- * channel (`AddSlackChannel`), as GitHub's page's Accounts and repositories
- * holds Add repository: the Default repository picker, then one row per
- * channel the bot is in. A Slack start works in the repository its message
- * names, else its channel's, else the default. Remove from channel asks
- * first, since the bot leaves the channel for everyone in it.
- */
-
-/** The menu row that picks no repository: the default in a channel's menu, none in the default's. */
 const NONE_ROW = "none";
 
 const WORDS = {
@@ -63,21 +51,14 @@ const WORDS = {
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/** A channel as a sentence names it, as Slack writes one. */
 function channelName(channel: SlackListedChannel): string {
   return `#${channel.name}`;
 }
 
-/** A channel's mark, which says its kind so its name need not: Slack's hash for a public one, a lock for a private one. */
 function ChannelMark({ channel }: { channel: SlackListedChannel }): React.JSX.Element {
   return channel.private ? <GLYPH.PRIVATE_CHANNEL /> : <GLYPH.CHANNEL />;
 }
 
-/**
- * The repositories the workspace reaches, held by the host while the row
- * stands (`LIVE_READ.REPOSITORY_LISTS`); a picker opened over a read that
- * never answered asks for it again.
- */
 function useRepositoryRows(workspaceId: string) {
   const pictures = useRepositoryPictures();
   const list = useQuery(repositoryListsQuery(workspaceId));
@@ -105,12 +86,6 @@ function useRepositoryRows(workspaceId: string) {
   };
 }
 
-/**
- * Add channel and its menu, at the head of the bot's channels: the public
- * channels the bot is not in, one picked putting the bot in it, and where
- * none is left, how a private one is joined. A refusal is handed to the
- * page to say.
- */
 export function AddSlackChannel({
   workspaceId,
   channels,
@@ -149,7 +124,6 @@ export function AddSlackChannel({
   );
 }
 
-/** The workspace's default repository for Slack starts, named or cleared from its picker. */
 function DefaultRepositoryRow({
   workspaceId,
   chosen,
@@ -198,7 +172,6 @@ function DefaultRepositoryRow({
   );
 }
 
-/** One channel the bot is in, its repository the default until one is named (`repository`). */
 function ChannelRow({
   workspace,
   channel,
@@ -314,12 +287,6 @@ function ChannelRow({
   );
 }
 
-/**
- * A connected bot's channels, to an owner or admin, each a row of the
- * card: the default repository, then each channel the bot is in, or
- * one row saying it is in none; where Slack's channels have not been
- * listed, the default alone.
- */
 export function SlackBotChannelRows({
   workspace,
   slack,

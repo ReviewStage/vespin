@@ -330,7 +330,6 @@ import {
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
-/** The changes to a pull request that move the member's viewed marks. */
 const VIEWED_ACTIONS: ReadonlySet<string> = new Set([
   PULL_REQUEST_ACTION.MARK_FILE_VIEWED,
   PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
@@ -437,7 +436,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptPullRequests?: HeldKeptStore | undefined;
   reader?: () => InboxReader | undefined;
   drawsGaps?: boolean;
-  /** Whether the windows read a Manager chat's threads on their own (`ReadsThreadsApart`). */
   threadsApart?: boolean;
   inboxKeeping?: InboxKeeping;
   taskListKinds?: TaskListKinds;
@@ -445,7 +443,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
-  /** The agent the task list holds under `agentId`, with its workspace where the list names it. */
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -456,7 +453,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ) => Effect.Effect<void>;
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
-  /** What the account still reaches, which a kept copy keyed by a workspace, a task, or an agent is drawn and written for; none reaches everything. */
   reaches?: Reaches;
   recordProductEvent: RecordProductEvent;
 }
@@ -839,7 +835,6 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       now: dependencies.kernel.now,
-      // Note that the threads stand beside the pool, so a mark the account writes is drawn over every page told while it stands.
       tell: yield* besidePool(
         dependencies.pool,
         MANAGER_THREADS_KIND,
@@ -1001,7 +996,6 @@ interface ScopeFollows {
 interface AccountFollow {
   readonly accounts: AccountInboxes;
   readonly followed: FiberHandle.FiberHandle;
-  /** The kept answer laid while the account's follow has not yet answered (`layKept`). */
   readonly laid: FiberHandle.FiberHandle;
   readonly threadsHeld: FiberHandle.FiberHandle;
 }
@@ -1079,6 +1073,30 @@ function choiceShown(
   });
 }
 
+function choiceLanded(
+  answer: AgentAgentAnswer,
+  reread: Effect.Effect<{ readonly agent: AgentPage } | { readonly failure: unknown }>,
+  { model, effort, contextWindow }: Omit<AgentChooseParams, "agentId">,
+): Effect.Effect<AgentAgentAnswer> {
+  if (!("failure" in answer) || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) {
+    return Effect.succeed(answer);
+  }
+
+  return Effect.map(reread, (page) => {
+    const landed =
+      "agent" in page &&
+      page.agent.model === model &&
+      page.agent.effort === effort &&
+      page.agent.contextWindow === (contextWindow ?? CONTEXT_WINDOW.LONG);
+
+    if (!landed) return answer;
+
+    const { automationId, ...agent } = page.agent;
+
+    return { agent: automationId === null ? agent : { ...agent, automationId } };
+  });
+}
+
 function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
   return keptHeld(store, {
     read: "shownAgent",
@@ -1103,18 +1121,10 @@ function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
   };
 }
 
-/** How many agents keep their reply buttons across a launch, the oldest kept let go first. */
 const KEPT_REPLY_BUTTON_AGENTS = 200;
 
-/** How many reply buttons each agent keeps, the earliest kept let go first. */
 const KEPT_REPLY_BUTTONS_EACH = 20;
 
-/**
- * Each agent's reply buttons last read, kept by the agent and within it by
- * the button (`keptNested`). Note that the read is named anew
- * (`replyButtons`), since the one keyed by both ids (`replyButton`) kept
- * another shape.
- */
 function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
   return keptNested(store, {
     read: "replyButtons",
@@ -1127,12 +1137,10 @@ function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyB
   });
 }
 
-/** What the account still reaches, as the host hands it, or everything where it hands none. */
 function reachesOf(dependencies: Pick<AgentsDependencies, "reaches">): Reaches {
   return dependencies.reaches ?? REACHES_ALL;
 }
 
-/** How many agents keep their tools across a launch, the oldest kept let go first. */
 const KEPT_WORKSPACE_TOOLS = 50;
 
 function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToolsAnswer> {
@@ -1147,24 +1155,13 @@ function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToo
   });
 }
 
-/** One turn's changed files as the windows hold them: the agent, and the line that opened the turn. */
 class TurnChangesKey extends Data.Class<{
   readonly agentId: string;
   readonly messageId: string;
 }> {}
 
-/**
- * How many agents keep their turns' changed files on the device, how many
- * turns each keeps, and the most one turn may come to in characters of JSON;
- * a turn past it is read as before. Note that a turn's files carry their
- * patches, so the bound is a file's (`repository-file-reads.ts`), and the
- * 40 turns of four agents at their fullest come to under a third of the
- * store's whole room (`held-kept.ts`), while a reader working in one agent
- * keeps its ten latest.
- */
 const KEPT_TURN_CHANGES = { AGENTS: 4, EACH: 10, CHARACTERS: 128 * 1024 } as const;
 
-/** Whether a turn's changes were refused for good: the agent or the checkout the turn started from is gone. */
 function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
   return (
     "failure" in answer &&
@@ -1173,13 +1170,6 @@ function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
   );
 }
 
-/**
- * A turn's changed files kept on the device, by the agent and within it by
- * the line that opened the turn (`keptNested`); a refusal is never kept
- * (`denied`), and one that reached here would not encode, so it is left
- * unkept. Note that version 2 lets go of the turns version 1 kept under
- * both ids joined as one key.
- */
 function keptTurnChanges(
   store: HeldKeptStore,
 ): HeldKept<TurnChangesKey, AgentTurnChangesAnswerView> {
@@ -1280,7 +1270,6 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });
 
-    // Note that files drawn stand through a failure that may pass, the agent's Mac away among them, since a finished turn's changes do not move; only the agent or its checkout gone replaces them.
     const turnChanges = yield* heldFetch<typeof LIVE_READ.AGENT_TURN_CHANGES, TurnChangesKey>({
       empty: NO_KEYS_HELD,
       path: ({ agentId, messageId }) => [agentId, messageId],
@@ -1360,17 +1349,11 @@ function composed(
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
 
-  // Note that the answer is laid on the agent's tools before the write stands down, so the read already tells the service's default.
   const defaultMachine = ({ agentId, machineId }: DefaultMachinePick) =>
     Effect.tap(asked(client.setDefaultMachine(agentId, machineId)), (answer) =>
       "failure" in answer ? Effect.void : tools.answered(agentId, answer),
     );
 
-  /**
-   * A follower write, drawn over its Manager's followers at once where a
-   * window holds them, held to the account that asked it; sent and answered
-   * as the service answers it where not.
-   */
   const followersAtOnce =
     <Input extends { readonly agentId: string }>(
       move: (input: Input, accountId: string) => FollowerMove,
@@ -1409,7 +1392,6 @@ function composed(
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-  /** The page of a thread's messages older than `before`, laid on the thread's held pages where the window names its workspace. */
   const threadOlder = (
     itemId: string,
     before: string,
@@ -1428,7 +1410,6 @@ function composed(
       if (page === undefined) return olderUnanswered;
       const answer = { messages: page.item.thread ?? [], older: page.older === true };
 
-      // Note that a page answering after a sign-out is laid for nobody.
       if (workspaceId !== undefined && dependencies.accountId() === userId) {
         threadsOlder.paged(new InboxThreadOlderKey({ workspaceId, itemId }), (held) =>
           withThreadPage(held, { before, continues }, answer),
@@ -1438,7 +1419,6 @@ function composed(
       return answer;
     });
 
-  /** The page of older items below `before`, its holders drawn and each item placed on its plan; none where the service did not answer it. */
   const olderRead = (
     userId: string,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
@@ -1480,7 +1460,6 @@ function composed(
 
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
 
-      // Note that the pages read are kept and drawn at once on the next launch, read again before All pages on past them (`inbox-older-kept.ts`).
       const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
 
       return yield* olderKeep.page(userId, before, read, drawHolders);
@@ -1645,8 +1624,11 @@ function composed(
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
     }),
     ({ agentId, ...choice }) =>
-      Effect.tap(asked(client.choose(agentId, choice)), (answer) =>
-        "failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice),
+      Effect.tap(
+        Effect.flatMap(asked(client.choose(agentId, choice)), (answer) =>
+          choiceLanded(answer, asked(client.agent(agentId)), choice),
+        ),
+        (answer) => ("failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice)),
       ),
   );
 
@@ -1770,7 +1752,6 @@ function composed(
     { name: AGENT_QUEUED_WRITE.PIN, input: agentPinParamsSchema },
   );
 
-  // Note that a mark on a Manager's thread is written over the threads held (`threadWritten`), so this one marks the agent itself.
   const markedRead = agentWrite<AgentMarkReadParams>(
     ({ readMark, unreadFrom }) =>
       (row) =>
@@ -1781,15 +1762,6 @@ function composed(
       asked(client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId })),
   );
 
-  /**
-   * A write of a thread's mark or reminder: a pool write drawn over the threads' read beside it
-   * (`MANAGER_THREADS_KIND`) the moment it is asked, held to the account
-   * that asked it, keyed by its thread so two on one go in the order asked,
-   * and standing past the service's answer until the read next answers
-   * (`carried`), so a page read before the service took it never draws it
-   * away, laid on the threads held as the service takes it (`taken`); one
-   * the service refused is taken back.
-   */
   const threadWrite = <Input extends { readonly thread?: string | undefined }, Answer>(
     change: (input: Input) => ThreadsChange,
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
@@ -1803,10 +1775,8 @@ function composed(
           kind: MANAGER_THREADS_KIND,
           keys: ({ thread }: Input) => (thread === undefined ? [] : [thread]),
           change,
-          // Note that a write the service took is laid on the threads held before it stands down, since a thread below the newest page is never carried again by the read.
           send: (input: Input, { key }) =>
             Effect.suspend(() => {
-              // Note that the account is read as the write is sent, which `heldToAccount` holds to the one that asked it.
               const askedAs = dependencies.accountId();
 
               return Effect.flatMap(
@@ -1987,7 +1957,6 @@ function composed(
       ({ itemId, answers, revision, clientKey: key, text }) => {
         const [by, at] = [reader(), kernel.now()];
 
-        // Note that a plain reply's message stands in the panel's own Sending row until the service answers, so only the item moves here.
         if (answers === undefined) {
           return {
             kind: INBOX_CHANGE.REPLIED,
@@ -2091,7 +2060,6 @@ function composed(
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
-    // Note that a mark GitHub took asks the viewed marks again, so what is kept of them across a launch is the mark as changed.
     PULL_REQUESTS_ACTION: ({ request, ...key }) =>
       Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
         VIEWED_ACTIONS.has(request.action) &&
@@ -2122,7 +2090,6 @@ function composed(
         dependencies.accountId,
       ),
     ),
-    // Note that the agent's default is drawn at once where the list holds the agent, and waits on the service where it does not.
     AGENTS_SET_DEFAULT_MACHINE: (pick) =>
       Effect.suspend(() =>
         dependencies.agentListed?.(pick.agentId) === undefined
@@ -2148,10 +2115,8 @@ function composed(
 
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
-        // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
         const laid = (held: AppTranscript | undefined) => olderPageLaid(held, before, answer);
 
-        // Note that the page is laid as the service's word, so what the transcript keeps across a launch keeps the pages a reader scrolled to (`keptTranscripts`).
         return { landed: transcriptSlice.paged(key, laid) };
       }),
     AGENTS_MANAGER_CHAT_OLDER: ({ agentId, before }) => managerChats.older(agentId, before),
@@ -2209,7 +2174,6 @@ function composed(
     }),
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
-    // Note that a mark on a Manager's thread is written over the threads held, and a mark on an agent over its row.
     AGENTS_MARK_READ: declaredEither(
       ({ thread }) => thread !== undefined,
       threadWritten.marked,
@@ -2264,7 +2228,6 @@ function composed(
     AGENTS_INBOX_CLOSE: inboxWrites.close,
     AGENTS_INBOX_TAKE_BACK: inboxWrites.takeBack,
     AGENTS_INBOX_MESSAGE: inboxWrites.message,
-    // Note that a start from an item's box is drawn beside that item while it is out and waits across a relaunch (`inbox-starts.ts`); any other is sent and answered as the service answers it.
     AGENTS_INBOX_START: ({ from, ...start }) =>
       from !== undefined
         ? threadStarts.start({ ...start, from })
@@ -2381,20 +2344,10 @@ function composed(
   const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
     Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
 
-  /** The reader the account inbox is followed for, and whether the service has answered that follow yet. */
   let accountReader: string | undefined;
   let accountAnswered = false;
-  /** Whether what the windows show of the account inbox is a kept answer laid, not yet replaced. */
   let keptShown = false;
 
-  /**
-   * Lays the account's last answer held, marked kept, while its follow has
-   * not yet answered, aged as each failed run ages out (`keptAnswers`), so
-   * what waits draws before the service answers. Note that it is asked as
-   * the follow starts and again as the host opens, since a window may follow
-   * before the account's store and its workspaces' choices are laid, as an
-   * iPhone's relaunch does, and a kept answer read then would be none.
-   */
   const layKept = Effect.gen(function* () {
     const userId = accountReader;
 

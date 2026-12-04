@@ -7,6 +7,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabulary.js";
@@ -80,10 +81,15 @@ export const slackAgentThread = pgTable(
     origin: text("origin").$type<SlackThreadOrigin>().notNull().default(SLACK_THREAD_ORIGIN.START),
     activeAt: timestamptz("active_at").notNull().defaultNow(),
     startTs: text("start_ts"),
+    chatRoot: text("chat_root"),
+    chatRootAt: timestamptz("chat_root_at"),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.channelId, t.threadTs] }),
     index("slack_agent_thread_agent_id").on(t.agentId),
+    uniqueIndex("slack_agent_thread_chat_root")
+      .on(t.agentId, t.chatRoot)
+      .where(sql`${t.chatRoot} is not null`),
   ],
 );
 

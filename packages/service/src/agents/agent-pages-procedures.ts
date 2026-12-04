@@ -1,14 +1,17 @@
-import { pageVersionNumberSchema } from "@repo/features/page-wire";
+import { listPages, readPageVersion } from "@repo/database/models/task-pages";
+import { agentPageOwner, pageVersionNumberSchema } from "@repo/features/page-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
+  hostedStoreOrUnavailable,
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { pageFrameAnswer } from "../pages/page-frame.js";
 
 export interface AgentPagesProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -26,24 +29,30 @@ export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
   const member = hosted.agentPages.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    list: member.list.effect(function* ({ input }) {
-      yield* pathUuid(input.id);
+    list: member.list.effect(function* ({ input, context }) {
+      const owner = agentPageOwner(yield* pathUuid(input.id));
 
-      return { pages: [] };
+      return { pages: yield* hostedStoreOrUnavailable(listPages(context.userId, owner)) };
     }),
-    version: member.version.effect(function* ({ input }) {
-      yield* pathUuid(input.id);
-      yield* pathUuid(input.page);
-      yield* pageVersionOf(input.version);
+    version: member.version.effect(function* ({ input, context }) {
+      const owner = agentPageOwner(yield* pathUuid(input.id));
+      const pageId = yield* pathUuid(input.page);
+      const version = yield* pageVersionOf(input.version);
 
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const page = yield* hostedStoreOrUnavailable(
+        readPageVersion(context.userId, owner, pageId, version),
+      );
+
+      if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { page: page.value };
     }),
-    frame: member.frame.effect(function* ({ input }) {
-      yield* pathUuid(input.id);
-      yield* pathUuid(input.page);
-      yield* pageVersionOf(input.version);
+    frame: member.frame.effect(function* ({ input, context }) {
+      const owner = agentPageOwner(yield* pathUuid(input.id));
+      const pageId = yield* pathUuid(input.page);
+      const version = yield* pageVersionOf(input.version);
 
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      return yield* pageFrameAnswer(context.request, context.userId, owner, pageId, version);
     }),
   };
 }

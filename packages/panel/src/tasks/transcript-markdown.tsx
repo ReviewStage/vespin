@@ -14,58 +14,17 @@ import { TextLink } from "../text-link.js";
 import { fenceHeading } from "./code-fence-heading.js";
 import { useOpenLink } from "./use-open-link.js";
 
-/**
- * transcript-markdown.tsx -- code and tables as every rendered text draws them: a fenced block in the window's one code card, a draft to be sent elsewhere as it will look when sent, a note's as a transcript's, a table bare, and an inline span on a subtle fill.
- *
- * Streamdown, the markdown renderer behind AI Elements' Response, draws a
- * fenced block and a table with components of its own: a bordered card on
- * the sidebar's fill with a second bordered box inside it, a language label,
- * and copy and download buttons, colored by `@streamdown/code` where that
- * plugin is installed and drawn plain where, as here, it is not; a table
- * boxed twice with copy, download, and fullscreen buttons over it. Those
- * are replaced here through Streamdown's own `components`, so nothing of
- * theirs is drawn and no stylesheet fights their classes. A fenced block
- * is colored by main, by the highlighter the Code and File tabs' lines
- * are colored with (`ACT_KIND.TASKS_COLOR_CODE`), so the colors and
- * the type are theirs; the window's content policy and its bundle size
- * keep that highlighter out of the window. Only a block that is whole is
- * asked for: one whose closing fence has not arrived is still streaming,
- * and is drawn plain until it does, so a long answer is colored once
- * rather than once a word. What main answered is held by language and
- * code, so a block drawn again, or twice, asks once. A block stands in
- * `@repo/ui`'s `CodeCard`, as every block of code in the window does, so
- * its header, its one Copy, its cut at 40 lines, and the screen recording's
- * leaving its lines out are the card's.
- */
-
-/** The language a fenced block's class names, as Streamdown hands it on. */
 const LANGUAGE_CLASS = /(?:^|\s)language-(\S+)/u;
 
-/** The quote marks a line inside a quote opens on. */
 const QUOTE_MARKS = /^[\s>]*/u;
 
-/**
- * The last line written inside a fenced block of a transcript's words still
- * waiting for its closing fence, or none where every fence closed, which a
- * block reads to tell whether it is the one still streaming. Note that it
- * is a line rather than the words, because Streamdown hands a component its
- * place in its own block alone, and because a value that stands still while
- * the words after the last block stream draws no block again.
- */
 const OpenFenceTail = createContext<string | undefined>(undefined);
 
-/**
- * The last line written inside a fenced block that still waits for its
- * closing fence at the end of `markdown`, empty for one with no line yet, or
- * none where every fence closed. Only the last block can still be open,
- * since a fence left open runs to the end of the words.
- */
 function openFenceTail(markdown: string): string | undefined {
   let marker: string | undefined;
   let last: string | undefined;
 
   for (const line of markdown.trimEnd().split("\n")) {
-    // Note that a line is read past the quote marks it opens on, so a block inside a quote opens and closes as one outside it.
     const bare = line.replace(QUOTE_MARKS, "");
 
     if (marker === undefined) {
@@ -81,15 +40,10 @@ function openFenceTail(markdown: string): string | undefined {
   return marker === undefined ? undefined : last;
 }
 
-/** A fenced block's code: the text its element holds, as the markdown wrote it. */
 function blockText(node: MarkdownNodeProps["node"]): string {
   return (node?.children ?? []).map((child) => (child.type === "text" ? child.value : "")).join("");
 }
 
-/**
- * A block's lines as main colored them, or none while they are asked for,
- * while the block streams, or for a block not colored at all.
- */
 function useColoredLines(language: string, code: string, whole: boolean): CodeLines | undefined {
   const asking = whole && colorable(language, code);
   const coloring = useQuery({ ...coloringQueryOptions(language, code), enabled: asking });
@@ -97,23 +51,10 @@ function useColoredLines(language: string, code: string, whole: boolean): CodeLi
   return asking ? (coloring.data ?? undefined) : undefined;
 }
 
-/**
- * A fenced block as a `CodeCard`: its language in the header, as every
- * fence is headed (`fenceHeading`), over its lines, which keep whole and
- * scroll sideways inside the card rather than widening the transcript. A
- * ```suggestion block, a change suggested to the lines a review comment is
- * on, is headed as GitHub heads one, its lines drawn as rows on the added
- * lines' tint, and a suggested change GitHub rendered its removed lines over
- * its added ones on the removed lines' tint; its copy is the new lines
- * alone, which is the suggestion. A diff's rows are tinted the same way
- * (`fenceRows`).
- */
 function CodeFence({ language, code }: { language: string; code: string }): ReactNode {
   const openTail = useContext(OpenFenceTail);
-  // Note that the block still open is the one the words end on, so its last line ends them.
   const whole = openTail === undefined || !openTail.endsWith(code.split("\n").at(-1) ?? "");
   const suggesting = suggests(language);
-  // Note that a suggestion names no language of its own to color it in.
   const lines = useColoredLines(language, code, whole && !suggesting);
   const rows = fenceRows(language, code);
   const heading = fenceHeading(language);
@@ -132,7 +73,6 @@ function CodeFence({ language, code }: { language: string; code: string }): Reac
   );
 }
 
-/** A link in a draft's words, opening as a transcript's link does (`use-open-link.ts`). */
 function draftLink(url: string, children: ReactNode): ReactNode {
   return <DraftLink url={url}>{children}</DraftLink>;
 }
@@ -147,13 +87,6 @@ function DraftLink({ url, children }: { url: string; children: ReactNode }): Rea
   );
 }
 
-/**
- * Words an agent wrote to be sent elsewhere, fenced ```slack, ```email, or
- * ```draft, in a `DraftCard` as they will look when sent
- * (`@repo/features/draft-text`), its Copy putting them on the clipboard as rich
- * text; none for any other fence, which its place draws as code. A
- * transcript's block and an Inbox to-do's step draw a draft alike.
- */
 export function DraftFence({
   language,
   code,
@@ -176,7 +109,6 @@ export function DraftFence({
   );
 }
 
-/** A fenced block as the transcript draws it: a draft as it will look when sent (`DraftFence`), and any other block in a `CodeCard` (`CodeFence`). */
 export function TranscriptCodeBlock({
   className,
   node,
@@ -189,13 +121,6 @@ export function TranscriptCodeBlock({
   return <DraftFence language={language} code={code} />;
 }
 
-/**
- * A transcript's fence: a whole Mermaid one as its diagram (`DescriptionDiagram`,
- * the renderer a description draws with), over the code card it falls back to
- * while the diagram draws or where Mermaid refuses it, and any other as a code
- * card. Note that a fence still streaming stays a code card, so a half-written
- * diagram is never handed to Mermaid.
- */
 function TranscriptFence(props: ComponentProps<"code"> & MarkdownNodeProps): ReactNode {
   const openTail = useContext(OpenFenceTail);
   const language = LANGUAGE_CLASS.exec(props.className ?? "")?.[1] ?? "";
@@ -208,14 +133,6 @@ function TranscriptFence(props: ComponentProps<"code"> & MarkdownNodeProps): Rea
   return <DescriptionDiagram code={code} source={source} />;
 }
 
-/**
- * How a transcript's markdown draws code and tables: a fenced block in the
- * window's one code card, an inline span on a subtle fill, and a table bare,
- * as a note's is, its look the flow's (`@repo/ui`'s prose.css), each part
- * standing in for Streamdown's own, whose copy, download, and fullscreen
- * controls no note has. A cell keeps the alignment its column's rule gave
- * it, which Streamdown hands on as the cell's style.
- */
 export const TRANSCRIPT_CODE_AND_TABLE_COMPONENTS: MarkdownComponents = {
   code: TranscriptFence,
   inlineCode: ({ children }) => <code className="transcript-inline-code">{children}</code>,
@@ -227,7 +144,6 @@ export const TRANSCRIPT_CODE_AND_TABLE_COMPONENTS: MarkdownComponents = {
   td: ({ children, style }) => <td style={style}>{children}</td>,
 };
 
-/** The markdown a transcript's words are drawn from, read for the block still waiting for its closing fence and handed to the blocks inside them. */
 export function TranscriptMarkdownSource({
   markdown,
   children,

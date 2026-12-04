@@ -1,18 +1,3 @@
-/**
- * use-skill-offer.ts -- the skills a `/` being typed offers in any of the app's composers, an agent's own and New task's and New agent's sheets alike, as the panel's box offers them.
- *
- * A `/` starting the word the words end with offers the skills of the place
- * they go (`TASKS_SKILLS`): a task's repository by the task, or, for a task
- * not made yet, the workspace's and the repository it starts in, as the
- * panel's New task reads them. They are read the first time one is typed,
- * kept a minute for the place under the account signed in, and narrowed as
- * the name is typed (`@repo/features/skill-mention`'s `skillOffer`); a
- * press writes the skill's `/name` in the word's place, which the agent
- * loads before it acts. Note that a field hands no caret, so the word is
- * the one the words end with, which is where the caret stands as a `/` is
- * typed.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   mentionAt,
@@ -31,23 +16,14 @@ import { useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 
-/** Where the skills read are kept among the app's queries. */
 const QUERY_ROOT = "repository-skills";
 
-/** How long a read of a place's skills stands before a `/` reads them again, as the panel's list reads them again behind. */
 const SKILLS_FRESH_MS = 60_000;
 
-/** The skills a `/` being typed offers, what stands in their place where none is offered, and the press that writes one. */
 export interface SkillsOffered extends SkillOffer {
-  /** Writes the skill's `/name` in the `/` word's place. */
   readonly pick: (name: string) => void;
 }
 
-/**
- * The skills the `/` word `words` end with offers, read for `place`, a pick
- * handing the words with the skill written in to `onWords`; none while no
- * `/` word ends them or no place is known.
- */
 export function useSkillOffer(
   words: string,
   onWords: (words: string) => void,
@@ -55,7 +31,6 @@ export function useSkillOffer(
 ): SkillsOffered | undefined {
   const acts = useHostActs();
 
-  // Note that the read is kept under the account signed in, so another account's never offers from it.
   const { data: accountId } = useQuery({
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),

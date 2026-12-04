@@ -1,61 +1,69 @@
-/**
- * attachment-blob-tombstones.ts -- the Blob store's objects whose attachments are gone: read a batch of them, and drop those whose objects were deleted.
- *
- * A tombstone is written by the trigger on `attachment` as a row that named
- * a stored object goes (`../schemas/attachment-blob-tombstone.ts`), or by the
- * backfill before it writes a row's objects (`./attachment-blob-backfill.ts`),
- * or for an upload its row never came to name (`tombstoneUnwrittenUploads`).
- *
- * The sweep reads only the tombstones of keys no row names or may yet come
- * to name. An attachment's pathname is its row's id (`attachmentBlobPath`),
- * so only that one row could ever name it, and a key is purged once that
- * row is gone, or once it keeps its bytes in the store and names the key as
- * neither `blob_key` nor `phone_blob_key`. Note that the second is safe
- * because a stored row's keys are written once, as the row is inserted
- * under the id they are built from, and never changed: no writer updates a
- * row's keys but the backfill (`./attachment-blob-backfill.ts`), and it
- * claims only a row that still keeps its bytes inline. So no claim can come
- * to name such a key, and its delete can never take an object a row names.
- * A tombstone whose row is still inline, where the backfill may yet claim
- * the key, or whose row names the key, waits, harmless, until that changes.
- *
- * The sweep reads a batch,
- * each at the version it stands at, deletes their objects, and only then
- * drops their tombstones, so an object whose delete failed keeps its
- * tombstone for the next sweep. Two sweeps that read the same batch delete
- * the same objects twice, which the store answers as done, and drop the same
- * tombstones twice, which drops nothing the second time.
- */
-
-import { and, asc, eq, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { and, asc, eq, inArray, isNull, lte, min, notExists, or, type SQL, sql } from "drizzle-orm";
+import { Clock, Effect, Option } from "effect";
+import type { SqlError } from "effect/sql/SqlError";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  type StoreFailure,
+} from "../core/query.js";
 import { attachment } from "../schemas/attachment.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
+import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
+
+export const ATTACHMENT_BLOB_PURGE_NUDGE = {
+  ID: "attachments",
+  BUCKET_MS: 10_000,
+} as const;
 
 type TombstoneEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/**
- * The attachment id a pathname names, as `attachmentBlobPath` spells it
- * (`attachments/<id>` or `attachments/<id>/phone`), or null for any other
- * pathname, which no row names.
- */
 const attachmentIdOfKey = sql`substring(${attachmentBlobTombstone.key} from '^attachments/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/phone)?$')::uuid`;
 
-/** One tombstone as the purge read it: its pathname, and the version it stood at then. */
 export interface AttachmentBlobTombstone {
   readonly key: string;
   readonly version: string;
 }
 
-/**
- * A tombstone's version: when it was last written, to the microsecond, as
- * text. Note that we compare it in SQL rather than as a `Date`, because a
- * `Date` keeps milliseconds and would match a tombstone written again since.
- */
 const tombstoneVersion = sql<string>`((extract(epoch from ${attachmentBlobTombstone.createdAt}) * 1000000)::bigint)::text`;
 
-/** Up to `limit` tombstones of keys no row names or may yet name, the oldest first. */
+function purgeableBefore(db: DatabaseClient, before: SQL | Date): SQL | undefined {
+  return and(
+    lte(attachmentBlobTombstone.createdAt, before),
+    notExists(
+      db
+        .select({ id: attachment.id })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.id, attachmentIdOfKey),
+            or(
+              isNull(attachment.blobKey),
+              eq(attachment.blobKey, attachmentBlobTombstone.key),
+              eq(attachment.phoneBlobKey, attachmentBlobTombstone.key),
+            ),
+          ),
+        ),
+    ),
+  );
+}
+
+const purgeNudgedAt = (at: number) =>
+  armDueCheck({
+    kind: DUE_CHECK_KIND.ATTACHMENT_BLOB_PURGE,
+    id: ATTACHMENT_BLOB_PURGE_NUDGE.ID,
+    dueAt:
+      Math.ceil(at / ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS) * ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
+  });
+
+export const attachmentBlobPurgeNudged: Effect.Effect<void, never, DatabaseServices> =
+  Effect.flatMap(Clock.currentTimeMillis, purgeNudgedAt);
+
+export const deletingAttachments = <A, E, R>(
+  write: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | DatabaseServices> =>
+  transactionArmingDueChecks(Effect.tap(write, () => attachmentBlobPurgeNudged));
+
 export function readAttachmentBlobTombstones(
   limit: number,
 ): TombstoneEffect<readonly AttachmentBlobTombstone[]> {
@@ -64,27 +72,7 @@ export function readAttachmentBlobTombstones(
       db
         .select({ key: attachmentBlobTombstone.key, version: tombstoneVersion })
         .from(attachmentBlobTombstone)
-        .where(
-          and(
-            // A tombstone dated ahead stands for an upload that may still land (`tombstoneUnwrittenUploads`).
-            lte(attachmentBlobTombstone.createdAt, sql`clock_timestamp()`),
-            notExists(
-              db
-                .select({ id: attachment.id })
-                .from(attachment)
-                .where(
-                  and(
-                    eq(attachment.id, attachmentIdOfKey),
-                    or(
-                      isNull(attachment.blobKey),
-                      eq(attachment.blobKey, attachmentBlobTombstone.key),
-                      eq(attachment.phoneBlobKey, attachmentBlobTombstone.key),
-                    ),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(purgeableBefore(db, sql`clock_timestamp()`))
         .orderBy(asc(attachmentBlobTombstone.createdAt), asc(attachmentBlobTombstone.key))
         .limit(limit),
     ),
@@ -92,12 +80,18 @@ export function readAttachmentBlobTombstones(
   );
 }
 
-/**
- * The tombstones dropped, once their objects are gone from the store, each
- * only where it still stands at the version the purge read. Note that one
- * written again since, by a write that landed after the purge's delete
- * (`tombstoneAttachmentBlobsOfGoneRow`), stands for the next sweep.
- */
+export function oldestPurgeableTombstoneAt(before: Date): TombstoneEffect<Option.Option<Date>> {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ oldest: min(attachmentBlobTombstone.createdAt) })
+        .from(attachmentBlobTombstone)
+        .where(purgeableBefore(db, before)),
+    ),
+    (rows) => Option.fromNullishOr(rows[0]?.oldest),
+  );
+}
+
 export function dropAttachmentBlobTombstones(
   tombstones: readonly AttachmentBlobTombstone[],
 ): TombstoneEffect<void> {
@@ -121,27 +115,11 @@ export function dropAttachmentBlobTombstones(
   );
 }
 
-/** An upload to the store: the attachment row it was made for, and the pathnames it wrote. */
 export interface AttachmentUpload {
   readonly id: string;
   readonly keys: readonly string[];
 }
 
-/**
- * Tombstones every object an upload put in the store that its row does not
- * name: all of an upload's objects where its row was never written, and,
- * where it was, any it recorded and the row kept no key of, such as a copy
- * for a phone that landed but was not kept, which the sweep deletes within
- * the minute, since the row keeps its bytes in the store. An upload records
- * only a key it may write (`attachment-uploads.ts`), never one it only
- * reserved, which holds no object. An object the row names stays. Note
- * that each tombstone is dated `landingSeconds` ahead, past the last moment
- * an upload by a presigned URL may still land, and the sweep reads none
- * before its date, because a sandbox handed the URL may upload after the
- * call that handed it failed. It runs once the write's transaction has ended, so
- * an upload whose row landed after all, a commit answered by a failure
- * among them, keeps its objects.
- */
 export function tombstoneUnwrittenUploads(
   uploads: readonly AttachmentUpload[],
   landingSeconds: number,
@@ -177,6 +155,12 @@ export function tombstoneUnwrittenUploads(
             createdAt: sql`greatest(${attachmentBlobTombstone.createdAt}, excluded.created_at)`,
           },
         }),
+    );
+
+    yield* purgeNudgedAt(
+      (yield* Clock.currentTimeMillis) +
+        landingSeconds * 1000 +
+        ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
     );
   });
 }

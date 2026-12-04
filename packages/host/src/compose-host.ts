@@ -4,6 +4,7 @@ import {
   HostedAgentClient,
   HostedAgentPortsClient,
   HostedAutomationClient,
+  HostedCustomMcpClient,
   HostedDeviceAgentClient,
   HostedGitHubConnectionClient,
   HostedIntegrationsClient,
@@ -33,9 +34,6 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
-  EXPERIMENT,
-  experimentOn,
-  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -156,10 +154,6 @@ function macComputerUse(settings: SettingsComposer, helper: ComputerUseHelperSea
 
   return {
     helper,
-    offered: Effect.map(
-      Effect.orElseSucceed(settings.store.snapshot(), () => ({ experiments: NO_EXPERIMENTS })),
-      (snapshot) => experimentOn(snapshot.experiments, EXPERIMENT.COMPUTER_USE),
-    ),
     enabled: Effect.map(stored, (values) => values.computerUse),
     allowedApps: Effect.map(stored, (values) => computerUseAppsOf(values.computerUseApps)),
     allowApp: (app) =>
@@ -397,6 +391,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           credential: account.credential,
         }),
         mcpClients: new HostedMcpClientsClient({
+          serviceBaseUrl: kernel.hostedServiceBaseUrl,
+          credential: account.credential,
+        }),
+        customMcp: new HostedCustomMcpClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
         }),

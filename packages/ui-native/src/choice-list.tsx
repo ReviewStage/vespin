@@ -1,5 +1,3 @@
-// choice-list.tsx -- a decide ask's options as rows inside the composer over its field, or in a thread's card once answered: one row each, its words drawn as Markdown so a link of ours stands as its chip, checked at its end in copper once picked, as iOS's Settings checks a choice, the recommended one tagged, a detail line under its label, and the media it carries under it.
-
 import { Button, HStack, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -27,43 +25,29 @@ import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export type Choice = {
-  /** The option's short label, which also names it. */
   readonly label: string;
-  /** A line saying what picking it means. */
   readonly detail?: string | undefined;
-  /** The pictures, recordings, pages, and addresses it carries, drawn under its row. */
   readonly media?: readonly ChoiceMedia[] | undefined;
 };
 
-/** A pick of none of the options, a row after them: its words, whether it stands picked, and what a press on it does. */
 export type NoneChoice = {
   readonly label: string;
   readonly picked: boolean;
-  /** Picks it; none for an ask no longer waiting, whose row stands as it was answered. */
   readonly onPress?: (() => void) | undefined;
 };
 
 type ChoiceListProps = {
   readonly choices: readonly Choice[];
-  /** The labels of the options the agent recommends. */
   readonly recommended?: readonly string[] | undefined;
-  /** The labels picked so far. */
   readonly picked: readonly string[];
-  /** Whether a person may pick several, each pick checked at its row's end; the caller says so in `title`, since the rows read the same either way. */
   readonly multiple?: boolean | undefined;
-  /** Called with the labels picked once a row is pressed; none for an ask no longer waiting, whose rows stand as it was answered and take no press. */
   readonly onChange?: ((picked: readonly string[]) => void) | undefined;
-  /** Words over the options, small and muted. */
   readonly title?: string | undefined;
-  /** None of these, offered as a row after the options where their media asks a pick of them; none where it is not offered. */
   readonly none?: NoneChoice | undefined;
-  /** The thread's repository, `owner/name`, whose GitHub pages are its files' chips. */
   readonly repository: string | null | undefined;
-  /** Opens a link or a chip pressed in an option's words, by the address it was written as, where the app draws it or in Safari. */
   readonly onOpenLink: (address: string) => void;
 };
 
-/** What pressing `label` leaves picked: it toggled, alone for one choice or among several, so a pick pressed again lets go, as the panel's options clear. */
 function nextPicked(
   picked: readonly string[],
   label: string,
@@ -74,7 +58,6 @@ function nextPicked(
   return multiple ? [...picked, label] : [label];
 }
 
-/** What a row is heard as: its label, the recommended tag, and its detail, each link said by its label rather than its address, as a step is heard. */
 function heardAs(choice: Choice, recommended: boolean): string {
   const detail = choice.detail === undefined ? undefined : linkLabels(choice.detail);
 
@@ -83,20 +66,6 @@ function heardAs(choice: Choice, recommended: boolean): string {
     .join(", ");
 }
 
-/**
- * One option's row: its label as the thread's Markdown draws it, over its
- * detail in the row line's muted look, so a link of ours in either stands
- * as its chip (`@repo/features/mention-link`'s `linkChipOf`), as the panel's
- * option draws it; then the tag and the copper check at its end once
- * picked, the tag standing under the words instead at an accessibility
- * size, so they keep their lines. A press on the words or on the row's end
- * picks the option, but a chip's press opens its link and picks nothing, as
- * a step's chip ticks nothing (`StepRow`). Note that the words stand in a
- * React Native host beside the row's end, never inside a SwiftUI button,
- * which would take the chip's press for its own; and that the end is the
- * row's one element VoiceOver picks, heard by its words, while the words'
- * lines offer each chip they hold as their own actions.
- */
 function ChoiceRow({
   choice,
   picked,
@@ -108,7 +77,6 @@ function ChoiceRow({
   readonly choice: Choice;
   readonly picked: boolean;
   readonly recommended: boolean;
-  /** Picks the option; none for an ask no longer waiting, whose row stands as it was answered. */
   readonly onPress: (() => void) | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
@@ -161,7 +129,6 @@ function ChoiceRow({
         {stacked ? tag : null}
       </VStack>
       {onPress === undefined ? (
-        // Note that a row taking no press keeps its end as the element VoiceOver hears, the button's look and press left out.
         <HStack
           spacing={SPACE.ROW}
           modifiers={[frame({ minWidth: markSize, minHeight: markSize }), ...heard]}
@@ -170,7 +137,6 @@ function ChoiceRow({
         </HStack>
       ) : (
         <Button onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
-          {/* Note that the end keeps the check's room while nothing is picked, so it is still a press and an element VoiceOver finds. */}
           <HStack
             spacing={SPACE.ROW}
             modifiers={[
@@ -186,7 +152,6 @@ function ChoiceRow({
   );
 }
 
-/** What an option carries, under its row: every piece as an equal tile, in React Native views SwiftUI hosts. */
 function ChoiceMediaBlock({ media }: { readonly media: readonly ChoiceMedia[] }) {
   return (
     <HostedViews matchContents={{ vertical: true }}>
@@ -195,18 +160,6 @@ function ChoiceMediaBlock({ media }: { readonly media: readonly ChoiceMedia[] })
   );
 }
 
-/**
- * A decide ask's options as rows on the composer's glass, with no card of
- * their own, as the panel's box holds an ask's controls as its body: a row
- * each, pressed to pick it, the recommended one tagged, with a hairline
- * between the rows. Each pick is checked at its row's end in copper, as
- * `PickRows` and iOS's own Settings check a choice, with no mark leading an
- * unpicked row, whether one or several may be picked, and a pick pressed
- * again lets go, as the panel's options clear. With no `onChange`, the rows
- * stand as an answered ask left them, in a thread's card, as the panel's
- * held controls do: its picks checked at full strength, and no row taking a
- * press.
- */
 export function ChoiceList(props: ChoiceListProps) {
   const {
     choices,

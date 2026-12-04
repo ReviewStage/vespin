@@ -12,15 +12,6 @@ import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * suggestions.tsx -- suggestions an agent put in its reply, each after the
- * line it is about: one of a new agent, whose card says where it would run
- * row by row, and one of a message to a running agent, whose card names that
- * agent's chip. Resting on either hangs the card; a press opens the draft.
- * Once sent, a suggestion is the chip of the agent it reached, Started or
- * Sent after its name.
- */
-
 const BRIEF =
   "The invite email is only written to the log, never sent. Send it through the mail " +
   "provider the app already uses for password resets, retry a bounce once, and add a test " +

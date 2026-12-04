@@ -26,13 +26,6 @@ const REFUSED_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.MACHINE_SIGN_IN,
 ]);
 
-/**
- * The failures the service's sweep settles a lapsed turn with and reports
- * itself (`reconcile.ts`): its deadline, read on the wire as `abandoned`, a
- * runner lost, no progress, a line no runner took, and a plan's limit no
- * launch took up again. Note that each is still the app's failure, so it
- * keeps its Copy details, but opens no second issue here.
- */
 const SWEPT_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.ABANDONED,
   AGENT_FAILURE.RUNNER_LOST,

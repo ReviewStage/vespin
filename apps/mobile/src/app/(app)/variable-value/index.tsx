@@ -1,5 +1,3 @@
-// index.tsx -- a secret variable's value typed into the system's secure field, as a short sheet over Settings › Cloud environment, by the workspace and the name its route names: Cancel, and Save, which adds the variable as a secret.
-
 import { SECRET_VARIABLE_WORDS, VARIABLE_WORDS } from "@repo/features/cloud-environment-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -24,10 +22,8 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The sheet's own words beside the shared ones. */
 const WORDS = { CANCEL: "Cancel", SAVE: "Save" } as const;
 
-/** What a flow finds the field by. */
 const VALUE_FIELD_ID = "variable-value-field";
 
 export default function VariableValueRoute() {
@@ -36,21 +32,11 @@ export default function VariableValueRoute() {
     name: string;
   }>();
 
-  // Note that a route naming no variable, as a stale link might, goes back to the app rather than drawing a sheet for nothing.
   if (workspaceId === "" || name === "") return <Redirect href="/" />;
 
   return <VariableValueSheet workspaceId={workspaceId} name={name} />;
 }
 
-/**
- * The sheet: the variable's name as its title, the secure field its value
- * is typed into, what a secret is in the footer, and Save in the bar, dimmed
- * while the field is empty. Save adds the variable as a secret: the host
- * draws the variable beneath as saving the moment Save is pressed and the
- * sheet closes at once; a refusal takes it back and is said in the failure
- * notice, since no sheet stands to hold it. The value is sent once and held
- * nowhere but the field, never kept on the phone.
- */
 function VariableValueSheet({
   workspaceId,
   name,
@@ -64,7 +50,6 @@ function VariableValueSheet({
   const write = useWrite();
   const close = useCloseSheet();
   const [value, setValue] = useState("");
-  // Whether a save drawn at once was sent, claimed before the sheet closes, so a second tap while the keyboard lets go sends nothing again.
   const sentAtOnce = useRef(false);
 
   const send = () => {

@@ -125,13 +125,6 @@ export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvid
   ];
 }
 
-/**
- * What a harness's card says under its list of an agent on a member's own
- * machine: that it runs on the machine's own sign-in first, and on the
- * credentials listed once that sign-in is at its limit, which for Codex are
- * its API keys alone, since a ChatGPT plan never pays on a machine. None for
- * Gemini, which no machine runs.
- */
 export const MACHINE_SIGN_IN_FIRST = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]:
     "Agents on a Mac or host use its own Claude sign-in first, then this list.",
@@ -239,7 +232,6 @@ export function keyRemovalWords(provider: CredentialProvider): CredentialRemoval
   };
 }
 
-/** The provider's plans in their order, each the row the answer holds, a mark a client laid on it kept. */
 export function plansOf<Plan extends SubscriptionKeySummary>(
   answer: { readonly subscriptions?: readonly Plan[] | undefined },
   provider: CredentialProvider,
@@ -252,7 +244,6 @@ export function plansOf<Plan extends SubscriptionKeySummary>(
     .toSorted((a, b) => a.position - b.position);
 }
 
-/** The provider's API keys, each the row the answer holds, a mark a client laid on it kept. */
 export function keysOf<Key extends ProviderKeySummary>(
   answer: { readonly keys: readonly Key[] },
   provider: CredentialProvider,

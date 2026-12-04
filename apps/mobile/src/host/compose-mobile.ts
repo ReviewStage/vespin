@@ -145,10 +145,10 @@ export interface MobileHostOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
-  readonly fixtureInboxFeed?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
+  readonly fixtureEmptyTasks?: boolean | undefined;
+  readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
-  /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
   readonly fixtureLandManagerChat?: boolean | undefined;
@@ -333,7 +333,6 @@ const stagedFixture = (
   setupOwed: boolean,
   inboxOff: boolean,
   resetCredits: boolean,
-  inboxFeed: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
   dueReminder: boolean,
@@ -343,6 +342,8 @@ const stagedFixture = (
   descriptionDiagram: boolean,
   suggestion: boolean,
   pullRequestChips: boolean,
+  emptyTasks: boolean,
+  noChiefOfStaff: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -357,12 +358,13 @@ const stagedFixture = (
         setupOwed,
         inboxOff,
         resetCredits,
-        inboxFeed,
         dueReminder,
         longLists,
         descriptionDiagram,
         suggestion,
         pullRequestChips,
+        emptyTasks,
+        noChiefOfStaff,
       );
       yield* publishAppStateChanges(
         state,
@@ -397,7 +399,6 @@ const stagedFixture = (
         );
       }
 
-      // Note that the held read lands as the flow's link asks (`land-tasks-read-link.ts`), never on a clock, so a slow runner's launch never lands it before the reader scrolled.
       if (holdTasksRead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
@@ -566,7 +567,6 @@ export function composeMobile(
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
-              options.fixtureInboxFeed === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
               options.fixtureDueReminder === true,
@@ -576,6 +576,8 @@ export function composeMobile(
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,
+              options.fixtureEmptyTasks === true,
+              options.fixtureNoChiefOfStaff === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

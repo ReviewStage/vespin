@@ -1,29 +1,3 @@
-/**
- * installed-skills.ts -- the skills members install into the app (`installed-skill-route-wire.ts`), as procedures: list them, read one, draft a paste into the form, create one from it, change one, and remove one; and preview a paste, install from it, and bring one in from a Mac, as released clients ask.
- *
- * Every output is its wire schema flipped, so oRPC's output check encodes
- * the handler's value into the bytes the wire carries. A body refuses a key
- * it does not name (`exactInput`); a query does not. A
- * path's id is any segment, since one that is no UUID names no skill and is
- * answered as not found, not as malformed. An install answers 201 for the
- * skills it made.
- *
- * Each declares the refusals its handler answers
- * (`packages/service/src/installed-skills/`): a workspace or skill the
- * account does not see is not found; a skill it sees but may not manage is
- * not permitted; a paste's GitHub source out of reach, or GitHub silent,
- * is refused as such; a skill's files the store refuses, and a name already
- * taken, carry the skill by name (`installedSkillRefusedDataSchema`). A
- * skill's folder brought in from a Mac answers 201 for the one skill it
- * made, refused as an install's are but for GitHub, which it never reads. A
- * paste with nothing to install, or a workspace skill in a personal
- * workspace, is an invalid request, as any procedure may answer. A draft is
- * refused as a preview is; a create answers 201 for the skill it made and
- * is refused as an install is but for GitHub, which it never reads; a
- * change is refused as a create is, and as a removal is for a skill the
- * account may not manage.
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -48,23 +22,14 @@ import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 
-/**
- * A body past this is no paste: the paste's bound at six bytes a character,
- * which is the most JSON spends on one (`\u0000`), and the rest of the frame
- * with room for the names and description an install carries.
- */
 const PASTE_BODY_BYTES = INSTALLED_SKILL_PASTE_MAX_CHARS * 6 + 16_384;
 
-/** A removal carries nothing, so a body past this is none. */
 const SMALL_BODY_BYTES = 1_024;
 
-/** One installed skill, by the id its path names. */
 const INSTALLED_SKILL_PATH = `${HOSTED_SERVICE_PATH.INSTALLED_SKILLS}/{id}` as const;
 
-/** The path's id, as the router reads it from the public path. */
 const pathId = { id: EffectSchema.String };
 
-/** The status an install answers with, for the skills it made. */
 const CREATED_STATUS = 201;
 
 export const installedSkillsContract = {
@@ -130,7 +95,6 @@ export const installedSkillsContract = {
         HOSTED_API_ERROR.SKILL_NAME_TAKEN,
       ),
     )
-    // Note that a folder names no cap of its own, so it is held to the function's whole body, which its 3 MB in base64 and its paths fit under.
     .meta(
       openapi({
         method: HTTP_METHOD.POST,

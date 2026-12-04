@@ -1,9 +1,13 @@
-// github-connection.tsx -- the workspace's GitHub as the phone draws it, Settings › Workspace's and setup's Connect GitHub alike: one row, saying the accounts and repositories agents reach or what GitHub is for, which opens GitHub's own page in Settings, or in setup ends in the install, which opens GitHub's page in the app's authentication sheet.
-
+import {
+  GITHUB_HELD_WORDS,
+  githubHeldElsewhere,
+  githubHeldWords,
+} from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type ConnectionLine,
   ConnectionRow,
@@ -13,51 +17,42 @@ import {
   ListSection,
   LoadingRow,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWorkspaceRepositories, type WorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 
-/** What the row and GitHub's page say, as the panel's setup and Settings › Workspace say it. */
 export const GITHUB_WORDS = {
   NAME: "GitHub",
   INSTALL: "Install on GitHub",
   ADD: "Add repositories",
-  /** The page's row that adds repositories on GitHub's own page, which opens out of Settings. */
   ADD_OUT: "Add repositories…",
   OPENING: "Opening GitHub",
   READING: readingWords("the repositories"),
   READ_FAILED: readFailedWords("the repositories"),
 } as const;
 
-/** GitHub's mark, which leads its row here and on its page. */
 export const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
 
-/** The workspace's GitHub as a screen reads it: its repositories, and the install that adds more. */
 export interface GitHubConnection {
   readonly repositories: WorkspaceRepositories;
-  /** Opens GitHub's install page for the workspace in the authentication sheet, where the App is installed or given more repositories. */
   readonly install: () => void;
-  /** Whether the install is on its way to the sheet. */
   readonly opening: boolean;
-  /** Why the last install did not open, until the next is pressed. */
   readonly refusal: string | undefined;
+  readonly opened: boolean;
 }
 
-/**
- * The workspace's repositories, followed while the screen stands, and its
- * install. Note that the install answers once its sheet closes, and the
- * repositories are read again then, because repositories given to an
- * installation that already stood move nothing else the host reads.
- */
 export function useGitHubConnection(workspaceId: string): GitHubConnection {
   const acts = useHostActs();
   const write = useWrite();
   const repositories = useWorkspaceRepositories(workspaceId);
   const [opening, setOpening] = useState(false);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [opened, setOpened] = useState(false);
 
   const install = () => {
     if (opening) return;
@@ -67,19 +62,16 @@ export function useGitHubConnection(workspaceId: string): GitHubConnection {
       inPlace: setRefusal,
     })
       .then((went) => {
-        if (went) repositories.retry();
+        if (!went) return;
+        setOpened(true);
+        repositories.retry();
       })
       .finally(() => setOpening(false));
   };
 
-  return { repositories, install, opening, refusal };
+  return { repositories, install, opening, refusal, opened };
 }
 
-/**
- * The lines under GitHub's row: the accounts it reaches and how many
- * repositories, as the panel's row says them, or nothing while it reaches
- * none; then why the last install did not open.
- */
 export function githubLines(
   listed: readonly string[],
   refusal: string | undefined,
@@ -92,18 +84,10 @@ export function githubLines(
   ];
 }
 
-/**
- * GitHub's group of Settings › Workspace for `workspaceId`: GitHub's row
- * alone, as iOS Settings stands an account, saying while its repositories
- * are read, or that the read failed, then the accounts and repositories it
- * reaches; one press ending in the chevron that
- * opens GitHub's own page, where Try again and the install stand.
- */
 function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
   const router = useRouter();
   const { listed, read, failed } = useWorkspaceRepositories(workspaceId);
 
-  // Note that the row opens no install of its own, so it has no refusal to say: the page's install says its own; and that it says nothing while its repositories are read, its name alone standing, since a read under way shows no words.
   const lines: readonly ConnectionLine[] = read
     ? githubLines(listed, undefined)
     : failed
@@ -122,64 +106,88 @@ function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
   );
 }
 
-/**
- * GitHub's section for `workspaceId`. In Settings › Workspace
- * (`opensPage`), GitHub's row alone, which opens its page
- * (`GitHubPageRow`). In setup, while its repositories are read, a line
- * saying so, and Try again where the read failed; then GitHub's row,
- * saying the accounts and repositories it reaches with Add repositories at
- * its end, or, reaching none, Install on GitHub.
- * The member's own token stays the desktop's, as the panel's second route.
- */
 export function GitHubSection({
   workspaceId,
   opensPage = false,
+  footer,
 }: {
   readonly workspaceId: string;
-  /** Whether the row opens GitHub's page of Settings rather than ending in the install, as Settings › Workspace's does. */
   readonly opensPage?: boolean | undefined;
+  readonly footer?: string | undefined;
 }) {
   if (opensPage) return <GitHubPageRow workspaceId={workspaceId} />;
 
-  return <GitHubSetupSection workspaceId={workspaceId} />;
+  return <GitHubSetupSection workspaceId={workspaceId} footer={footer} />;
 }
 
-/** Setup's GitHub: its read, then its row ending in the install. */
-function GitHubSetupSection({ workspaceId }: { readonly workspaceId: string }) {
-  const { repositories, install, opening, refusal } = useGitHubConnection(workspaceId);
+function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+
+  return githubHeldElsewhere(workspaces, workspaceId).map((held) => {
+    const { title, line } = githubHeldWords(held);
+
+    return (
+      <ListSection key={held.workspaceId}>
+        <ConnectionRow name={title} mark={GITHUB_MARK} lines={[{ text: line }]} />
+      </ListSection>
+    );
+  });
+}
+
+function GitHubSetupSection({
+  workspaceId,
+  footer,
+}: {
+  readonly workspaceId: string;
+  readonly footer: string | undefined;
+}) {
+  const { repositories, install, opening, refusal, opened } = useGitHubConnection(workspaceId);
   const { listed, read, failed, retry } = repositories;
 
   if (!read) {
     return (
-      <ListSection title={GITHUB_WORDS.NAME}>
-        {failed ? (
-          <EmptyState
-            title={GITHUB_WORDS.READ_FAILED}
-            symbol={GLYPH.FAILED}
-            readFailed
-            retry={retry}
-          />
-        ) : (
-          <LoadingRow words={GITHUB_WORDS.READING} />
-        )}
-      </ListSection>
+      <>
+        <HeldElsewhereSections workspaceId={workspaceId} />
+        <ListSection title={GITHUB_WORDS.NAME} footer={footer}>
+          {failed ? (
+            <EmptyState
+              title={GITHUB_WORDS.READ_FAILED}
+              symbol={GLYPH.FAILED}
+              readFailed
+              retry={retry}
+            />
+          ) : (
+            <LoadingRow words={GITHUB_WORDS.READING} />
+          )}
+        </ListSection>
+      </>
     );
   }
 
   const reached = listed.length > 0;
 
   return (
-    <ListSection title={GITHUB_WORDS.NAME}>
-      <ConnectionRow
-        name={GITHUB_WORDS.NAME}
-        mark={GITHUB_MARK}
-        lines={githubLines(listed, refusal)}
-        act={{
-          label: opening ? GITHUB_WORDS.OPENING : reached ? GITHUB_WORDS.ADD : GITHUB_WORDS.INSTALL,
-          disabled: opening,
-          onPress: install,
-        }}
-      />
-    </ListSection>
+    <>
+      <HeldElsewhereSections workspaceId={workspaceId} />
+      <ListSection title={GITHUB_WORDS.NAME} footer={footer}>
+        <ConnectionRow
+          name={GITHUB_WORDS.NAME}
+          mark={GITHUB_MARK}
+          lines={githubLines(listed, refusal)}
+          act={{
+            label: opening
+              ? GITHUB_WORDS.OPENING
+              : reached
+                ? GITHUB_WORDS.ADD
+                : GITHUB_WORDS.INSTALL,
+            disabled: opening,
+            onPress: install,
+          }}
+        />
+      </ListSection>
+      {opened && !reached ? (
+        <ListSection footer={GITHUB_HELD_WORDS.STUCK}>{null}</ListSection>
+      ) : null}
+    </>
   );
 }

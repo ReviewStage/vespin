@@ -12,7 +12,6 @@ import { useFollowedAgent } from "./use-agent.js";
 
 const HOLDER = randomUUID();
 
-/** The app's warm words, each said once the one before it was answered (`agentWarmSayer`). */
 const say = agentWarmSayer();
 
 function onAppStateChanged(listener: () => void): () => void {

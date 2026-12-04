@@ -36,73 +36,32 @@ import { MachineMark } from "../tasks/workspace-machines.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { EntityGlyph } from "./entity-glyph.js";
 
-/**
- * entity-mark.tsx -- the mark a chip leads with for each kind of entity it names, one entry per kind (`@repo/features/entity-kind`).
- *
- * An entity wears the mark its row wears wherever the window lists it, and
- * its chip wears that same mark whichever way it was written: a mention's
- * chip and an app link's chip both lead with `entityMark`, so a person
- * named by a link wears their face as their mention does, and an agent of
- * the plan open wears its tab's tile either way. The table is keyed by
- * every `ENTITY_KIND` and typed over each kind's own `Entity`, so a kind
- * added there fails to compile until it says what mark it wears.
- *
- * A mark that reads where the entity stands, a plan's status, a pull
- * request's or an issue's state, an agent's harness, an automation's last
- * run, what an Inbox item asks, falls back while the window holds none of it
- * to the one glyph `@repo/ui/icons`' `GLYPH` stands for the kind by, never
- * to the mark of the site its address is on; a person falls back to the
- * initials the people rows draw where they have no picture.
- */
-
-/** What a chip hands its entity's mark: what it calls the entity, where it stands, and what it holds of it. */
 export interface EntityMarkAt {
-  /** The name the chip calls it by, which a person not among the members read is found by. */
   readonly name: string;
   readonly known: KnownNames;
-  /** The slug of the workspace the link was written under, whose members a person is drawn as. */
   readonly workspace: string;
-  /** The tiles of one plan's agents, as the place drawing the chip holds them; none where it holds none. */
   readonly tiles: AgentTiles | undefined;
-  /** What its provider answered for the page it names; none for any other entity, or while unread. */
   readonly standing: LinkStanding | undefined;
 }
 
-/** The tiles of a plan's agents as their tabs wear them; none for an agent not of the plan. */
 export interface AgentTiles {
   readonly tileOf: (agentId: string) => Actor | undefined;
 }
 
-/** The mark a kind wears. */
 type EntityMark<T> = (entity: T, at: EntityMarkAt) => ReactNode;
 
-/** The marks, one entry per kind. */
 type EntityMarks = { readonly [K in EntityKind]: EntityMark<EntityOf<K>> };
 
-/** A plan's glyph, wearing its status where the window holds the task, as its row does; a task it holds not is read into its list (`useTaskReadIn`), and wears its status once it lands. */
 function PlanMark({ taskId }: { taskId: string }): React.JSX.Element {
   useTaskReadIn(taskId);
 
   return <PlanGlyph status={useTaskStatus(taskId)} />;
 }
 
-/**
- * The harness an agent runs in, read off its model. Where no model is known
- * the chip wears the mark of no known harness, while the read is out and
- * after it answered with none alike, so the harness's mark lands in its place
- * without moving an entity and the chip's name never shifts when it does not.
- */
 function harnessMark(model: string | undefined): ReactNode {
   return <AgentMark provider={model === undefined ? undefined : providerOf(model)} />;
 }
 
-/**
- * The mark of an agent the place holds no tile of: the harness the window
- * last read it running on, giving way to the working mark while the window
- * lists it working, as its row does; and where the window holds no model of
- * it, an archived agent's or one past the few its task's row names, the one
- * the task list carries for it (`ReadAgentModel`).
- */
 function KnownAgentMark({ agentId, at }: { agentId: string; at: EntityMarkAt }): ReactNode {
   const model = at.known.agentModels.get(agentId);
   const status = useAgentStatus(agentId);
@@ -114,7 +73,6 @@ function KnownAgentMark({ agentId, at }: { agentId: string; at: EntityMarkAt }):
   return <ReadAgentModel agentId={agentId}>{harnessMark}</ReadAgentModel>;
 }
 
-/** An agent's mark: a Manager's face, livelier while it works, as its row wears it; else its tab's tile where the place holds its plan's agents, else its harness's. */
 function AgentEntityMark({
   agent,
   at,
@@ -137,7 +95,6 @@ function AgentEntityMark({
     );
   }
 
-  // Note that a tile the page knows no harness of, its agents not yet read say, gives way to the mark read for it.
   const harnessless =
     tile === undefined || (tile.kind === ACTOR_KIND.AGENT && tile.provider === undefined);
 
@@ -148,19 +105,12 @@ function AgentEntityMark({
   );
 }
 
-/** A person as the members around the mark draw them: their picture, their initials where they have none, or grayed where they left. */
 function PersonFace({ userId, name }: { userId: string; name: string }): React.JSX.Element {
   const person = usePerson({ userId, name });
 
   return <ActorMark actor={person} size={ACTOR_SIZE.INLINE} />;
 }
 
-/**
- * A person's face as the workspace their link names holds them, as their
- * card reads them (`PersonChipCard`), so the chip and its card agree on
- * whether they left; the members around the chip where the account holds no
- * such workspace.
- */
 function PersonMark({
   userId,
   name,
@@ -181,7 +131,6 @@ function PersonMark({
   );
 }
 
-/** An automation's glyph, what fires it, wearing how its newest run went where the window reads the automation, and at rest where it does not. */
 function AutomationTile({
   automationId,
   name,
@@ -202,7 +151,6 @@ function AutomationTile({
   );
 }
 
-/** A workspace's tile as its rows draw it; its letter by its slug where the window holds it not. */
 function WorkspaceMark({ slug }: { slug: string }): React.JSX.Element {
   const workspaces = useAppStateSlice(selectWorkspaces);
   const listed = workspaces === undefined ? undefined : workspaceOfSlug(workspaces, slug);
@@ -210,12 +158,6 @@ function WorkspaceMark({ slug }: { slug: string }): React.JSX.Element {
   return <WorkspaceTile workspace={listed ?? { id: slug, name: slug }} size={TILE_SIZE.INLINE} />;
 }
 
-/**
- * An app on the developer's Mac by its icon, as this Mac draws it; off the
- * Mac, as a machine of the reader's that always allows it posted it, else
- * the icon a `computer` call kept for the app in the conversation; a
- * screen's glyph where there is none.
- */
 function MacAppMark({
   app,
   machine,
@@ -229,17 +171,19 @@ function MacAppMark({
   return <AppIcon src={useMacAppIconAddress(app, kept)} />;
 }
 
-/** An automation's mark, or one of its runs': the automation's tile. */
 const AUTOMATION_MARK: EntityMark<
   EntityOf<typeof ENTITY_KIND.AUTOMATION | typeof ENTITY_KIND.AUTOMATION_RUN>
 > = (automation, at) => <AutomationTile automationId={automation.automationId} name={at.name} />;
 
-/** An MCP server's mark, or one of its tools': its provider's. */
 const SERVER_MARK: EntityMark<EntityOf<typeof ENTITY_KIND.SERVER | typeof ENTITY_KIND.TOOL>> = (
   server,
-) => <ProviderMark provider={server.provider} />;
+) =>
+  "server" in server ? (
+    <EntityGlyph kind={ENTITY_KIND.SERVER} />
+  ) : (
+    <ProviderMark provider={server.provider} />
+  );
 
-/** The mark each kind leads with, as its row leads with it wherever the window lists the entity. */
 const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.PLAN]: (plan) => <PlanMark taskId={plan.taskId} />,
   [ENTITY_KIND.SECTION]: () => <EntityGlyph kind={ENTITY_KIND.SECTION} />,
@@ -250,7 +194,6 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.WORKER]: () => <EntityGlyph kind={ENTITY_KIND.WORKER} />,
   [ENTITY_KIND.APP]: () => <ActorMark actor={APP_ACTOR} size={ACTOR_SIZE.INLINE} />,
   [ENTITY_KIND.CHANGES]: () => <EntityGlyph kind={ENTITY_KIND.CHANGES} />,
-  // A pull request its provider answered for wears its mark for where it stands, as everywhere the window draws one.
   [ENTITY_KIND.PULL_REQUEST]: (_pullRequest, { standing }) =>
     standing?.pullRequest === undefined ? (
       <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />
@@ -271,7 +214,6 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.HOME]: () => <EntityGlyph kind={ENTITY_KIND.HOME} />,
   [ENTITY_KIND.BOARD]: () => <EntityGlyph kind={ENTITY_KIND.BOARD} />,
   [ENTITY_KIND.INBOX]: () => <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-  // A thread's chip wears the Inbox's own glyph, whatever it asks, so it reads as a place in the Inbox.
   [ENTITY_KIND.INBOX_ITEM]: () => <EntityGlyph kind={ENTITY_KIND.INBOX} />,
   [ENTITY_KIND.AUTOMATIONS]: () => <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
   [ENTITY_KIND.AUTOMATION]: AUTOMATION_MARK,
@@ -286,7 +228,6 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.SERVER]: SERVER_MARK,
   [ENTITY_KIND.TOOL]: SERVER_MARK,
   [ENTITY_KIND.SKILL]: () => <SkillMark />,
-  // Note that a repository's row leads with its owner's picture only where the place may draw pictures, which no chip is told yet, so it wears its kind's glyph.
   [ENTITY_KIND.REPOSITORY]: () => <EntityGlyph kind={ENTITY_KIND.REPOSITORY} />,
   [ENTITY_KIND.WORKSPACE]: (workspace) => <WorkspaceMark slug={workspace.workspace} />,
   [ENTITY_KIND.DATE]: () => <EntityGlyph kind={ENTITY_KIND.DATE} />,
@@ -297,12 +238,10 @@ const ENTITY_MARK: EntityMarks = {
   ),
 };
 
-/** An entity's mark drawn through its kind's own entry. */
 function markOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityMarkAt): ReactNode {
   return ENTITY_MARK[kind](entity, at);
 }
 
-/** The mark an entity leads with, by its kind's entry. */
 export function entityMark(entity: Entity, at: EntityMarkAt): ReactNode {
   return markOf(entity.kind, entity, at);
 }

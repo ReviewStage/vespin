@@ -1,13 +1,3 @@
-# app-launch.yaml -- launches the app once on the Inbox fixture and waits out its first draw, so the suite after it starts on a simulator that has drawn the app before.
-#
-# `scripts/simulator-screenshots.sh` runs it before each suite (`warm_app`),
-# and a failure is only said. Note that a suite's first launch drew slowly on
-# a cold simulator: the folded Duo's settings.yaml, the first flow after the
-# boot, read its first row only 47 seconds after the install (run
-# 46871980527), past the half minute every launch waits, so the cold launch
-# is spent here, on a wait of two minutes, rather than every flow's wait made
-# longer. Note too that it runs from maestro/warm/, which the suite's own
-# config, taking maestro/'s top-level flows, never runs.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -15,6 +5,6 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 120000
 - stopApp

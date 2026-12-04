@@ -1,28 +1,18 @@
-# answer-unpick.yaml -- an ask's pick taken back by pressing it again, as the panel's controls clear: a decide's one option, a pick of several, a yes or no's press, and a do's Mark done, each pressed, then pressed again, which leaves nothing attached and Send unlit.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `answer.yaml` is, so no server is
-# reached; nothing is sent. Each thread is opened from a fresh launch, so a
-# compact window's pushed thread and a regular window's split view are
-# reached the same way.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
-# A decide of one pick: the option pressed is checked and lights Send;
-# pressed again, it lets go and Send is unlit again.
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - tapOn: "Both, Recommended.*"
 - assertVisible:
     text: "Both, Recommended.*"
@@ -41,25 +31,17 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: unpick-decide-cleared
 
-# A pick of several, its options carrying media, with None of these after
-# them: an option pressed twice lets go, and None of these pressed twice
-# lets go too.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "How should a finished turn end\\?"
-# Note that the options' tiles load into the box's head and grow it, which
-# moves its rows, so the head is let settle before an option is pressed. The
-# wait is 15 s because on the folded Duo, in dark, the thread and its tiles
-# took past 5 s to stand on a CI runner, though the option stood once read
-# (#11946's run 46856736997).
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
     timeout: 15000
@@ -72,12 +54,6 @@ env:
 - assertVisible:
     text: "A done card, Recommended.*"
     selected: false
-# Note that the options run past the box's head, which scrolls in place, so
-# the head is dragged from an option until None of these shows; a swipe at
-# the window's middle would scroll the thread instead. Each option is named
-# whole, since an iPad's list beside the thread holds the same words in the
-# row's line of options ("A done card (recommended) / Two states…"), which a
-# pattern open at its end matched first, scrolling the list.
 - repeat:
     times: 4
     while:
@@ -99,105 +75,58 @@ env:
     text: "Send"
     enabled: true
 
-# A yes or no, drawn as its two presses where they fit one line, as on an
-# iPad, and as a decide's rows where they don't, as on an iPhone: Approve
-# pressed attaches it and lights Send, pressed again takes it off. Note that
-# what VoiceOver hears selected is the press itself on the line ("Approve")
-# and the row's end on the rows ("Approve, Recommended", as the decide's
-# above), so its pick is read from either.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Run the memberships migration on preview\\?"
-# Note that the thread is let show before Approve is pressed, as answer.yaml
-# lets it, since a tree read while the page still pushes in places a hosted
-# row's words where they never draw, which aimed the press at the note field.
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
 - assertVisible: "Decline"
-# Note that an iPad's list beside the thread stands the picked row's own
-# Approve and Decline, which send at once, and they come first in the tree,
-# so the press there went to the row's Approve and sent the answer (run
-# 47092366571, both themes): the dock's Approve, the page's last, is pressed.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Approve"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Approve"
-          index: -1
+- tapOn:
+    text: "Approve"
+    rightOf:
+      id: "composer-add"
+    index: -1
 - assertVisible:
     text: "Approve(, Recommended)?"
     selected: true
+    rightOf:
+      id: "composer-add"
 - assertVisible:
     text: "Send"
     enabled: true
 - waitForAnimationToEnd
 - takeScreenshot: unpick-approval-pressed
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Approve"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Approve"
-          index: -1
-# Note that an iPad's picked list row stands selected beside the thread, and
-# its own Approve with it, so a selected Approve is looked for in the dock
-# alone there, right of the dock's +, which the list column never reaches
-# (run 47147058862, both themes: the dock's Approve let go, the row's stayed
-# selected).
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertNotVisible:
-          text: "Approve(, Recommended)?"
-          selected: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertNotVisible:
-          text: "Approve(, Recommended)?"
-          selected: true
-          rightOf:
-            id: "composer-add"
+- tapOn:
+    text: "Approve"
+    rightOf:
+      id: "composer-add"
+    index: -1
+- assertNotVisible:
+    text: "Approve(, Recommended)?"
+    selected: true
+    rightOf:
+      id: "composer-add"
 - assertNotVisible:
     text: "Send"
     enabled: true
 
-# A do: Mark done ticks every step and lights Send without sending; pressed
-# again it lets every step go.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Verify the digest's sender domain"
-# Note that on a phone the box's head is drawn up at its middle until Mark
-# done stands above the composer's field, as answer.yaml draws it, because on
-# the folded Duo the steps fill the head and Mark done stood at its foot under
-# the field, where Maestro counts it as shown and its tap pressed nothing.
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
