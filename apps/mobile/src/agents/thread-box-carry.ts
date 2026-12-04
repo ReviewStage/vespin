@@ -2,7 +2,7 @@ import { type CarriedDraft, carryDraft, type DraftEnd } from "@repo/features/inb
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { threadDraftEnd } from "../inbox/use-thread-answer.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
-import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
 
 export const THREAD_BOX = {
   CHAT: "chat",
@@ -17,22 +17,21 @@ const lastStood = new Map<string, Map<string, ThreadBoxStands>>();
 
 function keptReplyEnd(agentId: string, root: string): DraftEnd {
   const room = () =>
-    (keptDraft(agentId, root)?.words ?? "") === "" &&
-    keptThreadPictures(agentId, root).length === 0;
+    (keptDraft(agentId, root)?.words ?? "") === "" && keptPictures(agentId, root).length === 0;
 
   const take = (): CarriedDraft | undefined => {
     if (room()) return undefined;
     const words = keptDraft(agentId, root)?.words ?? "";
-    const pictures = keptThreadPictures(agentId, root);
+    const pictures = keptPictures(agentId, root);
     keepDraft(agentId, root, undefined);
-    keepThreadPictures(agentId, root, []);
+    keepPictures(agentId, root, []);
 
     return { words, files: pictures.map((picture) => picture.file) };
   };
 
   const lay = (draft: CarriedDraft) => {
     keepDraft(agentId, root, { words: draft.words, laidFor: undefined });
-    keepThreadPictures(agentId, root, draft.files.map(heldPictureOf));
+    keepPictures(agentId, root, draft.files.map(heldPictureOf));
   };
 
   return { room, take, lay };

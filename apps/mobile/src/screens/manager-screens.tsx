@@ -52,6 +52,7 @@ import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { openInSafari } from "../open-link.js";
+import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import { agentLine, useListingAsks, useTasksListing, useWaiting } from "../tasks/use-tasks.js";
@@ -175,9 +176,6 @@ function ManagerOverviewList({
   const remind = useRemind();
   const pictureOf = useMemberPictures();
   const asking = useAgentRowAsk();
-  const read = useTasksListing("", { drawsTree: false });
-  const doors = useTaskRowDoors();
-  const { listing, status, deletion } = useListingAsks(read, doors);
 
   const tasks = useMemo(() => {
     const ids = new Set(about.map((task) => task.id));
@@ -191,6 +189,11 @@ function ManagerOverviewList({
     () => managerOverview({ managerId: id, tasks, agents: listedAgents, pullRequests, now }),
     [id, tasks, listedAgents, pullRequests, now],
   );
+
+  const shown = useMemo(() => [...overview.openTasks, ...overview.doneThisWeek], [overview]);
+  const read = useTasksListing("", { drawsTree: false, shown });
+  const doors = useTaskRowDoors();
+  const { listing, status, deletion } = useListingAsks(read, doors);
 
   const waitingRows = useCapped(waiting, MANAGER_OVERVIEW_SECTION.WAITING);
   const agentRows = useCapped(overview.agents, MANAGER_OVERVIEW_SECTION.AGENTS);
@@ -221,10 +224,18 @@ function ManagerOverviewList({
     [waiting, overview],
   );
 
+  const waitingIds = new Set(waiting.map(({ item }) => item.id));
+
   const open = (rowId: string) => {
     const route = routes.get(rowId);
 
-    if (route !== undefined) router.push(onOwnTab(route));
+    if (route === undefined) return;
+
+    router.push(
+      waitingIds.has(rowId)
+        ? { pathname: onOwnTab(route), params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } }
+        : onOwnTab(route),
+    );
   };
 
   const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {

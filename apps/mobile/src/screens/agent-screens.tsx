@@ -718,11 +718,21 @@ export function AgentScreen() {
   useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, body);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const [view, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
+  const [switched, setSwitched] = useState(false);
   const waiting = useAgentThreadsLine(id)?.waiting ?? 0;
 
   const views = useMemo(
     (): ManagerViews | undefined =>
-      regular && manager ? { view, waiting, choose: setView } : undefined,
+      regular && manager
+        ? {
+            view,
+            waiting,
+            choose: (next) => {
+              setSwitched(true);
+              setView(next);
+            },
+          }
+        : undefined,
     [regular, manager, view, waiting],
   );
 
@@ -736,7 +746,7 @@ export function AgentScreen() {
       suggestedBy={suggestedBy}
       button={button}
       brief={brief}
-      message={message}
+      message={switched ? undefined : message}
       views={views}
     />
   );

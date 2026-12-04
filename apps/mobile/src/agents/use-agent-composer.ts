@@ -71,7 +71,7 @@ import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-att
 import { useComposerPills } from "../use-composer-pills.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
@@ -247,17 +247,10 @@ export function useAgentComposer(
     editingNow.current = editing;
   }, [editing]);
 
-  const pictures = useAttachedPictures(
-    setNote,
-    undefined,
-    undefined,
-    draftAs === undefined
-      ? undefined
-      : {
-          held: keptThreadPictures(agentId, draftAs),
-          keep: (held) => keepThreadPictures(agentId, draftAs, held),
-        },
-  );
+  const pictures = useAttachedPictures(setNote, undefined, undefined, {
+    held: keptPictures(agentId, draftAs),
+    keep: (held) => keepPictures(agentId, draftAs, held),
+  });
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);
