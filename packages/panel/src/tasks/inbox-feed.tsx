@@ -2303,6 +2303,39 @@ export interface InboxFeedProps {
 
 type FeedPlaces = Map<FeedView, KeptPlace>;
 
+interface KeptAt {
+  readonly list: FeedView;
+  readonly place: KeptPlace;
+}
+
+/**
+ * Where the reader stands once the feed is laid afresh under them: the card
+ * at the top of their view if the fresh lay still has it, else the first card
+ * below it that it has, else the top (`undefined`).
+ */
+function placeAfresh(
+  place: KeptPlace | undefined,
+  before: readonly { readonly key: string }[],
+  after: readonly { readonly key: string }[],
+): KeptPlace | undefined {
+  const held = place?.held;
+
+  if (place === undefined || held === undefined) return undefined;
+
+  const standing = new Set(after.map((entry) => entry.key));
+
+  const from = Math.max(
+    0,
+    before.findIndex((entry) => entry.key === held.key),
+  );
+
+  const kept = before.slice(from).find((entry) => standing.has(entry.key));
+
+  if (kept === undefined) return undefined;
+
+  return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
+}
+
 /**
  * What a holder's feed keeps for as long as the window stands, however
  * often it is drawn anew: where the reader stood in each list, the order its
@@ -2356,18 +2389,19 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   );
 
   const layAfresh = useCallback(
-    (laid: FeedLaid) => {
+    (laid: FeedLaid, kept?: KeptAt) => {
       forget(laid);
+
+      if (kept !== undefined) session.places.set(kept.list, kept.place);
       setLayings((count) => count + 1);
     },
-    [forget],
+    [forget, session],
   );
 
   const bringUpToDate = useCallback(() => layAfresh(FEED_NOTHING_LAID), [layAfresh]);
   const openings = useOpenings(props.shown, () => forget(FEED_NOTHING_LAID));
 
-  // Note that the feed holds still while the reader looks at it and lays itself afresh as they come back, as Slack's Unreads do: opened, the window or tab regained, or the Inbox pressed while it stands. The last is the account's own feed alone; a Manager's is laid afresh from its own head.
-  useWindowReturned(props.shown ? bringUpToDate : undefined);
+  // Note that the feed holds still while the reader looks at it and lays itself afresh as they come back, as Slack's Unreads do: opened, the Inbox pressed while it stands (the account's own feed alone; a Manager's is laid afresh from its own head), or the window or tab regained, which keeps the reader's place (`OpenedFeed`).
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 
   // Note that another holder's feed is another feed, never one opening of this one, and a feed laid afresh is drawn anew.
@@ -2412,7 +2446,7 @@ function OpenedFeed({
 }: InboxFeedProps & {
   session: FeedSession;
   onBringUpToDate: () => void;
-  onLayAfresh: (laid: FeedLaid) => void;
+  onLayAfresh: (laid: FeedLaid, kept?: KeptAt) => void;
 }): React.JSX.Element {
   const { places } = session;
   const now = useMinute();
@@ -2466,6 +2500,18 @@ function OpenedFeed({
     () => (inbox ? [...laidOut.needsYou, ...laidOut.fresh] : ordered.entries),
     [inbox, laidOut, ordered],
   );
+
+  // Note that coming back to the window lays the feed afresh without losing the reader's place, which is not the top as it is on opening the Inbox.
+  const comeBack = () => {
+    const afresh = feedOrder(undefined, entries).entries;
+    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey);
+    const after = inbox ? [...laidAfresh.needsYou, ...laidAfresh.fresh] : afresh;
+    const place = placeAfresh(places.get(list), cards, after);
+
+    onLayAfresh(FEED_NOTHING_LAID, place === undefined ? undefined : { list, place });
+  };
+
+  useWindowReturned(shown ? comeBack : undefined);
 
   const unread = feedUnreadCount(ordered.entries);
   const counted = feedInboxCount(ordered.entries);
