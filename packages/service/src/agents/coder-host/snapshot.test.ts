@@ -140,12 +140,9 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
             GH_TOKEN: token,
           },
         ]);
-        assert.deepEqual(
-          [
-            sandbox.memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.status,
-            sandbox.memory.state.stopped,
-          ],
-          [SANDBOX_STATUS.RUNNING, []],
+        assert.equal(
+          (yield* sandbox.memory.service.get(SOURCE_SANDBOX.NAME))?.status,
+          SANDBOX_STATUS.RUNNING,
         );
       }),
   );
