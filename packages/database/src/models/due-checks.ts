@@ -7,6 +7,7 @@ export const DUE_CHECK_KIND = {
   WAITED_TURN: "waited-turn",
   HOST_AWAY: "host-away",
   COMMANDS_AWAY: "commands-away",
+  HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
 } as const;
 

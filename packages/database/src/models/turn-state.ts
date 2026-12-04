@@ -613,14 +613,25 @@ const findWaitedTurn = SqlSchema.findOneOption({
 });
 
 const releaseWaitedOne = SqlSchema.findOneOption({
-  Request: Schema.Struct({ turnId: Schema.String, at: Schema.Date }),
+  Request: Schema.Struct({
+    turnId: Schema.String,
+    at: Schema.Date,
+    statuses: Schema.Array(TurnStatusSchema),
+  }),
   Result: WaitedTurnSchema,
-  execute: ({ turnId, at }) =>
+  execute: ({ turnId, at, statuses }) =>
     Database.use((db) =>
       db
         .update(turns)
         .set({ waitsUntil: null })
-        .where(and(eq(turns.id, turnId), waitingTurn(), lte(turns.waitsUntil, at)))
+        .where(
+          and(
+            eq(turns.id, turnId),
+            waitingTurn(),
+            inArray(turns.status, [...statuses]),
+            lte(turns.waitsUntil, at),
+          ),
+        )
         .returning({
           userId: turns.userId,
           conversationId: turns.conversationId,
@@ -1249,11 +1260,13 @@ export function waitedTurnOf(
   return findWaitedTurn({ turnId });
 }
 
+/** Releases one turn whose wait has passed, only while its status is still among `statuses`. */
 export function releaseWaitedTurn(
   turnId: string,
   at: Date,
+  statuses: readonly TurnStatus[],
 ): TurnStateEffect<Option.Option<WaitedTurn>> {
-  return releaseWaitedOne({ turnId, at });
+  return releaseWaitedOne({ turnId, at, statuses });
 }
 
 export function overdueWaitedTurns(
