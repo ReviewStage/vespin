@@ -1,0 +1,14 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "PROBEINLINE""
+Timestamp               Ty Process[PID:TID]
+2026-12-04 11:13:09.638 Df Vespin[41010:be782f] (Foundation) PROBEINLINE take=92ms
+2026-12-04 11:13:10.168 Df Vespin[41010:be782f] (Foundation) PROBEINLINE whole layout=124ms chars=160481 height=170893
+2026-12-04 11:13:10.216 Df Vespin[41010:be782f] (Foundation) PROBEINLINE memory tag=rest chars=160481 footprint=340.9MB views=14 fragmentViews=2 backing=0.4MB viewportY=-8 viewportH=44 fieldH=44 visibleH=44
+2026-12-04 11:13:15.276 Df Vespin[41010:be782f] (Foundation) PROBEINLINE memory tag=rest+3s chars=160481 footprint=966.2MB views=4801 fragmentViews=4789 backing=1642.7MB viewportY=-8 viewportH=170893 fieldH=170893 visibleH=37
+2026-12-04 11:14:05.054 Df Vespin[41010:be782f] (Foundation) PROBEINLINE takeKeyboard=105ms chars=160481
+2026-12-04 11:14:05.061 Df Vespin[41010:be782f] (Foundation) PROBEINLINE memory tag=typing chars=160481 footprint=997.8MB views=4821 fragmentViews=4789 backing=1642.3MB viewportY=-8 viewportH=170893 fieldH=170893 visibleH=542
+2026-12-04 11:14:08.208 Df Vespin[41010:be782f] (Foundation) PROBEINLINE memory tag=typing+3s chars=160481 footprint=998.2MB views=4825 fragmentViews=4789 backing=1642.7MB viewportY=-8 viewportH=170893 fieldH=170893 visibleH=542
+2026-12-04 11:14:13.416 Df Vespin[41010:be782f] (Foundation) PROBEINLINE take=40ms
+2026-12-04 11:14:18.462 Df Vespin[41010:be782f] (Foundation) PROBEINLINE take=42ms
+2026-12-04 11:14:31.054 Df Vespin[41010:be782f] (Foundation) PROBEINLINE take=39ms
+Child process terminated with signal 15: Terminated

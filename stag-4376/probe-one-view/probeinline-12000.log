@@ -1,0 +1,21 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "PROBEINLINE""
+Timestamp               Ty Process[PID:TID]
+2026-12-04 11:10:08.040 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=9ms
+2026-12-04 11:10:08.295 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE whole layout=11ms chars=10232 height=13151
+2026-12-04 11:10:08.492 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE memory tag=rest chars=10232 footprint=277.4MB views=14 fragmentViews=2 backing=0.4MB viewportY=-8 viewportH=44 fieldH=44 visibleH=44
+2026-12-04 11:10:11.440 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE memory tag=rest+3s chars=10232 footprint=339.4MB views=457 fragmentViews=445 backing=113.1MB viewportY=-8 viewportH=13151 fieldH=13151 visibleH=467
+2026-12-04 11:10:20.406 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE takeKeyboard=294ms chars=10232
+2026-12-04 11:10:20.409 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE memory tag=typing chars=10232 footprint=357.4MB views=477 fragmentViews=445 backing=112.7MB viewportY=-8 viewportH=13151 fieldH=13151 visibleH=542
+2026-12-04 11:10:23.557 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE memory tag=typing+3s chars=10232 footprint=351.5MB views=481 fragmentViews=445 backing=113.1MB viewportY=-8 viewportH=13151 fieldH=13151 visibleH=542
+2026-12-04 11:10:27.284 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=3ms
+2026-12-04 11:10:28.321 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=3ms
+2026-12-04 11:10:29.039 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=3ms
+2026-12-04 11:10:29.496 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=4ms
+2026-12-04 11:10:29.839 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=3ms
+2026-12-04 11:10:30.611 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=0ms
+2026-12-04 11:10:30.807 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=0ms
+2026-12-04 11:10:30.973 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=0ms
+2026-12-04 11:10:31.060 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=0ms
+2026-12-04 11:10:31.104 Df Vespin[40205:be1e2e] (Foundation) PROBEINLINE take=3ms
+Child process terminated with signal 15: Terminated
