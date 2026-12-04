@@ -19,10 +19,12 @@ import {
   type SandboxRunning,
   type SandboxSession,
   type SandboxTarget,
+  type SnapshotsKept,
   UP_STATUSES,
 } from "./vocabulary.js";
 
 export interface SandboxService {
+  readonly provider: string;
   readonly listTagged: (
     tag: string,
     value: string,
@@ -37,7 +39,7 @@ export interface SandboxService {
     ask: SandboxGetOrCreate,
     onCreate?: (created: CreatedSandbox) => Promise<void>,
   ) => Effect.Effect<OpenedSandbox, SandboxError>;
-  readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly delete: (name: string, keeping?: SnapshotsKept) => Effect.Effect<void, SandboxError>;
   readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
   readonly stop: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly updateTags: (

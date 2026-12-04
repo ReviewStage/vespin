@@ -25,6 +25,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import type { AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
 
@@ -168,15 +169,15 @@ const sandboxDeleted = (sandboxName: string) =>
 const sandboxDeletedLater = (sandboxName: string) =>
   afterResponse("A Google AI plan login's sandbox delete", sandboxDeleted(sandboxName));
 
-const loginStarted = (sandboxName: string, image: string) =>
+const loginStarted = (sandboxName: string, from: AgentSnapshotSource) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
     yield* api.create({
       name: sandboxName,
-      from: { image },
+      from: { snapshotId: from.snapshotId },
       tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
       env: {},
-      user: { name: AGENT_USER, homeFolders: [] },
+      ...(from.holdsUser ? undefined : { user: { name: AGENT_USER, homeFolders: [] } }),
     });
     yield* asRoot(sandboxName, agyInstallScript());
 
@@ -189,9 +190,13 @@ const loginStarted = (sandboxName: string, image: string) =>
     });
   });
 
-const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, image: string) =>
+const loginProvisioned = (
+  owner: GeminiPlanLoginOwner,
+  sandboxName: string,
+  from: AgentSnapshotSource,
+) =>
   Effect.gen(function* () {
-    const commandId = yield* Effect.option(loginStarted(sandboxName, image));
+    const commandId = yield* Effect.option(loginStarted(sandboxName, from));
 
     if (Option.isNone(commandId)) {
       yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
@@ -209,7 +214,7 @@ const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, imag
 
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  image: string,
+  from: AgentSnapshotSource,
   landing: GeminiPlanLanding = {},
 ) {
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
@@ -220,7 +225,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
-    loginProvisioned(owner, sandboxName, image),
+    loginProvisioned(owner, sandboxName, from),
   );
 
   const start: GeminiPlanLoginStartAnswer = {

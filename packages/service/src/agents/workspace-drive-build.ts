@@ -141,7 +141,7 @@ const builderOpened = (workspaceId: string) =>
 
     const created = yield* api.create({
       name,
-      from: { image: yield* (yield* AgentImage).reference },
+      from: { snapshotId: (yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS)).snapshotId },
       drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
       tags: { [ORGANIZATION_TAG]: workspaceId },
       vcpus: SANDBOX_SIZE.VCPUS,

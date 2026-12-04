@@ -4,12 +4,13 @@ import { Effect, Fiber, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Sandbox } from "../sandbox.js";
-import type { SandboxError } from "../vocabulary.js";
+import { type SandboxError, SNAPSHOTS_KEPT } from "../vocabulary.js";
 import {
   commandAnswered,
   commandRunStreamed,
   driveAnswered,
   fixtureToken,
+  sandboxDeleted,
   sandboxFetchOver,
   sandboxFound,
   sessionAnswered,
@@ -354,5 +355,33 @@ it.effect("a standing sandbox is resumed though the drive it would fork from is 
 
     const opened = yield* api.getOrCreate(FORK_ASK);
     assert.equal(opened.name, NAME);
+  }),
+);
+
+it.effect("a delete that keeps snapshots leaves the snapshots taken of the sandbox", () =>
+  Effect.gen(function* () {
+    const deletes: URL[] = [];
+
+    const api = yield* apiOver((url, init) => {
+      const asked = new URL(url);
+
+      if (init.method === "DELETE") {
+        deletes.push(asked);
+
+        return Response.json(sandboxDeleted(RUNNING_SANDBOX));
+      }
+
+      return asked.pathname.endsWith(`/sandboxes/${NAME}`)
+        ? Response.json(sandboxFound(RUNNING_SANDBOX))
+        : Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
+    });
+
+    yield* api.delete(NAME, SNAPSHOTS_KEPT);
+    yield* api.delete(NAME);
+
+    assert.deepEqual(
+      deletes.map((each) => each.searchParams.get("deleteOrphanSnapshots")),
+      [null, "true"],
+    );
   }),
 );

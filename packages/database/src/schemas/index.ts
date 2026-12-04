@@ -42,6 +42,8 @@ export * from "./auth.js";
 
 export * from "./automation.js";
 
+export * from "./base-snapshot.js";
+
 export * from "./claude-session-entry.js";
 
 export * from "./conversation-usage.js";

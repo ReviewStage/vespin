@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { tunnelDependencies } from "./production.js";
 
@@ -27,8 +28,7 @@ const SUITE = Layer.mergeAll(
   memorySandbox().layer,
   FetchHttpClient.layer,
   Layer.succeed(AgentImage, {
-    reference: Effect.succeed("agent-image:fixture"),
-    runner: Effect.succeed([]),
+    ...fixtureAgentImage(),
   }),
 );
 

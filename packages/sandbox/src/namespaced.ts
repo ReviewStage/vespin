@@ -74,6 +74,7 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     });
 
   return {
+    provider: sandbox.provider,
     listTagged: (tag, value) =>
       Effect.map(sandbox.listTagged(tag, named.inner(value)), (listed) =>
         listed.filter((each) => named.holds(each.name)).map(named.listed),
@@ -100,7 +101,7 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
           named.listed,
         ),
       ),
-    delete: (name) => handedOuter(sandbox.delete(named.inner(name))),
+    delete: (name, keeping) => handedOuter(sandbox.delete(named.inner(name), keeping)),
     deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
     stop: (target) => sandbox.stop(named.target(target)),
     updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),

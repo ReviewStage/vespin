@@ -21,6 +21,7 @@ import {
   Predicate,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -43,10 +44,7 @@ const RELAY = "acme/relay";
 
 const MONOLITH = "acme/monolith";
 
-const IMAGE = Layer.succeed(AgentImage, {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-});
+const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
 
 function ownInstallation(): InstallationFixture {
   const id = randomInt(100_000, 1_000_000_000);
