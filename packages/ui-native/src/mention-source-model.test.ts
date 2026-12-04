@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   mentionOffer,
   mentionPaths,
@@ -103,5 +104,53 @@ describe("placeMentionSources' apps", () => {
     const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "fig");
 
     expect(offered.groups.flatMap((group) => group.rows.map((row) => row.name))).toContain("Figma");
+  });
+});
+
+describe("placeMentionSources' servers", () => {
+  it("offers a connected server and its tools, as the panel's @ list offers them", () => {
+    const sources = placeMentionSources(shared, {
+      taskId: undefined,
+      agentId: undefined,
+      typed: true,
+      found: [],
+      followerIds: new Set(),
+      pages: [],
+      pullRequests: [],
+      files: mentionPaths([]),
+      servers: [{ provider: INTEGRATION_PROVIDER.NOTION, connection: "notion", name: "Notion" }],
+      toolsOf: () => [{ name: "search" }],
+      pending: new Set(),
+    });
+
+    const offered = mentionOffer({ ...sources, description: [], dates: () => [] }, "notion");
+    const names = offered.groups.flatMap((group) => group.rows.map((row) => row.name));
+
+    expect(names).toContain("Notion");
+    expect(names).toContain("Notion · search");
+  });
+
+  it("browses the MCP servers from a bare @ and narrows a server to its tools", () => {
+    const sources = placeMentionSources(shared, {
+      taskId: undefined,
+      agentId: undefined,
+      typed: false,
+      found: [],
+      followerIds: new Set(),
+      pages: [],
+      pullRequests: [],
+      files: mentionPaths([]),
+      servers: [{ provider: INTEGRATION_PROVIDER.NOTION, connection: "notion", name: "Notion" }],
+      toolsOf: () => [{ name: "search" }],
+      pending: new Set(),
+    });
+
+    const named = (query: string) =>
+      mentionOffer({ ...sources, description: [], dates: () => [] }, query).groups.flatMap(
+        (group) => group.rows.map((row) => row.name),
+      );
+
+    expect(named("")).toContain("MCP servers");
+    expect(named("notion:")).toContain("Notion · search");
   });
 });
