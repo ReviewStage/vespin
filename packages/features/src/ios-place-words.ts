@@ -1,7 +1,7 @@
 export const IOS_PLACE_WORDS = {
   HOME: "Home",
   TASKS: "Tasks",
-  DMS: "DMs",
+  DMS: "Agents",
   INBOX: "Inbox",
   SEARCH: "Search",
   AUTOMATIONS: "Automations",

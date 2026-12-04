@@ -1,11 +1,10 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
-  inPinOrder,
   type PinPlace,
   pinPositionsForInsert,
   pinPositionsForMove,
 } from "@repo/features/pin-order";
-import type { TaskAgentPin } from "@repo/features/task-wire";
+import { type PinnedAgent, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import { TERM } from "@repo/features/words";
 import { DropSlot, GroupHeader } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -20,29 +19,9 @@ import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
 import { PINNED_DROP_ZONE } from "./sidebar-sections.js";
 
-export interface PinnedAgent {
-  readonly agent: ListedAgent;
-  readonly place: PinPlace;
-}
-
 const placeOf = (pinned: PinnedAgent): PinPlace => pinned.place;
 
 type PinnedTasks = SidebarTasksControl & Pins;
-
-export function pinnedAgentsOf(
-  pins: readonly TaskAgentPin[],
-  agentOf: (agentId: string) => ListedAgent | undefined,
-): PinnedAgent[] {
-  const pinned = pins.flatMap((pin): PinnedAgent[] => {
-    const agent = agentOf(pin.agentId);
-
-    return agent === undefined || agent.archivedAt !== undefined
-      ? []
-      : [{ agent, place: { position: pin.pinPosition, at: pin.pinnedAt } }];
-  });
-
-  return inPinOrder(pinned, placeOf);
-}
 
 function placePins(positions: ReadonlyMap<PinnedAgent, string>, tasks: PinnedTasks): void {
   tasks.onMovePins(
@@ -113,7 +92,7 @@ export function PinnedSection({
   return (
     <nav
       className="sidebar-group"
-      aria-label="Pinned"
+      aria-label={SIDEBAR_AGENT_HEAD.PINNED}
       data-row-drop={onDropOut === undefined ? undefined : PINNED_DROP_ZONE}
     >
       <GroupHeader
@@ -129,7 +108,7 @@ export function PinnedSection({
           phone,
         )}
         glyph={<GLYPH.PIN />}
-        label="Pinned"
+        label={SIDEBAR_AGENT_HEAD.PINNED}
         standing={standing.length === 0 ? undefined : rows(standing, false)}
       >
         {empty ? carried && <DropSlot /> : rows(tops, true)}

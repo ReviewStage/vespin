@@ -22,13 +22,8 @@ export const WIRE_BOOT_PHASES = [
 
 export type WireBootPhase = (typeof WIRE_BOOT_PHASES)[number];
 
-export function wireBootOf(phase: BootPhase): {
-  readonly phase: WireBootPhase;
-  readonly building: boolean;
-} {
-  return phase === BOOT_PHASE.BUILDING
-    ? { phase: BOOT_PHASE.STARTING, building: true }
-    : { phase, building: false };
+export function wireBootOf(phase: BootPhase): WireBootPhase {
+  return phase === BOOT_PHASE.BUILDING ? BOOT_PHASE.STARTING : phase;
 }
 
 export const BOOT_FAILURE = {
@@ -70,13 +65,11 @@ export const BOOTING_PHASES: readonly BootPhase[] = [BOOT_PHASE.STARTING];
 
 export const BOOT_BOUNDS = {
   DEADLINE_MS: TURN_DEADLINE.PICKUP_MS,
-  BUILDING_DEADLINE_MS: 15 * 60 * 1000,
 } as const;
 
 export const agentBootSchema = EffectSchema.Struct({
   phase: literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING),
   since: countedNumber,
-  building: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   failure: optionalReadingUnknown(EffectSchema.Literals(Object.values(BOOT_FAILURE))),
 });
 

@@ -342,7 +342,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 

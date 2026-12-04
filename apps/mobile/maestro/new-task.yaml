@@ -6,6 +6,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -47,12 +48,14 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
+- tapOn: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
 - swipe:
     start: "50%, 25%"
@@ -71,12 +74,14 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
+- tapOn: "Describe the task"
 - inputText: "Show who sent each pending invite."
 - swipe:
     start: "50%, 12%"
@@ -111,6 +116,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

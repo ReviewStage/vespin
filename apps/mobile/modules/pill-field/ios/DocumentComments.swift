@@ -36,6 +36,7 @@ final class CommentMarks {
   private(set) var marks: [Int: CommentMark] = [:]
   private var buttons: [Int: UIButton] = [:]
   private var ink: UIColor?
+  private var glyphed = false
 
   var shown: [UIView] {
     buttons.values.filter { !$0.isHidden }
@@ -63,8 +64,9 @@ final class CommentMarks {
     place: (Int) -> CGRect?,
     open: @escaping (Int) -> Void
   ) {
-    if ink != look.placeholder {
+    if ink != look.placeholder || glyphed != (glyph != nil) {
       ink = look.placeholder
+      glyphed = glyph != nil
       for button in buttons.values { tint(button, look: look, glyph: glyph) }
     }
 

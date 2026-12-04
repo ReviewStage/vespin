@@ -70,7 +70,7 @@ export function OwnServersRow({
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const openSettings = useOpenSettings();
-  const custom = useCustomServers(workspaceId, disabled).switches;
+  const custom = useCustomServers(disabled).switches;
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
   if (!read) {

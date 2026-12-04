@@ -79,7 +79,11 @@ const computerCommand = (
 
 const RECORDED = { seconds: 10, width: 603, height: 1311, mp4: "AAECAwQF" };
 
-const GRANTED: ComputerPermissions = { screenRecording: true, accessibility: true };
+const GRANTED: ComputerPermissions = {
+  screenRecording: true,
+  accessibility: true,
+  fullDiskAccess: true,
+};
 
 const NO_ACTION: readonly string[] = [
   COMPUTER_HELPER_OP.DESCRIBE_APP,
@@ -450,7 +454,6 @@ interface Gate {
   computer?: {
     helper: ComputerUseHelperSeam;
     enabled: boolean;
-    offered?: boolean;
     allowed: string[];
   };
   device?: { id: string; apps: string[]; applyFails?: number };
@@ -520,7 +523,6 @@ const subject = (
       dependencies.computer = {
         helper: gate.computer.helper,
         enabled: Effect.sync(() => gate.computer?.enabled === true),
-        offered: Effect.sync(() => gate.computer?.offered !== false),
         allowedApps: Effect.sync(() => [...(gate.computer?.allowed ?? [])]),
         allowApp: (app: string) =>
           Effect.sync(() => {

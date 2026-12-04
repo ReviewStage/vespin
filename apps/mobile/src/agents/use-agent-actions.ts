@@ -153,13 +153,12 @@ export interface AgentActions {
   readonly pin: () => void;
   readonly archiveAsk: ArchiveAsk;
   readonly archive: (onArchived: () => void) => void;
-  readonly unarchive: () => void;
+  readonly unarchive: () => Promise<boolean>;
   readonly broughtBack: boolean;
   readonly deleteQuestion: (name: string) => StopAgentsWords;
   readonly remove: (onDeleted: () => void) => void;
   readonly note: string | undefined;
   readonly clearNote: () => void;
-  /** The screen commits to closing, so a refusal from here on is said in the app's notice. */
   readonly leaving: () => void;
 }
 
@@ -170,13 +169,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [broughtBack, setBroughtBack] = useState(false);
+  const unarchiving = useRef<Promise<boolean> | undefined>(undefined);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
 
   useEffect(() => {
     if (broughtBack && listedBack) setBroughtBack(false);
   }, [broughtBack, listedBack]);
   const archiveAsk = useArchiveAsk(agentId);
-  // Note that a refusal landing after the screen that holds the note closed, as the Manager settings sheet's Done closes it, is said in the app's notice instead, never silently.
   const [heldOwnNote] = useState(() => heldNote(setNote));
   useEffect(() => {
     heldOwnNote.hold();
@@ -240,10 +239,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       onArchived();
     },
     unarchive: () => {
-      if (broughtBack) return;
+      if (unarchiving.current !== undefined) return unarchiving.current;
+
+      if (broughtBack) return Promise.resolve(true);
       setNote(undefined);
       setBroughtBack(true);
-      void write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
+
+      const going = write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
         refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
         unanswered: UNARCHIVE_FAILED,
         inPlace: (words) => {
@@ -251,7 +253,13 @@ export function useAgentActions(agentId: string, address: string | undefined): A
           setNote(words);
         },
         went: BUZZ.SUCCESS,
+      }).finally(() => {
+        unarchiving.current = undefined;
       });
+
+      unarchiving.current = going;
+
+      return going;
     },
     broughtBack,
     deleteQuestion: (name) => deleteAgentWords(name, agent?.archivedAt !== undefined),

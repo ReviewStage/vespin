@@ -78,6 +78,7 @@ export type ComputerHelperRequest =
 export interface ComputerPermissions {
   readonly screenRecording: boolean;
   readonly accessibility: boolean;
+  readonly fullDiskAccess: boolean;
 }
 
 export interface ComputerHelperRecording {
@@ -152,6 +153,7 @@ const helperLineSchema = Schema.fromJsonString(
       ok: Schema.Literal(true),
       screen_recording: Schema.Boolean,
       accessibility: Schema.Boolean,
+      full_disk_access: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({
       id: Schema.Number,
@@ -227,7 +229,11 @@ function answerOf(line: HelperLine): ComputerHelperAnswer {
 
   if ("screen_recording" in line) {
     return {
-      permissions: { screenRecording: line.screen_recording, accessibility: line.accessibility },
+      permissions: {
+        screenRecording: line.screen_recording,
+        accessibility: line.accessibility,
+        fullDiskAccess: line.full_disk_access ?? false,
+      },
     };
   }
 

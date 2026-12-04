@@ -26,6 +26,7 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -275,7 +276,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
 export function useUnarchive(
   agentId: string,
   agent: FollowedAgent | undefined,
-): (() => void) | undefined {
+): (() => Promise<boolean>) | undefined {
   const { unarchive } = useAgentRowActs();
 
   return agent?.archivedAt === undefined ? undefined : () => unarchive(agentId);
@@ -286,7 +287,7 @@ export function useAgentRowActs(): {
   readonly rename: (agentId: string, title: string) => void;
   readonly changeFace: (agentId: string, face: ManagerFace) => void;
   readonly archive: (agentId: string) => void;
-  readonly unarchive: (agentId: string) => void;
+  readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
   readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
 } {
@@ -328,14 +329,13 @@ export function useAgentRowActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      unarchive: (agentId) => {
+      unarchive: (agentId) =>
         write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
           refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
           unanswered: UNARCHIVE_FAILED,
           retry: true,
           went: BUZZ.SUCCESS,
-        });
-      },
+        }),
       remove: (agentId) => {
         write(() => acts[ACT_KIND.AGENTS_DELETE]({ agentId }), {
           refused: (answer) =>
@@ -424,6 +424,20 @@ export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppM
   return useHeld(select);
 }
 
+export function useOpenThreadSummary(
+  agentId: string,
+  root: string | undefined,
+): ManagerChatThreadSummary | undefined {
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  const held = useQuery({ ...appStateQuery, select }).data;
+
+  return held?.kept === true ? undefined : held?.rows?.root?.thread;
+}
+
 export interface AgentBodyAtFirst {
   readonly held: boolean;
   readonly chatMessages: number | undefined;
@@ -486,13 +500,6 @@ export function useManagerChatRetry(agentId: string): () => void {
   }, [acts, agentId]);
 }
 
-/**
- * One thread of a Manager's chat read on its own (`MANAGER_CHAT_THREAD_READ`),
- * held while the screen is in front and `root` names one: its root and
- * replies as the host kept them across a launch (`managerChatThread`, v1),
- * then as the service answers. `root` may name any message of the thread,
- * whose thread the service finds by it. None holds nothing.
- */
 export function useManagerChatThread(
   agentId: string,
   root: string | undefined,
@@ -819,13 +826,6 @@ export interface PageHtml {
   readonly again: () => void;
 }
 
-/**
- * A page's HTML at `version`, as the host answers it. A later version, or
- * another read of the same page, leaves the one standing drawn until its own
- * lands, and one that fails leaves it standing, so the page never gives way
- * to a blank read, and a read of the newest draws the version kept on the
- * phone at once, the newest taking its place when it lands.
- */
 export function usePageHtml(
   taskId: string | undefined,
   pageId: string,
@@ -834,13 +834,10 @@ export function usePageHtml(
   const acts = useHostActs();
   const [read, setRead] = useState<PageRead>({ reading: true });
   const standing = useRef<number | undefined>(undefined);
-  // The page whose HTML stands drawn, which a later read of it leaves standing where it keeps what it drew.
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
-  // The page open now, which a newest read asked before a version was named still lands on.
   const opened = useRef({ taskId, pageId });
-  // The version a newest read drew after a version was named, which no read of an older version the pages follow named before it draws over.
   const newestDrawn = useRef<number | undefined>(undefined);
   useEffect(() => {
     opened.current = { taskId, pageId };
@@ -860,7 +857,6 @@ export function usePageHtml(
     standing.current = undefined;
 
     if (taskId === undefined || version === undefined) return;
-    // Whether the live read landed, after which the kept copy is never drawn over it, and whether the kept copy stands drawn, which a failed live read then leaves standing.
     let landed = false;
     let keptDrawn = kept;
 
@@ -874,7 +870,6 @@ export function usePageHtml(
       setRead({ html: page.html, title: page.title, version: page.version });
     };
 
-    // Note that a newest read draws the version kept on the phone at once, where one is kept, and the newest takes its place at the reader's scroll when it lands.
     if (!kept && version === PAGE_NEWEST) {
       acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
         if (!current || landed || !("page" in answer)) return;
@@ -883,7 +878,6 @@ export function usePageHtml(
       }, refused("The kept page"));
     }
 
-    // Note that a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
     const outlives = () =>
       version === PAGE_NEWEST &&
       opened.current.taskId === taskId &&
@@ -909,7 +903,6 @@ export function usePageHtml(
           return;
         }
 
-        // Note that an older version than the newest already drawn stays undrawn, so the page never steps back while the pages follow catches up.
         if (answer.page.version < (newestDrawn.current ?? 0)) return;
 
         if (version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
@@ -961,33 +954,15 @@ export function useOlderChatPages(
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
 }
 
-/** The older replies of the thread `root` names, read on its own, before `before`; none where the thread holds them all. */
-export function useOlderThreadPages(
-  agentId: string,
-  root: string,
-  before: number | undefined,
-): OlderPages | undefined {
-  const acts = useHostActs();
-
-  const ask = useCallback(
-    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
-    [acts, agentId, root],
-  );
-
-  return useOlderReads(agentId, before, ask, "An older page of the thread");
-}
-
 function useOlderReads<Before extends string | number>(
   agentId: string,
   before: Before | undefined,
   ask: (before: Before) => Promise<AgentTranscriptOlderAnswer>,
   what: string,
 ): OlderPages | undefined {
-  // Note that the screen's ask of a page is the shared controller's (`@repo/features/older-reads`), which a scroll in the same tick as another reads before either is drawn.
   const [reads] = useState(() => olderReads<Before>());
   useSyncExternalStore(reads.subscribe, reads.now);
 
-  // Note that a page that landed stays out until the pages it laid move the cursor past it, so it is never asked twice.
   const read = useCallback(
     (again: boolean) => {
       if (before === undefined) return;
@@ -1112,6 +1087,18 @@ export function useChatGaps(agentId: string): GapReads {
   );
 
   return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
+}
+
+export function useThreadGaps(agentId: string, root: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: Number(before) }),
+    [acts, agentId, root],
+  );
+
+  return useGapReads(agentId, ask, "Earlier replies of the thread");
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {

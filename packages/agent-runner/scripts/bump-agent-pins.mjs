@@ -77,7 +77,6 @@ const AGY_PLATFORMS = {
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
-// A fabricated sign-in no Google account stands behind, in the shape agy 1.5.21 writes.
 const AGY_LOGIN_CHECK = {
   TOKEN: {
     token: {
@@ -632,7 +631,6 @@ function agyAnswers(binary, home, env, requests) {
   });
 }
 
-// Note that we run the new build rather than search its bytes, because agy joins the token's name at run time.
 async function checkAgyLoginFiles(read) {
   const scratch = mkdtempSync(path.join(tmpdir(), "agy-login-check-"));
 

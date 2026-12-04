@@ -1,11 +1,11 @@
 import type { MachineAllowedAppsAnswer } from "@repo/features/host-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { MacApp } from "@repo/host/contract";
-import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { HOST_CAPABILITY } from "@repo/settings";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { appStateQuery, selectCapability, selectExperiment } from "../use-app-state.js";
+import { appStateQuery, selectCapability } from "../use-app-state.js";
 
 const APPS_FRESH_MS = 30_000;
 
@@ -29,14 +29,10 @@ export function macAppIconAddress(iconPng: string | undefined): string | undefin
 }
 
 export function useMacAppsReadable(): boolean {
-  const onMac =
+  return (
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.MACHINE_COMMANDS) })
-      .data === true;
-
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
-  return onMac && computerUse;
+      .data === true
+  );
 }
 
 export interface MacAppsRead {
@@ -108,10 +104,7 @@ export interface AllowedAppsRead {
 }
 
 export function useAllowedApps(asked: boolean): AllowedAppsRead {
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
-  const reads = asked && computerUse;
+  const reads = asked;
   const machines = useQuery(allowedAppsQuery(reads));
 
   return {
@@ -125,11 +118,8 @@ export function useAllowedApps(asked: boolean): AllowedAppsRead {
 const ASKED_ICON_MISSING_MS = 5 * 60_000;
 
 export function useAskedAppIcon(app: string, asks: boolean): string | undefined {
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
   const onMac = useMacAppsReadable();
-  const reads = asks && computerUse && !onMac;
+  const reads = asks && !onMac;
 
   const icon = useQuery({
     queryKey: [QUERY_ROOT.MAC_APP_ICON_ASKED, app],
@@ -150,11 +140,8 @@ export function useAskedAppIcon(app: string, asks: boolean): string | undefined 
 }
 
 export function useAllowedAppIcon(app: string): string | undefined {
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
   const onMac = useMacAppsReadable();
-  const reads = computerUse && !onMac;
+  const reads = !onMac;
 
   const icon = useQuery({
     ...allowedAppsQuery(reads),

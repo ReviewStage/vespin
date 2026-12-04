@@ -4,9 +4,7 @@ import {
   currentSlackThread,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { SlackBot, type SlackChannel, type SlackWorkspaceBot } from "./slack-bot.js";
 
@@ -67,16 +65,6 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
 
   return Result.succeed({ bot, agent, botUserId: team.value.botUserId, thread });
 });
-
-export function slackAsker(
-  reach: SlackReach,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  const { agent } = reach;
-
-  return agent.kind === AGENT_KIND.MANAGER
-    ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
-    : Effect.succeed(agent.userId);
-}
 
 export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   reach: SlackReach,

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { runningTurnIds } from "@repo/database/models/abandoned-turns";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   allowedAppsOf,
@@ -24,7 +23,6 @@ import {
   MACHINE_ASK_DECISION,
   type MachineAskSubject,
 } from "@repo/features/machine-ask-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Clock, Effect, Option } from "effect";
 import { HOST_VERSION } from "../auth/device-secret.js";
@@ -167,21 +165,9 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
       };
     }),
     allowedApps: hosts.allowedApps.effect(function* ({ context }) {
-      const on = yield* hostedStoreOrUnavailable(
-        accountExperimentOn(context.userId, EXPERIMENT.COMPUTER_USE),
-      );
-
-      if (!on) return { machines: [] };
-
       return { machines: yield* hostedStoreOrUnavailable(allowedAppsOf(context.userId)) };
     }),
     appIcon: hosts.appIcon.effect(function* ({ context, input }) {
-      const on = yield* hostedStoreOrUnavailable(
-        accountExperimentOn(context.userId, EXPERIMENT.COMPUTER_USE),
-      );
-
-      if (!on) return {};
-
       return yield* hostedStoreOrUnavailable(macAppIconFor(context.userId, input.app));
     }),
     remove: hosts.remove.effect(function* ({ context, input }) {

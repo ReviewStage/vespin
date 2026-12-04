@@ -58,9 +58,7 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
-  [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
   [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
   [EXPERIMENT.GEMINI]: "experiment-gemini",
-  [EXPERIMENT.CUSTOM_MCP_SERVERS]: "experiment-custom-mcp-servers",
 } as const satisfies Record<Experiment, string>;

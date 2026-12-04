@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
@@ -56,6 +57,7 @@ export async function agentImageContext(): Promise<readonly ContextFile[]> {
     ...committed,
     ...runner,
     { name: "cursor.js", contents: Buffer.from(RECORDING_CURSOR_SOURCE, "utf8") },
+    { name: "agy-install.sh", contents: Buffer.from(agyInstallScript(), "utf8") },
   ];
 }
 

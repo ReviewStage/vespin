@@ -6,18 +6,20 @@ import {
   type PushDeviceStatusAnswer,
   type PushEnvironment,
   type PushNotify,
+  pushDeviceStatusAnswerSchema,
 } from "@repo/features/push-device-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ActPortClient } from "@repo/host/contract";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import Constants from "expo-constants";
 import {
   addPushTokenListener,
   type DevicePushToken,
   getDevicePushTokenAsync,
 } from "expo-notifications";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Settings } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import {
@@ -202,6 +204,45 @@ type UsePushDeviceStandingResult = {
 
 const PUSH_STANDING_QUERY = "push-device-standing";
 
+const KEPT_STANDING_KEY = "pushStanding.v1";
+
+const keptStandingSchema = Schema.Struct({
+  accountId: Schema.String,
+  token: Schema.String,
+  standing: pushDeviceStatusAnswerSchema,
+});
+
+function keptStanding(
+  accountId: string | undefined,
+  token: string | undefined,
+): PushDeviceStatusAnswer | undefined {
+  if (accountId === undefined || token === undefined) return undefined;
+
+  return Option.match(
+    Schema.decodeUnknownOption(keptStandingSchema)(Settings.get(KEPT_STANDING_KEY)),
+    {
+      onNone: () => undefined,
+      onSome: (kept) =>
+        kept.accountId === accountId && kept.token === token ? kept.standing : undefined,
+    },
+  );
+}
+
+function keepStanding(accountId: string, token: string, standing: PushDeviceStatusAnswer): void {
+  Settings.set({
+    [KEPT_STANDING_KEY]: Schema.encodeSync(keptStandingSchema)({ accountId, token, standing }),
+  });
+}
+
+export function useKeptStandingSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) Settings.set({ [KEPT_STANDING_KEY]: null });
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
+}
+
 export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDeviceStandingResult {
   const acts = useHostActs();
   const write = useWrite();
@@ -214,18 +255,35 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
 
   const queryKey = [PUSH_STANDING_QUERY, accountId, key?.token];
   const mutationKey = [PUSH_STANDING_QUERY, accountId];
+  const kept = keptStanding(accountId, key?.token);
 
   const { data: read } = useQuery({
     queryKey,
     enabled: key !== undefined,
     retry: false,
+    initialData: kept,
+    initialDataUpdatedAt: 0,
     queryFn: () =>
       key === undefined
         ? null
         : registeredPushDevice(acts, key)
             .then(() => acts[ACT_KIND.PUSH_DEVICE_STATUS](key))
-            .then((answer) => ("failure" in answer ? null : answer)),
+            .then((answer) => {
+              if ("failure" in answer) {
+                return queries.getQueryData<PushDeviceStatusAnswer | null>(queryKey) ?? null;
+              }
+
+              return answer;
+            }),
   });
+
+  const token = key?.token;
+
+  useEffect(() => {
+    if (accountId !== undefined && token !== undefined && read != null) {
+      keepStanding(accountId, token, read);
+    }
+  }, [accountId, token, read]);
 
   const { mutate } = useMutation({
     mutationKey,

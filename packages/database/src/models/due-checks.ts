@@ -4,7 +4,11 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { DatabaseServices } from "../core/query.js";
 
 export const DUE_CHECK_KIND = {
+  TURN_DEADLINE: "turn-deadline",
+  AGENT_BOOT: "agent-boot",
   WAITED_TURN: "waited-turn",
+  HOST_AWAY: "host-away",
+  COMMANDS_AWAY: "commands-away",
   LIVE_ACTIVITY: "live-activity",
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",

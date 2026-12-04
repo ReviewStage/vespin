@@ -6,6 +6,8 @@ export const RUN_ACTION_WORDS = {
   MENU: "Run actions",
   SUBMENU: "Run",
   RUNNING: "Running",
+  STARTING: "Starting",
+  STOPPING: "Stopping",
   RUN: (label: string) => `Run ${label}`,
   STOP: (label: string) => `Stop ${label}`,
   NOT_RUN: "That action did not run.",

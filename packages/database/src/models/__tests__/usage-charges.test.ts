@@ -1,7 +1,3 @@
-/**
- * usage-charges.test.ts -- the usage ledger over a real dialect: an item is charged once however often it is recorded, a month's totals hold only that workspace's charges in that UTC month, and the charges not yet sent are read by their row ids or their items' ids until each is stamped sent. Synthetic accounts, workspaces, and sessions throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -38,7 +34,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A sandbox session's charge to the workspace, for the member, of the amount, at the instant. */
 function sessionCharge(
   organizationId: string,
   userId: string | null,
@@ -191,7 +186,6 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         const db = yield* Database;
         yield* db.update(agentTable).set({ repository: "acme/web" }).where(eq(agentTable.id, web));
 
-        /** A session's charge in the sandbox opened for the agent, or for no agent where none is named. */
         const ran = Effect.fnUntraced(function* (
           organizationId: string,
           userId: string | null,
@@ -228,7 +222,6 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           yield* ran(acme, ada, moved, 30, 4),
         ]);
 
-        // An agent moved to another workspace after it ran names no repository or agent here.
         yield* db
           .update(agentTable)
           .set({ organizationId: globex })

@@ -1,13 +1,3 @@
-/**
- * isolation-workspaces.test.ts -- a workspace's rows, which no other workspace or outsider reads or writes.
- *
- * Over a real dialect, a workspace's own settings, installations, skills, and automations reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -190,7 +180,6 @@ it.layer(getTestDB())(
               const [ada, grace] = [yield* openAccount, yield* openAccount];
               const shared = yield* openWorkspace(ada);
               yield* joinWorkspace(shared, grace);
-              // Grace is left alone in a second workspace whose owner left.
               const alone = yield* openWorkspace(ada);
               yield* joinWorkspace(alone, grace);
               yield* leaveWorkspace(alone, ada);
@@ -225,13 +214,11 @@ it.layer(getTestDB())(
               yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
               const acme = yield* openWorkspace(ada);
               yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
-              // Alan joins Acme uninvited, beside Grace's accepted invitation.
               yield* joinWorkspace(acme, alan);
               const own = yield* openWorkspace(grace);
               const left = yield* openWorkspace(ada);
               yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
               yield* leaveWorkspace(left, ada);
-              // Grace leaves a workspace Ada invited her to and rejoins on Linus's invitation; then Linus leaves.
               const rejoined = yield* openWorkspace(ada);
               yield* joinWorkspace(rejoined, linus);
               yield* acceptInvitation(rejoined, { inviterId: ada, inviteeId: grace });
@@ -275,7 +262,6 @@ it.layer(getTestDB())(
               const [ada, grace] = [yield* openAccount, yield* openAccount];
               const own = yield* openWorkspace(ada);
               yield* startTask(ada, { name: "Teammate invitations", status: TASK_STATUS.DONE });
-              // Grace's own workspace, with a task Ada is no member to read, and an empty one Ada shares.
               yield* startTask(grace, { name: "Billing export" });
               const shared = yield* openWorkspace(grace);
               yield* joinWorkspace(shared, ada);
@@ -740,7 +726,6 @@ it.layer(getTestDB())(
     });
 
     describe("the organization plugin's rows", () => {
-      /** Who is in a workspace, by account and role, in a fixed order. */
       const membersOf = (organizationId: string) =>
         Database.use((db) =>
           db
@@ -750,7 +735,6 @@ it.layer(getTestDB())(
             .orderBy(member.userId),
         );
 
-      /** A pending invitation to the workspace from the inviter. */
       const invite = (organizationId: string, inviterId: string) =>
         Effect.gen(function* () {
           const now = yield* DateTime.nowAsDate;
@@ -766,7 +750,6 @@ it.layer(getTestDB())(
           );
         });
 
-      /** How many member rows and invitation rows name the workspace. */
       const rowsOf = (organizationId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -963,7 +946,6 @@ it.layer(getTestDB())(
             const opened = yield* openSlackBot(ring, ours);
             const theirsBefore = yield* openSlackBot(ring, theirs);
 
-            // Copy our sealed token onto their row, which its seal must refuse.
             const [row] = yield* db
               .select()
               .from(slackInstallation)
@@ -1161,7 +1143,6 @@ it.layer(getTestDB())(
           rows.map((row) => `${row.scope}:${row.name}`),
         );
 
-      /** Whether the account's removal of the skill removed it. */
       const removed = (userId: string, id: string) =>
         Effect.map(removeInstalledSkill(userId, id), Option.isSome);
 
@@ -1249,7 +1230,6 @@ it.layer(getTestDB())(
       const MODEL = "test-model";
       const CHAPTERS = { chapters: [{ title: "Synthetic chapter" }] };
 
-      /** A member and the workspace they own, with a Generate for the pull request's head at the instant given. */
       const openPullRequest = Effect.gen(function* () {
         const requestedBy = yield* openAccount;
         const organizationId = yield* openWorkspace(requestedBy);
@@ -1314,7 +1294,6 @@ it.layer(getTestDB())(
         permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
       } as const;
 
-      /** Every agent the account owns, as a Chief of Staff is read. */
       const ownedAgents = (userId: string) =>
         Effect.flatMap(Database, (db) =>
           db
@@ -1360,7 +1339,6 @@ it.layer(getTestDB())(
     });
 
     describe("the automation store", () => {
-      /** A workspace the account owns, as the organization plugin would leave the rows. */
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1584,7 +1562,6 @@ it.layer(getTestDB())(
     });
 
     describe("the GitHub mention store", () => {
-      /** An account with the GitHub account given linked to it, as Better Auth's sign-in leaves the row. */
       const openLinkedAccount = (githubUserId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1601,7 +1578,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A fresh installation's GitHub ids. */
       const installationOf = (seed: number) => ({
         installationId: seed,
         accountId: seed + 1,
@@ -1619,7 +1595,6 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* githubMentionWorkspace(71_001), Option.some(ours));
             assert.deepEqual(yield* githubMentionMember(ours, "9001"), Option.some(writer));
-            // A member of another workspace is no one here, though their GitHub account is linked.
             assert.deepEqual(yield* githubMentionMember(ours, "9002"), Option.none());
             yield* joinWorkspace(theirs, writer);
             assert.deepEqual(yield* githubMentionMember(theirs, "9001"), Option.some(writer));

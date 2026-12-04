@@ -1,5 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  GITHUB_HELD_WORDS,
+  type GitHubHeldElsewhere,
+  githubHeldElsewhere,
+  githubHeldVerb,
+} from "@repo/features/github-held-elsewhere";
+import {
   GITHUB_ACCESS,
   type GitHubAccess,
   type GitHubRepositoriesAnswer,
@@ -60,10 +66,6 @@ import {
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
-import {
-  type GitHubHeldElsewhere,
-  githubHeldElsewhere,
-} from "../settings/github-held-elsewhere.js";
 import { replayMaskedError } from "../settings/marks.js";
 import {
   TOKEN_REPOSITORIES_READ,
@@ -80,13 +82,6 @@ const WORDS = {
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
   OPEN_AGAIN: "Open GitHub again",
-  HELD: { ONE: " is already connected to ", MANY: " are already connected to " },
-  HELD_LINE: {
-    LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
-    TAIL: ".",
-  },
-  STUCK:
-    "Don't see your account? If GitHub shows it as already installed, it's connected to another workspace. Choose another account or organization on GitHub.",
   LIST: "Repositories agents reach",
   SEARCH: "Search repositories",
   PRIVATE: "Private",
@@ -351,15 +346,15 @@ function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX
       title={
         <>
           <ReplayMask>{andList(held.logins)}</ReplayMask>
-          {held.logins.length === 1 ? WORDS.HELD.ONE : WORDS.HELD.MANY}
+          {githubHeldVerb(held)}
           <ReplayMask>{held.name}</ReplayMask>
         </>
       }
       line={
         <>
-          {WORDS.HELD_LINE.LEAD}
+          {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
           <ReplayMask>{held.name}</ReplayMask>
-          {WORDS.HELD_LINE.TAIL}
+          {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
         </>
       }
     />
@@ -403,7 +398,7 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
         <HeldElsewhereNotices held={held} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
         <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {WORDS.STUCK}
+          {GITHUB_HELD_WORDS.STUCK}
         </Text>
         <span className="flex">
           <Button

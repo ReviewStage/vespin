@@ -1,4 +1,5 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { FEED_VIEW, type FeedView } from "@repo/features/inbox-feed-model";
 import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import type { AppHostRead } from "./app-state.js";
 
@@ -57,6 +58,27 @@ export function taskListStanding(
   if (view.listStatus !== TASKS_READ.FAILED) return HELD_STANDING.NEVER;
 
   return view.listed === true ? HELD_STANDING.KEPT : HELD_STANDING.NEVER_FAILED;
+}
+
+export interface InboxFeedStanding {
+  readonly list: HeldStanding;
+  readonly threadsFailed: boolean;
+}
+
+export function inboxFeedStanding(
+  view: FeedView,
+  inbox: HeldStanding,
+  threads: HeldStanding,
+): InboxFeedStanding {
+  const inboxFailed = inbox === HELD_STANDING.NEVER_FAILED;
+
+  const waitsOnThreads =
+    view === FEED_VIEW.INBOX && threads === HELD_STANDING.NEVER && !inboxFailed;
+
+  return {
+    list: waitsOnThreads ? HELD_STANDING.NEVER : inbox,
+    threadsFailed: threads === HELD_STANDING.NEVER_FAILED && !inboxFailed,
+  };
 }
 
 export function heldValue<Value>(read: HeldRead<Value>): Value | undefined {
