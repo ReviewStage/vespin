@@ -20,15 +20,8 @@ import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
 import { handHostReads, handState } from "./testing/app-state.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
 
-/**
- * A Codex agent's limit notice in its transcript, offering a credit on the
- * plan it runs on, over a bridge answering as the service would. Synthetic
- * plans throughout.
- */
-
 const AT = Date.UTC(2026, 9, 20, 12);
 
-/** A ChatGPT plan holding one credit. */
 const planOf = (id: string, email: string): SubscriptionKeySummary => ({
   provider: PROVIDER_KEY_PROVIDER.OPENAI,
   kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
@@ -48,7 +41,6 @@ const KEYS: ProviderKeysAnswer = {
   subscriptions: [planOf("chatgpt-a", "ana@work.test"), planOf("chatgpt-b", "bo@work.test")],
 };
 
-/** Every act the transcript sent, in order. */
 let sent: AnyAct[] = [];
 const roots: Root[] = [];
 
@@ -80,7 +72,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** The agent's paused notice, drawn while the agent runs on `planId`. */
 const transcriptOn = (planId: string) =>
   withQueryClient(
     createElement(TranscriptAgentOn, {
@@ -97,7 +88,6 @@ const button = (within: Element | Document, words: string) =>
     (each) => each.textContent === words && each.closest("[inert]") === null,
   );
 
-/** The question standing over the window, or none. */
 const question = () =>
   document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]') ?? undefined;
 
@@ -115,11 +105,9 @@ test("a question asked on one plan never spends another's credit when the agent 
   await settle();
   assert.match(question()?.textContent ?? "", /ana@work\.test/u);
 
-  // The agent's payer moves to the other plan while the question stands.
   act(() => root.render(transcriptOn("chatgpt-b")));
   await settle();
 
-  // Note that a question still standing is answered, so one that would spend the other plan's credit does.
   const asking = question();
   const confirm = asking === undefined ? undefined : button(asking, "Use reset");
 

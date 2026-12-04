@@ -1,18 +1,3 @@
-/**
- * custom-mcp-form.ts -- the Add MCP server form as Settings › Integrations' Custom servers fills it in: its words, what each field's problem is, the request it sends, and where an add's refusal is said.
- *
- * A name and an address are checked here by the wire's own rules
- * (`@repo/features/custom-mcp-wire`) before anything is sent, so the dialog
- * says what is wrong beside the field as it is typed and Save sends only a
- * request the service reads. An add the service refused says why beside the
- * field its reason is about: the name for a name already kept, the address
- * for one that could not be reached, the credential for one refused, and the
- * form's foot for the rest. An OAuth server takes a client ID, and a secret
- * beside it, only where the member registered one with its authorization
- * server themselves (Advanced client identity); left empty, the service
- * registers one on its own.
- */
-
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
@@ -59,17 +44,14 @@ export const CUSTOM_MCP_WORDS = {
   UNANSWERED: "The server could not be added. Try again.",
 } as const;
 
-/** The header a credential is sent in where its form names none other. */
 const DEFAULT_HEADER_NAME = "Authorization";
 
-/** How the form offers each way to sign in, in the order the menu lists them. */
 export const CUSTOM_MCP_AUTH_OPTIONS = [
   { value: CUSTOM_MCP_AUTH.OAUTH, label: "OAuth" },
   { value: CUSTOM_MCP_AUTH.HEADER, label: "Header (API key)" },
   { value: CUSTOM_MCP_AUTH.NONE, label: "None" },
 ] as const satisfies readonly { readonly value: CustomMcpAuth; readonly label: string }[];
 
-/** The fields of the form a problem or a refusal is said beside. */
 export const CUSTOM_MCP_FIELD = {
   NAME: "name",
   URL: "url",
@@ -77,20 +59,17 @@ export const CUSTOM_MCP_FIELD = {
   HEADER_NAME: "header-name",
   HEADER_VALUE: "header-value",
   CLIENT_ID: "client-id",
-  /** None of them: the form as a whole, said above its foot. */
   FORM: "form",
 } as const;
 
 export type CustomMcpField = (typeof CUSTOM_MCP_FIELD)[keyof typeof CUSTOM_MCP_FIELD];
 
-/** What the form holds as it is filled in. */
 export interface CustomMcpForm {
   readonly name: string;
   readonly url: string;
   readonly auth: CustomMcpAuth;
   readonly headerName: string;
   readonly headerValue: string;
-  /** The OAuth client the member registered themselves, where they did; empty lets the service register one. */
   readonly clientId: string;
   readonly clientSecret: string;
 }
@@ -105,7 +84,6 @@ const EMPTY_CUSTOM_MCP_FORM: CustomMcpForm = {
   clientSecret: "",
 };
 
-/** Why an add was refused and the field it is said beside. */
 export interface CustomMcpRefusal {
   readonly field: CustomMcpField;
   readonly words: string;
@@ -126,21 +104,18 @@ const isHeaderName = Schema.is(customMcpHeaderNameSchema);
 
 const isAddRequest = Schema.is(customMcpAddRequestSchema);
 
-/** What is wrong with the name, where it is typed and wrong; nothing for an empty one, which Save waits on instead. */
 export function nameProblem(name: string): string | undefined {
   if (name === "" || isName(name)) return undefined;
 
   return customMcpNameReserved(name) ? PROBLEM.NAME_RESERVED : PROBLEM.NAME;
 }
 
-/** What is wrong with the address, where it is typed and wrong. */
 export function urlProblem(url: string): string | undefined {
   const typed = url.trim();
 
   return typed === "" || isUrl(typed) ? undefined : PROBLEM.URL;
 }
 
-/** What is wrong with the header's name, where a header is sent and its name is wrong. */
 export function headerNameProblem(form: CustomMcpForm): string | undefined {
   if (form.auth !== CUSTOM_MCP_AUTH.HEADER || isHeaderName(form.headerName.trim())) {
     return undefined;
@@ -149,7 +124,6 @@ export function headerNameProblem(form: CustomMcpForm): string | undefined {
   return PROBLEM.HEADER_NAME;
 }
 
-/** The request Save sends, where every field is filled in by the rules; none holds Save back. */
 export function customMcpAddRequest(form: CustomMcpForm): CustomMcpAddRequest | undefined {
   const base = { name: form.name, url: form.url.trim() };
 
@@ -158,7 +132,6 @@ export function customMcpAddRequest(form: CustomMcpForm): CustomMcpAddRequest | 
   return isAddRequest(request) ? request : undefined;
 }
 
-/** The request each way to sign in sends, before the wire's rules check it. */
 function requestOf(
   form: CustomMcpForm,
   base: { readonly name: string; readonly url: string },
@@ -178,7 +151,6 @@ function requestOf(
   }
 }
 
-/** The OAuth client the form names, where its ID is filled in; none lets the service register one. */
 function clientOf(form: CustomMcpForm) {
   const id = form.clientId.trim();
   const secret = form.clientSecret;
@@ -188,7 +160,6 @@ function clientOf(form: CustomMcpForm) {
   return { client: secret === "" ? { id } : { id, secret } };
 }
 
-/** Why the service saved nothing, beside the field it is about, as the form signed in. */
 export function addRefusal(reason: CustomMcpAddFailure, auth: CustomMcpAuth): CustomMcpRefusal {
   switch (reason) {
     case CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN:
@@ -229,7 +200,6 @@ export function addRefusal(reason: CustomMcpAddFailure, auth: CustomMcpAuth): Cu
   }
 }
 
-/** Why a server refused the credential, beside the field that holds it. */
 function refusedBy(auth: CustomMcpAuth): CustomMcpRefusal {
   switch (auth) {
     case CUSTOM_MCP_AUTH.HEADER:
@@ -250,7 +220,6 @@ function refusedBy(auth: CustomMcpAuth): CustomMcpRefusal {
   }
 }
 
-/** The form as it opens: empty, or on the name and address of a server an agent drafted, signed in with OAuth until the member chooses otherwise. */
 export function draftedForm(
   drafted: { readonly name: string; readonly url: string } | undefined,
 ): CustomMcpForm {
@@ -259,7 +228,6 @@ export function draftedForm(
     : { ...EMPTY_CUSTOM_MCP_FORM, name: drafted.name, url: drafted.url };
 }
 
-/** Whether the form holds anything typed, which a dismissal then keeps: any field moved from how the form opened. */
 export function formHeld(form: CustomMcpForm, opened: CustomMcpForm): boolean {
   return (
     form.name !== opened.name ||
@@ -271,7 +239,6 @@ export function formHeld(form: CustomMcpForm, opened: CustomMcpForm): boolean {
   );
 }
 
-/** Why a server's row could not begin its sign-in, said under the row, which offers only Sign in and Remove. */
 export function signInRefusal(reason: CustomMcpAddFailure): string {
   switch (reason) {
     case CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN:
@@ -283,12 +250,10 @@ export function signInRefusal(reason: CustomMcpAddFailure): string {
   }
 }
 
-/** A server's tool count, as its row says it. */
 export function toolCount(tools: number): string {
   return tools === 1 ? "1 tool" : `${tools} tools`;
 }
 
-/** What removing a server asks first. */
 export function removeQuestion(name: string) {
   return {
     title: `Remove ${name}?`,
@@ -298,7 +263,6 @@ export function removeQuestion(name: string) {
   } as const;
 }
 
-/** What a remove that failed says. */
 export function removeRefused(name: string): string {
   return `${name} could not be removed. Try again.`;
 }

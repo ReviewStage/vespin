@@ -228,7 +228,6 @@ interface RailOver {
   readonly toggle: readonly RefObject<HTMLElement | null>[];
 }
 
-/** The chapter's brief under its bar, scrolling on its own within half the chapter's height. */
 function ChapterBriefFrame({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="flex max-h-1/2 min-h-0 flex-initial flex-col border-b border-border">
@@ -253,29 +252,16 @@ function ChapterReading({
   );
 }
 
-/** The chapters' rail while they are read: a row each, its risk's mark, its title, and its line. */
 const CHAPTER_RAIL_SKELETON = [
   { title: "74%", line: "38%" },
   { title: "58%", line: "44%" },
   { title: "66%", line: "32%" },
 ] as const;
 
-/** How wide a rail row's risk mark stands: `RiskMark`'s dot. */
 const RISK_MARK_SKELETON = "var(--ui-space-8)";
 
-/** How wide the chapter's title stands in its bar, a length since the bar's cell takes its words' width, and its brief's lines under it. */
 const CHAPTER_SKELETON = { TITLE: "180px", BRIEF: ["94%", "88%", "52%"] } as const;
 
-/**
- * Chapters while they, or the files they part, are read (`label`): the
- * rail's rows beside the chapter's bar, its brief, and its files, each in
- * the box the chapter draws it in, so the chapter lands where its blocks
- * stood. Note that the rail stands beside it only where the chapter's
- * would, and only as wide as its strip where it would float
- * (`.chapters-skeleton`), and that the whole of it waits the settle
- * delay, because a kept copy of the chapters loads from the device a moment
- * after the tab opens, while the read still stands never answered.
- */
 function ChaptersSkeleton({ label }: { label: string }): React.JSX.Element {
   return (
     <div className="chapters-skeleton-wait">
@@ -444,7 +430,6 @@ function RiskChip({
 
 interface ChapterRow {
   readonly chapter: Chapter;
-  /** What keys the chapter's row and its page, and each of its key changes, from their own words and not their place. */
   readonly key: string;
   readonly changeKeys: readonly string[];
   readonly paths: readonly string[];

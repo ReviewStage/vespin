@@ -29,7 +29,6 @@ export function useWindowLooked(): boolean {
   );
 }
 
-/** Calls `onReturn` each time the window comes back to the reader's eyes, visible and focused again, while it is given. */
 export function useWindowReturned(onReturn: (() => void) | undefined): void {
   const looked = useWindowLooked();
   const wasLooked = useRef(looked);
