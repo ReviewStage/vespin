@@ -626,7 +626,7 @@ function DescriptionDocument({
 
         return openPlace?.(
           itemId === undefined
-            ? { kind: LINK_DESTINATION.INBOX, taskId: taskId }
+            ? { kind: LINK_DESTINATION.INBOX }
             : { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId },
         );
       }

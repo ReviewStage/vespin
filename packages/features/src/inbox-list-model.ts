@@ -1239,7 +1239,7 @@ function isPinned(holder: InboxAnyHolder): boolean {
   return holderTask(holder)?.pinnedAt !== undefined;
 }
 
-export function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
+function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
   return isPinned(holder) ? INBOX_RUN.PINNED : INBOX_RUN.REST;
 }
 
@@ -1371,16 +1371,6 @@ export function inboxCounts(
     [INBOX_SHOW.ALL]: count(INBOX_SHOW.ALL),
     [INBOX_SHOW.REMINDERS]: count(INBOX_SHOW.REMINDERS),
   };
-}
-
-export function anyToMarkRead(
-  tasks: readonly InboxGroup<InboxAnyHolder>[],
-  readerId: string | undefined,
-  now: number,
-): boolean {
-  return tasks.some(({ items }) =>
-    items.some((item) => isUnread(item) || settledOnRead(item, readerId, now)),
-  );
 }
 
 export function listedItems<Holder extends InboxAnyHolder>(

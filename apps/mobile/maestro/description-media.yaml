@@ -8,7 +8,7 @@ env:
       fixture: inbox
       descriptionDiagram: "true"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml

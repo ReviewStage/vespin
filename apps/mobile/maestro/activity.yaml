@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
