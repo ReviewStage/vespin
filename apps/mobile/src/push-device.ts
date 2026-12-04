@@ -204,17 +204,14 @@ type UsePushDeviceStandingResult = {
 
 const PUSH_STANDING_QUERY = "push-device-standing";
 
-/** The defaults key the last standing read is kept under; a new shape takes a new key, never this one. */
 const KEPT_STANDING_KEY = "pushStanding.v1";
 
-/** The last standing the service answered, with the account and token it was read for. */
 const keptStandingSchema = Schema.Struct({
   accountId: Schema.String,
   token: Schema.String,
   standing: pushDeviceStatusAnswerSchema,
 });
 
-/** The standing kept for `accountId`'s phone under `token`; none where nothing readable is kept for them both, which falls back to the service's read. */
 function keptStanding(
   accountId: string | undefined,
   token: string | undefined,
@@ -231,14 +228,12 @@ function keptStanding(
   );
 }
 
-/** Keeps `standing` as `accountId`'s phone's under `token`, over whatever was kept before. */
 function keepStanding(accountId: string, token: string, standing: PushDeviceStatusAnswer): void {
   Settings.set({
     [KEPT_STANDING_KEY]: Schema.encodeSync(keptStandingSchema)({ accountId, token, standing }),
   });
 }
 
-/** Forgets the kept standing when the account signs out, as the host's stores go with the account's folder, so no standing outlasts its account in the phone's defaults. */
 export function useKeptStandingSignOut(signedIn: boolean): void {
   const wasSignedIn = useRef(signedIn);
 
@@ -260,7 +255,6 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
 
   const queryKey = [PUSH_STANDING_QUERY, accountId, key?.token];
   const mutationKey = [PUSH_STANDING_QUERY, accountId];
-  // Note that the section draws at once from the standing kept at the last read, which the read still asks again over.
   const kept = keptStanding(accountId, key?.token);
 
   const { data: read } = useQuery({
@@ -275,7 +269,6 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
         : registeredPushDevice(acts, key)
             .then(() => acts[ACT_KIND.PUSH_DEVICE_STATUS](key))
             .then((answer) => {
-              // Note that a read the service refused leaves the standing drawn as it stands, rather than taking the section away.
               if ("failure" in answer) {
                 return queries.getQueryData<PushDeviceStatusAnswer | null>(queryKey) ?? null;
               }
@@ -284,7 +277,6 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
             }),
   });
 
-  // Note that the standing is kept from what the query holds, never from a read's own answer, since a read a choice canceled still answers but never lands, so an older standing never overwrites a newer choice's.
   const token = key?.token;
 
   useEffect(() => {

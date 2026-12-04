@@ -705,7 +705,6 @@ export function NewAgentScreen({
       );
     }
 
-    // Note that a suggestion starts as the plain start does: the sheet closes at once and a refusal is said in the failure notice, since nothing is left open to hand its words back to.
     return closing.go(
       () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
       pictures.refusal,

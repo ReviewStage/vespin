@@ -33,7 +33,6 @@ const QUERY_ROOT = {
   SHELLS: "agent-shells",
 } as const;
 
-/** What a pending press does, as the row says it until the press settles. */
 export const RUN_PRESS = {
   RUN: "run",
   STOP: "stop",
@@ -50,7 +49,6 @@ function shellsOf(read: ShellsRead | undefined): TerminalsAnswer | undefined {
 export interface OfferedRunAction {
   readonly action: RunAction;
   readonly runs: boolean;
-  /** The Run or Stop under way, which its answer settles or a refusal takes back; none while nothing is pressed. */
   readonly pending: RunPress | undefined;
   readonly onPress: () => void;
 }
@@ -149,7 +147,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
         if (sandboxIsStopped)
           await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
 
-        // Note that a Run that went waits on its shells being read again, so it stands pending until the row can say it runs, while a refused or failed one asks for them without waiting, so its refusal takes the pending state back at once.
         return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId, actionId: action.id }).then(
           async (answer) => {
             const reread = queries.invalidateQueries({ queryKey: shellsKey });
@@ -193,7 +190,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       },
     );
 
-  // Note that a Run pressed before the shells were first read reads them first, so it resumes a stopped sandbox, and runs nothing for an action already running, which the read now draws as running, rather than guessing from nothing.
   const pressFromRead = async (action: RunAction): Promise<boolean> => {
     const read = shellsOf(
       await queries
@@ -214,7 +210,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       if (pressing.current.has(action.id)) return;
       pressing.current.add(action.id);
 
-      // Note that the press stands pending until its write settles: a Run's once its shells are read again, a Stop's once its answer's shells are laid down, and either at once on a refusal, so the row says how it stands with no gap between. It keeps what was pressed, so a poll landing meanwhile never turns a Starting into a Stopping.
       setPendingPresses((now) =>
         new Map(now).set(action.id, runs ? RUN_PRESS.STOP : RUN_PRESS.RUN),
       );
@@ -231,6 +226,5 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     return { action, runs, pending: pendingPresses.get(action.id), onPress };
   };
 
-  // Note that the actions are drawn from the held setup at once, each read as not running, and the polled shells lay how each runs over them as they answer.
   return actions.map(offer);
 }
