@@ -108,7 +108,7 @@ const START_SCRIPT = [
   `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
   'mkdir -p "$dir" && chmod 700 "$dir"',
   'exec 9>"$dir/start.lock"',
-  "flock -w 30 9",
+  "flock -w 30 9 || exit",
   'bearer="$dir/bearer"',
   'if [ ! -s "$bearer" ]; then',
   `  (umask 077 && head -c "$bytes" /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\\n' >"$bearer.new" && mv "$bearer.new" "$bearer")`,
