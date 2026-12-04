@@ -34,37 +34,10 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * searchable-menu.tsx -- the picker menu hung from its button at each of its
- * three widths, and below it, as a pull request's reviewer and label pickers
- * hang under their presses, over synthetic repositories under their owners, the one
- * chosen checked and one that cannot be picked now saying why; a menu with
- * rows pinned under its list, one opening a submenu of efforts, and the
- * last line under them saying who pays, Manage usage at its end; and the
- * notes said in the list's place while the rows are read and once a read
- * failed, with Retry, and the row a list with nothing to pick for want of
- * a connection holds there, ending in the press that connects it. Each closes on Escape, a pick, a second press of its
- * button, and focus leaving it, and hands the focus back to its button.
- * Then three hundred reviewers whose picks turn each on or off, several
- * checked at once and the menu standing through each pick (`checked`).
- * Then a short list of what a pick may do, no field over it, whose choice
- * turns it into a search headed by that choice, led by the folded way
- * back, as Task relation asks for the relation before the task.
- * Then a menu embedded in a layer floated under words (`RectFloat`), as
- * the date picker's time zones are, which places it and sets its width.
- * Last, the model menu as it rises on a phone: its button marks the
- * document's root a phone's room before the menu opens, as the panel's
- * shell marks it in a narrow window (`stage-room.ts`), and takes the mark
- * off once the menu is gone, so the menu stands as a sheet from the
- * window's foot, its field unfocused until pressed, Effort opening in the
- * sheet's place and Fast switching where it stands.
- */
-
 const NOW = Date.now();
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** The last line a ChatGPT-paid agent's model menu ends on: who pays, Manage usage set apart at its end, and the plan's usage under it, full width. */
 const PLAN_LINE: MenuLastLine = {
   words: "Your Codex plan",
   end: (
@@ -83,7 +56,6 @@ const PLAN_LINE: MenuLastLine = {
   ),
 };
 
-/** Synthetic repositories, under the owners a GitHub account would list. */
 const REPOSITORIES: readonly MenuRow[] = [
   {
     id: "acme/app",
@@ -112,16 +84,13 @@ const REPOSITORIES: readonly MenuRow[] = [
   },
 ];
 
-/** What a menu holds: its rows, or a note in their place, and what is pinned under them. */
 interface Held {
   rows: readonly MenuRow[];
   note?: React.ReactNode;
   pinned?: boolean;
-  /** The row chosen as the menu first opens. */
   chosen?: string;
 }
 
-/** A member's own sounds, each with a ⋯ that renames or removes it, over the built-in ones. */
 const SOUNDS: readonly MenuRow[] = [
   ...["Manuel says done", "Soft knock"].map((label) => ({
     id: label,
@@ -139,7 +108,6 @@ const SOUNDS: readonly MenuRow[] = [
   ...["Chime", "Done", "Knock"].map((label) => ({ id: label, label, section: "Simple" })),
 ];
 
-/** A button and the menu it opens, hung from the edge `align` names, on the side `side` asks for, at `width`. */
 function Hung({
   label,
   align,
@@ -154,7 +122,6 @@ function Hung({
   held: Held;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  // Note that the menu is held drawn through its fade, as a panel owner does, so it fades out in place.
   const drawn = useDisclosure(open);
   const [chosen, setChosen] = useState<string | undefined>(held.chosen ?? "acme/app");
   const [effort, setEffort] = useState("high");
@@ -212,7 +179,6 @@ function Hung({
                       onPick: setEffort,
                     },
                   },
-                  // A submenu under a heading, each row's hint on a line of its own under its name, as the model menu's Permissions are.
                   {
                     id: "permissions",
                     label: "Permissions",
@@ -226,7 +192,6 @@ function Hung({
                       onPick: setApproval,
                     },
                   },
-                  // A row with a quiet mark after its label, as Start's Run on wears its Experimental tag.
                   { id: "run-on", label: "Run on", tag: <Badge>Beta</Badge>, onPress: close },
                   { id: "github", label: "Open on GitHub", onPress: close },
                 ]
@@ -247,7 +212,6 @@ function Hung({
   );
 }
 
-/** A menu whose read failed, which reads again on Try again and then lists its rows. */
 function Failed(): React.JSX.Element {
   const [read, setRead] = useState(false);
 
@@ -271,17 +235,11 @@ function Failed(): React.JSX.Element {
   );
 }
 
-/** What the headed menu's first list offers, each the head its search then wears. */
 const ACTIONS: readonly MenuRow[] = [
   { id: "Add to pinned", label: "Add to pinned…" },
   { id: "Move to archive", label: "Move to archive…" },
 ];
 
-/**
- * A button opening what a pick may do, too short to search; a choice turns
- * the menu into a search of repositories headed by it, whose way back, and
- * Escape, return to the choices.
- */
 function Headed(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);
@@ -352,7 +310,6 @@ function Headed(): React.JSX.Element {
   );
 }
 
-/** A menu standing in a layer floated under marked words, with no layer of its own. */
 function Embedded(): React.JSX.Element {
   const words = useRef<HTMLElement>(null);
   const [chosen, setChosen] = useState<string | undefined>("acme/app");
@@ -387,14 +344,11 @@ function Embedded(): React.JSX.Element {
   );
 }
 
-/** The mark of the harness each synthetic model runs in. */
 const CLAUDE = <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />;
 const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
 
-/** What a model nothing of the reader's pays for says at its row's end. */
 const CONNECT_CLAUDE = "Connect Claude";
 
-/** Synthetic models, the newest of each family listed and the older ones found by a search. */
 const MODELS: readonly MenuRow[] = [
   { id: "opus-5.5", label: "Opus 5.5", icon: CLAUDE, end: CONNECT_CLAUDE },
   { id: "fable-5.1", label: "Fable 5.1", icon: CLAUDE, end: CONNECT_CLAUDE },
@@ -409,7 +363,6 @@ const MODELS: readonly MenuRow[] = [
   { id: "opus-4.7", label: "Opus 4.7", icon: CLAUDE, end: CONNECT_CLAUDE, searchOnly: true },
 ];
 
-/** How an agent's actions are approved, as the Permissions submenu lists them: each with its hint under its name. */
 const APPROVALS: readonly MenuRow[] = [
   {
     id: "ask",
@@ -431,7 +384,6 @@ const APPROVALS: readonly MenuRow[] = [
   },
 ];
 
-/** The efforts a model runs at, as the Effort submenu lists them. */
 const EFFORTS = [
   { id: "low", label: "Low" },
   { id: "medium", label: "Medium" },
@@ -440,10 +392,8 @@ const EFFORTS = [
   { id: "max", label: "Max" },
 ] as const;
 
-/** The attribute the panel's shell marks the document's root with in a phone's layout (`stage-room.ts`). */
 const ROOM_ATTRIBUTE = "data-ui-room";
 
-/** The model menu from a button that opens it as a phone's layout does, as a sheet. */
 function PhoneSheet(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);
@@ -458,7 +408,6 @@ function PhoneSheet(): React.JSX.Element {
     trigger.current?.focus();
   };
 
-  // The phone's mark comes off once the sheet is gone, so the catalog's other menus hang as they do on the desktop.
   useEffect(() => {
     if (!drawn.mounted) document.documentElement.removeAttribute(ROOM_ATTRIBUTE);
   }, [drawn.mounted]);
@@ -515,7 +464,6 @@ function PhoneSheet(): React.JSX.Element {
             setChosen(id);
           }}
           onClose={close}
-          // Note that a sheet traps the focus, so it never says the focus left it.
           onLeave={() => setOpen(false)}
         />
       )}
@@ -523,17 +471,11 @@ function PhoneSheet(): React.JSX.Element {
   );
 }
 
-/** Synthetic reviewers, as long a list as a large organization's assignable users: three hundred people. */
 const REVIEWERS: readonly MenuRow[] = Array.from({ length: 300 }, (_, at) => ({
   id: `reviewer-${at + 1}`,
   label: `reviewer-${String(at + 1).padStart(3, "0")}`,
 }));
 
-/**
- * A menu whose picks turn rows on and off rather than choose one, as a pull
- * request's reviewers are asked: the rows on stand checked, several at once,
- * and the menu stays open through each pick.
- */
 function Toggled(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);

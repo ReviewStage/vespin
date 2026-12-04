@@ -10,7 +10,7 @@ onFlowComplete:
       fixture: inbox
       noChiefOfStaff: "true"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:

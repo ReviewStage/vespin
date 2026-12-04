@@ -330,8 +330,10 @@ export const UNHEARD_OFFLINE = {
 } as const;
 
 export const ARCHIVED_AGENT_WORDS = {
-  NOTE: "This agent is archived.",
+  NOTE: "This agent is archived",
   UNARCHIVE: "Unarchive",
+  UNARCHIVING: "Unarchiving",
+  SEND: "Unarchive and send",
 } as const;
 
 export const CONTINUED_IN = "Continued in";

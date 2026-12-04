@@ -170,7 +170,7 @@ export interface RoutedViews {
   readonly person: Pick<PersonRoute, "userId" | "name" | "workspace">;
   readonly automations: AutomationsPlace | undefined;
   readonly automationName: string | undefined;
-  readonly inbox: Pick<InboxRoute, "open" | "chosen" | "narrowed">;
+  readonly inbox: Pick<InboxRoute, "open" | "chosen">;
   readonly admin: AdminView | undefined;
   readonly settings: SettingsView | undefined;
 }
@@ -201,7 +201,7 @@ export function useRoutedViews(): RoutedViews {
     person: { userId, name, workspace },
     automations: automations.open ? place : undefined,
     automationName: editing === undefined ? undefined : automationName,
-    inbox: { open: inbox.open, chosen: inbox.chosen, narrowed: inbox.narrowed },
+    inbox: { open: inbox.open, chosen: inbox.chosen },
     admin: here.place === ROUTED_PLACE.ADMIN ? admin : undefined,
     settings:
       here.place === ROUTED_PLACE.SETTINGS ? settingsViewNamed(here.params.page) : undefined,

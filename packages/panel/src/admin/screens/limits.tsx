@@ -1,17 +1,3 @@
-/**
- * limits.tsx -- the Limits screen: the caps, deadlines, sizes, and pinned versions the code holds, read from the very constants that enforce them.
- *
- * Every figure is imported from the module that enforces it, never copied,
- * so the page ships in the same deploy as the service and says what that
- * deploy enforces. What a browser bundle may import (`@repo/features`, and
- * the runner's pins, whose module reaches no Node API) is imported here; a
- * limit only the service holds comes from the admin catalog read, which
- * measures it from the service's own constant and holds the page behind the
- * admin gate as every admin read is. The search narrows the rows by what a limit bounds, by its
- * constant's name, which is what a reader greps for to change it, or by its
- * value as drawn.
- */
-
 import {
   CLAUDE_CODE_PIN,
   CODEX_PIN,
@@ -61,14 +47,12 @@ import { PageSections } from "../chrome/controls.js";
 import { PageNote } from "../chrome/notes.js";
 import { AdminCollectionPage, AdminPage } from "../chrome/page-header.js";
 
-/** One limit: what it bounds, its figure, and the constant that holds it. */
 interface Limit {
   readonly label: string;
   readonly figure: string;
   readonly constant: string;
 }
 
-/** A group of limits under the area they bound. */
 interface LimitGroup {
   readonly title: string;
   readonly limits: readonly Limit[];
@@ -76,7 +60,6 @@ interface LimitGroup {
 
 const SECOND_MS = 1000;
 
-/** A span in milliseconds, as a run's time is said: "10m", "24h", "7d". */
 const span = (ms: number) => workingTime(ms);
 
 const seconds = (count: number) => span(count * SECOND_MS);
@@ -89,7 +72,6 @@ const limit = (label: string, figure: string, constant: string): Limit => ({
   constant,
 });
 
-/** Every limit the page draws, by area, in the order it draws them. */
 const LIMIT_GROUPS: readonly LimitGroup[] = [
   {
     title: "Turns",
@@ -344,7 +326,6 @@ const LIMIT_COLUMN = { LIMIT: "limit", VALUE: "value", CONSTANT: "constant" } as
 
 const column = createDataTableColumnHelper<Limit>();
 
-// Note that the value stands last, on the row's end, so it lines up from group to group however wide each group's constants run.
 const LIMIT_COLUMNS = column.columns([
   column.display({
     id: LIMIT_COLUMN.LIMIT,
@@ -369,7 +350,6 @@ const LIMIT_COLUMNS = column.columns([
   }),
 ]);
 
-/** What the page says it holds, once, over its groups. */
 const LIMITS_NOTE =
   "The caps, deadlines, sizes, and pinned versions this deploy enforces, read from the constants that hold them, the service's own among them.";
 
@@ -380,7 +360,6 @@ const PIPELINE_LABEL = {
   [ADMIN_TURN_PIPELINE.IN_PROCESS]: "In process",
 } as const satisfies Record<AdminTurnPipeline, string>;
 
-/** A limit the service holds, its figure said as the page says every other. */
 function serviceLimit(each: AdminCatalogLimit): Limit {
   const figure =
     each.unit === ADMIN_LIMIT_UNIT.DURATION_MS ? span(each.value) : formatCount(each.value);
@@ -388,7 +367,6 @@ function serviceLimit(each: AdminCatalogLimit): Limit {
   return limit(each.label, figure, each.constant);
 }
 
-/** The service's own limits by their groups, in the catalog's order, then the deployment's turn pipeline. */
 function serviceGroups(catalog: AdminCatalog): LimitGroup[] {
   const groups = new Map<string, Limit[]>();
 
@@ -404,7 +382,6 @@ function serviceGroups(catalog: AdminCatalog): LimitGroup[] {
   return [...[...groups].map(([title, limits]) => ({ title, limits })), deployment];
 }
 
-/** The groups whose limits a search finds, each keeping only the rows it finds; every group where the search is empty. */
 function foundGroups(all: readonly LimitGroup[], query: string): readonly LimitGroup[] {
   const term = query.trim().toLowerCase();
 
@@ -420,11 +397,6 @@ function foundGroups(all: readonly LimitGroup[], query: string): readonly LimitG
   });
 }
 
-/**
- * The page as its read stands: the code's groups and the service's once the
- * catalog is in, a loading collection until then, each table under the
- * refresh `wrap` lays over it.
- */
 function LimitsPage({
   catalog,
   wrap,
@@ -491,7 +463,6 @@ const unwrapped = (sections: React.JSX.Element) => sections;
 
 export function LimitsScreen({ account, onSignOut, frame }: AdminScreenShell): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  // Note that the page reads the catalog for the service's own limits, which also holds it behind the admin gate as every admin read is.
   const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate() });
   const withdraw = useAdminSignOut(onSignOut);
 

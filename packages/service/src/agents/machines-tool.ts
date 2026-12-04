@@ -64,13 +64,15 @@ const runsOnOf = (userId: string) =>
 
     return [
       { runsOn: { machine: AGENT_MACHINE.VERCEL }, name: "Cloud", online: true },
-      ...devices.map((device) => ({
-        runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: device.id },
-        id: device.id,
-        name: device.name,
-        kind: device.platform === DEVICE_PLATFORM.DARWIN ? MACHINE_KIND.MAC : MACHINE_KIND.HOST,
-        online: device.lastSeenAt.getTime() >= now - MAC_PRESENCE.FRESH_MS,
-      })),
+      ...devices
+        .filter((device) => device.agentsPausedAt === null)
+        .map((device) => ({
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: device.id },
+          id: device.id,
+          name: device.name,
+          kind: device.platform === DEVICE_PLATFORM.DARWIN ? MACHINE_KIND.MAC : MACHINE_KIND.HOST,
+          online: device.lastSeenAt.getTime() >= now - MAC_PRESENCE.FRESH_MS,
+        })),
     ];
   });
 

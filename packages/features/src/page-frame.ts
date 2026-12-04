@@ -21,18 +21,22 @@ export type PageFrameAnswer = typeof pageFrameAnswerSchema.Type;
 
 const PAGE_HOST = "page";
 
-export interface FramedPage {
-  readonly taskId: string;
-  readonly pageId: string;
-  readonly version: number;
-}
+const AGENT_STEP = "agent";
+
+export type FramedPage =
+  | { readonly taskId: string; readonly pageId: string; readonly version: number }
+  | { readonly agentId: string; readonly pageId: string; readonly version: number };
 
 export function pageFrameUrl(page: FramedPage): string {
-  return `${PAGE_SCHEME}://${PAGE_HOST}/${page.taskId}/${page.pageId}/${page.version}`;
+  const owner = "taskId" in page ? page.taskId : `${AGENT_STEP}/${page.agentId}`;
+
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${owner}/${page.pageId}/${page.version}`;
 }
 
 export function hostedPageFramePath(page: FramedPage): string {
-  return `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`;
+  return "taskId" in page
+    ? `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`
+    : `/api/agents/${page.agentId}/pages/${page.pageId}/versions/${page.version}/frame`;
 }
 
 function versionOf(spelled: string | undefined): number | undefined {
@@ -52,6 +56,16 @@ export function framedPageOf(url: string): FramedPage | undefined {
   const steps = parsed.pathname.slice(1).split("/");
 
   if (steps.some((step) => step === "")) return undefined;
+
+  if (steps[0] === AGENT_STEP) {
+    const [, agentId, pageId, spelled, ...rest] = steps;
+    const version = versionOf(spelled);
+
+    if (agentId === undefined || pageId === undefined || version === undefined) return undefined;
+
+    return rest.length > 0 ? undefined : { agentId, pageId, version };
+  }
+
   const [taskId, pageId, spelled, ...rest] = steps;
   const version = versionOf(spelled);
 

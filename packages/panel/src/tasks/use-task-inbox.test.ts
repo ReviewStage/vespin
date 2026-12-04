@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+
+import assert from "node:assert/strict";
+import {
+  type AgentInboxMessagedView,
+  type AgentInboxMessageParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, test, vi } from "vitest";
+import { useDraftsOwner } from "../composer-drafts.js";
+import { handHostReads } from "../testing/app-state.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { agentsControl } from "../testing/tasks-control.js";
+import { pendingRepliesOn, type TaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
+
+const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
+const READER = { userId: "user-reader", name: "Dana Reyes" };
+const WORDS = "Raise it to 90%";
+
+const ITEM: InboxItem = {
+  id: "a1b2c3d4-0000-4000-8000-000000000001",
+  agentId: AGENT,
+  key: "0001",
+  revision: 1,
+  version: INBOX_WIRE_VERSION,
+  title: "Alerts wired",
+  needsReply: false,
+  status: INBOX_STATUS.OPEN,
+  thread: [
+    {
+      id: "f1b2c3d4-0000-4000-8000-000000000001",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "The alert fires at 80%.",
+      createdAt: 1_000,
+    },
+  ],
+  postedAt: 1_000,
+  updatedAt: 1_000,
+};
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+}
+
+function feedOf(item: InboxItem) {
+  return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK]: [item] } } };
+}
+
+function drawnWords(control: TaskInboxControl): string[] {
+  const item = control.board.open.find((each) => each.id === ITEM.id) ?? assert.fail("the item");
+
+  return [
+    ...(item.thread ?? []).map((message) => message.text),
+    ...pendingRepliesOn(control.pendingReplies, item).map((reply) => reply.text),
+  ];
+}
+
+async function answeredReply() {
+  const reads = handHostReads({ items: feedOf(ITEM) });
+  const sent: AgentInboxMessageParams[] = [];
+  const answers: ((answer: AgentInboxMessagedView) => void)[] = [];
+
+  const agents = agentsControl({
+    agentIds: [AGENT],
+    messageInbox: (params) => {
+      sent.push(params);
+
+      return new Promise((resolve) => answers.push(resolve));
+    },
+  });
+
+  let control: TaskInboxControl | undefined;
+
+  function Card() {
+    useDraftsOwner(undefined);
+    control = useTaskInbox({
+      taskId: TASK,
+      shown: false,
+      waiting: false,
+      readerId: READER.userId,
+      agents,
+    });
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(Card))));
+  await settle();
+
+  const drawn = () => drawnWords(control ?? assert.fail("the card read its inbox"));
+  act(() => control?.onMessage(ITEM, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+  assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as it goes");
+
+  const asked = sent[0] ?? assert.fail("the reply is sent");
+
+  const landed: InboxItem = {
+    ...ITEM,
+    updatedAt: 5_000,
+    thread: [
+      ...(ITEM.thread ?? []),
+      {
+        id: "e1b2c3d4-0000-4000-8000-000000000031",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: READER,
+        text: WORDS,
+        clientKey: asked.clientKey,
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  await act(async () => answers[0]?.({ item: landed }));
+  await settle();
+  assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as the service answered it");
+
+  return { reads, drawn, landed };
+}
+
+test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
+  const { reads, drawn, landed } = await answeredReply();
+
+  act(() => reads.deliverItems(feedOf({ ...ITEM, updatedAt: 5_000, unread: false })));
+  await settle();
+  assert.deepEqual(
+    drawn().filter((words) => words === WORDS),
+    [WORDS],
+    "the reply stands while the feed has yet to hold it",
+  );
+
+  act(() => reads.deliverItems(feedOf(landed)));
+  await settle();
+  assert.deepEqual(
+    drawn(),
+    [ITEM.thread?.[0]?.text, WORDS],
+    "once the feed holds it, it stands once",
+  );
+});
+
+test("a reply the service took is not drawn again on its item once the item left the feed and came back with its thread past the reply", async () => {
+  const { reads, drawn } = await answeredReply();
+  const other: InboxItem = { ...ITEM, id: "a1b2c3d4-0000-4000-8000-000000000002", key: "0002" };
+
+  act(() => reads.deliverItems({ rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK]: [other] } } }));
+  await settle();
+
+  const later = "The alert now fires at 90%.";
+
+  const back: InboxItem = {
+    ...ITEM,
+    updatedAt: 9_000,
+    thread: [
+      {
+        id: "f2b2c3d4-0000-4000-8000-000000000002",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: later,
+        createdAt: 9_000,
+      },
+    ],
+  };
+
+  act(() => reads.deliverItems(feedOf(back)));
+  await settle();
+  assert.deepEqual(drawn(), [later], "the item stands as the feed carries it");
+});

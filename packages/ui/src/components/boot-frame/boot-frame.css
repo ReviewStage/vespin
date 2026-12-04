@@ -1,12 +1,3 @@
-/* boot-frame.css -- the loading frame (`boot-frame.tsx`) a window or a tab
-   draws before the panel stands: the product's mark alone, in the middle of
-   the whole screen rather than of any column, so it stands centered on a
-   phone, whose notch and home indicator the screen counts, as on a desktop,
-   and at the one size on both. It comes up once the wait has run long enough
-   to notice (`--ui-hint-delay`), so a quick load never flashes it. Its
-   `display` is what shows it at all, over the `hidden` its markup carries
-   until this sheet lands. */
-
 @layer components {
   .ui-boot-frame {
     position: fixed;
@@ -30,10 +21,6 @@
     }
   }
 
-  /* Where `boot/boot-mark.js` draws the mark as dots, the canvas takes the
-     SVG's place, and the frame stands over the panel as it leaves: the dots
-     and the ground fade out together, as one layer, to the panel drawing
-     beneath, so nothing crosses what the panel draws. */
   .ui-boot-frame[data-boot-mark="live"] {
     z-index: var(--ui-z-tooltip);
     transition: opacity var(--ui-duration-fast) var(--ui-motion-pane);

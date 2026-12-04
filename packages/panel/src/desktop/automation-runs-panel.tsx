@@ -215,12 +215,6 @@ export function RunsSkeleton(): React.JSX.Element {
   );
 }
 
-/**
- * The foot of a run history that reads its older runs as it comes within a
- * screenful of the reader. Note that it stands under the oldest run drawn,
- * keyed by it, so each page laid under it places a foot anew, and a foot
- * still near once a page lands asks for the next.
- */
 export function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
@@ -237,9 +231,7 @@ interface RunsShown {
   automationId: string | undefined;
   linkedRun?: string | undefined;
   runs: RunsRead;
-  /** Reads the runs older than those drawn, none where the history is not paged. */
   onOlder?: (() => void) | undefined;
-  /** Whether the last read of the older runs failed, and the retry that reads them again. */
   olderFailed?: boolean | undefined;
   onRetryOlder?: (() => void) | undefined;
   onRetry: () => void;
@@ -267,7 +259,6 @@ function RunsBody({
   const linkedDrawn =
     runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
 
-  // Note that a run linked to that the runs drawn do not reach yet is paged to, a page at a time, as a reader scrolling to it would, until it is drawn or the history's start is.
   useEffect(() => {
     if (linkedRun !== undefined && reached !== undefined && !linkedDrawn) onOlder?.();
   }, [linkedRun, reached, linkedDrawn, onOlder]);
@@ -401,7 +392,6 @@ export function AutomationRunsScreen({
         end={<PhoneFindButton />}
       />
       <ReplayUnmask>
-        {/* Note that a hidden screen stands at no size, which reads as near, so it pages nothing until it is shown. */}
         <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
       </ReplayUnmask>
     </Fill>

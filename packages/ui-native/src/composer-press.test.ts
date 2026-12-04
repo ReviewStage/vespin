@@ -39,10 +39,13 @@ describe("pressSend", () => {
     expect(field.words).toBe("");
   });
 
-  it("lays words its holder did not take back in the field", async () => {
+  it.each([
+    ["at once", () => false],
+    ["once its holder's wait is refused", async () => false],
+  ])("lays words its holder did not take back in the field %s", async (_when, act) => {
     const field = nativeField("Ship it");
 
-    await pressSend(field, "Ship it", () => false);
+    await pressSend(field, "Ship it", act);
 
     expect(field.words).toBe("Ship it");
   });

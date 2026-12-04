@@ -465,7 +465,6 @@ it.effect(
       const keptFile = local.held.loaded({ read: "repositoryFile", version: 1, key: fileKey });
       assert.notEqual(yield* keptFile, undefined, "the file is kept while its task stands");
 
-      // The task's page stands open through the delete, as deleting a task from its own page does, and lets go after.
       assert.equal(yield* harness.call("TASKS_DELETE", { taskId: INVITES }), true);
       yield* followSettled;
       assert.deepEqual(harness.held(INVITES)?.rows, { gone: true });
@@ -536,7 +535,6 @@ it.effect(
 
       assert.deepEqual(paths, { rows: listing, kept: true, failed: true });
 
-      // A task the account lost, which the answered list no longer holds, draws nothing it kept of it.
       service.tasks = [];
       const lost = yield* launch(yield* Scope.make());
       const toldLost = lost.pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_PATHS);
@@ -652,7 +650,6 @@ function historyRow(seq: number, at: number) {
   };
 }
 
-/** A comments read's answer: each part's rows, and where it stands by sync id. */
 function commentsAnswer(
   rows: Readonly<Record<"threads" | "entries" | "files", readonly unknown[]>>,
   sync: { readonly past?: string; readonly next: string },
@@ -738,7 +735,6 @@ it.effect(
                 );
               }
 
-              // The comment is edited to keep one of its files: the service answers it and every file it still carries, and names no file gone.
               return sync === "10"
                 ? Effect.succeed(
                     commentsAnswer(
@@ -772,25 +768,20 @@ it.effect(
     ),
 );
 
-/** A task under way, which the list's own read holds. */
 const OPEN_TASK = task(INVITES, "Teammate invitations", "# Invites", 10);
 
-/** A task settled long ago, which only a page of settled tasks answers. */
 const BILLING_DONE = {
   ...task(BILLING, "Billing export", "# Billing", 20),
   status: TASK_STATUS.DONE,
 };
 
-/** A task settled later, after the billing task was deleted. */
 const AUDIT_DONE = {
   ...task("6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d", "Audit log", "# Audit", 30),
   status: TASK_STATUS.DONE,
 };
 
-/** The newest page of the settled tasks of the workspace those tasks stand in. */
 const SETTLED_PAGE = { workspaceId: OPEN_TASK.workspaceId };
 
-/** A launch on `directory`'s account folder of the tasks `service` holds, its list read with the open tasks alone, as one that holds no settled task, and the names of the tasks it lists, in name order. */
 function settledLaunch(directory: string, service: FakeService) {
   return Effect.gen(function* () {
     const store = yield* localStore(directory);
@@ -831,7 +822,6 @@ it.effect(
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
       yield* before.quit;
 
-      // Note that the billing task was deleted since and another settled, which a page unanswered says nothing of.
       service.tasks = [OPEN_TASK, AUDIT_DONE];
       service.settledPageFails = true;
 
@@ -849,7 +839,6 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** A launch on `directory`'s account folder, its pool keeping rows on that disk, of the tasks `service` holds, its list read with the open tasks alone, and the names of the tasks it lists, in name order. */
 function coldLaunch(directory: string, service: FakeService) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
@@ -871,7 +860,6 @@ function coldLaunch(directory: string, service: FakeService) {
   });
 }
 
-/** An agent of the billing task, which a link to it holds the task by. */
 const BILLING_AGENT = { ...agentListRow(BILLING, 25), id: "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e" };
 
 it.effect.each([
@@ -891,7 +879,6 @@ it.effect.each([
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
       yield* before.quit;
 
-      // Note that the billing task and its agent were deleted since, so its read answers no row.
       service.tasks = [OPEN_TASK];
       service.taskRowAgents = [];
       const answers = yield* Deferred.make<void>();
@@ -925,7 +912,6 @@ it.effect(
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
       const launch = yield* coldLaunch(directory, service);
-      // A write woke the list once, so from then on it hands a wait for a write's transaction, which its follow alone settles.
       service.live.list.set({}, ["41"]);
       yield* TestClock.adjust(Duration.seconds(1));
       yield* launch.call("TASKS_LOAD", { taskId: BILLING });
@@ -940,12 +926,10 @@ it.effect(
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
-/** A version's content as the service answers it, the description `body` after its revision. */
 function versionOf(seq: number, body: string) {
   return { seq, description: { body, assumptions: [] }, previous: null };
 }
 
-/** A launch over `held`, its list read and the history of the invitations task followed, answered as `history` stands. */
 function historyLaunch(service: FakeService, held: HeldKeptStore) {
   return Effect.gen(function* () {
     const harness = yield* subject(service, { held });
@@ -977,11 +961,9 @@ it.effect(
       service.revisions[1] = versionOf(1, "# Invites");
       assert.equal(yield* launch.version(1), "# Invites");
 
-      // The service is not asked again while the history names the revision as it was read.
       delete service.revisions[1];
       assert.equal(yield* launch.version(1), "# Invites");
 
-      // A save that follows closely rewrites the revision under the same seq, at a later edit, which the description names before its history does.
       service.revisions[1] = versionOf(1, "# Invites, rewritten");
       const [invites] = service.tasks;
       assert.ok(invites !== undefined);
@@ -994,7 +976,6 @@ it.effect(
       yield* answered(() => history.set({ revisions: [historyRow(1, 2_000)] }));
       assert.equal(yield* launch.version(1), "# Invites, rewritten");
 
-      // A poll the service refuses ends the history's stream, and nothing kept is drawn while it reads again.
       delete service.revisions[1];
       history.refuse(NOT_FOUND_LIVE);
       yield* followSettled;
@@ -1020,7 +1001,6 @@ it.effect(
       yield* TestClock.adjust("11 seconds");
       yield* Scope.close(quit, Exit.void);
 
-      // The history laid from the disk names the revision, but the service has not answered it this launch.
       delete service.revisions[1];
       delete service.historyLives[INVITES];
       const kept = held.loaded({ read: "taskRevisions", version: 1, key: INVITES });
@@ -1028,7 +1008,6 @@ it.effect(
       const after = yield* historyLaunch(service, held);
       assert.equal(yield* after.version(1), undefined, "nothing kept is drawn before an answer");
 
-      // The access went while the app was closed, as the history's next read says.
       history.refuse(NOT_FOUND_LIVE);
       service.historyLives[INVITES] = history;
       yield* TestClock.adjust("1 minute");
@@ -1050,7 +1029,6 @@ it.effect(
       const rows = (from: number, to: number) =>
         Array.from({ length: from - to + 1 }, (_, at) => historyRow(from - at, (from - at) * 10));
 
-      // The newest page and one past it say an older page stands, below the newest page's oldest.
       history.set({ revisions: rows(page + 1, 1) });
       service.olderHistory[2] = revisionsOfLiveRows({ revisions: [historyRow(1, 10)] });
 
@@ -1061,7 +1039,6 @@ it.effect(
       yield* TestClock.adjust("11 seconds");
       yield* Scope.close(quit, Exit.void);
 
-      // One save landed since: its page reaches the versions kept, and leaves the oldest below it.
       history.set({ revisions: rows(page + 2, 2) });
       const after = yield* historyLaunch(service, held);
       yield* answered(() => undefined);

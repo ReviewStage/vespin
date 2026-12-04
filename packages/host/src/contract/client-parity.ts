@@ -62,6 +62,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  CUSTOM_MCP_SERVERS: notYet(
+    "Members add their own MCP servers from the desktop's and the web's Settings for now",
+  ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
@@ -431,6 +434,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MCP_CLIENTS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_REVOKE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: panel(IOS.CUSTOM_MCP_SERVERS),
 
   [PORT_ACT_KIND.MACHINE_COMMAND_ANSWER]: desktopOnly(WEB.MACHINE_COMMAND, IOS.MACHINE_COMMAND),
   [PORT_ACT_KIND.COMPUTER_USE_STATUS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
@@ -652,9 +659,9 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
   [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
   [EXPERIMENT.GEMINI]: EVERYWHERE,
+  [EXPERIMENT.CUSTOM_MCP_SERVERS]: panel(IOS.CUSTOM_MCP_SERVERS),
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",

@@ -86,7 +86,6 @@ export function writtenFields(
   };
 }
 
-/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
 export function startingRun(key: string, firedAt: number): AutomationRunSummary {
   return {
     id: key,
@@ -99,11 +98,6 @@ export function startingRun(key: string, firedAt: number): AutomationRunSummary 
   };
 }
 
-/**
- * An automation's last run as `run` stands, drawn on its row. Note that the
- * run's agent is left for the read to carry, since the row draws one from
- * its turn's fields, which the service's answer does not name.
- */
 export function ranFields(run: AutomationRunSummary): Partial<AutomationRow> {
   return {
     ...NO_RUN,
@@ -178,7 +172,6 @@ export interface AutomationListDependencies {
 export interface AutomationListCollections {
   readonly answer: (rows: AutomationsLiveRows) => Effect.Effect<void>;
   readonly holds: (automationId: string) => boolean;
-  /** Whether the service answered the list this session, so what it holds is every automation the account reads there now, not what a launch before kept. */
   readonly served: () => boolean;
 }
 

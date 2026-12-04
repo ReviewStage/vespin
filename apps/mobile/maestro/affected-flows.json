@@ -62,7 +62,6 @@
           "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
-          "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/subflows/switcher.yaml",
           "apps/mobile/maestro/subflows/switcher-shown.yaml",
           "apps/mobile/maestro/task-agent-row.yaml",
@@ -151,6 +150,10 @@
     {
       "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
       "flows": ["agent", "page-comment"]
+    },
+    {
+      "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
+      "flows": ["manager-chat-dock"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
@@ -572,6 +575,10 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/"],
+      "flows": ["pill-field", "compose", "mention-list", "description-edit"]
+    },
+    {
       "paths": ["apps/mobile/modules/pill-field/ios/Document"],
       "flows": [
         "description-edit",
@@ -590,7 +597,7 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field", "description-edit"]
     },
     {
       "paths": [

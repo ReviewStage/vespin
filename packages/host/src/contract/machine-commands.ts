@@ -66,7 +66,6 @@ export const MACHINE_COMMAND_ACTS = declaredActs({
   }),
 });
 
-/** Computer use on this Mac as Settings holds it, by the account signed in, which its kept copy is filed under. */
 const computerUseFollowSchema = EffectSchema.Struct({ userId: EffectSchema.NonEmptyString });
 
 export const MACHINE_COMMAND_FOLLOWS = liveFollows({

@@ -12,14 +12,9 @@ import { NoRepositoriesBanner, useRepositoryMend } from "./no-repositories-banne
 import type { RepositoryChooser } from "./repository-chip.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 
-/**
- * What the chat says over its box where the models' read failed with none listed, with Try again, since nothing then tells whether an agent of the reader's can run it.
- * Note that it says Send waits, because that read is all that holds it, and a message sent past it would be refused with nothing to mend it here.
- */
 const MODELS_UNREAD =
   "The models your Chief of Staff runs on could not be read. Send waits until they are.";
 
-/** What the reader's Chief of Staff's box stands on: whether Send may go, and whether the models' read failed, said over the box with Try again. */
 interface ChiefBox {
   readonly sendable: boolean;
   readonly unread: boolean;
@@ -52,14 +47,6 @@ function agentLeftOf(
   return unrunnableModel(models, agent.model);
 }
 
-/**
- * What the reader's Chief of Staff's box stands on. Off the reader's devices,
- * Send waits until the models are listed, since nothing before tells whether
- * anything of theirs pays for its model, and is held where nothing does
- * (`agentLeftOf`). A read that failed with none listed is said over the box
- * with Try again, wherever the chat stands scrolled, and keeps being said while
- * its Try again is out, since the host clears the failure as it asks again.
- */
 export function useChiefBox(
   agent: Pick<AgentSummary, "model" | "machine">,
   models: readonly CatalogModel[] | undefined,
@@ -69,7 +56,6 @@ export function useChiefBox(
   const failedNow = !listed && failed;
   const [failedBefore, setFailedBefore] = useState(false);
 
-  // Note that the failure is kept until a read lists the models, so a Try again still out says nothing new.
   if (failedNow && !failedBefore) setFailedBefore(true);
 
   if (listed && failedBefore) setFailedBefore(false);
@@ -81,7 +67,6 @@ export function useChiefBox(
   };
 }
 
-/** The models' failed read said over the reader's Chief of Staff's box, with Try again; nothing while it stands. */
 export function ChiefModelsUnread({
   box,
   read,
@@ -91,7 +76,6 @@ export function ChiefModelsUnread({
 }): React.JSX.Element | null {
   if (!box.unread) return null;
 
-  // Note that the note stands in the box's own inset, as every row docked over the box does.
   return (
     <div className={`chief-models-unread ${COMPOSER_DOCK_CLASS}`}>
       <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={read}>

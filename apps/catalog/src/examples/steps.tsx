@@ -17,19 +17,8 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * steps.tsx -- a setup told as numbered steps: one to do now beside one still
- * to come, and the first done, its number turned to the check, the second
- * the one to do now; steps done outside the app with the wait under them,
- * alone and in a settings card's block; the wait alone, while a code is
- * fetched; and a key got elsewhere and pasted, its link to the page outside,
- * then checked, the ring inside its field, and accepted, the check there.
- */
-
-/** The catalog opens no pages: the link's press goes nowhere. */
 const openNowhere = (): void => undefined;
 
-/** A key's two steps, the paste held here and refused unless it starts as a key does. */
 function PasteExample(): React.JSX.Element {
   const [value, setValue] = useState("");
   const [refused, setRefused] = useState(false);
@@ -57,7 +46,6 @@ function PasteExample(): React.JSX.Element {
   );
 }
 
-/** A key pasted and standing still, its check out or accepted. */
 function CheckedPasteExample({ accepted }: { accepted: boolean }): React.JSX.Element {
   return (
     <PasteSteps

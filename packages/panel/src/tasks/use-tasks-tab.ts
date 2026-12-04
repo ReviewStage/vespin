@@ -40,7 +40,6 @@ import {
   heldValue,
   taskListStanding,
 } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -74,7 +73,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
-import { type InboxAt, keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
   historyQuery,
@@ -83,12 +82,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import {
-  beginPanelSpan,
-  PANEL_SPAN,
-  PANEL_SPAN_ATTRIBUTE,
-  recordPanelSpan,
-} from "../panel-spans.js";
+import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
   LINK_ROUTED_PLACE,
   ON_STANDING_TASK,
@@ -114,7 +108,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -319,7 +313,7 @@ export interface TasksControl {
     | { readonly taskId: string; readonly thread: string; readonly ask: number }
     | undefined;
   onCommentRevealed: (ask: number) => void;
-  onShowInbox: (narrowed: {
+  onShowInbox: (item: {
     readonly taskId: string;
     readonly itemId?: string;
     readonly itemAgentId?: string;
@@ -505,10 +499,6 @@ export function useTasksTab(input: {
 
   const inboxView = routedInbox.open ? routedInbox : undefined;
 
-  const timeInboxOpen = () => {
-    if (inboxView === undefined) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-  };
-
   const [inboxSingle, setInboxSingle] = useState(false);
   const agentView = input.agentView.agentId === undefined ? undefined : input.agentView;
   const navigations = useRef(0);
@@ -539,7 +529,7 @@ export function useTasksTab(input: {
       inboxView?.standingIn === undefined
         ? undefined
         : {
-            at: { workspace: inboxView.standingIn, narrowed: inboxView.narrowed },
+            workspace: inboxView.standingIn,
             chosen: inboxView.chosen,
           };
 
@@ -570,8 +560,8 @@ export function useTasksTab(input: {
       if (agentBefore !== undefined) agentRoute.onOpen(agentBefore.agentId, agentBefore.workspace);
 
       if (inboxBefore !== undefined) {
-        if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.at);
-        else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.at);
+        if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.workspace);
+        else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.workspace);
       }
 
       if (boardBefore !== undefined) pagesNow.current.board.onOpen(boardBefore);
@@ -783,7 +773,7 @@ export function useTasksTab(input: {
     agents.agentIds !== undefined &&
     mainTabs.tab === undefined;
 
-  const opensDraft = input.room !== SHELL_ROOM.NARROW && agents.onUnarchive === undefined;
+  const opensDraft = input.room !== SHELL_ROOM.NARROW;
 
   const fillColumn = useSteadyDoor(() => {
     if (opensDraft) agents.onNewDraft();
@@ -873,8 +863,6 @@ export function useTasksTab(input: {
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
   useHeldTerminalTabs(stagedPanel?.terminals);
 
-  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
-
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
@@ -888,7 +876,7 @@ export function useTasksTab(input: {
             pages: panelPages,
             stop: inboxChosen?.itemId,
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: inboxFeed ? true : undefined,
+            threads: true,
           }
         : {
             id: viewed.activeTaskId,
@@ -1804,29 +1792,25 @@ export function useTasksTab(input: {
     input.agentView.onOpen(agentId, workspace);
   };
 
-  const inboxIn = (
-    workspaceId: string | undefined,
-    narrowed: string | undefined,
-  ): InboxAt | undefined => {
+  const inboxIn = (workspaceId: string | undefined): string | undefined => {
     const shown = viewed.workspaces.find((each) => each.id === workspaceId) ?? listedWorkspace;
 
-    return shown === undefined ? undefined : { workspace: stepOf(shown), narrowed };
+    return shown === undefined ? undefined : stepOf(shown);
   };
 
   const standInbox = (
-    at: InboxAt | undefined,
+    workspace: string | undefined,
     chosen: InboxChoice | undefined,
     landed: () => void = NOTHING,
   ) => {
-    if (at === undefined) return;
+    if (workspace === undefined) return;
     linkArrive(
       () => {
-        if (chosen === undefined) routedInbox.onOpen(at);
-        else routedInbox.onGoTo(chosen, at);
+        if (chosen === undefined) routedInbox.onOpen(workspace);
+        else routedInbox.onGoTo(chosen, workspace);
       },
       () => {
         landed();
-        timeInboxOpen();
 
         if (chosen !== undefined) routedInbox.onHold(chosen);
       },
@@ -1989,7 +1973,11 @@ export function useTasksTab(input: {
       const taskId = agent?.taskId ?? null;
 
       if (taskId === null) {
-        linkArrive(() => openAgentPage(agentId, home), NOTHING);
+        const beside = { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } } as const;
+        linkArrive(
+          () => openAgentPage(agentId, home),
+          () => pressTab({ sidePanel, mainTabs, onKeys }, beside),
+        );
 
         return;
       }
@@ -2054,8 +2042,7 @@ export function useTasksTab(input: {
             opened: true,
           };
 
-    const narrowed = inboxView?.standingIn === undefined ? undefined : inboxView.narrowed;
-    standInbox(inboxIn(linked.id, narrowed), chosen, linked.list);
+    standInbox(inboxIn(linked.id), chosen, linked.list);
   };
 
   const openInboxItemById = (place: InboxItemPlace) => {
@@ -2063,8 +2050,7 @@ export function useTasksTab(input: {
     const asked = standing !== undefined && ("taskId" in standing || standing.opened === true);
 
     if (inboxView?.standingIn !== undefined && asked && standing.itemId === place.itemId) {
-      const at = { workspace: inboxView.standingIn, narrowed: inboxView.narrowed };
-      standInbox(at, { ...standing, opened: true });
+      standInbox(inboxView.standingIn, { ...standing, opened: true });
 
       if ("taskId" in standing) return;
     }
@@ -2096,7 +2082,7 @@ export function useTasksTab(input: {
       if (!current()) return;
       opening(() => {
         if (home === undefined) {
-          standInbox(inboxIn(listedWorkspace?.id, undefined), {
+          standInbox(inboxIn(listedWorkspace?.id), {
             itemId: place.itemId,
             opened: true,
           });
@@ -2303,7 +2289,7 @@ export function useTasksTab(input: {
       case LINK_ROUTED_PLACE.INBOX: {
         if (place.kind !== LINK_DESTINATION.INBOX) return;
         const linked = linkedHome(workspace);
-        standInbox(inboxIn(linked.id, place.taskId), undefined, linked.list);
+        standInbox(inboxIn(linked.id), undefined, linked.list);
 
         return;
       }
@@ -2789,7 +2775,7 @@ export function useTasksTab(input: {
             : { taskId, itemAgentId, itemId, opened: true as const };
 
       const home = listedRows.task(taskId)?.workspaceId;
-      standInbox(inboxIn(home ?? listedWorkspace?.id, taskId), chosen);
+      standInbox(inboxIn(home ?? listedWorkspace?.id), chosen);
     },
     onOpenPinnedTab: (pin: SidebarPin) =>
       placeLeave.arrive(

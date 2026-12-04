@@ -638,6 +638,7 @@ body,
 .desktop-agent .agent-published-dock,
 .desktop-agent .agent-threads-dock,
 .desktop-agent .agent-follow-offer-dock,
+.desktop-agent .agent-archived-dock,
 .desktop-agent .agent-computer-dock,
 .desktop-agent .agent-queue-dock,
 .desktop-agent .agent-goal-dock,
@@ -1156,6 +1157,7 @@ body,
 .side-panel-content .agent-published-dock,
 .side-panel-content .agent-threads-dock,
 .side-panel-content .agent-follow-offer-dock,
+.side-panel-content .agent-archived-dock,
 .side-panel-content .agent-computer-dock,
 .side-panel-content .agent-queue-dock,
 .side-panel-content .agent-goal-dock,
@@ -1164,6 +1166,7 @@ body,
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
+.manager-thread-pane .agent-tab-foot .agent-archived-dock,
 .manager-thread-pane .agent-tab-foot .agent-composer {
   padding-inline: var(--content-inset);
 }
@@ -1698,6 +1701,7 @@ body,
     .agent-published-dock,
     .agent-threads-dock,
     .agent-follow-offer-dock,
+    .agent-archived-dock,
     .agent-computer-dock,
     .agent-queue-dock,
     .agent-goal-dock,
@@ -1712,7 +1716,13 @@ body,
   > .desktop-main
   .desktop-agent
   .agent-tab-foot
-  > * {
+  > *,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-agent
+  .agent-tab-foot
+  .agent-archived-dock {
   padding-bottom: var(--ui-block-gap);
 }
 
@@ -1898,6 +1908,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .ui-resize-edge {
+  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
 }
 

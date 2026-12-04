@@ -383,6 +383,15 @@ function recordedProps(state: ReturnType<typeof stateProps>): ReturnType<typeof 
   };
 }
 
+const FILLED: ReadonlySet<ButtonVariant> = new Set([
+  BUTTON_VARIANT.PRIMARY,
+  BUTTON_VARIANT.ATTENTION,
+  BUTTON_VARIANT.DANGER,
+  BUTTON_VARIANT.INK,
+]);
+
+const TRAILING_ON_FILL = "text-current opacity-70 [--ui-shortcut-ink:currentColor]";
+
 export function Button({
   icon,
   trailing,
@@ -441,7 +450,9 @@ export function Button({
           </span>
         )}
         {trailing === undefined ? null : (
-          <span className="ui-button-trailing inline-flex flex-none items-center text-muted-foreground text-caption tabular-nums">
+          <span
+            className={`ui-button-trailing inline-flex flex-none items-center text-caption tabular-nums ${FILLED.has(props.variant ?? BUTTON_VARIANT.QUIET) ? TRAILING_ON_FILL : "text-muted-foreground"}`}
+          >
             {trailing}
           </span>
         )}

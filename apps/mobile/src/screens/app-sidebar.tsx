@@ -31,7 +31,7 @@ import { useDmsBadge } from "../agents/use-dms.js";
 import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
@@ -63,7 +63,7 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
-function sidebarStep(id: string, feedOn: boolean): SidebarStep {
+function sidebarStep(id: string): SidebarStep {
   switch (id) {
     case SIDEBAR_PLACE.SEARCH:
     case SIDEBAR_PLACE.DMS:
@@ -71,7 +71,7 @@ function sidebarStep(id: string, feedOn: boolean): SidebarStep {
     case SIDEBAR_PLACE.AUTOMATIONS:
       return SIDEBAR_STEP.LIST;
     case SIDEBAR_PLACE.INBOX:
-      return feedOn ? SIDEBAR_STEP.LIST_ASIDE : SIDEBAR_STEP.LIST;
+      return SIDEBAR_STEP.LIST_ASIDE;
     default:
       return SIDEBAR_STEP.PAGE;
   }
@@ -141,10 +141,9 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
-  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    stepSidebarAside(sidebarStep(id, feedOn));
+    stepSidebarAside(sidebarStep(id));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:

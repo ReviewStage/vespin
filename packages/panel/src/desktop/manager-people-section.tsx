@@ -61,18 +61,11 @@ type FollowerAnswer =
 
 const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
 
-/**
- * The Manager's followers and the writes to them. The host follows them
- * live and keeps them across a launch (`LIVE_READ.AGENT_FOLLOWERS`), and
- * draws each write over them the moment it is asked, taking it back where
- * the service refused it, so a write's answer only says a refusal.
- */
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
   const toast = useToast();
   const held = useHeld(agentFollowersQuery(workspaceId, agentId));
   const { mutate: retryHeld } = useMutation(agentFollowersRetryMutation());
 
-  // The machines switch asked with a Follow and sent once that Follow lands, which an Unfollow asked meanwhile cancels, so it never lands on a later Follow.
   const chained = useRef<{ canceled: boolean } | undefined>(undefined);
 
   const { mutateAsync: sendFollow } = useMutation(actMutation(ACT_KIND.AGENTS_FOLLOW));
@@ -89,7 +82,6 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
     sent()
       .catch(followerUnreached)
       .then((answer: FollowerAnswer) => {
-        // Note that a write drawn at once already stands over the followers the host holds, so only a refusal is said here.
         if (!("failure" in answer)) return true;
 
         toast({
@@ -108,7 +100,6 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
       if (workspaceId !== undefined) retryHeld({ workspaceId, agentId });
     },
     follow: () => asked(() => sendFollow({ agentId })),
-    /** Follows the Manager and then turns its machines on, unless an Unfollow is asked before the Follow lands. */
     followWithMachines: () => {
       const request = { canceled: false };
       chained.current = request;

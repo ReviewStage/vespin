@@ -321,7 +321,6 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
 }
 
-/** What came of a Create: why it was refused, or that it stands as Starting while it goes (`pending-managers.ts`). */
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
 
 const MANAGER_PENDING = { pending: true } as const;
@@ -342,12 +341,6 @@ function createRefusalWords(refused: RefusedCall): string {
   return managerCreateRefusalWords(refused.failure) ?? startRefusalWords(refused, null);
 }
 
-/**
- * Creates a Manager in `workspaceId`. It answers at once that the Manager
- * stands as Starting in DMs while it goes, `onMade` told the Manager the
- * service made, and a refusal said in the
- * failure notice, whose Try again asks for it again under the same key.
- */
 export function useCreateManager(
   workspaceId: string | undefined,
   onMade: (agentId: string) => void,

@@ -1,0 +1,111 @@
+import type { DatabaseServices } from "@repo/database/core/query";
+import { readCustomMcpSignIn } from "@repo/database/models/custom-mcp-server-store";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { CUSTOM_MCP_CALLBACK_QUERY } from "@repo/features/custom-mcp-wire";
+import {
+  INTEGRATION_LANDING_STATUS,
+  type IntegrationLandingStatus,
+  integrationLandingPath,
+} from "@repo/features/integration-wire";
+import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
+import { Effect, Layer, Option } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { type InstallCallbackSeams, signedInAs } from "../auth/install-initiator.js";
+import type { HostedEnvironment } from "../environment.js";
+import { hostedNotFoundRoute } from "../http/http-effect.js";
+import { hostedKeyRing } from "../orpc/base.js";
+import { ANY_METHOD, type WebRoutes } from "../route.js";
+import {
+  CUSTOM_MCP_BEGIN_TO,
+  customMcpBeginTarget,
+  settleCustomMcpSignIn,
+} from "./custom-mcp-servers.js";
+import { onPublicFetch } from "./public-fetch.js";
+
+const SEE_OTHER = 303;
+
+const SIGN_IN_PAGE = "/sign-in";
+
+function landed(status: IntegrationLandingStatus): HttpServerResponse.HttpServerResponse {
+  return HttpServerResponse.redirect(integrationLandingPath(undefined, status), {
+    status: SEE_OTHER,
+  });
+}
+
+const browserAccountOf = (seams: InstallCallbackSeams, request: Request, state: string | null) =>
+  Effect.gen(function* () {
+    if (state === null) return undefined;
+    const row = yield* readCustomMcpSignIn(state);
+
+    if (row === undefined) return undefined;
+
+    return Option.getOrUndefined(yield* signedInAs(seams, request, row.userId));
+  });
+
+const beginEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* Effect.orDie(
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
+    );
+
+    const address = new URL(request.url);
+    const state = address.searchParams.get(CUSTOM_MCP_CALLBACK_QUERY.STATE);
+    const ring = yield* hostedKeyRing;
+    const browserAccount = yield* browserAccountOf(seams, request, state);
+    const target = yield* customMcpBeginTarget(ring, state, browserAccount);
+
+    switch (target.to) {
+      case CUSTOM_MCP_BEGIN_TO.AUTHORIZATION:
+        return HttpServerResponse.redirect(target.url, { status: SEE_OTHER });
+      case CUSTOM_MCP_BEGIN_TO.SIGN_IN: {
+        const here = `${address.pathname}${address.search}`;
+        const query = new URLSearchParams({ [PREVIEW_SIGN_IN.RETURN_PARAM]: here });
+
+        return HttpServerResponse.redirect(`${SIGN_IN_PAGE}?${query}`, { status: SEE_OTHER });
+      }
+
+      case CUSTOM_MCP_BEGIN_TO.LANDING:
+        return landed(target.status);
+    }
+  }).pipe(Effect.catch(() => Effect.succeed(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE))));
+
+const callbackEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* Effect.orDie(
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
+    );
+
+    const query = new URL(request.url).searchParams;
+    const state = query.get(CUSTOM_MCP_CALLBACK_QUERY.STATE);
+    const ring = yield* hostedKeyRing;
+
+    const status = yield* onPublicFetch(
+      settleCustomMcpSignIn(ring, {
+        browserAccount: yield* browserAccountOf(seams, request, state),
+        state,
+        code: query.get(CUSTOM_MCP_CALLBACK_QUERY.CODE),
+        issuer: query.get(CUSTOM_MCP_CALLBACK_QUERY.ISSUER),
+        error: query.get(CUSTOM_MCP_CALLBACK_QUERY.ERROR),
+      }),
+    );
+
+    return landed(status);
+  }).pipe(Effect.catch(() => Effect.succeed(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE))));
+
+export function customMcpApp(
+  seams: InstallCallbackSeams,
+): WebRoutes<DatabaseServices | HostedEnvironment> {
+  return Layer.mergeAll(
+    HttpRouter.add(
+      ANY_METHOD,
+      HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN,
+      beginEndpoint(seams),
+    ),
+    HttpRouter.add(
+      ANY_METHOD,
+      HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED,
+      callbackEndpoint(seams),
+    ),
+    hostedNotFoundRoute,
+  );
+}

@@ -278,6 +278,12 @@ export const MEMBER_MCP_EXCLUSIONS = {
     readButton: SCREEN_ONLY,
     pressButton: SCREEN_ONLY,
   },
+  customMcpServers: {
+    list: NOT_YET_BUILT,
+    add: SECRET,
+    delete: NOT_YET_BUILT,
+    signIn: NEEDS_BROWSER,
+  },
   dictation: { transcribe: SCREEN_ONLY },
   messages: {
     recordVoiceLine: SCREEN_ONLY,

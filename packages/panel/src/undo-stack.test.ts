@@ -21,19 +21,10 @@ import {
   undoLast,
 } from "./undo-stack.js";
 
-/**
- * undo-stack.test.ts -- ⌘Z and ⇧⌘Z over one task's pin as the window draws
- * it: the keys take the pin back and put it back, a pin after ⌘Z leaves
- * nothing to put back, and a pin taken back since is left alone, as a row
- * entry and as a declared one. The act keeps each pin and draws the task as
- * it leaves it, as the host does. Synthetic throughout.
- */
-
 const TASK_ID = "3f2c8a51-6d0e-4b7a-9c14-2e5f7a9b0d36";
 
 afterEach(forgetUndo);
 
-/** The tasks drawn: the one task, pinned or not. */
 function tasksShowing(pinned: boolean): readonly TaskSummary[] {
   const task: TaskSummary = {
     id: TASK_ID,
@@ -48,12 +39,9 @@ function tasksShowing(pinned: boolean): readonly TaskSummary[] {
   return [task];
 }
 
-/** A window drawing the task unpinned, its act keeping each pin and drawing the task as the pin leaves it. */
 interface PinWindow {
   readonly doors: RowDoors<TaskRows, typeof ACT_KIND.TASKS_PIN>;
-  /** Every pin the act was sent, in order. */
   readonly sent: TasksPinParams[];
-  /** Draws the task pinned or not, as another Mac's pin would. */
   readonly show: (pinned: boolean) => void;
 }
 
@@ -75,7 +63,6 @@ function standWindow(): PinWindow {
   return { doors: { rows: () => listedTaskRows(drawn), send }, sent, show };
 }
 
-/** Pins the task as its menu's Pin does: its row read as pressed, the pin sent, and kept for ⌘Z once the act keeps it. */
 async function pin(window: PinWindow): Promise<void> {
   const pressed = pressRows(ROW_WRITE.TASK_PIN, window.doors, [
     { id: TASK_ID, after: { pinned: true, position: null } },
@@ -96,7 +83,6 @@ test("⌘Z leaves a pin taken back since, on another Mac, as it stands, and send
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
 });
 
-/** The pin as a declared write, its inverse an unpin of its own, held while the task drawn is pinned. */
 const PIN_WRITE = {
   words: "Task pinned",
   unmasked: () => true,
@@ -125,7 +111,6 @@ test("⌘Z leaves a declared write's target changed since as it stands, and send
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
 });
 
-/** A take-back write that answers every send at once, its take-back once `undoing` settles, each send named in `sent` in order as it is sent. */
 function takeBackWrite(
   sent: string[],
   undoing: Promise<void> = Promise.resolve(),

@@ -4,7 +4,6 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       landThreads: "true"
 - extendedWaitUntil:
     visible: "Needs you.*"

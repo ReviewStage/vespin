@@ -1,13 +1,3 @@
-/**
- * isolation-accounts.test.ts -- one account's own rows, which no other account reads or writes.
- *
- * Over a real dialect, an account's own settings, sign-ins, keys, and phones reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -107,6 +97,7 @@ import {
   readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
+  recordLiveActivityRefreshDue,
   registerLiveActivityToken,
   releaseLiveActivityStart,
 } from "../live-activity-store.js";
@@ -132,15 +123,9 @@ import {
 import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
 import { keepWriteReceipt, writeReceiptStands } from "../write-receipts.js";
 
-/** A synthetic Mac the Runs on pick names. */
 const STUDIO = "6f0c1d0e-6b1a-4d43-9a49-2b7b6f1f0a11";
 
 it.layer(getTestDB())("one account's own rows, which no other account reads or writes", (it) => {
-  /**
-   * A row one account keeps, read back as that account and as another: the
-   * keeper reads what it kept, and the other reads what an account that kept
-   * nothing reads. `keep` answers the key the row is kept under, if any.
-   */
   const OWN_ROWS: readonly {
     readonly model: string;
     readonly keep: (
@@ -233,13 +218,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
   describe("the account sounds store", () => {
     const { FINISH } = SOUND_CLIP_SLOT;
 
-    /** The bytes a WAV opens with, padded with a mark that tells two clips apart. */
     const clipOf = (mark: number) => ({
       contentType: SOUND_CLIP_TYPE.WAV,
       bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
     });
 
-    /** The sound each of the account's two sounds plays, as its choices stand. */
     const choicesOf = (userId: string) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -287,7 +270,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             role: "admin",
             supportAccessUntil: until,
           });
-          // A new account holds the column's default and no grant, whatever another account was given.
           assert.deepEqual(yield* readAccountAccess(member), {
             role: "user",
             supportAccessUntil: undefined,
@@ -318,7 +300,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
   describe("the account view choices store", () => {
     const KEY = VIEW_CHOICE_KEY.MANAGER_SORT;
 
-    /** Two accounts, each the owner of a workspace of its own. */
     const openAccounts = Effect.gen(function* () {
       const db = yield* Database;
       const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -335,7 +316,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       };
     });
 
-    /** Each choice the account keeps, as `workspace → value`, the account's own under `account`. */
     const choicesOf = (userId: string) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -419,7 +399,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
   describe("the push device store", () => {
     const BUNDLE_ID = "dev.vespin.ios";
 
-    /** A device token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
     const token = () => randomUUID().replaceAll("-", "").repeat(2);
     it.effect(
       "one account neither reads nor unregisters another's phone, and a token Apple says is gone goes whoever holds it",
@@ -677,7 +656,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const LAPSES = new Date("2026-11-06T01:15:00Z");
     const LATER = new Date("2026-11-06T01:30:00Z");
 
-    /** The login's row as a check reads it, or none. */
     const readLogin = (userId: string, loginId: string) =>
       withChatGptDeviceLoginLocked({ userId, loginId }, (row) =>
         Effect.succeed(Option.getOrUndefined(row)),
@@ -705,7 +683,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const AT = new Date("2026-12-01T19:00:00Z");
     const LAPSES = new Date("2026-12-01T19:10:00Z");
 
-    /** The login's row as a check reads it, or none. */
     const readLogin = (userId: string, loginId: string) =>
       withGeminiPlanLoginLocked({ userId, loginId }, (row) =>
         Effect.succeed(Option.getOrUndefined(row)),
@@ -730,7 +707,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         yield* recordGeminiPlanLoginCodeSent(theirs, AT);
         yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
         assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());
-        // Note that the other account's start drops none of the owner's logins.
         yield* beginGeminiPlanLogin(
           { userId: other, loginId: randomUUID() },
           "sandbox-other",
@@ -757,7 +733,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const ALLOWED_AT = new Date("2026-11-03T10:00:00Z");
     const REFRESHED_AT = new Date("2026-11-04T09:00:00Z");
 
-    /** Two accounts, and two outside clients beside a desktop client, as the provider registers them. */
     const openGrants = Effect.gen(function* () {
       const db = yield* Database;
       const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -782,7 +757,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       return { owner, other, claude, codex };
     });
 
-    /** The member's Allow of a client, as the consent page leaves it. */
     const allow = (userId: string, clientId: string) =>
       Database.use((db) =>
         db.insert(oauthConsent).values({
@@ -795,11 +769,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         }),
       );
 
-    /**
-     * A refresh token the client holds for the member, minted and rotated where
-     * given, with an access token naming it; a rotated one is revoked, as the
-     * provider marks the token a refresh spends.
-     */
     const mint = (
       userId: string,
       clientId: string,
@@ -831,7 +800,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         });
       });
 
-    /** How many refresh and access tokens the client holds for the member. */
     const held = (userId: string, clientId: string) =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -872,7 +840,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
   });
 
   describe("the GitHub connection store", () => {
-    /** A row's sealed tokens and their expiries, as the GitHub App's sign-in leaves them; every field null once revoked. */
     interface RowTokens {
       readonly accessToken: string | null;
       readonly refreshToken: string | null;
@@ -882,7 +849,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
     const HOUR_MS = Duration.toMillis(Duration.hours(1));
 
-    /** Tokens as a fresh sign-in leaves them under the test clock's epoch: eight hours of access, six months of refresh. */
     const FRESH_TOKENS: RowTokens = {
       accessToken: "sealed-fixture-token",
       refreshToken: "sealed-fixture-refresh",
@@ -890,7 +856,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       refreshTokenExpiresAt: new Date(180 * 24 * HOUR_MS),
     };
 
-    /** An account row as Better Auth leaves one for a provider, its tokens sealed and beside the point here. */
     const linkProvider = (
       userId: string,
       providerId: string,
@@ -979,7 +944,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
     const ICON = "iVBORw0KGgo=";
 
-    /** What a read answers, without the instant it was kept at. */
     function standingOf(read: Option.Option<{ readonly standing: string }>) {
       return Option.map(read, (kept) => ({
         standing: kept.standing,
@@ -1021,10 +985,8 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
   describe("the live activity store", () => {
     const BUNDLE_ID = "dev.vespin.ios";
 
-    /** A token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
     const token = () => randomUUID().replaceAll("-", "").repeat(2);
 
-    /** A phone registered under the account, by its device token and gateway. */
     const phoneOf = (userId: string) =>
       Effect.gen(function* () {
         const phone = { token: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
@@ -1033,7 +995,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         return phone;
       });
 
-    /** A Manager of the account's in the workspace given; its id. */
     const managerIn = (userId: string, workspaceId: string) =>
       Effect.gen(function* () {
         const started = yield* createAgent(userId, {
@@ -1052,7 +1013,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         return Option.getOrThrow(started).agent.id;
       });
 
-    /** An agent of the account's on a task of its own, with a turn in the status given that started at the instant given; its id and the turn's. */
     const agentWithTurn = (userId: string, status: TurnStatus, startedAt: Date) =>
       Effect.gen(function* () {
         const task = yield* startTask(userId, { name: "Session refresh" });
@@ -1111,13 +1071,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             .update(task)
             .set({ managerAgentId: ownManager })
             .where(eq(task.id, seen.taskId));
-          // Note that the store admits no Manager of another workspace, so the row is written as a stale one would stand.
           yield* db
             .update(task)
             .set({ managerAgentId: theirManager })
             .where(eq(task.id, unseen.taskId));
 
-          // Note that a task the account no longer reaches, here one moved to a workspace it is no member of, keeps naming a Manager the account sees.
           yield* db
             .update(task)
             .set({ organizationId: theirWorkspace, managerAgentId: ownManager })
@@ -1173,6 +1131,13 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           before.activityToken,
         );
         yield* endLiveActivityOnPhone(other, phone);
+        assert.equal(
+          yield* recordLiveActivityRefreshDue(other, before.pushDeviceId, {
+            read: before.refreshDueAt,
+            dueAt: new Date(1_000),
+          }),
+          false,
+        );
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
       }),

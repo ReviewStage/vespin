@@ -169,7 +169,6 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved?: Effect.Effect<void>;
   readonly held?: HeldKeptStore | undefined;
-  /** The account signed in, by its id and the name it goes by, as a memory drawn at once names its keeper. */
   readonly member?:
     | (() => { readonly userId: string; readonly name: string } | undefined)
     | undefined;
@@ -245,19 +244,13 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     : { keys: answer.keys, subscriptions: answer.subscriptions };
 }
 
-/** What the account's provider keys keep: the read's own summaries, a hint and a status for each, never a key, which no answer carries. */
 const keptProviderKeysSchema = Schema.Struct({
   keys: providerKeysAnswerSchema.fields.keys,
   subscriptions: providerKeysAnswerSchema.fields.subscriptions,
 });
 
-/** What the account's GitHub token keeps: the read's own summary, its login and a hint, never the token, which no answer carries. */
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
-/**
- * One Settings read of the account's kept in `store` under `read`, whole and
- * under the account: each is a short answer, one per account.
- */
 function keptAccountRead<Rows, Kept>(
   dependencies: Pick<AccountAsksDependencies, "held">,
   read: string,
@@ -544,7 +537,6 @@ function writesAnswered(
   };
 }
 
-/** What a write drawn at once answers where another account was signed in by its turn to be sent. */
 const SIGNED_OUT_SINCE = gateClosed(GATE_CLOSED_BY.NO_ACCOUNT);
 
 const COMMANDS_UNANSWERED: AllowedCommandsWriteAnswerView = {
@@ -587,10 +579,6 @@ function allowedCommandWrite(
   );
 }
 
-/**
- * A Settings write's handler: drawn at once over the pool through
- * `declaration`, held to the account that asked it.
- */
 function atOnce(dependencies: Pick<AccountAsksDependencies, "pool" | "accountId">) {
   return <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
@@ -605,17 +593,11 @@ function atOnce(dependencies: Pick<AccountAsksDependencies, "pool" | "accountId"
   };
 }
 
-/**
- * A memory's save as the pool writes it: a new one, with the account gate open, whose words look like no
- * credential, drawn under a key minted for it, which its read is told it
- * adopts (`memoriesMade`); any other as asked.
- */
 function memorySaved(
   dependencies: AccountAsksDependencies,
   made: MemoriesMade,
   save: MemorySaveParams,
 ): MemorySave {
-  // Note that words that look like a credential are never drawn, since what is drawn goes out to the windows before the service's own check refuses them.
   if (save.replaces !== undefined || looksLikeCredential(save.text) || !gateOf(dependencies)()) {
     return { save, drawn: undefined };
   }
@@ -683,7 +665,6 @@ function actsOf(
 
   const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
 
-  // Note that a sound belongs to the account alone, so one added is drawn at once, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another. A removal still waits on the service, since the row that played it is reset only once it is gone.
   const soundAddNow = instantly(
     soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
     SIGNED_OUT_SINCE,
@@ -757,7 +738,6 @@ function actsOf(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),
     ),
-    // Note that a new memory is drawn at once on its own read, under a key minted for it.
     MEMORIES_SAVE: declaredWrite(
       pool,
       memorySave((save) => asked(client.saveMemory(save)), { pool, made: memoriesMade }),

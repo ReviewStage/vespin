@@ -33,6 +33,7 @@ export type ManagerSaid =
       readonly kind: typeof MANAGER_SAID.KEPT;
       readonly id: string;
       readonly threadRoot: string | null;
+      readonly repeated: boolean;
     }
   | { readonly kind: typeof MANAGER_SAID.NO_THREAD }
   | { readonly kind: typeof MANAGER_SAID.UNKEPT };
@@ -74,7 +75,12 @@ export function writeManagerSaid(
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
         const { id, threadRoot } = outcome.message;
 
-        return { kind: MANAGER_SAID.KEPT, id, threadRoot } as const;
+        return {
+          kind: MANAGER_SAID.KEPT,
+          id,
+          threadRoot,
+          repeated: outcome.repeated === true,
+        } as const;
       }
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.NO_THREAD)

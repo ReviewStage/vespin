@@ -1,7 +1,3 @@
-/**
- * service-retry.ts -- how the runner retries a call to the service: the backoff, and which answers are worth another try.
- */
-
 import { Duration, Effect, Schedule } from "effect";
 
 const RETRY = {
@@ -20,7 +16,6 @@ export const SERVICE_BACKOFF = Schedule.exponential(RETRY.FIRST).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, RETRY.LONGEST))),
 );
 
-/** Whether the service's answer is worth another try: a server error, a timeout, or a throttle. */
 export function transientStatus(status: number): boolean {
   return status >= SERVER_ERROR || TRANSIENT_STATUS.has(status);
 }

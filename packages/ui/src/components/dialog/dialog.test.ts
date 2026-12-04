@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import { act, createElement, createRef, useId, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -14,6 +15,7 @@ import {
   type DialogHandle,
   nextRowOrHead,
 } from "./dialog.js";
+import { DIALOG_TONE, DialogActions } from "./dialog-actions.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -349,6 +351,67 @@ test("a dialog given a title and actions is named by its title, and what it hold
   button("Send").focus();
   key("Tab");
   expect(holds(field.current)).toBe(true);
+});
+
+function ChordOwner({
+  disabled,
+  onSave,
+}: {
+  disabled: boolean;
+  onSave: () => void;
+}): React.JSX.Element {
+  const field = useRef<HTMLInputElement | null>(null);
+
+  return createElement(Dialog, {
+    open: true,
+    title: "Add MCP server",
+    initialFocus: field,
+    onDismiss: () => undefined,
+    actions: createElement(DialogActions, {
+      onCancel: () => undefined,
+      act: {
+        verb: "Save",
+        tone: DIALOG_TONE.PRIMARY,
+        running: "Connecting…",
+        disabled,
+        chord: { key: SHORTCUT_KEY.ENTER },
+        onPress: onSave,
+      },
+    }),
+    children: [
+      createElement("input", { key: "name", ref: field, "aria-label": "Name" }),
+      createElement("input", {
+        key: "url",
+        "aria-label": "URL",
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          onSave();
+        },
+      }),
+    ],
+  });
+}
+
+test("an act given ⌘↵ is pressed by it from anywhere in the dialog, and not while it cannot be pressed", () => {
+  let saves = 0;
+
+  const save = () => {
+    saves += 1;
+  };
+
+  draw(createElement(ChordOwner, { disabled: true, onSave: save }));
+  key("Enter", { metaKey: true, cancelable: true });
+  expect(saves).toBe(0);
+  act(() => roots[0]?.render(createElement(ChordOwner, { disabled: false, onSave: save })));
+  key("Enter", { metaKey: true, cancelable: true });
+  expect(saves).toBe(1);
+  key("Enter", { cancelable: true });
+  expect(saves).toBe(1);
+  const url = document.querySelector<HTMLInputElement>('input[aria-label="URL"]');
+  act(() => url?.focus());
+  key("Enter", { metaKey: true, cancelable: true });
+  expect(saves).toBe(2);
 });
 
 function SheetOwner({ field }: { field: React.RefObject<HTMLTextAreaElement | null> }) {

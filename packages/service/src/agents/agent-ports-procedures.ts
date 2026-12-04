@@ -6,6 +6,7 @@ import type { HttpClient } from "effect/http";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
+  forwardedAgentPorts,
   listAgentPorts,
   shareAgentPort,
   sharedAgentPort,
@@ -30,13 +31,12 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
   return {
     list: signedIn.list.effect(function* ({ input, context }) {
       const answer = yield* Effect.provide(
-        listAgentPorts(
-          context.userId,
-          input.id,
-          input.forwarding === undefined || input.forwarder === undefined
-            ? undefined
-            : { forwarding: input.forwarding, forwarder: input.forwarder },
-        ),
+        input.forwarding === undefined || input.forwarder === undefined
+          ? listAgentPorts(context.userId, input.id)
+          : forwardedAgentPorts(context.userId, input.id, {
+              forwarding: input.forwarding,
+              forwarder: input.forwarder,
+            }),
         seams.sandbox,
       );
 

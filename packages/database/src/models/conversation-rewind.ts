@@ -17,16 +17,18 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { conversations, messages, recordedSpokenLine, turns } from "../schemas/storage.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
   DISPATCH_CLAIM,
   DispatchClaimHeld,
   dispatchClaimStands,
   waitingOutDispatchClaim,
 } from "./dispatch-claim.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
 import { settleKeptTurn } from "./turn-state.js";
@@ -509,7 +511,7 @@ const cut = (target: ConversationTarget, messageId: string, place: number) =>
     }
 
     if (dropped.length > 0) yield* deleteTurns({ conversationId, turnIds: dropped });
-    yield* deleteWorkersFrom({ conversationId, from });
+    yield* deletingAttachments(deleteWorkersFrom({ conversationId, from }));
     yield* markRewound({ conversationId, clientId, heard, turnIds });
 
     return Result.succeed<ConversationRewound>({ clientId, turnIds });
@@ -523,12 +525,10 @@ export function rewindConversation(
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    waitingOutDispatchClaim(
-      target.conversationId,
-      (place) => client.withTransaction(cut(target, messageId, place)),
-      DISPATCH_CLAIM.EXPIRY,
-    ),
+  return waitingOutDispatchClaim(
+    target.conversationId,
+    (place) => transactionArmingDueChecks(cut(target, messageId, place)),
+    DISPATCH_CLAIM.EXPIRY,
   ).pipe(
     Effect.catchTag("DispatchClaimHeld", () =>
       Effect.succeed(Result.fail<RewindRefusal>(REWIND_REFUSAL.BUSY)),

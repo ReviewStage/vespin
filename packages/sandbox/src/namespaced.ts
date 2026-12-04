@@ -123,6 +123,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     updateNetworkPolicy: (target, policy) =>
       sandbox.updateNetworkPolicy(named.target(target), policy),
     snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
-    touch: (name) => sandbox.touch(named.inner(name)),
+    touch: (name, bound) => sandbox.touch(named.inner(name), bound),
   };
 }

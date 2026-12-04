@@ -1,3 +1,4 @@
+import { DEVICE_BEAT, MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
@@ -32,6 +33,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   type SQL,
   sql,
@@ -44,7 +46,11 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { workspaceReachableBy } from "./workspace-store.js";
+
+/** How long a machine's command listener reads online after it was last seen. */
+export const MACHINE_LISTENER_FRESH_MS = 45_000;
 
 type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -76,6 +82,7 @@ const DeviceSchema = Schema.Struct({
   cursorSdk: Schema.NullOr(Schema.String),
   setup: Schema.NullOr(deviceSetupSchema),
   setupFailure: Schema.NullOr(Schema.String),
+  agentsPausedAt: Schema.NullOr(Schema.Date),
 });
 
 export type Device = typeof DeviceSchema.Type;
@@ -133,6 +140,13 @@ export type DeviceRegistration = Omit<
     readonly setup?: DeviceSetup | undefined;
     readonly setupFailure?: string | undefined;
   };
+
+// Note that a host reads online until its away stamp; a device that never registered a home is no host.
+const hostStandsOnline: SQL | undefined = and(
+  isNull(device.awayAt),
+  isNull(device.removedAt),
+  isNotNull(device.home),
+);
 
 const upsertDevice = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -227,10 +241,23 @@ const touchDevice = SqlSchema.findAll({
       }),
     ),
   }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, wasAway: Schema.Boolean }),
   execute: ({ userId, id, now, updating }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      // Note that the beat clears the away stamp, so whether it stood rides out of the CTE to be returned.
+      const prior = db.$with("prior").as(
+        db
+          .select({
+            id: device.id,
+            wasAway: sql<boolean>`${device.awayAt} is not null`.as("was_away"),
+          })
+          .from(device)
+          .where(and(eq(device.id, id), eq(device.userId, userId)))
+          .for("update"),
+      );
+
+      return db
+        .with(prior)
         .update(device)
         .set({
           lastSeenAt: now,
@@ -239,28 +266,61 @@ const touchDevice = SqlSchema.findAll({
             ? undefined
             : { updatePhase: updating.phase, updateFailure: updating.failure }),
         })
-        .where(and(eq(device.id, id), eq(device.userId, userId)))
+        .from(prior)
+        .where(eq(device.id, prior.id))
+        .returning({ id: device.id, wasAway: prior.wasAway });
+    }),
+});
+
+const findAwayDue = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ lastSeenAt: Schema.Date }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({ lastSeenAt: device.lastSeenAt })
+        .from(device)
+        .where(and(eq(device.id, id), hostStandsOnline)),
+    ),
+});
+
+const markOneAway = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, now, staleBy }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ awayAt: now })
+        .where(and(eq(device.id, id), hostStandsOnline, lte(device.lastSeenAt, staleBy)))
         .returning({ id: device.id }),
+    ),
+});
+
+const findOverdueAway = SqlSchema.findAll({
+  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
+  execute: ({ staleBefore, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id, lastSeenAt: device.lastSeenAt })
+        .from(device)
+        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
+        .orderBy(asc(device.lastSeenAt), asc(device.id))
+        .limit(limit),
     ),
 });
 
 const markAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
         .update(device)
         .set({ awayAt: now })
-        .where(
-          and(
-            isNull(device.awayAt),
-            isNull(device.removedAt),
-            isNotNull(device.home),
-            lt(device.lastSeenAt, staleBefore),
-          ),
-        )
-        .returning({ id: device.id }),
+        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
+        .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
     ),
 });
 
@@ -282,6 +342,7 @@ const findSeen = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(
@@ -316,6 +377,7 @@ const findNamed = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(inArray(device.id, [...ids])),
@@ -492,6 +554,19 @@ const changeSettings = SqlSchema.findAll({
     ),
 });
 
+const writeAgentsPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ ...DeviceKeySchema.fields, pausedAt: Schema.NullOr(Schema.Date) }),
+  Result: TxidRowSchema,
+  execute: ({ userId, id, pausedAt }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ agentsPausedAt: pausedAt })
+        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt)))
+        .returning(TXID_RETURNING),
+    ),
+});
+
 const accountMachine = alias(device, "account_machine");
 
 export const isDefaultMachine: SQL<boolean> = sql<boolean>`coalesce(${device.id} = (${queryBuilder
@@ -544,7 +619,7 @@ const stampMachineRemoved = SqlSchema.findAll({
 
 const markCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, listenerSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
@@ -567,7 +642,84 @@ const markCommandsAway = SqlSchema.findAll({
             ),
           ),
         )
+        .returning({
+          id: device.id,
+          // Note that the listener read is a built subquery, because a returning list writes its own columns bare, which would leave `device_id = id` resting on the listener table having no `id`.
+          listenerSeenAt: sql<Date>`(${queryBuilder
+            .select({ seenAt: machineCommandDeviceListener.seenAt })
+            .from(machineCommandDeviceListener)
+            .where(eq(machineCommandDeviceListener.deviceId, device.id))})`.mapWith(
+            machineCommandDeviceListener.seenAt,
+          ),
+        }),
+    ),
+});
+
+const listenerStandsOnline: SQL | undefined = and(
+  isNull(device.commandsAwayAt),
+  isNull(device.removedAt),
+);
+
+const findCommandsAwayDue = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ seenAt: Schema.Date }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({ seenAt: machineCommandDeviceListener.seenAt })
+        .from(device)
+        .innerJoin(
+          machineCommandDeviceListener,
+          eq(machineCommandDeviceListener.deviceId, device.id),
+        )
+        .where(and(eq(device.id, id), listenerStandsOnline)),
+    ),
+});
+
+const markOneCommandsAway = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, now, staleBy }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ commandsAwayAt: now })
+        .where(
+          and(
+            eq(device.id, id),
+            listenerStandsOnline,
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(machineCommandDeviceListener)
+                .where(
+                  and(
+                    eq(machineCommandDeviceListener.deviceId, device.id),
+                    lte(machineCommandDeviceListener.seenAt, staleBy),
+                  ),
+                ),
+            ),
+          ),
+        )
         .returning({ id: device.id }),
+    ),
+});
+
+const findOverdueCommandsAway = SqlSchema.findAll({
+  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String, seenAt: Schema.Date }),
+  execute: ({ staleBefore, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id, seenAt: machineCommandDeviceListener.seenAt })
+        .from(device)
+        .innerJoin(
+          machineCommandDeviceListener,
+          eq(machineCommandDeviceListener.deviceId, device.id),
+        )
+        .where(and(listenerStandsOnline, lt(machineCommandDeviceListener.seenAt, staleBefore)))
+        .orderBy(asc(machineCommandDeviceListener.seenAt), asc(device.id))
+        .limit(limit),
     ),
 });
 
@@ -660,12 +812,38 @@ const findWorkspaceMachines = SqlSchema.findAll({
     ),
 });
 
+/**
+ * Answers when a device last seen at `seenAt` is due away: a fresh window later, rounded up to the
+ * next beat. Note that the rounding lands every timer armed for one device in one beat on the
+ * same due time, so a second chain armed beside a live one is the same message and folds into it.
+ */
+export function awayDueAt(seenAt: number, freshMs: number): number {
+  return Math.ceil((seenAt + freshMs) / DEVICE_BEAT.EVERY_MS) * DEVICE_BEAT.EVERY_MS;
+}
+
+const armHostAway = (id: string, seenAt: Date) =>
+  armDueCheck({
+    kind: DUE_CHECK_KIND.HOST_AWAY,
+    id,
+    dueAt: awayDueAt(seenAt.getTime(), MAC_PRESENCE.FRESH_MS),
+  });
+
+/** Arms the command-listener away timer for a device whose listener was just seen online again. */
+export function armCommandsAway(id: string, seenAt: Date): DeviceEffect<void> {
+  return armDueCheck({
+    kind: DUE_CHECK_KIND.COMMANDS_AWAY,
+    id,
+    dueAt: awayDueAt(seenAt.getTime(), MACHINE_LISTENER_FRESH_MS),
+  });
+}
+
+// Note that a register always clears the away stamp, so it always arms the host's away timer.
 export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
 ): DeviceEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
+    Effect.flatMap(
       upsertDevice({
         userId,
         ...registered,
@@ -678,7 +856,8 @@ export function registerDevice(
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
         now,
       }),
-      (rows) => rows.length > 0,
+      (rows) =>
+        Effect.as(rows.length > 0 ? armHostAway(registered.id, now) : Effect.void, rows.length > 0),
     ),
   );
 }
@@ -710,15 +889,46 @@ export function beatDevice(
           failure: update === HOST_UPDATE.FAILED ? (updating.updateFailure ?? null) : null,
         };
 
+  // Note that only a beat that brings a host back from away arms its timer; the timer re-arms itself while beats go on.
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(touchDevice({ userId, id, now, updating: said }), (rows) => rows.length > 0),
+    Effect.flatMap(touchDevice({ userId, id, now, updating: said }), ([touched]) =>
+      touched === undefined
+        ? Effect.succeed(false)
+        : Effect.as(touched.wasAway ? armHostAway(id, now) : Effect.void, true),
+    ),
   );
 }
 
-export function markAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+/** Answers when a host still online was last seen, or none for one gone, removed, or already away. */
+export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
+  return Effect.map(
+    findAwayDue({ id }),
+    Option.map((row) => row.lastSeenAt),
+  );
+}
+
+/** Stamps one host away if its beats stopped `freshMs` before `now`, through the sweep's compare-and-set. */
+export function markHostAway(id: string, now: number, freshMs: number): DeviceEffect<boolean> {
+  return Effect.map(
+    markOneAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
+    (rows) => rows.length > 0,
+  );
+}
+
+/** Answers the hosts still online whose last beat is older than `staleBefore`, oldest first. */
+export function hostsOverdueAway(
+  staleBefore: number,
+  limit: number,
+): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
+  return Effect.map(findOverdueAway({ staleBefore: new Date(staleBefore), limit }), (rows) =>
+    rows.map((row) => ({ id: row.id, seenAt: row.lastSeenAt })),
+  );
+}
+
+export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.lastSeenAt),
   );
 }
 
@@ -815,6 +1025,20 @@ export interface MachineChange {
   readonly removeApp?: string | undefined;
   readonly addApp?: string | undefined;
   readonly makeDefault?: true | undefined;
+  readonly runsAgents?: boolean | undefined;
+}
+
+function changeAgentsPaused(
+  userId: string,
+  id: string,
+  runsAgents: boolean,
+): DeviceEffect<string | undefined> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(
+      writeAgentsPaused({ userId, id, pausedAt: runsAgents ? null : now }),
+      ([paused]) => paused?.txid,
+    ),
+  );
 }
 
 export function changeMachine(
@@ -822,6 +1046,12 @@ export function changeMachine(
   id: string,
   change: MachineChange,
 ): DeviceEffect<string | undefined> {
+  const { runsAgents, ...settings } = change;
+
+  if (runsAgents !== undefined && Object.values(settings).every((each) => each === undefined)) {
+    return changeAgentsPaused(userId, id, runsAgents);
+  }
+
   const write = Effect.gen(function* () {
     const [changed] = yield* changeSettings({
       userId,
@@ -832,12 +1062,16 @@ export function changeMachine(
       addApp: change.addApp,
     });
 
-    if (changed !== undefined && change.makeDefault === true) {
+    if (changed === undefined) return undefined;
+
+    if (change.makeDefault === true) {
       yield* clearDefault({ userId, id });
       yield* markDefault({ userId, id });
     }
 
-    return changed?.txid;
+    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
+
+    return changed.txid;
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
@@ -849,11 +1083,42 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   );
 }
 
-export function markCommandsAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+export function markCommandsAwayDevices(
+  now: number,
+  freshMs: number,
+): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.listenerSeenAt),
   );
+}
+
+/** Answers when a device's command listener still online was last seen, or none for one gone or already away. */
+export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
+  return Effect.map(
+    findCommandsAwayDue({ id }),
+    Option.map((row) => row.seenAt),
+  );
+}
+
+/** Stamps one device's command listener away if it went quiet `freshMs` before `now`, through the sweep's compare-and-set. */
+export function markCommandsAwayDevice(
+  id: string,
+  now: number,
+  freshMs: number,
+): DeviceEffect<boolean> {
+  return Effect.map(
+    markOneCommandsAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
+    (rows) => rows.length > 0,
+  );
+}
+
+/** Answers the devices whose command listener still reads online but was last seen before `staleBefore`, oldest first. */
+export function commandsOverdueAway(
+  staleBefore: number,
+  limit: number,
+): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
+  return findOverdueCommandsAway({ staleBefore: new Date(staleBefore), limit });
 }
 
 export interface WorkspaceMachine {

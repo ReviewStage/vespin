@@ -27,25 +27,8 @@ import {
 } from "../testing/github-app-fake.js";
 import { GitHubApp } from "./github-app.js";
 
-/**
- * Our GitHub App's server client with GitHub a fake behind the
- * `HttpClient` and the rows on a real Postgres dialect. What is held here:
- * the App speaks as itself with a JWT its own key signed; an installation is
- * confirmed as the App's own or not at all; a repository outside a
- * workspace's installation is unreachable, and only one inside it admits
- * the one token the App mints, for that repository alone with contents
- * read, never on another workspace's installation or another member's
- * token; a connect's one-time code is exchanged with its
- * PKCE verifier, read for the installations it sees, and revoked; and a
- * signed-in user's token stays sealed on its row. Every failure carries a
- * kind or a status and never a token.
- *
- * Synthetic keys, secrets, and tokens throughout (`../testing/github-app-fake.ts`).
- */
-
 const { APP_ID } = GITHUB_FIXTURE;
 
-/** A JWT's three parts, the signature checked against the App's public key. */
 function readJwt(jwt: string) {
   const [header, payload, signature] = jwt.split(".");
   assert.ok(header && payload && signature);
@@ -77,7 +60,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** The octo-org installation under the id given, since one installation connects to one workspace and the suite's tests share a database. */
 const relayInstallation = (id: number): InstallationFixture => ({
   id,
   login: "octo-org",
@@ -87,7 +69,6 @@ const relayInstallation = (id: number): InstallationFixture => ({
   ],
 });
 
-/** The permissions of every token GitHub was asked to mint for a repository, in the order asked. */
 function repositoryMints(sent: readonly SentToGitHub[]): readonly unknown[] {
   return sent.flatMap((one) =>
     handedRepositoryMint(one) ? [JSON.parse(one.body).permissions] : [],
@@ -135,7 +116,6 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
         assert.ok(Option.isNone(missing));
         assert.ok(Option.isNone(elsewhere));
 
-        // The repository's mint is the App's own request, under its JWT, naming the one repository and contents read.
         const mints = fake.sent.filter((sent) => handedRepositoryMint(sent));
 
         assert.equal(mints.length, 1);
@@ -254,33 +234,27 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
           { contents: "read" },
           { contents: "write", pull_requests: "write" },
         ]);
-        // The installation is read and its repositories listed once, for every mint after the first.
         assert.equal(fake.sent.filter((sent) => sent.url.endsWith("/installations/200")).length, 1);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
 });
 
-/** A repository the member's own token reads, and whether it may push there. */
 const MEMBER_REPOSITORIES = new Map([
   ["/repos/octo-member/side", { fixture: { owner: "octo-member", name: "side" }, push: true }],
   ["/repos/octo-org/relay", { fixture: { owner: "octo-org", name: "relay" }, push: true }],
   ["/repos/octo-member/fork", { fixture: { owner: "octo-member", name: "fork" }, push: false }],
 ]);
 
-/** GitHub's SAML SSO page for the fixture's organization, as an `X-GitHub-SSO` header names it. */
 const SSO_AUTHORIZE_URL = "https://github.com/orgs/octo-sso/sso?authorization_request=fixture";
 
-/** The repositories GitHub answers the member's own token 403 on, with the headers of each answer. */
 const MEMBER_FORBIDDEN = new Map<string, Record<string, string>>([
   ["/repos/octo-sso/vault", { "X-GitHub-SSO": `required; url=${SSO_AUTHORIZE_URL}` }],
   ["/repos/octo-locked/vault", {}],
 ]);
 
-/** GitHub answering the member's own token, the fixture's, on the repositories above, and refusing it 401 where `refused` says so. */
 const memberToken =
   (refused: () => boolean = () => false) =>
   (sent: SentToGitHub): Response | undefined => {
-    // Note that a read on any other token is GitHub's own, which answers only what the installation was given.
     if (sent.headers.get("authorization") !== `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`) {
       return undefined;
     }
@@ -292,7 +266,6 @@ const memberToken =
       return Response.json({ message: "Forbidden" }, { status: 403, headers: forbidden });
     }
 
-    // GitHub folds case in a repository's path, as it does in its name.
     const known = MEMBER_REPOSITORIES.get(new URL(sent.url).pathname.toLowerCase());
 
     return known === undefined
