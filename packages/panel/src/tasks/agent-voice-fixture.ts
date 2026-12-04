@@ -50,7 +50,7 @@ const CALL = {
 const MEMBER_ID = "user-ada";
 
 /** The teammate who called the agent too. */
-const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Grace Hopper" } as const;
+const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Dana Moreno" } as const;
 
 /** How fast the live profile's caller speaks: one word every this many milliseconds. */
 const WORD_MS = 450;

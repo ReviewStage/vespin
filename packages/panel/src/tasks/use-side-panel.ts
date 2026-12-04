@@ -2045,6 +2045,8 @@ function stagesOpened(
       return true;
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
+    // Throwaway: the changelog picture stages a Browser tab.
+    case STRIP_TAB_KIND.CLOUD_BROWSER:
       return false;
     default:
       return absurd(tab);

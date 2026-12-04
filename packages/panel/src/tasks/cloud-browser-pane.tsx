@@ -79,6 +79,7 @@ import {
   browserNoteElement,
 } from "./browser-notes.js";
 import { CloudBrowserCursor, cursorPlacement } from "./cloud-browser-cursor.js";
+import type { OpenBrowserLive } from "./cloud-browser-live.js";
 import {
   CLOUD_BROWSER_PHASE,
   type CloudBrowserFrame,
@@ -107,6 +108,7 @@ import {
 } from "./description-comments.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-view.js";
 import { CommentReviewPress } from "./page-review.js";
+import { SHOT_BROWSER } from "./shot-browser-frame.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
 
@@ -671,6 +673,57 @@ function darkBeneath(
  * is on screen and staying, which the view stands open under, while the
  * window's page is visible too.
  */
+/** Throwaway: the changelog picture's Browser tab, its live view answered here with Relay's Members page. */
+const SHOT_TAB = "3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f607";
+const SHOT_PAGE = {
+  title: "Members · acme · Relay",
+  address: "https://acme.relay.dev/acme/members",
+};
+
+const shotOpen: OpenBrowserLive = (_target, listener) => {
+  const timer = setTimeout(() => {
+    listener.message(JSON.stringify({ type: "driver", driver: null, yours: false }));
+    listener.message(JSON.stringify({ type: "page", ...SHOT_PAGE, loading: false }));
+    listener.message(
+      JSON.stringify({ type: "frame", data: SHOT_BROWSER.frame, pageWidth: 1100, pageHeight: 900 }),
+    );
+  }, 300);
+
+  return { send: () => undefined, close: () => clearTimeout(timer) };
+};
+
+type ShotBox = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+function shotElement(
+  pageBox: ShotBox,
+  scale: number,
+  crop: string,
+  said: { ref: string; selector: string; role: string; name: string; tag: string },
+): BrowserLivePickedElement {
+  return {
+    box: {
+      x: pageBox.x * scale,
+      y: pageBox.y * scale,
+      width: pageBox.width * scale,
+      height: pageBox.height * scale,
+    },
+    pageBox,
+    tab: "Members · acme · Relay",
+    ref: said.ref,
+    selector: said.selector,
+    role: said.role,
+    name: said.name,
+    tag: said.tag,
+    text: said.name,
+    crop,
+  };
+}
+
 export function CloudBrowserPane({
   tab,
   owner,
@@ -756,7 +809,7 @@ export function CloudBrowserPane({
   const live = useMemo(
     () =>
       cloudBrowserLive({
-        open: appPlatform().openBrowserLive,
+        open: tab.id === SHOT_TAB ? shotOpen : appPlatform().openBrowserLive,
         target: { agentId: tab.agentId, tabId: tab.id },
         viewport: () => viewport.current,
         onFrame,
@@ -905,6 +958,69 @@ export function CloudBrowserPane({
   const heldNote = review.held.find((note) => note.clientKey === heldOpen);
   // Note that a phone draws no bar for the review's press, so its notes go at once, as a page's comments do there.
   const phone = usePhoneRoom();
+
+  // Throwaway: the changelog picture holds two notes and has a third being written.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (tab.id !== SHOT_TAB || seeded.current || size.width < 1 || view.page === undefined) return;
+    seeded.current = true;
+    const scale = size.width / 1100;
+    const held = [
+      {
+        words: "Show how many days each invite has left before it expires.",
+        element: shotElement(SHOT_BROWSER.pendingBox, scale, SHOT_BROWSER.pending, {
+          ref: "e41",
+          selector: "#pending",
+          role: "heading",
+          name: "Pending invites",
+          tag: '<span id="pending">',
+        }),
+      },
+      {
+        words: "Resend should say when it was last sent, so nobody sends it twice.",
+        element: shotElement(SHOT_BROWSER.resendBox, scale, SHOT_BROWSER.resend, {
+          ref: "e47",
+          selector: "#resend",
+          role: "button",
+          name: "Resend",
+          tag: '<button class="ghost" id="resend">',
+        }),
+      },
+    ];
+    for (const one of held) {
+      review.hold({
+        words: one.words,
+        attachments: [browserNoteCrop(one.element)],
+        picked: one.element,
+        page: SHOT_PAGE,
+        moves,
+      });
+    }
+    setPicking(true);
+    setWriting({
+      key: crypto.randomUUID(),
+      element: shotElement(SHOT_BROWSER.inviteBox, scale, SHOT_BROWSER.invite, {
+        ref: "e12",
+        selector: "#invite",
+        role: "button",
+        name: "Invite teammates",
+        tag: '<button class="btn" id="invite">',
+      }),
+      page: SHOT_PAGE,
+      moves,
+    });
+    setTimeout(() => {
+      const field = document.querySelector<HTMLElement>(
+        ".page-comment-float [contenteditable=true], .page-comment-float textarea",
+      );
+      field?.focus();
+      document.execCommand(
+        "insertText",
+        false,
+        "Gray this out once the workspace is at its seat limit.",
+      );
+    }, 1200);
+  }, [size.width, view.page]);
 
   picked.current = (element) => {
     if (element === undefined) return setPickSaid(PICK_SAID.UNREAD);
@@ -1058,7 +1174,7 @@ export function CloudBrowserPane({
             <PickOutline box={inspected.box} label={inspected.label} />
           ) : null}
           {review.held.map((note) =>
-            note.moves === moves ? (
+            note.moves === moves || tab.id === SHOT_TAB ? (
               // Note that a held note's pin touches its element's top start corner, beside it or inside it, as a page's held pin does.
               <span
                 key={note.clientKey}
