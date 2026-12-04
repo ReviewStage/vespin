@@ -1,4 +1,4 @@
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   type CheckoutRestoreSnapshot,
   checkoutRestoreSnapshotSchema,
@@ -134,6 +134,11 @@ const namedRun = SqlSchema.void({
     ),
 });
 
+// Note that a turn keeps the payer its agent's launch recorded as it starts, which the launch writes before the runner says the turn started, so a settled turn still says whose plan paid for it after the agent's payer moves on.
+function agentPayerOf(conversationId: string) {
+  return sql<AgentPayer | null>`(select ${agentTable.payer} from ${agentTable} where ${agentTable.conversationId} = ${conversationId})`;
+}
+
 const insertStarted = SqlSchema.void({
   Request: Schema.Struct({
     turnId: Schema.String,
@@ -155,6 +160,7 @@ const insertStarted = SqlSchema.void({
         startedAt: row.startedAt,
         leaseUntil: new Date(row.startedAt.getTime() + TURN_DEADLINE.PROGRESS_MS),
         attempt: row.attempt,
+        payer: agentPayerOf(row.conversationId),
       }),
     ),
 });
@@ -178,6 +184,7 @@ const startQueued = SqlSchema.findAll({
           startedAt: row.startedAt,
           leaseUntil: sql`case when ${turns.cancelRequestedAt} is null then ${progressBy} else least(coalesce(${turns.leaseUntil}, ${progressBy}), ${progressBy}) end`,
           attempt: row.attempt,
+          payer: agentPayerOf(row.conversationId),
         })
         .where(
           and(

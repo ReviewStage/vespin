@@ -101,6 +101,7 @@ export function RunRow({
   keyHolder,
   automationId,
   automationName,
+  creatorId,
   linked,
   now,
   onOpenAgent,
@@ -110,6 +111,7 @@ export function RunRow({
   keyHolder: string | undefined;
   automationId: string | undefined;
   automationName?: string | undefined;
+  creatorId?: string | undefined;
   linked: boolean;
   now: number;
   onOpenAgent: (agentId: string) => void;
@@ -121,7 +123,7 @@ export function RunRow({
   const inTabOf = useOpenInTab();
   const openLink = useOpenLink();
   const coarse = useCoarsePointer();
-  const asker = useRunAskerFact(run, automationId);
+  const asker = useRunAskerFact(run, automationId, creatorId);
   const { agent } = run;
 
   const runPlace: LinkDestination | undefined =
@@ -247,6 +249,8 @@ interface RunsShown {
   mine: boolean;
   created: boolean;
   automationId: string | undefined;
+  /** Who made the automation, whom the service runs it as, where its answer named them. */
+  creatorId?: string | undefined;
   linkedRun?: string | undefined;
   runs: RunsRead;
   /** Reads the runs older than those drawn, none where the history is not paged. */
@@ -264,6 +268,7 @@ function RunsBody({
   mine,
   created,
   automationId,
+  creatorId,
   linkedRun,
   runs,
   onOlder,
@@ -321,6 +326,7 @@ function RunsBody({
                   run={run}
                   keyHolder={mine ? undefined : CREATOR}
                   automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
+                  creatorId={creatorId}
                   linked={run.id === linkedRun}
                   now={now}
                   onOpenAgent={onOpenAgent}

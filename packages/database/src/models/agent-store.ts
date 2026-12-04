@@ -1053,8 +1053,8 @@ const updateAgentPayer = SqlSchema.void({
     ),
 });
 
-// Note that the payer a launch chose is kept on the turn it launched for, the agent's newest open one, so a settled turn still says whose plan paid for it after the agent's payer moves on.
-const updateOpenTurnPayer = SqlSchema.void({
+// Note that a turn takes the agent's payer as it starts (`turn-state.ts`), so this only fills a running turn that started before a launch recorded one; a relaunch within a turn leaves the payer the turn started on.
+const updateRunningTurnPayer = SqlSchema.void({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
@@ -1066,22 +1066,25 @@ const updateOpenTurnPayer = SqlSchema.void({
         .update(turns)
         .set({ payer })
         .where(
-          inArray(
-            turns.id,
-            db
-              .select({ id: runningTurn.id })
-              .from(runningTurn)
-              .where(
-                and(
-                  inArray(
-                    runningTurn.conversationId,
-                    reachableAgentConversationIds(userId, agentId),
+          and(
+            isNull(turns.payer),
+            inArray(
+              turns.id,
+              db
+                .select({ id: runningTurn.id })
+                .from(runningTurn)
+                .where(
+                  and(
+                    inArray(
+                      runningTurn.conversationId,
+                      reachableAgentConversationIds(userId, agentId),
+                    ),
+                    eq(runningTurn.status, TURN_STATUS.RUNNING),
                   ),
-                  inArray(runningTurn.status, TURN_OPEN),
-                ),
-              )
-              .orderBy(desc(runningTurn.queuedAt), desc(runningTurn.id))
-              .limit(1),
+                )
+                .orderBy(desc(runningTurn.queuedAt), desc(runningTurn.id))
+                .limit(1),
+            ),
           ),
         ),
     ),
@@ -3236,9 +3239,13 @@ export function recordAgentPayer(
   payer: AgentPayer,
   subscriptionId: string | null,
 ): AgentStoreEffect<void> {
-  return Effect.andThen(
-    updateAgentPayer({ userId, agentId, payer, subscriptionId }),
-    updateOpenTurnPayer({ userId, agentId, payer }),
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        updateAgentPayer({ userId, agentId, payer, subscriptionId }),
+        updateRunningTurnPayer({ userId, agentId, payer }),
+      ),
+    ),
   );
 }
 

@@ -23,6 +23,8 @@ const RUN_WORDS = {
   ON_THIS_MAC: { said: "on this Mac" },
   NAME_GAP: { said: " " },
   VIA: { said: ", via " },
+  RAN_BY: { said: ", run by " },
+  RAN_BY_YOU: { said: ", run by you" },
 } as const satisfies Record<string, RunFactWord>;
 
 // Note that `actor` undefined is the reader, as `lineSender` answers for a line of their own, and `via` is the agent that relayed the ask for them.
@@ -203,18 +205,44 @@ export function useAgentRunFacts(agent: AgentRunReading): readonly RunFact[] {
   ];
 }
 
-/** Who asked for an automation's run: the member who ran it by hand, else its creator, whom the service runs it as. */
+/** A member of the workspace, or one who has left it, by id, as the directory names them; none it names. */
+function usePersonById(userId: string | undefined): Actor | undefined {
+  const { members, readerId, former } = useMemberDirectory();
+
+  if (userId === undefined) return undefined;
+  const member = members?.find((one) => one.userId === userId);
+
+  if (member !== undefined) return memberActor(member, readerId);
+  const left = former?.find((one) => one.userId === userId);
+
+  return left === undefined ? undefined : personActor(left, members, readerId, former);
+}
+
+function asAsker(actor: Actor): RunAsker {
+  return { actor: actor.kind === ACTOR_KIND.PERSON && actor.you ? undefined : actor };
+}
+
+/** Who asked for an automation's run: its creator, whom the service runs it as (`turnAsker`), and the member who ran it by hand where that is someone else. */
 export function useRunAskerFact(
   run: Pick<AutomationRunSummary, "firing">,
   automationId: string | undefined,
+  creatorId: string | undefined,
 ): RunFact | undefined {
-  const { members, readerId } = useMemberDirectory();
-  const creatorId = useAutomation(automationId)?.automation.creatorId;
+  const known = useAutomation(automationId)?.automation.creatorId;
+  const ownerId = creatorId ?? known;
   const { firing } = run;
-  const askerId = firing.kind === AUTOMATION_FIRING.MANUAL ? firing.userId : creatorId;
-  const member = askerId === undefined ? undefined : members?.find((one) => one.userId === askerId);
+  const ranById = firing.kind === AUTOMATION_FIRING.MANUAL ? firing.userId : undefined;
+  const creator = usePersonById(ownerId);
+  const ranBy = usePersonById(ranById === ownerId ? undefined : ranById);
 
-  if (askerId !== undefined && askerId === readerId) return askerFact({ actor: undefined });
+  if (creator === undefined) return undefined;
+  const fact = askerFact(asAsker(creator));
 
-  return member === undefined ? undefined : askerFact({ actor: memberActor(member, readerId) });
+  if (ranBy === undefined) return fact;
+  const { actor } = asAsker(ranBy);
+
+  const ranByWords: readonly RunFactWord[] =
+    actor === undefined ? [RUN_WORDS.RAN_BY_YOU] : [RUN_WORDS.RAN_BY, { name: actorName(actor) }];
+
+  return { ...fact, words: [...fact.words, ...ranByWords] };
 }

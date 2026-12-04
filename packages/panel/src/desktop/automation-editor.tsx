@@ -2547,6 +2547,7 @@ export function AutomationEditor({
     mine: automation === undefined || automation.mine === true,
     created: automation !== undefined,
     automationId: automation?.id,
+    creatorId: automation?.creatorId,
     linkedRun,
     runs: runs.read,
     onOlder: runs.loadOlder,

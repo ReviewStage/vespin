@@ -83,6 +83,7 @@ export function WorkspaceRuns({
   older,
   shown,
   mine,
+  creatorOf,
   now,
   onOpenAgent,
   onOpenAutomation,
@@ -92,6 +93,7 @@ export function WorkspaceRuns({
   older?: OlderWorkspaceRuns | undefined;
   shown: RunsShown;
   mine: (automationId: string) => boolean;
+  creatorOf?: ((automationId: string) => string | undefined) | undefined;
   now: number;
   onOpenAgent: (agentId: string) => void;
   onOpenAutomation: (automationId: string) => void;
@@ -122,6 +124,7 @@ export function WorkspaceRuns({
               keyHolder={mine(run.automation.id) ? undefined : CREATOR}
               automationId={run.automation.id}
               automationName={run.automation.name}
+              creatorId={creatorOf?.(run.automation.id)}
               linked={false}
               now={now}
               onOpenAgent={onOpenAgent}

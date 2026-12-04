@@ -752,6 +752,9 @@ function RunsPage({
   const mine = (automationId: string) =>
     listed.find((automation) => automation.id === automationId)?.mine !== false;
 
+  const creatorOf = (automationId: string) =>
+    listed.find((automation) => automation.id === automationId)?.creatorId;
+
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
   const runs = read !== undefined && "runs" in read ? read.runs : NO_RUNS;
 
@@ -807,6 +810,7 @@ function RunsPage({
             older={older}
             shown={shown}
             mine={mine}
+            creatorOf={creatorOf}
             now={now}
             onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
             onOpenAutomation={(automationId) =>
