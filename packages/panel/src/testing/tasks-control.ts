@@ -446,7 +446,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       pages: [],
       terminals: [],
       locals: [],
-      lastTerminal: undefined,
       pullRequestViews: new Map(),
       onPullRequestView: () => undefined,
       strip: DRAWN_KINDS,

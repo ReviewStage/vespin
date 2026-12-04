@@ -74,8 +74,6 @@ export const APP_COMMAND = {
   FORWARD: "forward",
   SEND_FEEDBACK: "send-feedback",
   COMMAND_PALETTE: "command-palette",
-  SHOW_TERMINAL: "show-terminal",
-  NEW_TERMINAL: "new-terminal",
   MENTION_LINES: "mention-lines",
   RUN_ACTION: "run-action",
   GROUP_TASKS_BY_REPOSITORY: "group-tasks-by-repository",
@@ -96,7 +94,6 @@ export type AppCommand = (typeof APP_COMMAND)[keyof typeof APP_COMMAND];
 
 export const MENU_COMMAND_LABELS = {
   [APP_COMMAND.SEND_FEEDBACK]: "Send feedback",
-  [APP_COMMAND.NEW_TERMINAL]: "New terminal",
   [APP_COMMAND.MARK_TASK_DONE]: "Mark done",
 } as const;
 
@@ -508,11 +505,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.BACK]: { label: "Back", chord: { key: SHORTCUT_KEY.OPEN_BRACKET } },
   [APP_COMMAND.FORWARD]: { label: "Forward", chord: { key: SHORTCUT_KEY.CLOSE_BRACKET } },
   [APP_COMMAND.COMMAND_PALETTE]: { label: "Command palette", chord: { key: SHORTCUT_KEY.K } },
-  [APP_COMMAND.SHOW_TERMINAL]: {
-    label: "Show terminal",
-    chord: { key: SHORTCUT_KEY.J },
-    capability: HOST_CAPABILITY.TERMINALS,
-  },
   [APP_COMMAND.MENTION_LINES]: {
     label: "Mention lines in agent",
     chord: { key: SHORTCUT_KEY.K, option: true },
@@ -767,7 +759,6 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.MOVE_TAB_RIGHT,
       APP_COMMAND.MOVE_ROW_UP,
       APP_COMMAND.MOVE_ROW_DOWN,
-      APP_COMMAND.SHOW_TERMINAL,
       APP_COMMAND.MENTION_LINES,
       APP_COMMAND.RUN_ACTION,
       APP_COMMAND.INSERT_PICTURE,

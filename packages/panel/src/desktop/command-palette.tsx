@@ -188,9 +188,6 @@ import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actio
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
-import { useOpenTerminal } from "../tasks/terminal-commands.js";
-import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
-import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -213,7 +210,7 @@ import {
 } from "../tasks/use-task-relation-writes.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
@@ -427,7 +424,6 @@ const LISTED_COMMANDS: readonly AppCommand[] = [
   ...APP_SHORTCUT_GROUPS.flatMap((group) => group.commands).filter(
     (command) => !escapeOnly(command) && !ONE_STEP.has(command),
   ),
-  APP_COMMAND.NEW_TERMINAL,
   APP_COMMAND.MARK_TASK_DONE,
   APP_COMMAND.SEND_FEEDBACK,
   ...PALETTE_COMMANDS,
@@ -836,7 +832,6 @@ function taskRows(
 
 interface PanelOfferDoors {
   readonly account: string | undefined;
-  readonly onNewTerminal: ((agentId: string) => void) | undefined;
   readonly onNewLocal: ((agentId: string) => void) | undefined;
 }
 
@@ -898,7 +893,6 @@ function agentRows(
         agents: taskAgents,
         pages,
         account: doors.account,
-        onNewTerminal: doors.onNewTerminal,
         onNewLocal: doors.onNewLocal,
         viewedAgent: undefined,
         pullRequests: changes.pullRequests,
@@ -926,10 +920,7 @@ function agentRows(
   const entries: readonly AddEntry[] = [...inbox, ...agents, ...places];
 
   const standing = entries.map(({ row, endMark, card, onPick, agent }) => {
-    const heading =
-      row.section === ADD_SECTION.CLOUD || row.section === ADD_SECTION.LOCAL
-        ? row.section
-        : undefined;
+    const heading = row.section === ADD_SECTION.LOCAL ? row.section : undefined;
 
     const detail = Predicate.isString(row.detail) ? row.detail : undefined;
     const named = [heading, taskName].filter((word) => word !== undefined);
@@ -1150,13 +1141,10 @@ function openThingCommands(inbox: InboxStanding): readonly AppCommand[] {
   return OPEN_THING_COMMANDS.filter((command) => command !== APP_COMMAND.TOGGLE_READ || inbox.open);
 }
 
-const OPEN_THING_SHOW_COMMANDS: readonly AppCommand[] = [APP_COMMAND.SHOW_TERMINAL];
-
 const OPEN_THING_LAST_COMMANDS: readonly AppCommand[] = [APP_COMMAND.DELETE];
 
 const OPEN_THING_ALL: ReadonlySet<AppCommand> = new Set([
   ...OPEN_THING_COMMANDS,
-  ...OPEN_THING_SHOW_COMMANDS,
   ...OPEN_THING_LAST_COMMANDS,
   ...OWN_ROW_COMMANDS,
 ]);
@@ -1952,8 +1940,7 @@ const PaletteBody = memo(function PaletteBody({
   const standing = useStandingWrites(tasks.typedNamesNow);
   const standingDoor = useStandingDoor(tasks);
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
-  const openTerminal = useOpenTerminal(tasks.sidePanel, noFocusMove);
-  const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, tasks.sidePanel, noFocusMove);
+  const openLocal = useOpenLocalTab(tasks.sidePanel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(tasks.activeTaskId ?? "");
   const idleAgents = useMemo(() => placeAgents(tasks.agents), [tasks.agents]);
   const taskAgents = useTaskAgents(open ? tasks.agents : idleAgents);
@@ -1990,10 +1977,6 @@ const PaletteBody = memo(function PaletteBody({
 
   const offerDoors: PanelOfferDoors = {
     account: useWindowAccount(),
-    onNewTerminal:
-      useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true
-        ? (agentId) => openTerminal(agentId, TERMINAL_ASK.NEW)
-        : undefined,
     onNewLocal:
       useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true
         ? (agentId) => openLocal(agentId, true)
@@ -2163,7 +2146,6 @@ const PaletteBody = memo(function PaletteBody({
           choose,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
-        ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
         ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),
         ...actionRows(GO_TO_COMMANDS, runCommand, experiments),
         ...actionRows(WINDOW_COMMANDS, runCommand, experiments),

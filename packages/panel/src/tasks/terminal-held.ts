@@ -5,10 +5,7 @@ import { TERMINAL_KIND, type TerminalKind } from "./terminal-session.js";
 
 const HELD_KEY = "vespin.terminals";
 
-const TITLE_WORDS = {
-  [TERMINAL_KIND.CLOUD]: "Cloud",
-  [TERMINAL_KIND.LOCAL]: "Local",
-} as const;
+const LOCAL_TITLE_WORD = "Local";
 
 const heldActionSchema = Schema.Struct({
   id: Schema.String,
@@ -168,13 +165,12 @@ export function holdsShell(
   return owned[kind][agentId]?.some((each) => each.shell === shell) === true;
 }
 
-export function nextShellTitle(kind: TerminalKind, shells: readonly HeldShell[]): string {
-  const word = TITLE_WORDS[kind];
-  const pattern = new RegExp(`^${word} (\\d+)$`, "u");
+export function nextLocalTitle(shells: readonly HeldShell[]): string {
+  const pattern = new RegExp(`^${LOCAL_TITLE_WORD} (\\d+)$`, "u");
 
   const highest = shells
     .map((shell) => Number(pattern.exec(shell.title)?.[1]))
     .reduce((most, each) => (Number.isFinite(each) ? Math.max(most, each) : most), 0);
 
-  return `${word} ${highest + 1}`;
+  return `${LOCAL_TITLE_WORD} ${highest + 1}`;
 }
