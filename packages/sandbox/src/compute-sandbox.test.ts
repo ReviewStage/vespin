@@ -29,6 +29,17 @@ it.effect("a secret a provider echoes back is redacted from the detail", () =>
   }),
 );
 
+it.effect("deleting a sandbox the provider no longer has succeeds", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.DESTROY ? { status: 404, message: "sandbox not found" } : undefined,
+    });
+
+    yield* memory.service.delete(NAME);
+  }),
+);
+
 it.effect("a detached command keeps its user, folder, and env, and reads back its end", () =>
   Effect.gen(function* () {
     const memory = memorySandbox();
