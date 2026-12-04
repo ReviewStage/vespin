@@ -1,0 +1,102 @@
+r1-rn-light prep rc=0
+wait sims=1 load=762.45 builds=       1 07:55:16
+wait sims=1 load=537.50 builds=       1 07:55:46
+wait sims=1 load=350.44 builds=       1 07:56:16
+wait sims=1 load=228.10 builds=       0 07:56:46
+wait sims=1 load=154.78 builds=       0 07:57:16
+wait sims=1 load=117.07 builds=       0 07:57:46
+wait sims=1 load=76.98 builds=       0 07:58:16
+wait sims=2 load=135.57 builds=       0 07:58:47
+wait sims=1 load=98.11 builds=       0 07:59:17
+wait sims=1 load=63.76 builds=       0 07:59:47
+wait sims=1 load=49.57 builds=       0 08:00:17
+wait sims=3 load=249.44 builds=       0 08:00:47
+wait sims=3 load=229.27 builds=       0 08:01:18
+wait sims=3 load=391.31 builds=       0 08:01:48
+wait sims=3 load=343.08 builds=       0 08:02:18
+wait sims=3 load=248.15 builds=       0 08:02:49
+wait sims=3 load=165.66 builds=       0 08:03:19
+wait sims=3 load=112.88 builds=       0 08:03:49
+wait sims=3 load=77.92 builds=       0 08:04:19
+wait sims=3 load=55.94 builds=       0 08:04:49
+wait sims=3 load=40.95 builds=       0 08:05:19
+wait sims=3 load=31.43 builds=       0 08:05:50
+wait sims=3 load=33.59 builds=       0 08:06:20
+wait sims=3 load=27.99 builds=       0 08:06:50
+wait sims=3 load=26.62 builds=       0 08:07:20
+wait sims=3 load=24.21 builds=       0 08:07:50
+wait sims=3 load=18.63 builds=       0 08:08:21
+wait sims=3 load=15.11 builds=       0 08:08:51
+wait sims=3 load=15.15 builds=       0 08:09:21
+wait sims=3 load=13.85 builds=       0 08:09:51
+wait sims=3 load=13.03 builds=       0 08:10:21
+wait sims=3 load=13.07 builds=       0 08:10:52
+wait sims=3 load=13.07 builds=       0 08:11:22
+wait sims=3 load=12.81 builds=       0 08:11:52
+wait sims=3 load=13.89 builds=       0 08:12:22
+wait sims=3 load=14.04 builds=       0 08:12:52
+wait sims=3 load=13.29 builds=       0 08:13:23
+wait sims=3 load=12.63 builds=       0 08:13:53
+wait sims=3 load=12.14 builds=       0 08:14:23
+wait sims=3 load=14.99 builds=       0 08:14:53
+wait sims=3 load=13.87 builds=       0 08:15:23
+wait sims=3 load=12.64 builds=       0 08:15:54
+wait sims=3 load=15.61 builds=       0 08:16:24
+wait sims=3 load=13.85 builds=       0 08:16:54
+wait sims=3 load=15.45 builds=       0 08:17:24
+wait sims=3 load=32.50 builds=       0 08:17:55
+wait sims=3 load=49.66 builds=       1 08:18:25
+wait sims=3 load=92.78 builds=       1 08:18:55
+wait sims=3 load=166.56 builds=       1 08:19:26
+wait sims=3 load=272.95 builds=       1 08:19:56
+wait sims=3 load=343.93 builds=       0 08:20:26
+wait sims=3 load=234.00 builds=       0 08:20:57
+wait sims=3 load=158.76 builds=       0 08:21:27
+wait sims=3 load=102.31 builds=       0 08:21:57
+wait sims=3 load=68.39 builds=       0 08:22:27
+wait sims=3 load=45.42 builds=       0 08:22:57
+wait sims=3 load=43.91 builds=       0 08:23:28
+wait sims=3 load=132.26 builds=       1 08:23:58
+wait sims=3 load=186.81 builds=       0 08:24:28
+wait sims=3 load=120.99 builds=       1 08:24:58
+wait sims=1 load=95.56 builds=       1 08:25:28
+wait sims=1 load=80.14 builds=       1 08:25:59
+wait sims=1 load=73.16 builds=       1 08:26:29
+wait sims=1 load=88.79 builds=       1 08:26:59
+wait sims=1 load=66.86 builds=       1 08:27:29
+wait sims=1 load=49.35 builds=       1 08:27:59
+wait sims=1 load=35.40 builds=       0 08:28:29
+wait sims=2 load=97.07 builds=       0 08:29:00
+wait sims=2 load=110.32 builds=       0 08:29:30
+wait sims=2 load=122.32 builds=       0 08:30:00
+wait sims=2 load=94.99 builds=       0 08:30:30
+wait sims=2 load=74.01 builds=       0 08:31:01
+wait sims=2 load=50.40 builds=       0 08:31:31
+wait sims=2 load=35.71 builds=       0 08:32:01
+wait sims=2 load=25.49 builds=       0 08:32:31
+wait sims=1 load=45.27 builds=       0 08:33:01
+wait sims=1 load=29.38 builds=       0 08:33:31
+r1-rn-light start load={ 19.96 58.11 90.57 } sims=1 08:34:02
+r1-rn-light end load={ 15.40 50.52 85.72 } 08:34:55 :: cold start 2284 ms peak footprint 84.3 MB at settled 
+r1-sw-light prep rc=0
+r1-sw-light start load={ 10.47 39.71 78.01 } sims=1 08:36:24
+r1-sw-light end load={ 9.83 34.57 73.70 } 08:37:18 :: cold start 2426 ms peak footprint 81.4 MB at settled 
+r1-rn-dark prep rc=0
+r1-rn-dark start load={ 8.15 27.80 67.37 } sims=1 08:38:45
+r1-rn-dark end load={ 7.83 24.42 63.63 } 08:39:40 :: cold start 2404 ms peak footprint 100.4 MB at settled 
+r1-sw-dark prep rc=0
+r1-sw-dark start load={ 8.00 20.46 58.39 } sims=1 08:41:06
+r1-sw-dark end load={ 7.00 18.09 55.13 } 08:42:01 :: cold start 2506 ms peak footprint 82.2 MB at settled 
+r2-rn-light prep rc=0
+r2-rn-light start load={ 7.65 15.48 50.41 } sims=1 08:43:28
+r2-rn-light end load={ 7.58 14.16 47.73 } 08:44:23 :: cold start 2317 ms peak footprint 93.4 MB at settled 
+r2-sw-light prep rc=0
+r2-sw-light start load={ 8.06 12.77 44.01 } sims=1 08:45:49
+r2-sw-light end load={ 9.62 12.37 41.90 } 08:46:45 :: cold start 2403 ms peak footprint 81.4 MB at settled 
+r2-rn-dark prep rc=0
+r2-rn-dark start load={ 7.30 10.96 38.55 } sims=1 08:48:11
+r2-rn-dark end load={ 8.26 10.69 36.73 } 08:49:05 :: cold start 2213 ms peak footprint 92.3 MB at settled 
+r2-sw-dark prep rc=0
+r2-sw-dark start load={ 8.28 10.10 34.02 } sims=1 08:50:30
+r2-sw-dark end load={ 6.70 9.36 32.25 } 08:51:24 :: cold start 2238 ms peak footprint 79.5 MB at settled 
+PAIRS_DONE

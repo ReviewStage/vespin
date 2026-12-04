@@ -1,0 +1,75 @@
+DYLD_SHARED_REGION=avoid not supported for simulator
+Process:         ShareExtension [33987]
+Path:            /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/D7103E2D-E8E3-4956-8E43-13A868562535/data/Containers/Bundle/Application/CC4E592A-AE11-4A50-B3EE-623888FED203/dev.vespin.ios-1796391729195.app/PlugIns/ShareExtension.appex/ShareExtension
+Load Address:    0x1006b4000
+Identifier:      dev.vespin.ios.ShareExtension
+Version:         0.1.2 (1)
+Code Type:       ARM64
+Platform:        iOS Simulator
+Parent Process:  launchd_sim [23522]
+Target Type:     corpse (Roots Present)
+
+Date/Time:       2026-12-04 08:44:01.922 -0500
+Launch Time:     2026-12-04 08:43:55.918 -0500
+OS Version:      macOS 27.2.1 (26B131)
+Report Version:  7
+Analysis Tool:   /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/bin/vmmap
+Analysis Tool Version:  iOS Simulator 27.2 (24B8117)
+
+Physical footprint:         81.3M
+Physical footprint (peak):  93.4M
+Idle exit:                  untracked
+----
+
+ReadOnly portion of Libraries: Total=2.4G resident=1.0G(43%) swapped_out_or_unallocated=1.4G(57%)
+Writable regions: Total=138.4M written=1779K(1%) resident=79.6M(58%) swapped_out=0K(0%) unallocated=58.8M(42%)
+
+                                   VIRTUAL RESIDENT    DIRTY  SWAPPED VOLATILE   NONVOL    EMPTY   REGION 
+REGION TYPE                           SIZE     SIZE     SIZE     SIZE     SIZE     SIZE     SIZE    COUNT (non-coalesced) 
+===========                        ======= ========    =====  ======= ========   ======    =====  ======= 
+Accelerate Framework                  128K     128K     128K       0K       0K     128K       0K        1 
+Activity Tracing                      256K      32K      32K       0K       0K      32K       0K        1 
+AttributeGraph Data (old mapping)    1024K    1024K    1024K       0K       0K       0K       0K        1 
+CG Raster Data                       1472K      64K      64K       0K       0K       0K       0K        4 
+CoreAnimation                        1536K    1504K    1504K       0K       0K    1392K       0K       37 
+Dyld Private Memory                  53.5G    1296K    1296K       0K       0K       0K       0K       17 
+Foundation                             16K      16K      16K       0K       0K       0K       0K        1 
+Guard                               385.0G       0K       0K       0K       0K       0K       0K        1 
+Malloc                               4096K    3296K    3296K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+Malloc Guard Page                      32K       0K       0K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+Malloc Metadata                       496K     352K     352K       0K       0K       0K       0K        4         see MALLOC ZONE table below
+Malloc Metadata metadata             1200K     368K     368K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+Malloc Nano metadata                   32K      32K      32K       0K       0K       0K       0K        1         see MALLOC ZONE table below
+Malloc Small                         52.0M    49.5M    45.6M       0K       0K       0K       0K      240         see MALLOC ZONE table below
+Malloc Small (empty)                 4144K    3552K      32K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+Malloc Tiny                          4096K     192K     192K       0K       0K       0K       0K        1         see MALLOC ZONE table below
+OS Alloc Once                          32K      16K      16K       0K       0K       0K       0K        1 
+Stack                                21.8M    1312K    1280K       0K       0K       0K       0K       27 
+Stack Guard                          56.4M       0K       0K       0K       0K       0K       0K       27 
+Untagged                             46.0M    16.9M    16.9M       0K       0K       0K       0K       14 
+__AUTH_CONST                           32K      32K      32K       0K       0K       0K       0K        1 
+__DATA                               69.5M    43.8M    14.2M       0K       0K       0K       0K     1144 
+__DATA_CONST                        147.5M   105.8M    2529K       0K       0K       0K       0K     1155 
+__DATA_DIRTY                          139K     139K     139K       0K       0K       0K       0K       13 
+__FONT_DATA                           2352     2352       0K       0K       0K       0K       0K        1 
+__LINKEDIT                            1.0G   305.1M       0K       0K       0K       0K       0K       72 
+__TEXT                                1.4G   745.6M       0K       0K       0K       0K       0K     1188 
+__TPRO_CONST                          184K     132K     116K       0K       0K       0K       0K        5 
+mapped file                         220.7M    20.5M       0K       0K       0K       0K       0K       14 
+page table in kernel                 1779K    1779K    1779K       0K       0K       0K       0K        1 
+shared memory                          96K      16K      16K       0K       0K       0K       0K        3 
+unused but dirty shlib __DATA         615K     615K     592K       0K       0K       0K       0K      240 
+===========                        ======= ========    =====  ======= ========   ======    =====  ======= 
+TOTAL                               441.5G     1.3G    91.2M       0K       0K    1552K       0K     4223 
+
+                                         VIRTUAL   RESIDENT      DIRTY    SWAPPED ALLOCATION      BYTES DIRTY+SWAP          REGION
+MALLOC ZONE                                 SIZE       SIZE       SIZE       SIZE      COUNT  ALLOCATED  FRAG SIZE  % FRAG   COUNT
+===========                              =======  =========  =========  =========  =========  =========  =========  ======  ======
+DefaultMallocZone_0x102768000              58.9M      51.3M      44.0M         0K     310105      41.3M      2691K      6%     128
+AttributeGraph_0x104e24fc0                 4096K      3296K      3296K         0K      66247      2396K       900K     28%       2
+AttributeGraph graph data_0x102e78000      1232K      1232K      1232K         0K       5371       998K       234K     20%      66
+QuartzCore_0x102e50000                      784K       736K       688K         0K       3133       249K       439K     64%      29
+objc-class_rw_t_0x102818000                 384K       384K       384K         0K      16020       375K         9K      3%      23
+===========                              =======  =========  =========  =========  =========  =========  =========  ======  ======
+TOTAL                                      65.2M      56.8M      49.4M         0K     400876      45.3M      4272K      9%     248
+
