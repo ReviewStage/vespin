@@ -28,6 +28,7 @@ import {
   type BrowserWindow,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
+  nativeImage,
   nativeTheme,
   powerMonitor,
   screen,
@@ -36,12 +37,14 @@ import {
 } from "electron";
 import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
+import { permissionGuideHelper } from "../native/permission-guide-helper";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { followDockIcon } from "../window/dock-icon";
 import { askForNotifications } from "../window/notice-doors";
 import { pageResponse } from "../window/page-protocol";
 import { PanelManager } from "../window/panel-manager";
+import { PermissionGuideWindow } from "../window/permission-guide-window";
 import { reportRendererErrors } from "../window/renderer-errors";
 import { followResponsiveness } from "../window/renderer-health";
 import { trustedSenderOf } from "../window/trusted-sender";
@@ -73,6 +76,7 @@ export interface WindowService extends DesktopService {
   reporterOf: (sender: WebContents) => string;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  readonly permissionGuide: PermissionGuideWindow;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
   applyLoginItem: (openAtLogin: boolean) => void;
 }
@@ -127,6 +131,22 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     placementPath: path.join(config.stateRoot, "call-window.json"),
   });
 
+  const guideHtmlPath = path.join(config.resourceDirectory, "renderer", "permission-guide.html");
+  const guideUrl = pathToFileURL(guideHtmlPath).href;
+  const guideHelper = permissionGuideHelper();
+
+  const permissionGuide = new PermissionGuideWindow({
+    runMode,
+    preloadPath,
+    rendererHtmlPath: guideHtmlPath,
+    rendererUrl: guideUrl,
+    helper: guideHelper,
+    bundlePath: path.resolve(app.getPath("exe"), "..", "..", ".."),
+    appIcon: () =>
+      nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
+    openExternal: config.openExternal,
+  });
+
   const callPresence = new CallWindowPresence(callWindow);
   let callHolder: WebContents | undefined;
   const callPagesFollowed = new WeakSet<WebContents>();
@@ -170,6 +190,12 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
     if (call !== undefined) {
       windowPushes.pushState(call.webContents, appStateFor(call.webContents), taskList);
+    }
+
+    const guide = permissionGuide.current();
+
+    if (guide !== undefined) {
+      windowPushes.pushState(guide.webContents, appStateFor(guide.webContents), taskList);
     }
   }
 
@@ -318,7 +344,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
-    trustedSender: trustedSenderOf([rendererUrl, callUrl]),
+    permissionGuide,
+    trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl]),
     applyLoginItem,
     start: async () => {
       const badge = config.packaged
@@ -406,6 +433,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       }
 
       callWindow.closeForGood();
+      permissionGuide.close();
+      guideHelper.stop();
     },
   };
 }
