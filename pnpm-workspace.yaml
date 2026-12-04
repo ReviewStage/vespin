@@ -32,6 +32,8 @@ catalog:
   "@modelcontextprotocol/server": 2.5.0
   "@modelcontextprotocol/client": 2.5.0
   "@vercel/sandbox": 4.1.0
+  "@computesdk/vercel": 1.7.67
+  computesdk: 4.1.29
   "@vercel/oidc": 4.0.9
   "@tanstack/react-router": 1.171.0
   "@tanstack/react-store": 0.11.4

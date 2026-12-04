@@ -1,0 +1,672 @@
+import { randomUUID } from "node:crypto";
+import { cutText, valueKind } from "@repo/wire";
+import {
+  INSTANCE_SIZE_PROFILES,
+  type InstanceInfo,
+  type InstanceSizeClass,
+  type ProcessHandle,
+  type Provider,
+  type ProviderInstance,
+} from "computesdk";
+import { Clock, Data, Duration, Effect, Layer, Option, Predicate, Schedule, Schema } from "effect";
+import {
+  detachedCommandLine,
+  detachedRunsInPlace,
+  plainCommandLine,
+  shellWord,
+} from "./command-line.js";
+import {
+  BeforeSandboxDelete,
+  SANDBOX_IDLE,
+  SANDBOX_PUT_AWAY_GRACE,
+  SANDBOX_STOP_AFTER,
+  SANDBOX_UNEXTENDED_LIFETIME,
+  Sandbox,
+  type SandboxService,
+  type TouchBound,
+} from "./sandbox.js";
+import {
+  COMMAND_GONE,
+  type CommandExit,
+  type ListedSandbox,
+  type OpenedSandbox,
+  SANDBOX_CALL,
+  SANDBOX_STATUS,
+  type SandboxCall,
+  type SandboxCreate,
+  SandboxEnding,
+  type SandboxError,
+  type SandboxFile,
+  SandboxGone,
+  SandboxNameTaken,
+  type SandboxStatus,
+  type SandboxTarget,
+  SandboxUnavailable,
+  SnapshotGone,
+} from "./vocabulary.js";
+
+const STATUS_OF_INSTANCE = {
+  running: SANDBOX_STATUS.RUNNING,
+  stopped: SANDBOX_STATUS.STOPPED,
+  error: SANDBOX_STATUS.STOPPED,
+} as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
+
+const ANSWERED = {
+  NOT_FOUND: 404,
+  NAME_TAKEN: 409,
+  GONE: 410,
+  ENDING: 422,
+  TOO_MANY_REQUESTS: 429,
+  SERVER_ERROR: 500,
+} as const;
+
+const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
+
+const SNAPSHOT_SAID = /snapshot/iu;
+
+const ENDING_SAID = /stopping|snapshotting/iu;
+
+const PROCESS_SAID = { MISSING: /not found \(expired or never started\)/u } as const;
+
+const PROCESS_EXITED = "exited";
+
+const UNKNOWN_EXIT = -1;
+
+const AnsweredSchema = Schema.Struct({
+  status: Schema.optional(Schema.Number),
+  statusCode: Schema.optional(Schema.Number),
+  response: Schema.optional(Schema.Struct({ status: Schema.optional(Schema.Number) })),
+});
+
+const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
+
+const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+
+const COMMAND_WAIT = {
+  EXIT: Duration.seconds(2),
+  GRACE: Duration.seconds(10),
+  POLL: Duration.seconds(1),
+} as const;
+
+const TOUCH = { LEAST: Duration.seconds(30) } as const;
+
+const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
+
+const BOOT_ID_READ = "cat /proc/sys/kernel/random/boot_id";
+
+const OCTAL = 8;
+
+const DETAIL_CHARS = 300;
+
+const STDERR_TAIL_CHARS = 600;
+
+const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
+
+const REDACTED_DETAIL = "[redacted]";
+
+const CAUSE_DEPTH = 3;
+
+const SANDBOX_CALL_SPAN = {
+  [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
+  [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
+  [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
+  [SANDBOX_CALL.CMD]: "web/sandboxCommand",
+  [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
+  [SANDBOX_CALL.KILL]: "web/sandboxKill",
+  [SANDBOX_CALL.GET]: "web/sandboxGet",
+  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
+  [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
+  [SANDBOX_CALL.RUN]: "web/sandboxSession",
+  [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
+  [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
+  [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
+} as const satisfies Record<SandboxCall, string>;
+
+class Refused extends Data.TaggedError("Refused")<{
+  readonly call: SandboxCall;
+  readonly status?: number;
+  readonly detail?: string;
+}> {}
+
+function said(text: string): string {
+  return cutText(
+    text.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
+    DETAIL_CHARS,
+  );
+}
+
+function causeDetail(cause: unknown): string {
+  const lines: string[] = [];
+  let at: unknown = cause;
+
+  while (at instanceof Error && lines.length < CAUSE_DEPTH) {
+    lines.push(`${at.name}: ${at.message}`);
+    at = at.cause;
+  }
+
+  return said(lines.length === 0 ? valueKind(cause) : lines.join(" <- "));
+}
+
+function answeredStatus(cause: unknown): number | undefined {
+  const answered = Option.getOrUndefined(answeredOf(cause));
+  const carried = answered?.status ?? answered?.statusCode ?? answered?.response?.status;
+
+  if (carried !== undefined) return carried;
+  const written = cause instanceof Error ? STATUS_SAID.exec(cause.message)?.[1] : undefined;
+
+  return written === undefined ? undefined : Number(written);
+}
+
+function refusedBy(call: SandboxCall, cause: unknown): Refused {
+  if (cause instanceof Refused) return cause;
+  const status = answeredStatus(cause);
+
+  return new Refused({
+    call,
+    ...(status === undefined ? undefined : { status }),
+    detail: causeDetail(cause),
+  });
+}
+
+function isSnapshotGone({ status, detail = "" }: Refused): boolean {
+  return (status === ANSWERED.GONE || status === ANSWERED.NOT_FOUND) && SNAPSHOT_SAID.test(detail);
+}
+
+function neutralOf(refusal: Refused): SandboxError {
+  const { call, status } = refusal;
+  const detail = refusal.detail ?? "";
+
+  if (status === ANSWERED.NOT_FOUND && !SNAPSHOT_SAID.test(detail))
+    return new SandboxGone({ call });
+
+  if (status === ANSWERED.NAME_TAKEN) return new SandboxNameTaken({ call });
+
+  if (isSnapshotGone(refusal)) return new SnapshotGone({ call });
+
+  if (status === ANSWERED.ENDING && ENDING_SAID.test(detail)) return new SandboxEnding({ call });
+
+  const retryable =
+    status !== undefined &&
+    (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR);
+
+  return new SandboxUnavailable({
+    call,
+    ...(retryable ? { retryable } : undefined),
+    ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
+  });
+}
+
+function stderrTail(stderr: string, secrets: readonly string[]): string {
+  const named = secrets
+    .filter((secret) => secret.length > 0)
+    .reduce((written, secret) => written.split(secret).join(REDACTED_DETAIL), stderr);
+
+  const tail = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
+
+  return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
+}
+
+function called<A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> {
+  return Effect.tryPromise({ try: run, catch: (cause) => refusedBy(call, cause) }).pipe(
+    Effect.withSpan(SANDBOX_CALL_SPAN[call]),
+  );
+}
+
+function isGone(refusal: Refused): boolean {
+  return refusal.status === ANSWERED.NOT_FOUND;
+}
+
+function gone(call: SandboxCall, detail: string): Refused {
+  return new Refused({ call, status: ANSWERED.NOT_FOUND, detail });
+}
+
+function processSaid(refusal: Refused, pattern: RegExp): boolean {
+  return pattern.test(refusal.detail ?? "");
+}
+
+function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
+  return Object.values(INSTANCE_SIZE_PROFILES).findLast((profile) => profile.vcpus === vcpus)
+    ?.sizeClass;
+}
+
+function nameOf(target: SandboxTarget): string {
+  return Predicate.isString(target) ? target : target.name;
+}
+
+function uploadScript(staged: readonly { readonly file: SandboxFile; readonly from: string }[]) {
+  return [
+    "set -e",
+    ...staged.flatMap(({ file, from }) => {
+      const to = shellWord(file.path);
+
+      return [
+        `mkdir -p "$(dirname ${to})"`,
+        `(umask 077 && base64 -d ${shellWord(from)} > ${to})`,
+        `chmod ${file.mode.toString(OCTAL)} ${to}`,
+        `rm -f ${shellWord(from)}`,
+      ];
+    }),
+  ].join("\n");
+}
+
+export function computeSandbox(provider: Provider): SandboxService {
+  const lifetime = provider.instances.lifetime;
+
+  const instanceOf = (call: SandboxCall, name: string) =>
+    Effect.flatMap(
+      called(call, () => provider.instances.getById(name)),
+      (found) =>
+        found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
+    );
+
+  const standing = (call: SandboxCall, name: string) =>
+    Effect.flatMap(instanceOf(call, name), (instance) =>
+      Effect.map(
+        called(call, () => instance.getInfo()),
+        (info) => ({ instance, info }),
+      ),
+    );
+
+  const bootOf = (call: SandboxCall, instance: ProviderInstance) =>
+    Effect.flatMap(
+      called(call, () => instance.runCommand(BOOT_ID_READ)),
+      (read) => {
+        const boot = read.stdout.trim();
+
+        return read.exitCode === 0 && boot !== ""
+          ? Effect.succeed(boot)
+          : Effect.fail(new Refused({ call, detail: `no boot id: ${said(read.stderr)}` }));
+      },
+    );
+
+  const isRunning = (info: InstanceInfo) =>
+    STATUS_OF_INSTANCE[info.status] === SANDBOX_STATUS.RUNNING;
+
+  const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
+    name: instance.instanceId,
+    status: STATUS_OF_INSTANCE[info.status],
+    createdAt: info.createdAt.getTime(),
+    vcpus: instance.sizing?.resolved.vcpus,
+  });
+
+  const listedOf = (call: SandboxCall, instance: ProviderInstance, info: InstanceInfo) =>
+    isRunning(info)
+      ? Effect.map(
+          bootOf(call, instance),
+          (running): ListedSandbox => ({ ...describedOf(instance, info), running }),
+        )
+      : Effect.succeed<ListedSandbox>(describedOf(instance, info));
+
+  const openedOf = (call: SandboxCall, instance: ProviderInstance, info: InstanceInfo) =>
+    Effect.map(
+      bootOf(call, instance),
+      (running): OpenedSandbox => ({ ...describedOf(instance, info), running }),
+    );
+
+  const reached = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.gen(function* () {
+      const { instance, info } = yield* standing(call, nameOf(target));
+
+      if (!isRunning(info)) return yield* gone(call, "the sandbox is not running");
+
+      if (!Predicate.isString(target) && target.running !== (yield* bootOf(call, instance))) {
+        return yield* gone(call, "the sandbox booted again");
+      }
+
+      return instance;
+    });
+
+  const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
+    Effect.flatMap(reached(call, target), (instance) =>
+      instance.attachProcess === undefined
+        ? Effect.fail(new Refused({ call, detail: "the sandbox reattaches no process" }))
+        : called(call, () => instance.attachProcess?.(commandId) ?? Promise.reject()),
+    );
+
+  const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
+    Effect.mapError(effect, neutralOf);
+
+  const lifetimeAsk = () =>
+    lifetime?.extendable === true ? { timeout: Duration.toMillis(SANDBOX_STOP_AFTER) } : undefined;
+
+  const created = (call: SandboxCall, ask: SandboxCreate) =>
+    Effect.gen(function* () {
+      const sizeClass = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
+
+      if (ask.vcpus !== undefined && sizeClass === undefined) {
+        return yield* new Refused({ call, detail: `no size has ${ask.vcpus} vCPUs` });
+      }
+
+      const instance = yield* called(call, () =>
+        provider.instances.create({
+          name: ask.name,
+          ...("snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : undefined),
+          envs: { ...ask.env },
+          metadata: { ...ask.tags },
+          ephemeral: false,
+          ...(sizeClass === undefined ? undefined : { sizeClass }),
+          ...lifetimeAsk(),
+        }),
+      );
+
+      return yield* openedOf(call, instance, yield* called(call, () => instance.getInfo()));
+    });
+
+  const deleted = (name: string) =>
+    Effect.gen(function* () {
+      const before = yield* BeforeSandboxDelete;
+      yield* before(name);
+      yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name));
+    });
+
+  const paused = (target: SandboxTarget) =>
+    Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
+      instance.pause === undefined
+        ? Effect.fail(new Refused({ call: SANDBOX_CALL.PAUSE, detail: "the sandbox cannot be paused" }))
+        : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
+    );
+
+  const resumedOf = (call: SandboxCall, instance: ProviderInstance) =>
+    Effect.gen(function* () {
+      const { resume } = instance;
+
+      if (resume === undefined) {
+        return yield* new Refused({ call, detail: "the sandbox cannot be resumed" });
+      }
+
+      yield* called(call, () => resume.call(instance));
+
+      return yield* openedOf(call, instance, yield* called(call, () => instance.getInfo()));
+    });
+
+  const joinedOrCreated = (ask: SandboxCreate) =>
+    created(SANDBOX_CALL.GET_OR_CREATE, ask).pipe(
+      Effect.map((opened) => ({ opened, made: true })),
+      Effect.catch((refusal) =>
+        Effect.flatMap(
+          standing(SANDBOX_CALL.GET_OR_CREATE, ask.name).pipe(Effect.option),
+          (joined) =>
+            Option.isSome(joined) && isRunning(joined.value.info)
+              ? Effect.map(
+                  openedOf(SANDBOX_CALL.GET_OR_CREATE, joined.value.instance, joined.value.info),
+                  (opened) => ({ opened, made: true }),
+                )
+              : Effect.fail(refusal),
+        ),
+      ),
+    );
+
+  const gotOrCreated = (ask: SandboxCreate) =>
+    Effect.gen(function* () {
+      const found = yield* standing(SANDBOX_CALL.GET_OR_CREATE, ask.name).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+      );
+
+      if (Option.isNone(found)) return yield* joinedOrCreated(ask);
+      const { instance, info } = found.value;
+
+      if (isRunning(info)) {
+        return { opened: yield* openedOf(SANDBOX_CALL.GET_OR_CREATE, instance, info), made: false };
+      }
+
+      const woken = yield* resumedOf(SANDBOX_CALL.GET_OR_CREATE, instance).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(
+          (refusal) => instance.resume === undefined || isSnapshotGone(refusal),
+          () => Effect.succeed(Option.none()),
+        ),
+      );
+
+      if (Option.isSome(woken)) return { opened: woken.value, made: false };
+      yield* deleted(ask.name);
+
+      return yield* joinedOrCreated(ask);
+    });
+
+  const exitOf = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
+    processOf(SANDBOX_CALL.CMD, target, commandId).pipe(
+      Effect.flatMap((handle: ProcessHandle) =>
+        called(SANDBOX_CALL.CMD, () => handle.status()).pipe(
+          Effect.map(
+            (read): CommandExit =>
+              read.status === PROCESS_EXITED ? (read.exitCode ?? UNKNOWN_EXIT) : null,
+          ),
+          Effect.repeat({
+            schedule: Schedule.spaced(COMMAND_WAIT.POLL),
+            until: (exit) => exit !== null,
+            times: Math.floor(Duration.toMillis(within) / Duration.toMillis(COMMAND_WAIT.POLL)),
+          }),
+        ),
+      ),
+      Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
+      Effect.map((exit): CommandExit => Option.getOrNull(exit)),
+      Effect.catchIf(
+        (refusal) => isGone(refusal) || processSaid(refusal, PROCESS_SAID.MISSING),
+        () => Effect.succeed<CommandExit>(COMMAND_GONE),
+      ),
+    );
+
+  const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+    Effect.gen(function* () {
+      const instance = yield* reached(SANDBOX_CALL.FS_WRITE, target);
+
+      const staged = files.map((file) => ({
+        file,
+        from: `${UPLOAD_FOLDER}/${randomUUID()}`,
+      }));
+
+      yield* Effect.forEach(
+        staged,
+        ({ file, from }) =>
+          called(SANDBOX_CALL.FS_WRITE, () =>
+            instance.filesystem.writeFile(from, Buffer.from(file.contents).toString("base64")),
+          ),
+        { discard: true },
+      );
+
+      const written = yield* called(SANDBOX_CALL.FS_WRITE, () =>
+        instance.runCommand(uploadScript(staged)),
+      );
+
+      if (written.exitCode !== 0) {
+        return yield* new Refused({ call: SANDBOX_CALL.FS_WRITE, detail: said(written.stderr) });
+      }
+    });
+
+  const touched = (name: string, bound: TouchBound) =>
+    Effect.gen(function* () {
+      if (lifetime?.extendable !== true) return false;
+
+      const found = yield* standing(SANDBOX_CALL.TOUCH, name).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+      );
+
+      if (Option.isNone(found)) return false;
+      const { instance, info } = found.value;
+      const extend = instance.extendLifetime;
+
+      if (!isRunning(info) || extend === undefined) {
+        return false;
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+      const startedAt = info.createdAt.getTime();
+      const endsAt = startedAt + info.timeout;
+
+      if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
+
+      const wanted =
+        Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now) +
+        Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
+
+      const allowed =
+        lifetime.maxMs === undefined ? wanted : Math.min(wanted, startedAt + lifetime.maxMs);
+
+      if (allowed - endsAt <= Duration.toMillis(TOUCH.LEAST)) return false;
+
+      return yield* called(SANDBOX_CALL.TOUCH, () => extend.call(instance, allowed - now)).pipe(
+        Effect.as(true),
+      );
+    });
+
+  return {
+    provider: provider.name,
+    untouchedLifetime:
+      lifetime?.extendable === true ? SANDBOX_STOP_AFTER : SANDBOX_UNEXTENDED_LIFETIME,
+    get: (name) =>
+      neutral(
+        standing(SANDBOX_CALL.GET, name).pipe(
+          Effect.flatMap(({ instance, info }) => listedOf(SANDBOX_CALL.GET, instance, info)),
+          Effect.catchIf(isGone, () => Effect.succeed(undefined)),
+        ),
+      ),
+    resume: (name) =>
+      neutral(
+        Effect.flatMap(standing(SANDBOX_CALL.RESUME, name), ({ instance, info }) =>
+          isRunning(info)
+            ? openedOf(SANDBOX_CALL.RESUME, instance, info)
+            : resumedOf(SANDBOX_CALL.RESUME, instance),
+        ),
+      ),
+    create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),
+    getOrCreate: (ask, onCreate) =>
+      neutral(
+        Effect.gen(function* () {
+          const { opened, made } = yield* gotOrCreated(ask);
+
+          if (made && onCreate !== undefined) {
+            yield* called(SANDBOX_CALL.GET_OR_CREATE, () => onCreate(opened));
+          }
+
+          return opened;
+        }),
+      ),
+    delete: (name) => neutral(deleted(name)),
+    pause: (target) => neutral(paused(target)),
+    route: (target, port) =>
+      neutral(
+        Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+          Effect.map(
+            called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
+            (url) => ({ port, url }),
+          ),
+        ),
+      ),
+    run: (target, ask) =>
+      neutral(
+        Effect.flatMap(reached(SANDBOX_CALL.CMD, target), (instance) =>
+          Effect.map(
+            called(SANDBOX_CALL.CMD, () =>
+              instance.runCommand(plainCommandLine(ask), {
+                ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+                ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
+              }),
+            ),
+            ({ exitCode, stdout, stderr }) => ({ exitCode, stdout, stderr }),
+          ),
+        ),
+      ),
+    start: (target, ask) =>
+      neutral(
+        Effect.flatMap(reached(SANDBOX_CALL.CMD, target), (instance) =>
+          Effect.map(
+            called(SANDBOX_CALL.CMD, () =>
+              instance.startProcess(
+                detachedCommandLine(ask),
+                detachedRunsInPlace(ask)
+                  ? {
+                      ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+                      ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
+                    }
+                  : {},
+              ),
+            ),
+            (handle) => handle.jobId,
+          ),
+        ),
+      ),
+    commandExit: (target, commandId, within = COMMAND_WAIT.EXIT) =>
+      neutral(exitOf(target, commandId, within)),
+    commandStderrTail: (target, commandId, secrets = []) =>
+      neutral(
+        processOf(SANDBOX_CALL.LOGS, target, commandId).pipe(
+          Effect.flatMap((handle) => called(SANDBOX_CALL.LOGS, () => handle.status())),
+          Effect.timeoutOption(Duration.sum(COMMAND_WAIT.EXIT, COMMAND_WAIT.GRACE)),
+          Effect.flatMap((status) =>
+            Option.isNone(status)
+              ? Effect.fail(new Refused({ call: SANDBOX_CALL.LOGS, detail: "no answer in time" }))
+              : Effect.succeed(
+                  status.value.stderr === "" ? undefined : stderrTail(status.value.stderr, secrets),
+                ),
+          ),
+        ),
+      ),
+    kill: (target, commandId) =>
+      neutral(
+        processOf(SANDBOX_CALL.KILL, target, commandId).pipe(
+          Effect.flatMap((handle) => called(SANDBOX_CALL.KILL, () => handle.kill("SIGTERM"))),
+          Effect.catchIf(
+            (refusal) => isGone(refusal) || processSaid(refusal, PROCESS_SAID.MISSING),
+            () => Effect.void,
+          ),
+        ),
+      ),
+    writeFiles: (target, files) => neutral(uploaded(target, files)),
+    snapshot: (target) =>
+      neutral(
+        Effect.gen(function* () {
+          const snapshots = provider.snapshot;
+
+          if (snapshots === undefined) {
+            return yield* new Refused({
+              call: SANDBOX_CALL.SNAPSHOT,
+              detail: "the provider keeps no snapshots",
+            });
+          }
+
+          yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+
+          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+            snapshots.create(nameOf(target)),
+          );
+
+          const id = Option.getOrUndefined(takenOf(taken))?.id;
+
+          if (id === undefined) {
+            return yield* new Refused({
+              call: SANDBOX_CALL.SNAPSHOT,
+              detail: "the snapshot came back with no id",
+            });
+          }
+
+          if (snapshots.capabilities?.readiness === "eventual") {
+            yield* called(
+              SANDBOX_CALL.SNAPSHOT,
+              () => snapshots.waitUntilReady?.(id) ?? Promise.resolve(),
+            );
+          }
+
+          return id;
+        }),
+      ),
+    deleteSnapshot: (snapshotId) =>
+      neutral(
+        called(
+          SANDBOX_CALL.SNAPSHOT,
+          () => provider.snapshot?.delete(snapshotId) ?? Promise.resolve(),
+        ).pipe(
+          Effect.catchIf(
+            (refusal) => refusal.status === ANSWERED.NOT_FOUND,
+            () => Effect.void,
+          ),
+        ),
+      ),
+    touch: (name, bound = {}) => neutral(touched(name, bound)),
+  };
+}
+
+export function computeSandboxLayer(provider: Provider): Layer.Layer<Sandbox> {
+  return Layer.sync(Sandbox, () => computeSandbox(provider));
+}

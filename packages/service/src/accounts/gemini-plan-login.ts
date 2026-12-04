@@ -189,7 +189,6 @@ const loginStarted = (sandboxName: string, fromBase: AgentBaseSeam) =>
         from: { snapshotId: from.snapshotId },
         tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
         env: {},
-        ...(from.holdsUser ? undefined : { user: { name: AGENT_USER, homeFolders: [] } }),
       }),
     );
     yield* asRoot(sandboxName, agyInstallScript());

@@ -1,19 +1,13 @@
-import { literalsReadingUnknown } from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { SANDBOX_PROVIDER, type SandboxProvider } from "../schemas/agent-session-sandbox.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
-import { UNKNOWN_SANDBOX_PROVIDER } from "./agent-session-sandboxes.js";
 
 type WorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const WorkspaceSeedSchema = Schema.Struct({
-  provider: literalsReadingUnknown(
-    [...Object.values(SANDBOX_PROVIDER), UNKNOWN_SANDBOX_PROVIDER],
-    UNKNOWN_SANDBOX_PROVIDER,
-  ),
+  provider: Schema.String,
   baseSnapshotId: Schema.String,
   snapshotId: Schema.String,
   builtAt: Schema.Date,
@@ -22,7 +16,7 @@ const WorkspaceSeedSchema = Schema.Struct({
 export type WorkspaceSeed = typeof WorkspaceSeedSchema.Type;
 
 export interface BuiltWorkspaceSeed {
-  readonly provider: SandboxProvider;
+  readonly provider: string;
   readonly baseSnapshotId: string;
   readonly snapshotId: string;
   readonly builtAt: Date;
@@ -48,7 +42,7 @@ const findSeed = SqlSchema.findOneOption({
 const upsertSeed = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
-    provider: Schema.Literals(Object.values(SANDBOX_PROVIDER)),
+    provider: Schema.NonEmptyString,
     baseSnapshotId: Schema.String,
     snapshotId: Schema.String,
     builtAt: Schema.Date,
