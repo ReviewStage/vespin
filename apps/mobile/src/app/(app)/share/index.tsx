@@ -1,7 +1,8 @@
+import { SHARE_DRAFT_PICTURE_FILES } from "@repo/features/ios-share-wire";
 import { Predicate } from "effect";
 import { useLocalSearchParams } from "expo-router";
 import { ShareDraftScreen } from "../../../screens/share-screens.js";
-import { draftPictures } from "../../../share/draft-pictures.js";
+import { draftPictures, draftPictureUris } from "../../../share/draft-pictures.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -23,7 +24,10 @@ function heldUris(param: string | undefined): readonly string[] | undefined {
   try {
     const read: unknown = JSON.parse(param);
 
-    return Array.isArray(read) ? read.filter(Predicate.isString) : undefined;
+    if (!Array.isArray(read)) return undefined;
+    const kept = new Set(draftPictureUris(SHARE_DRAFT_PICTURE_FILES));
+
+    return read.filter((uri): uri is string => Predicate.isString(uri) && kept.has(uri));
   } catch {
     return undefined;
   }

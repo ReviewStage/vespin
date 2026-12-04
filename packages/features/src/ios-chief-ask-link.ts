@@ -55,5 +55,9 @@ export function iosChiefAskOf(address: string): IosChiefAsk | undefined {
 export function chiefWordsLaid(typed: string, asked: string): string {
   if (asked.trim() === "") return typed;
 
-  return typed.trimEnd().endsWith(asked.trimEnd()) ? typed : suggestedWords(typed, asked);
+  const draft = typed.trimEnd();
+  const ask = asked.trimEnd();
+  const laid = draft === ask || draft.endsWith(`\n\n${ask}`);
+
+  return laid ? typed : suggestedWords(typed, asked);
 }

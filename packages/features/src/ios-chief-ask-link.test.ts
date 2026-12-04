@@ -30,6 +30,10 @@ describe("chiefWordsLaid", () => {
     );
   });
 
+  it("lays them after a draft that ends with the same word inside another", () => {
+    expect(chiefWordsLaid("Please restart", "start")).toBe("Please restart\n\nstart");
+  });
+
   it("lays them once when the draft already ends with them", () => {
     expect(chiefWordsLaid("Make me an automation that ", "Make me an automation that ")).toBe(
       "Make me an automation that ",

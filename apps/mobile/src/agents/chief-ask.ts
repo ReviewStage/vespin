@@ -192,7 +192,7 @@ export function useChiefAskLaid(
   }, [agentId, ask, focused, hears]);
 
   useEffect(() => {
-    if (owedFocus === 0) return undefined;
+    if (owedFocus === 0 || !focused || !hears) return undefined;
     let done = false;
 
     const settle = () => {
@@ -211,5 +211,5 @@ export function useChiefAskLaid(
       stop();
       clearTimeout(waited);
     };
-  }, [owedFocus, navigation]);
+  }, [owedFocus, focused, hears, navigation]);
 }
