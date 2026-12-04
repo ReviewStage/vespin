@@ -43,7 +43,10 @@ env:
     env:
       TAB: Inbox
 - scrollUntilVisible:
-    element: "Ship invites without the audit log line\\?"
+    element: "The Resend button lands today.*"
+- scrollUntilVisible:
+    element: "This agent is archived"
+    centerElement: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: archived-inbox-card
