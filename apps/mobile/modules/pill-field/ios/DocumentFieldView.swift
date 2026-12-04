@@ -1471,6 +1471,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let storage = textView.textStorage
 
     let inPlace = keepUndo && next.string == storage.string
+    underlined = []
 
     if inPlace {
       storage.beginEditing()
@@ -1509,43 +1510,40 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   private func layMarks() {
-    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
-    let whole = content.documentRange
-    layout.removeRenderingAttribute(.underlineStyle, for: whole)
-    layout.removeRenderingAttribute(.underlineColor, for: whole)
-    let shown = tapsToEdit && !typing ? marked : []
-    let length = textView.textStorage.length
+    let storage = textView.textStorage
+    let length = storage.length
+    let shown = tapsToEdit && !typing
+      ? marked.map(\.range).filter { NSMaxRange($0) <= length && $0.length > 0 }
+      : []
+    let was = underlined.filter { NSMaxRange($0) <= length && $0.length > 0 }
+    guard shown != was || underlinedInk != markedInk else { return }
 
-    for span in shown where NSMaxRange(span.range) <= length && span.range.length > 0 {
-      guard let start = content.location(whole.location, offsetBy: span.range.location),
-        let end = content.location(start, offsetBy: span.range.length),
-        let range = NSTextRange(location: start, end: end)
-      else { continue }
-      layout.addRenderingAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
-      layout.addRenderingAttribute(.underlineColor, value: markedInk, for: range)
+    let undo = textView.undoManager
+    let wasQuiet = quiet
+    undo?.disableUndoRegistration()
+    quiet = true
+    storage.beginEditing()
+
+    for range in was {
+      storage.removeAttribute(.underlineColor, range: range)
+      restyleWords(in: range)
     }
 
-    redrawMarked(was: underlined, now: shown.map(\.range), in: layout, content: content)
-    underlined = shown.map(\.range)
+    for range in shown {
+      storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+      storage.addAttribute(.underlineColor, value: markedInk, range: range)
+    }
+
+    storage.endEditing()
+    quiet = wasQuiet
+    undo?.enableUndoRegistration()
+    underlined = shown
+    underlinedInk = markedInk
   }
 
   private var underlined: [NSRange] = []
 
-  private func redrawMarked(was: [NSRange], now: [NSRange], in layout: NSTextLayoutManager, content: NSTextContentManager) {
-    let length = textView.textStorage.length
-    let touched = (was + now).filter { NSMaxRange($0) <= length && $0.length > 0 }
-    guard !touched.isEmpty else { return }
-
-    for range in touched {
-      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
-        let end = content.location(start, offsetBy: range.length),
-        let laid = NSTextRange(location: start, end: end)
-      else { continue }
-      layout.invalidateLayout(for: laid)
-    }
-
-    textView.setNeedsLayout()
-  }
+  private var underlinedInk: UIColor?
 
   private func relayFacts(_ lines: [DocumentLine]) {
     let storage = textView.textStorage
