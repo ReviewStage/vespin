@@ -362,8 +362,11 @@ import {
   askerFact,
   payerFact,
   type RunAsker,
+  relayedAsker,
   TurnAskerProvider,
+  turnFacts,
   useAgentPlaceFact,
+  useTurnAsker,
 } from "./run-facts.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
@@ -388,6 +391,7 @@ import {
   TranscriptTool,
   type TranscriptToolProps,
   TranscriptWords,
+  useMacOwner,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
@@ -1645,6 +1649,8 @@ function AgentMessage({
   const drawnEditor = editor ?? (editing.mounted ? lastEditor.current : undefined);
   const doors = useKept(delegation, sameDoors);
   const todosKept = useKept(todos, sameTodosPlace);
+  const asker = useTurnAsker();
+  const payerOwner = useMacOwner();
 
   const drawPart = useCallback(
     (part: AgentPart) => (
@@ -1799,6 +1805,7 @@ function AgentMessage({
         endedAt={finishedAt}
         record={message}
         models={delegation?.models}
+        facts={turnFacts(asker, message, payerOwner)}
       />
     );
 
@@ -2514,6 +2521,7 @@ function AgentTranscriptView({
   );
 
   const entries = useLogEntries(placing, delegation?.standings, arrivals);
+  const agentRows = useTaskListCollections().agents;
 
   const askers = useMemo(
     () =>
@@ -2524,9 +2532,15 @@ function AgentTranscriptView({
         (message) =>
           message.sentBy === undefined
             ? { actor: message === placing.first ? briefSender : undefined }
-            : { actor: messageSender(message, readerId, members, former) },
+            : relayedAsker(
+                messageSender(message, readerId, members, former),
+                message.sentBy.agentId === undefined
+                  ? undefined
+                  : agentRows.get(message.sentBy.agentId)?.startedBy,
+                { members, readerId, former },
+              ),
       ),
-    [placing, undelivered, unsent, briefSender, readerId, members, former],
+    [placing, undelivered, unsent, briefSender, readerId, members, former, agentRows],
   );
 
   const rowKeys = useKept(

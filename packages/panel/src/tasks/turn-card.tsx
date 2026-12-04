@@ -15,6 +15,9 @@ import {
   HoverCardHead,
   HoverCardNote,
   HoverCardRule,
+  RUN_FACTS_LOOK,
+  type RunFact,
+  RunFacts,
 } from "@repo/ui";
 import { providerOf } from "./agent-model.js";
 import { ModelLabel } from "./model-label.js";
@@ -84,6 +87,7 @@ function RunCard({
   now,
   ending,
   note,
+  facts,
   figures,
 }: {
   model:
@@ -94,6 +98,7 @@ function RunCard({
   now: number;
   ending: RunEnding | undefined;
   note: string | undefined;
+  facts: readonly RunFact[];
   figures: { readonly label: string; readonly rows: readonly HoverCardFigure[] } | undefined;
 }): React.JSX.Element {
   const provider = model === undefined ? undefined : providerOf(model.id);
@@ -120,6 +125,7 @@ function RunCard({
       />
       {ending?.note === undefined ? null : <HoverCardNote>{ending.note}</HoverCardNote>}
       {note === undefined ? null : <HoverCardNote>{note}</HoverCardNote>}
+      <RunFacts facts={facts} look={RUN_FACTS_LOOK.CARD} />
       {figures === undefined ? null : (
         <>
           <HoverCardRule />
@@ -136,12 +142,14 @@ export function TurnCard({
   now,
   record,
   models,
+  facts,
 }: {
   startedAt: number;
   endedAt: number;
   now: number;
   record: TurnRecord;
   models: readonly CatalogModel[];
+  facts: readonly RunFact[];
 }): React.JSX.Element {
   const { model, effort, tokens, ending, fastRefused } = record;
 
@@ -155,6 +163,7 @@ export function TurnCard({
       now={now}
       ending={ending === undefined ? undefined : turnEnding(ending)}
       note={fastRefused === true ? FAST_REFUSED_NOTE : undefined}
+      facts={facts}
       figures={tokens === undefined ? undefined : { label: TOKENS_LABEL, rows: tokenRows(tokens) }}
     />
   );

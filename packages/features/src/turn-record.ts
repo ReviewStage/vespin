@@ -2,6 +2,8 @@ import { TURN_STATUS } from "@repo/wire";
 import { Option, Schema } from "effect";
 import {
   AGENT_BOUNDS,
+  type AgentPayer,
+  agentPayerSchema,
   TURN_ENDING,
   type TurnEnding,
   type TurnRecord,
@@ -19,6 +21,7 @@ export interface RecordedTurn {
   readonly failure: string | null;
   readonly fastRefused: boolean;
   readonly files?: unknown;
+  readonly payer?: string | null | undefined;
 }
 
 const RecordedUsageSchema = Schema.Struct({
@@ -31,6 +34,8 @@ const RecordedUsageSchema = Schema.Struct({
 const decodeUsage = Schema.decodeUnknownOption(RecordedUsageSchema);
 
 const decodeFiles = Schema.decodeUnknownOption(TurnFilesSummarySchema);
+
+const decodePayer = Schema.decodeUnknownOption(agentPayerSchema);
 
 function choiceOf(recorded: string | null): string | undefined {
   return recorded === null || recorded === "" || recorded.length > AGENT_BOUNDS.MAX_CHOICE_CHARS
@@ -67,12 +72,19 @@ function changedFilesOf(turn: RecordedTurn): TurnFilesSummaryView | undefined {
     : Option.getOrUndefined(decodeFiles(turn.files));
 }
 
+function payerOf(turn: RecordedTurn): AgentPayer | undefined {
+  return turn.payer === undefined || turn.payer === null
+    ? undefined
+    : Option.getOrUndefined(decodePayer(turn.payer));
+}
+
 export function turnRecordOf(turn: RecordedTurn): TurnRecord {
   const model = choiceOf(turn.model === null ? null : catalogIdOf(turn.model));
   const effort = choiceOf(turn.reasoningEffort);
   const tokens = tokensOf(turn);
   const ending = endingOf(turn);
   const changedFiles = changedFilesOf(turn);
+  const payer = payerOf(turn);
 
   return {
     ...(model === undefined ? undefined : { model }),
@@ -81,5 +93,6 @@ export function turnRecordOf(turn: RecordedTurn): TurnRecord {
     ...(ending === undefined ? undefined : { ending }),
     ...(turn.fastRefused ? { fastRefused: true } : undefined),
     ...(changedFiles === undefined ? undefined : { changedFiles }),
+    ...(payer === undefined ? undefined : { payer }),
   };
 }

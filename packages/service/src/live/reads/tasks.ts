@@ -307,6 +307,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),
         startedByAgentId: agentTable.startedByAgentId,
+        payer: agentTable.payer,
         automationId: agentTable.automationId,
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
         runId: agentTable.automationRunId,

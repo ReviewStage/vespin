@@ -48,7 +48,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { type ArchivedByReading, pullRequestNumberLabel } from "./agent-model.js";
 import { ModelLabel } from "./model-label.js";
 import { PullRequestMark } from "./pull-request-mark.js";
-import { type AgentPlaceReading, useAgentPlaceFact } from "./run-facts.js";
+import { type AgentRunReading, useAgentRunFacts } from "./run-facts.js";
 import { useStartingAgent } from "./starting-agent.js";
 import { WorkingTime } from "./working-time.js";
 
@@ -93,7 +93,7 @@ export interface CardReading {
   readonly archivedBy?: ArchivedByReading | undefined;
   readonly repository?: string | undefined;
   readonly fromSlack?: boolean | undefined;
-  readonly place?: AgentPlaceReading | undefined;
+  readonly place?: AgentRunReading | undefined;
 }
 
 function Corner({ corner }: { corner: CardCorner }): React.JSX.Element | null {
@@ -186,10 +186,8 @@ export function StartedBy({
 
 const FROM_SLACK_WORDS = "Started from Slack";
 
-function PlaceRow({ place }: { place: AgentPlaceReading }): React.JSX.Element | null {
-  const fact = useAgentPlaceFact(place);
-
-  return fact === undefined ? null : <RunFacts facts={[fact]} look={RUN_FACTS_LOOK.CARD} />;
+function PlaceRow({ place }: { place: AgentRunReading }): React.JSX.Element | null {
+  return <RunFacts facts={useAgentRunFacts(place)} look={RUN_FACTS_LOOK.CARD} />;
 }
 
 function RepositoryLine({ repository }: { repository: string }): React.JSX.Element {

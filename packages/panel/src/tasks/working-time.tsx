@@ -12,6 +12,7 @@ import {
   cn,
   NOTE_LINE_LOOK,
   NoteLine,
+  type RunFact,
   TIME_LOOK,
   Time,
   Tooltip,
@@ -42,11 +43,13 @@ export function WorkedFor({
   endedAt,
   record = {},
   models = [],
+  facts = [],
 }: {
   startedAt: number;
   endedAt: number;
   record?: TurnRecord | undefined;
   models?: readonly CatalogModel[] | undefined;
+  facts?: readonly RunFact[] | undefined;
 }): ReactNode {
   const now = useMinute();
   const text = workedForText(startedAt, endedAt, now);
@@ -61,6 +64,7 @@ export function WorkedFor({
           now={now}
           record={record}
           models={models}
+          facts={facts}
         />
       }
     >

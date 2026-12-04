@@ -20,6 +20,7 @@ import {
   AGENT_BRIEF,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_PAYER,
   AGENT_STATUS,
   type AgentArchivedBy,
   type AgentPullRequest,
@@ -149,6 +150,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
   startedByAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  payer: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   automationId: EffectSchema.NullOr(EffectSchema.String),
   automationName: EffectSchema.NullOr(EffectSchema.String),
   runId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -706,6 +708,7 @@ function agentSummaryOf(
 
   const mac = macOf(row);
   const managerRole = Object.values(MANAGER_ROLE).find((each) => each === row.managerRole);
+  const payer = Object.values(AGENT_PAYER).find((each) => each === row.payer);
 
   const owner = agentOwnerOf({
     taskId: row.taskId,
@@ -753,6 +756,7 @@ function agentSummaryOf(
       ? undefined
       : { startedBy: { userId: row.starterId, name: row.starterName } }),
     ...(row.startedByAgentId == null ? undefined : { startedByAgentId: row.startedByAgentId }),
+    ...(payer === undefined ? undefined : { payer }),
     ...(row.automationId === null ? undefined : { automationId: row.automationId }),
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
     ...(row.source == null ? undefined : { source: row.source }),

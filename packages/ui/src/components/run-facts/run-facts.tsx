@@ -16,6 +16,7 @@ export type RunFactKind = (typeof RUN_FACT)[keyof typeof RUN_FACT];
 
 export const RUN_FACTS_LOOK = {
   LINE: "line",
+  INLINE: "inline",
   CARD: "card",
 } as const;
 
@@ -42,6 +43,9 @@ const ORDER: readonly RunFactKind[] = [RUN_FACT.ASKER, RUN_FACT.PLACE, RUN_FACT.
 
 const LINE =
   "ui-run-facts m-0 flex min-w-0 flex-wrap items-center gap-x-0 gap-y-0.5 text-caption text-muted-foreground wrap-anywhere";
+
+const INLINE =
+  "ui-run-facts inline-flex min-w-0 items-center align-middle text-caption text-muted-foreground";
 
 const FACT = "ui-run-fact inline-flex min-w-0 items-center gap-icon-gap whitespace-pre-wrap";
 
@@ -92,7 +96,24 @@ function heard(kind: RunFactKind): React.JSX.Element {
   );
 }
 
-// Design: a run is told the same three ways wherever it stands, asker first, then its place, then its payer, so a reader learns one order. A line joins them with dots; a hover card gives each its own row.
+function joined(shown: readonly RunFact[]): React.JSX.Element[] {
+  return shown.map((fact, at) => (
+    <Fragment key={fact.kind}>
+      {at === 0 ? null : (
+        <span className={SEPARATOR_CLASS} aria-hidden="true">
+          {SEPARATOR}
+        </span>
+      )}
+      <span className={FACT} data-run-fact={fact.kind}>
+        <FactGlyph glyph={fact.glyph} />
+        {heard(fact.kind)}
+        <FactWords words={fact.words} />
+      </span>
+    </Fragment>
+  ));
+}
+
+// Design: a run is told the same three ways wherever it stands, asker first, then its place, then its payer, so a reader learns one order. A line joins them with dots; inline, they sit in a row's own line of words; a hover card gives each its own row.
 export function RunFacts({
   facts,
   look = RUN_FACTS_LOOK.LINE,
@@ -124,22 +145,17 @@ export function RunFacts({
     );
   }
 
+  if (look === RUN_FACTS_LOOK.INLINE) {
+    return (
+      <span className={INLINE} data-run-facts="">
+        {joined(shown)}
+      </span>
+    );
+  }
+
   return (
     <p className={LINE} data-run-facts="">
-      {shown.map((fact, at) => (
-        <Fragment key={fact.kind}>
-          {at === 0 ? null : (
-            <span className={SEPARATOR_CLASS} aria-hidden="true">
-              {SEPARATOR}
-            </span>
-          )}
-          <span className={FACT} data-run-fact={fact.kind}>
-            <FactGlyph glyph={fact.glyph} />
-            {heard(fact.kind)}
-            <FactWords words={fact.words} />
-          </span>
-        </Fragment>
-      ))}
+      {joined(shown)}
     </p>
   );
 }

@@ -1,3 +1,4 @@
+import type { AgentPayer } from "@repo/features/agent-wire";
 import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
@@ -161,6 +162,7 @@ export const turns = pgTable(
     status: text("status").$type<TurnStatus>().notNull(),
     model: text("model"),
     reasoningEffort: text("reasoning_effort"),
+    payer: text("payer").$type<AgentPayer>(),
     promptHash: text("prompt_hash"),
     toolSetHash: text("tool_set_hash"),
     responseIds: text("response_ids").array(),

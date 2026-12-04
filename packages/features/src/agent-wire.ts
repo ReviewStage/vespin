@@ -875,6 +875,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   startedByAgentId: EffectSchema.optionalKey(wireUuidSchema),
   automationId: EffectSchema.optionalKey(wireUuidSchema),
   automationName: EffectSchema.optionalKey(EffectSchema.String),
+  payer: optionalReadingUnknown(agentPayerSchema),
   source: optionalReadingUnknown(agentSourceSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(
@@ -1660,6 +1661,7 @@ const turnRecordFields = {
   ending: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ENDING))),
   fastRefused: EffectSchema.optionalKey(EffectSchema.Boolean),
   changedFiles: EffectSchema.optionalKey(TurnFilesSummarySchema),
+  payer: optionalReadingUnknown(agentPayerSchema),
 };
 
 const turnRecordSchema = EffectSchema.Struct(turnRecordFields);

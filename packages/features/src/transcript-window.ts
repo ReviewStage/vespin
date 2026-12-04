@@ -56,6 +56,7 @@ export const transcriptWindowRowSchema = Schema.Struct({
   turnFastRefused: Schema.NullOr(Schema.Boolean),
   turnSnapshotCommit: Schema.optionalKey(NullableString),
   turnFiles: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
+  turnPayer: Schema.optionalKey(NullableString),
 });
 
 export type TranscriptWindowRow = typeof transcriptWindowRowSchema.Type;
@@ -183,6 +184,7 @@ function windowMessageOf(
       failure: row.turnFailure,
       fastRefused: row.turnFastRefused === true,
       files: row.turnFiles,
+      payer: row.turnPayer,
     }),
   };
 }

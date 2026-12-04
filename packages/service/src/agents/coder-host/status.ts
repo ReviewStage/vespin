@@ -411,6 +411,7 @@ function summaryFields(
       : { permissionMode: permissionModeOf(agent) }),
     ...(starter === undefined ? undefined : { startedBy: { userId: agent.userId, name: starter } }),
     ...(agent.startedByAgentId === null ? undefined : { startedByAgentId: agent.startedByAgentId }),
+    ...(agent.payer === null ? undefined : { payer: agent.payer }),
     ...(agent.automationId === null ? undefined : { automationId: agent.automationId }),
     ...(agent.automationName === null ? undefined : { automationName: agent.automationName }),
     ...(agent.source == null ? undefined : { source: agent.source }),

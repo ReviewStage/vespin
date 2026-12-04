@@ -27,6 +27,8 @@ import {
   ListRow,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
+  RUN_FACTS_LOOK,
+  RunFacts,
   ScrollArea,
   SKELETON_KIND,
   Skeleton,
@@ -52,6 +54,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { stateEndMark } from "../state-glyph.js";
+import { useRunAskerFact } from "../tasks/run-facts.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { AUTOMATION_ROW_META } from "./automation-list-frame.js";
@@ -64,6 +67,8 @@ const RUNS = "Runs";
 export const CREATOR = "its creator";
 
 const RUN_THING = "Run";
+
+const RUN_SEPARATOR = " · ";
 
 const READING_RUNS = readingWords("its runs");
 
@@ -116,6 +121,7 @@ export function RunRow({
   const inTabOf = useOpenInTab();
   const openLink = useOpenLink();
   const coarse = useCoarsePointer();
+  const asker = useRunAskerFact(run, automationId);
   const { agent } = run;
 
   const runPlace: LinkDestination | undefined =
@@ -167,6 +173,12 @@ export function RunRow({
       description={
         <Tooltip label={line}>
           <span>
+            {asker === undefined ? null : (
+              <>
+                <RunFacts facts={[asker]} look={RUN_FACTS_LOOK.INLINE} />
+                <ReplayUnmask>{RUN_SEPARATOR}</ReplayUnmask>
+              </>
+            )}
             <ReplayUnmask>{line}</ReplayUnmask>
           </span>
         </Tooltip>

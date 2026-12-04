@@ -1,15 +1,18 @@
 // run-facts.tsx -- Who asked for an agent's run, where it runs, and whose plan pays, as RunFacts.
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentPayer, type AgentSummary } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING, type AutomationRunSummary } from "@repo/features/automation-wire";
 import { isThisMac, type ThisMac } from "@repo/features/machine-name";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
 import { RUN_FACT, type RunFact, type RunFactWord } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName, personActor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, type Actor, actorName, memberActor, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, useContext } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { useAutomation } from "../automation-directory.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
-import type { PayerParts } from "./agent-model.js";
+import { agentPayerParts, type PayerParts, providerOf } from "./agent-model.js";
 import { PayerGlyph } from "./agent-payer.js";
 
 const RUN_WORDS = {
@@ -19,14 +22,18 @@ const RUN_WORDS = {
   IN_THE_CLOUD: { said: "in the cloud" },
   ON_THIS_MAC: { said: "on this Mac" },
   NAME_GAP: { said: " " },
+  VIA: { said: ", via " },
 } as const satisfies Record<string, RunFactWord>;
 
-// Note that `actor` undefined is the reader, as `lineSender` answers for a line of their own.
+// Note that `actor` undefined is the reader, as `lineSender` answers for a line of their own, and `via` is the agent that relayed the ask for them.
 export interface RunAsker {
   readonly actor: Actor | undefined;
+  readonly via?: Actor | undefined;
 }
 
 export type AgentPlaceReading = Pick<AgentSummary, "machine" | "mac" | "startedBy">;
+
+export type AgentRunReading = AgentPlaceReading & Pick<AgentSummary, "payer" | "model">;
 
 export interface RunMachine {
   readonly id: string;
@@ -75,17 +82,53 @@ function machineWords(
 }
 
 export function askerFact(asker: RunAsker): RunFact {
-  const { actor } = asker;
+  const { actor, via } = asker;
+
+  const relay: readonly RunFactWord[] =
+    via === undefined ? [] : [RUN_WORDS.VIA, { name: actorName(via) }];
 
   if (actor === undefined) {
-    return { kind: RUN_FACT.ASKER, glyph: <GLYPH.PERSON />, words: [RUN_WORDS.YOU] };
+    return { kind: RUN_FACT.ASKER, glyph: <GLYPH.PERSON />, words: [RUN_WORDS.YOU, ...relay] };
   }
 
   return {
     kind: RUN_FACT.ASKER,
     glyph: <ActorMark actor={actor} size={ACTOR_SIZE.MARK} />,
-    words: [{ name: actorName(actor) }],
+    words: [{ name: actorName(actor) }, ...relay],
   };
+}
+
+// Note that the service acts for an agent's line as that agent's starter (`turnAsker`), so a line an agent sent reads as its starter's ask, relayed by the agent.
+export function relayedAsker(
+  sender: Actor | undefined,
+  starter: { readonly userId: string; readonly name: string } | undefined,
+  directory: {
+    readonly members: readonly WorkspaceMember[] | undefined;
+    readonly readerId: string | undefined;
+    readonly former: readonly FormerMember[] | undefined;
+  },
+): RunAsker {
+  if (sender?.kind !== ACTOR_KIND.AGENT || starter === undefined) return { actor: sender };
+
+  const person = personActor(starter, directory.members, directory.readerId, directory.former);
+  const you = person.kind === ACTOR_KIND.PERSON && person.you;
+
+  return { actor: you ? undefined : person, via: sender };
+}
+
+/** What a settled turn's card says of it: who asked for it, and whose plan paid, as the turn recorded it. */
+export function turnFacts(
+  asker: RunAsker | undefined,
+  record: { readonly payer?: AgentPayer | undefined; readonly model?: string | undefined },
+  owner: Actor | undefined,
+): readonly RunFact[] {
+  const provider = record.model === undefined ? undefined : providerOf(record.model);
+  const parts = agentPayerParts(record.payer, provider, undefined);
+
+  return [
+    ...(asker === undefined ? [] : [askerFact(asker)]),
+    ...(parts === undefined ? [] : [payerFact(parts, provider, owner)]),
+  ];
 }
 
 export function payerFact(
@@ -140,4 +183,38 @@ export function useAgentPlaceFact(place: AgentPlaceReading | undefined): RunFact
   }
 
   return onMachine;
+}
+
+/** Where an agent runs and whose plan its newest launch is paid from, as its hover card says them. */
+export function useAgentRunFacts(agent: AgentRunReading): readonly RunFact[] {
+  const { members, readerId, former } = useMemberDirectory();
+  const place = useAgentPlaceFact(agent);
+  const provider = providerOf(agent.model);
+  const parts = agentPayerParts(agent.payer, provider, undefined);
+
+  const owner =
+    agent.startedBy === undefined
+      ? undefined
+      : personActor(agent.startedBy, members, readerId, former);
+
+  return [
+    ...(place === undefined ? [] : [place]),
+    ...(parts === undefined ? [] : [payerFact(parts, provider, owner)]),
+  ];
+}
+
+/** Who asked for an automation's run: the member who ran it by hand, else its creator, whom the service runs it as. */
+export function useRunAskerFact(
+  run: Pick<AutomationRunSummary, "firing">,
+  automationId: string | undefined,
+): RunFact | undefined {
+  const { members, readerId } = useMemberDirectory();
+  const creatorId = useAutomation(automationId)?.automation.creatorId;
+  const { firing } = run;
+  const askerId = firing.kind === AUTOMATION_FIRING.MANUAL ? firing.userId : creatorId;
+  const member = askerId === undefined ? undefined : members?.find((one) => one.userId === askerId);
+
+  if (askerId !== undefined && askerId === readerId) return askerFact({ actor: undefined });
+
+  return member === undefined ? undefined : askerFact({ actor: memberActor(member, readerId) });
 }

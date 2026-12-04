@@ -162,6 +162,7 @@ export interface Agent {
   readonly machine?: AgentMachineKind;
   readonly deviceId?: string | null;
   readonly permissionMode?: AgentPermissionMode;
+  readonly payer?: AgentPayer | null;
 }
 
 export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
@@ -292,6 +293,7 @@ const AGENT_COLUMNS = {
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
   permissionMode: agentTable.permissionMode,
+  payer: agentTable.payer,
 };
 
 export const AGENT_BRIEF_OF_ROW = sql<AgentBrief>`case
@@ -333,6 +335,7 @@ const AGENT_LINE_COLUMNS = {
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
   permissionMode: agentTable.permissionMode,
+  payer: agentTable.payer,
 } as const;
 
 export function agentBriefOf(agent: Pick<Agent, "descriptionSnapshot" | "prompt">): AgentBrief {
@@ -396,6 +399,8 @@ const StartedFromColumnSchema = Schema.NullOr(
 
 const AuthorColumnSchema = Schema.Literals(Object.values(AGENT_AUTHOR));
 
+const PayerColumnSchema = agentPayerSchema;
+
 const AgentRowSchema = Schema.Struct({
   id: Schema.String,
   userId: Schema.String,
@@ -431,6 +436,7 @@ const AgentRowSchema = Schema.Struct({
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
   permissionMode: agentPermissionModeSchema,
+  payer: Schema.NullOr(PayerColumnSchema),
 });
 
 const {
@@ -546,8 +552,6 @@ const starterOf = Effect.fnUntraced(function* (
 });
 
 const RuntimeColumnSchema = Schema.Literals(Object.values(CONVERSATION_RUNTIME));
-
-const PayerColumnSchema = agentPayerSchema;
 
 const insertAgentConversation = SqlSchema.findOne({
   Request: Schema.Struct({ userId: Schema.String, runtime: RuntimeColumnSchema, now: Schema.Date }),
@@ -1049,6 +1053,40 @@ const updateAgentPayer = SqlSchema.void({
     ),
 });
 
+// Note that the payer a launch chose is kept on the turn it launched for, the agent's newest open one, so a settled turn still says whose plan paid for it after the agent's payer moves on.
+const updateOpenTurnPayer = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    payer: PayerColumnSchema,
+  }),
+  execute: ({ userId, agentId, payer }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ payer })
+        .where(
+          inArray(
+            turns.id,
+            db
+              .select({ id: runningTurn.id })
+              .from(runningTurn)
+              .where(
+                and(
+                  inArray(
+                    runningTurn.conversationId,
+                    reachableAgentConversationIds(userId, agentId),
+                  ),
+                  inArray(runningTurn.status, TURN_OPEN),
+                ),
+              )
+              .orderBy(desc(runningTurn.queuedAt), desc(runningTurn.id))
+              .limit(1),
+          ),
+        ),
+    ),
+});
+
 const findAgentRouting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({
@@ -1090,14 +1128,15 @@ const findVisibleAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
+function reachableAgentConversationIds(userId: string, agentId: string) {
+  return queryBuilder
+    .select({ id: agentTable.conversationId })
+    .from(agentTable)
+    .where(reachableAgent(userId, agentId));
+}
+
 function reachableAgentConversation(userId: string, agentId: string): SQL {
-  return inArray(
-    conversations.id,
-    queryBuilder
-      .select({ id: agentTable.conversationId })
-      .from(agentTable)
-      .where(reachableAgent(userId, agentId)),
-  );
+  return inArray(conversations.id, reachableAgentConversationIds(userId, agentId));
 }
 
 const updateAgentNativeSession = SqlSchema.findAll({
@@ -3197,7 +3236,10 @@ export function recordAgentPayer(
   payer: AgentPayer,
   subscriptionId: string | null,
 ): AgentStoreEffect<void> {
-  return updateAgentPayer({ userId, agentId, payer, subscriptionId });
+  return Effect.andThen(
+    updateAgentPayer({ userId, agentId, payer, subscriptionId }),
+    updateOpenTurnPayer({ userId, agentId, payer }),
+  );
 }
 
 export function readAgentRouting(
