@@ -8,6 +8,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { lowerKeyboard } from "./native-interactions-module.js";
 import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
@@ -57,6 +58,8 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   return useCallback(
     (id) => {
       const pick = rootPicks.get(tab);
+
+      lowerKeyboard();
 
       if (pick !== undefined) return pick(id);
 
@@ -120,6 +123,8 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       pick(id);
       router.setParams({ selected: id });
     } else {
+      if (beside) keepPick(tab, id);
+
       const stop = navigation.addListener("transitionEnd", (event) => {
         if (event.data.closing) return;
         stop();
