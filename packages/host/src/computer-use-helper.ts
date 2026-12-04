@@ -47,7 +47,6 @@ export const COMPUTER_HELPER_OP = {
   DESCRIBE_APP: "describe_app",
   LIST_INSTALLED_APPS: "list_installed_apps",
   PERMISSIONS: "permissions",
-  REQUEST_PERMISSIONS: "request_permissions",
   RELEASE_CURSOR: "release_cursor",
 } as const;
 
@@ -71,8 +70,7 @@ export type ComputerHelperRequest =
   | {
       readonly op:
         | typeof COMPUTER_HELPER_OP.LIST_INSTALLED_APPS
-        | typeof COMPUTER_HELPER_OP.PERMISSIONS
-        | typeof COMPUTER_HELPER_OP.REQUEST_PERMISSIONS;
+        | typeof COMPUTER_HELPER_OP.PERMISSIONS;
     };
 
 export interface ComputerPermissions {
