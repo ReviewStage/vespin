@@ -1,7 +1,3 @@
-/**
- * attachment-blob-purge.test.ts -- a delete that reaches an attachment purges its stored object through the due check it arms, with no sweep.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -65,7 +61,6 @@ it.layer(services)("a deleted attachment's stored object", (it) => {
   it.effect("counts as late only a tombstone purged past grace after it fell due", () =>
     Effect.gen(function* () {
       const now = Date.parse("2026-01-01T00:00:00Z");
-      // Note that a tombstone's created_at is when it falls due: an unlanded upload's lies past its landing window.
       const dueAt = (secondsAgo: number) => new Date(now - secondsAgo * 1000);
       yield* TestClock.setTime(now);
       yield* (yield* Database).insert(attachmentBlobTombstone).values([

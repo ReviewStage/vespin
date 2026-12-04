@@ -76,8 +76,6 @@ function lapsedAt(at: Date) {
   return and(inArray(turns.status, [...TURN_OPEN]), or(lt(turns.leaseUntil, at), pastCapAt(at)));
 }
 
-// Note that a turn lapses only once its deadline has passed, as `lapsedAt` reads it, so its timer
-// is due the millisecond after.
 function lapsesAfter(deadline: number): number {
   return deadline + 1;
 }

@@ -1,7 +1,3 @@
-/**
- * device-away-checks.test.ts -- a host's and a command listener's away timers re-arm while they beat and stamp them away once they go quiet.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -24,7 +20,6 @@ import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "./due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
 
-// Note that the queue is stood in for: each test keeps what was armed and delivers it at its due time.
 const withArmed = <A, E, R>(test: (armed: DueCheck[]) => Effect.Effect<A, E, R>) => {
   const armed: DueCheck[] = [];
 
@@ -36,7 +31,6 @@ const withArmed = <A, E, R>(test: (armed: DueCheck[]) => Effect.Effect<A, E, R>)
   );
 };
 
-// Note that the clock is shared across the suite, so each test starts on a beat and reads its times from there.
 const onBeat = Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis;
   const start = Math.ceil((now + 1) / 15_000) * 15_000;

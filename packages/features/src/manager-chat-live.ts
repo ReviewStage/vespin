@@ -242,13 +242,6 @@ const managerChatThreadSummaryFields = {
   ),
 };
 
-/**
- * Whether a Slack thread kept for the Manager is mirrored by the thread a
- * message is the root of, so a reply in it is posted to Slack too, as the
- * chat's read and a thread's carry it; false on a reply, and left out by a
- * service before it. Note that a released reader drops it as it drops every
- * key it does not know, so it needs no `HOSTED_API_VERSION` of its own.
- */
 export const slackMirroredField = { slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean) };
 
 const MESSAGES = liveRows({
@@ -509,7 +502,6 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  // Note that a message carries the Slack mark only where it is one, so a message no Slack thread mirrors reads as it did before the mark.
   const marked = slackMirrored === true ? { ...rest, slackMirrored: true as const } : rest;
   const message = thread === undefined ? marked : { ...marked, thread };
 

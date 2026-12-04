@@ -21,7 +21,6 @@ const shared: WorkspaceMentions = {
 };
 
 describe("placeMentionSources", () => {
-  // Note that the panel leaves a box's own task out of its Tasks in every box on it, not only in its description, and iOS now does the same.
   it("offers every task but the box's own, in a composer on that task", () => {
     const sources = placeMentionSources(shared, {
       taskId: "task-own",

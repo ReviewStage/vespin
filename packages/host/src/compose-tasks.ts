@@ -2757,7 +2757,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* kept.answer(
         new PageVersionKey({ ownerKind: owner.kind, ownerId: owner.id, pageId, version }),
         dependencies.accountId,
-        // Note that only a task's page is kept on disk, since what keeps it is its task's workspace.
         pagesKept === undefined || !("taskId" in read)
           ? asked
           : pagesKept.read(read, version, asked),

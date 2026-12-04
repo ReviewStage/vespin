@@ -2087,6 +2087,9 @@ importers:
       '@oxlint/plugins':
         specifier: 1.95.0
         version: 1.95.0
+      '@repo/strip-comments':
+        specifier: workspace:*
+        version: link:../../strip-comments
       effect:
         specifier: 'catalog:'
         version: 4.0.4

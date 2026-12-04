@@ -237,6 +237,14 @@ const tidiedBlankLines = (text: string, gaps: readonly number[]): string => {
   return lines.filter((_, index) => !dropped.has(index)).join("");
 };
 
+export const strayComments = (source: string, scan: Scan): Span[] => {
+  const { units, replacements } = removableUnits(source, scan);
+
+  return [...units, ...replacements]
+    .map(({ start, end }) => ({ start, end }))
+    .sort((a, b) => a.start - b.start);
+};
+
 export const stripComments = (source: string, scan: Scan): Stripped => {
   const { units, replacements, removed } = removableUnits(source, scan);
 
