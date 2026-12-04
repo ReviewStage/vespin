@@ -341,6 +341,17 @@ export const shellCommand = Command.make(
         });
       }
 
+      const { terminals } = yield* askService((yield* session).hosted.agents.terminals, {
+        id: agentId,
+      });
+
+      if (!terminals.some((each) => each.id === terminalId && each.runAction !== undefined)) {
+        return yield* new CommandFailed({
+          exit: CLI_EXIT.REFUSED,
+          message: `No run action shell ${terminalId} in this agent's sandbox; vespin agent shells ${agentId} lists them.`,
+        });
+      }
+
       yield* note(`Attaching to shell ${terminalId}. Ctrl-] detaches and leaves it running.`);
       const ended = yield* attached(agentId, terminalId);
 
