@@ -15,6 +15,7 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element:
       id: "settings-about"
+    centerElement: true
 - tapOn:
     id: "settings-about"
 - waitForAnimationToEnd

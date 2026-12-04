@@ -59,6 +59,7 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-billing"
+    centerElement: true
 - tapOn:
     id: "settings-billing"
 - waitForAnimationToEnd
@@ -96,6 +97,7 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-about"
+    centerElement: true
 - tapOn:
     id: "settings-about"
 - waitForAnimationToEnd
@@ -108,6 +110,7 @@ env:
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
+    centerElement: true
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

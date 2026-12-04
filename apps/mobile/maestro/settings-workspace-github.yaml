@@ -13,6 +13,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "GitHub"
+    centerElement: true
 - takeScreenshot: settings-workspace-github
 - tapOn: "GitHub"
 - waitForAnimationToEnd
