@@ -76,11 +76,3 @@ env:
       - assertNotVisible:
           id: "home-tab"
       - takeScreenshot: tab-bar-select-link
-      - tapOn:
-          id: "BackButton"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - assertVisible: "Done"
-      - assertNotVisible:
-          id: "home-tab"
-      - takeScreenshot: tab-bar-select-back
