@@ -12,11 +12,10 @@ import { skillWord } from "@repo/features/skill-word";
 import {
   type CommandReach,
   commandLine,
-  isSlashCommand,
   matchingCommands,
-  runsCommand,
   SLASH_COMMAND,
   type SlashCommand,
+  skillsBesideCommands,
   typedCommand,
 } from "@repo/features/slash-command";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
@@ -65,9 +64,7 @@ function skillsBeside(
 ): SkillOffer {
   if (commands === undefined || !leads) return offer;
 
-  const skills = offer.skills.filter(
-    (skill) => !(isSlashCommand(skill.name) && runsCommand(skill.name, commands.reach)),
-  );
+  const skills = skillsBesideCommands(offer.skills, commands.reach);
 
   return { ...offer, skills };
 }
@@ -154,7 +151,14 @@ export function useSkillOffer(
     [ahead, skillsRead, commands],
   );
 
-  const known = read !== undefined && "skills" in read ? read.skills : undefined;
+  const known = useMemo(
+    () =>
+      read !== undefined && "skills" in read
+        ? skillsBesideCommands(read.skills, commands?.reach)
+        : undefined,
+    [read, commands],
+  );
+
   const reading = readsSkills && read === undefined && (asks || ahead || mentioning);
 
   if (!asks) return { offered: undefined, bare, typed: undefined, known, reading };

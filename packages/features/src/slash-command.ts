@@ -66,6 +66,15 @@ export function runsCommand(name: SlashCommand, reach: CommandReach): boolean {
   return name === SLASH_COMMAND.GOAL ? reach.goal : reach.session;
 }
 
+export function skillsBesideCommands<Skill extends { readonly name: string }>(
+  skills: readonly Skill[],
+  reach: CommandReach | undefined,
+): readonly Skill[] {
+  if (reach === undefined) return skills;
+
+  return skills.filter((skill) => !(isSlashCommand(skill.name) && runsCommand(skill.name, reach)));
+}
+
 export function matchingCommands(query: string, reach: CommandReach): readonly SlashCommand[] {
   const typed = query.toLowerCase();
 
