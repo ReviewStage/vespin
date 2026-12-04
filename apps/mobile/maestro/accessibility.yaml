@@ -9,7 +9,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -19,11 +19,12 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: ".*walked the invite flow.*"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+      PARTIAL: "true"
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -87,7 +88,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -95,7 +96,7 @@ env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
     commands:
       - repeat:
           times: 6
@@ -109,6 +110,26 @@ env:
                 start: "50%, 80%"
                 end: "50%, 62%"
                 duration: 1000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "On a desktop"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 74%"
+                end: "50%, 56%"
+                duration: 1000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
       - assertVisible:
           text: "On a desktop"
           above:
@@ -130,7 +151,7 @@ env:
       noChiefOfStaff: "true"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
@@ -143,7 +164,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -164,7 +185,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -187,7 +208,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -209,7 +230,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
