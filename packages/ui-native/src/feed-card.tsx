@@ -131,9 +131,13 @@ export function FeedList<Entry>({
   empty,
   narrowing,
   scopes,
+  lead,
+  leadShown,
   onAtEnd,
 }: {
   readonly entries: readonly Entry[];
+  readonly lead?: ReactNode | undefined;
+  readonly leadShown?: boolean | undefined;
   readonly narrowing?: boolean | undefined;
   readonly scopes?: ListScopes | undefined;
   readonly keyOf: (entry: Entry) => string;
@@ -180,12 +184,17 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge({ inline: true }),
-            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
+            holdsPlace(
+              shown
+                ? { keys, lead: (scopes === undefined ? 0 : 1) + (leadShown === true ? 1 : 0) }
+                : undefined,
+            ),
             keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
         >
+          {lead === undefined ? null : lead}
           {scopes === undefined ? null : (
             <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
               <ScopeControl {...scopes} />
