@@ -12,6 +12,12 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
+- tapOn:
+    id: "settings-about"
+- waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

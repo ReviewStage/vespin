@@ -213,6 +213,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
+        "apps/mobile/src/settings-billing.ts",
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
@@ -242,7 +243,14 @@
       ],
       "flows": ["settings-cloud-environment"]
     },
-    { "paths": ["apps/mobile/src/app/(app)/settings/feedback"], "flows": ["feedback"] },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/feedback",
+        "apps/mobile/src/app/(app)/settings/about",
+        "apps/mobile/src/app/(app)/settings/index"
+      ],
+      "flows": ["feedback"]
+    },
     {
       "paths": ["apps/mobile/src/app/(app)/settings/github", "apps/mobile/src/github/"],
       "flows": ["settings-workspace-github"]

@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
@@ -124,4 +125,21 @@ export function slackChannelsFailedWords(refusal: string | undefined): string {
     (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
     "Could not read the Slack team's channels."
   );
+}
+
+const WORKSPACE_CONNECTION_DOES = {
+  [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
+  [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
+  [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
+} as const;
+
+const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
+
+export function unconnectedServiceWords(
+  service: keyof typeof WORKSPACE_CONNECTION_DOES,
+  manages: boolean,
+): string {
+  const does = WORKSPACE_CONNECTION_DOES[service];
+
+  return manages ? does : `${does}. ${ASK_TO_CONNECT}`;
 }

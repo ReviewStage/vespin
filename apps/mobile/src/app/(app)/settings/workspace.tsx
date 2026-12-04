@@ -1,5 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
+import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { ACT_UNREACHED_WORDS, andList, readingWords } from "@repo/features/words";
+import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
@@ -10,6 +14,7 @@ import {
   PHOTO_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
+  unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import {
@@ -18,16 +23,20 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { SETTINGS_VIEW, WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/settings-views";
 import {
   ActionRow,
   askForName,
   askForWords,
   ConfirmAsk,
+  ConnectionRow,
   FOOTER_TONE,
   footerToneOf,
   GLYPH,
+  INTEGRATION_MARK_ASSET,
   ListSection,
   LoadingRow,
   MemberRow,
@@ -46,11 +55,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { GitHubSection } from "../../../github/github-connection.js";
+import { GitHubPageRow } from "../../../github/github-connection.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useHeld } from "../../../host/use-held.js";
+import { openInSafari } from "../../../open-link.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useLatestWrites, useWrite } from "../../../use-write.js";
 import { heldInvitations, heldMembers } from "../../../workspace-people.js";
@@ -83,6 +93,90 @@ function leaveMessage(workspace: Workspace): string {
     LEAVE_WORDS.AUTOMATIONS,
     ...(workspace.role === WORKSPACE_ROLE.ADMIN ? [LEAVE_WORDS.INVITATIONS] : []),
   ].join(" ");
+}
+
+const OUTSIDE_SERVICES = [INTEGRATION_PROVIDER.SLACK, INTEGRATION_PROVIDER.SENTRY] as const;
+
+type OutsideService = (typeof OUTSIDE_SERVICES)[number];
+
+function serviceLine(
+  service: OutsideService,
+  integrations: WorkspaceIntegrations,
+  manages: boolean,
+): string {
+  if (service === INTEGRATION_PROVIDER.SLACK) {
+    const { team } = integrations.slack;
+
+    return team === undefined
+      ? unconnectedServiceWords(service, manages)
+      : `The ${team.name} workspace`;
+  }
+
+  const { installations } = integrations.sentry;
+
+  if (installations.length === 0) return unconnectedServiceWords(service, manages);
+
+  const accounts = installations.flatMap((one) => (one.account === undefined ? [] : [one.account]));
+
+  return accounts.length === 0
+    ? "Its alerts and new issues start automations"
+    : `${andList(accounts)}'s alerts and new issues start automations`;
+}
+
+function serviceConfigured(service: OutsideService, integrations: WorkspaceIntegrations) {
+  return service === INTEGRATION_PROVIDER.SLACK
+    ? integrations.slack.configured
+    : integrations.sentry.configured;
+}
+
+function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {
+  const acts = useHostActs();
+  const workspaceId = workspace.id;
+  const manages = managesWorkspace(workspace);
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
+  );
+
+  const integrations = useQuery({
+    ...appStateQuery,
+    select: useCallback(
+      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId]?.rows,
+      [workspaceId],
+    ),
+  }).data;
+
+  const shown = OUTSIDE_SERVICES.filter(
+    (service) => integrations !== undefined && serviceConfigured(service, integrations),
+  );
+
+  if (!manages && shown.length === 0) return null;
+
+  const open = (service: OutsideService) =>
+    openInSafari(
+      linkOf(
+        { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_VIEW.WORKSPACE, sub: service },
+        linkWorkspaceStep(workspaceId, workspaces),
+      ),
+    );
+
+  return (
+    <ListSection title={WORKSPACE_CONNECTIONS_HEADING}>
+      {manages ? <GitHubPageRow workspaceId={workspaceId} /> : null}
+      {integrations === undefined
+        ? null
+        : shown.map((service) => (
+            <ConnectionRow
+              key={service}
+              name={INTEGRATION_NAME[service]}
+              mark={INTEGRATION_MARK_ASSET[service]}
+              lines={[{ text: serviceLine(service, integrations, manages) }]}
+              goes={PUSH_ROW_GOES.OUT}
+              onOpen={() => open(service)}
+            />
+          ))}
+    </ListSection>
+  );
 }
 
 export default function WorkspaceScreen() {
@@ -218,7 +312,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               />
             ) : null}
           </ListSection>
-          {manages ? <GitHubSection workspaceId={workspaceId} opensPage /> : null}
           <ListSection
             title="Members"
             count={members?.length}
@@ -305,6 +398,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               )}
             </ListSection>
           ) : null}
+          <WorkspaceConnections workspace={workspace} />
           {owner && !personal && heir !== undefined ? (
             <ListSection
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}

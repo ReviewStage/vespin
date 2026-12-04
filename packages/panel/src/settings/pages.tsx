@@ -1,5 +1,6 @@
 import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
+  SETTINGS_DEVICE_GROUP_HEADING,
   SETTINGS_PAGE_GROUP,
   SETTINGS_PAGE_GROUP_HEADING,
   SETTINGS_PAGE_GROUPS,
@@ -43,10 +44,6 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.SHORTCUTS]: <KeyboardIcon />,
 } satisfies Record<SettingsView, React.JSX.Element>;
 
-export const WORKSPACE_CONNECTIONS = "Workspace connections";
-
-const THIS_DEVICE_HEADING = "This device";
-
 export function settingsPageOf(view: SettingsView): SettingsPage {
   return { title: SETTINGS_PAGE_TITLE[view], icon: SETTINGS_PAGE_ICON[view] };
 }
@@ -70,7 +67,7 @@ export function settingsGroupHeadingOf(
     group === SETTINGS_PAGE_GROUP.THIS_MAC &&
     !capabilities.includes(HOST_CAPABILITY.DESKTOP_APP)
   ) {
-    return THIS_DEVICE_HEADING;
+    return SETTINGS_DEVICE_GROUP_HEADING;
   }
 
   return SETTINGS_PAGE_GROUP_HEADING[group];
