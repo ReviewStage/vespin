@@ -95,7 +95,6 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
 
         assert.equal(taken.agent.permissionMode, AGENT_PERMISSION_MODE.ASK);
         assert.equal(taken.permissionModeApplies, PERMISSION_MODE_APPLIES.NEXT_TURN);
-        // Codex asks in its own terms, so it takes a mode that asks too.
         assert.equal(onCodex.agent.permissionMode, AGENT_PERMISSION_MODE.AUTO);
         assert.equal(backToFull.agent.permissionMode, undefined);
       }),
