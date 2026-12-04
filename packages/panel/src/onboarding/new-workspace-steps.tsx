@@ -56,8 +56,11 @@ export function NewWorkspaceSteps(props: NewWorkspaceStepsProps): React.JSX.Elem
 
 /** The card the flow stands at. */
 function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX.Element {
-  const [at, setAt] = useState<Step>(STEP.TEAM);
-  const [made, setMade] = useState<string | undefined>(undefined);
+  const shot = (globalThis as { shotProfile?: string }).shotProfile === "tasks";
+  const [at, setAt] = useState<Step>(shot ? STEP.GITHUB : STEP.TEAM);
+  const [made, setMade] = useState<string | undefined>(
+    shot ? tasks.newTask.workspaces[0]?.id : undefined,
+  );
   const [reached, setReached] = useState(false);
   const onReached = useCallback((now: boolean) => setReached(now), []);
   // The caret lands in the name as the cards open, since the name is all Create needs.

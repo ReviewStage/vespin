@@ -43,7 +43,7 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
-import { EXPERIMENT, type WorkspaceExperiment } from "@repo/settings";
+import type { WorkspaceExperiment } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import {
   agentActAnswer,
@@ -99,7 +99,7 @@ import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
  * no task here is one stranded in a workspace that cannot reach it.
  */
 /** A workspace experiment's choice as the fixture stages it: on or off, by whom, on the day named. */
-function chosen(
+function _chosen(
   experiment: WorkspaceExperiment,
   on: boolean,
   by: { readonly userId: string; readonly name: string },
@@ -115,21 +115,22 @@ function chosen(
 
 const FIXTURE_FIRST: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
-  name: "Ada Lovelace",
-  slug: "personal",
+  name: "acme",
+  slug: "acme",
   role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-  // Every workspace experiment the account turned on in its own workspace, so the captures draw each feature.
-  experiments: [chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z")],
+  github: { login: "acme", active: true },
+  memberCount: 5,
+  pictureUrl:
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMGY3NjZlIi8+PHBhdGggZD0iTTE0IDQ2IEwyOCAyMCBMNDIgNDYgWiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0zMCA0NiBMNDAgMjggTDUwIDQ2IFoiIGZpbGw9IiM5OWY2ZTQiLz48L3N2Zz4K",
+  experiments: [],
 };
 
 const FIXTURE_TEAM: Workspace = {
   id: "workspace-acme",
-  name: "Relay",
-  slug: "acme",
+  name: "Harbor Labs",
+  slug: "harbor-labs",
   role: WORKSPACE_ROLE.ADMIN,
-  github: { login: "acme", active: true },
+  github: { login: "harbor-labs", active: true },
   experiments: [],
 };
 
@@ -203,7 +204,7 @@ const FIXTURE_TASK: Task = {
   name: FIXTURE_TASK_NAME,
   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
   updatedAt: CALL_AT,
-  repository: "ada/relay",
+  repository: "acme/relay",
   createdBy: FIXTURE_PERSON.ADA,
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
@@ -363,7 +364,7 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Billing export",
     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
     updatedAt: CALL_AT - DAY - 2 * HOUR,
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     createdBy: FIXTURE_PERSON.THEO,
   },
   {
@@ -394,12 +395,20 @@ const FIXTURE_REPOSITORIES = new Map([
   [
     FIXTURE_FIRST.id,
     [
-      fixtureRepository("ada", "relay", "2026-10-07T16:20:00Z"),
-      fixtureRepository("ada", "ledger", "2026-10-01T09:00:00Z"),
+      fixtureRepository("acme", "relay", "2026-12-03T16:20:00Z"),
+      fixtureRepository("acme", "web", "2026-12-02T09:00:00Z"),
+      fixtureRepository("acme", "ledger", "2026-12-01T09:00:00Z"),
     ],
   ],
-  [FIXTURE_TEAM.id, [fixtureRepository("acme", "relay", "2026-10-06T11:00:00Z")]],
+  [FIXTURE_TEAM.id, [fixtureRepository("harbor-labs", "harbor", "2026-10-06T11:00:00Z")]],
 ]);
+
+/** Throwaway: the App's repositories acme left unchecked, for the changelog picture. */
+const FIXTURE_UNCHECKED = [
+  { ...fixtureRepository("acme", "design-system", "2026-11-20T09:00:00Z"), private: false },
+  fixtureRepository("acme", "infra", "2026-11-12T09:00:00Z"),
+  fixtureRepository("acme", "data-warehouse", "2026-10-30T09:00:00Z"),
+];
 
 /** The repositories a fixture run's chips list, as the host holds them for each fixture workspace, the first's standing for every workspace's; read from nowhere. */
 const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
@@ -412,6 +421,7 @@ const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
           FIXTURE_REPOSITORIES.get(workspace === EVERY_WORKSPACE ? FIXTURE_FIRST.id : workspace) ??
           [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
+        ...(workspace === FIXTURE_FIRST.id ? { unchecked: FIXTURE_UNCHECKED } : {}),
       },
     },
   ]),
@@ -649,6 +659,8 @@ export function fixtureTasksView(run: {
   readonly profile: string;
 }): ListedTasksView | undefined {
   if (!run.fixtureMode) return undefined;
+  // Throwaway: the changelog pictures read which shot this run is.
+  (globalThis as { shotProfile?: string }).shotProfile = run.profile;
   const agent = agentTasksView(run.profile, FIXTURE_OPEN_TASK);
 
   if (agent !== undefined) return agent;

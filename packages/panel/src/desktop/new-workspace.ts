@@ -1,6 +1,6 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { PlaceLeave } from "../places/place-leave.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
@@ -50,6 +50,13 @@ export function useNewWorkspace(placeLeave: PlaceLeave): NewWorkspace {
   }
 
   const onOpen = useSteadyDoor(() => placeLeave.arrive(NOTHING, () => setFounding({ accountId })));
+  // Throwaway: the changelog picture of Connect GitHub opens New workspace at launch.
+  useEffect(() => {
+    if ((globalThis as { shotProfile?: string }).shotProfile !== "tasks" || !signedIn) return;
+    const timer = setTimeout(() => setFounding({ accountId }), 1500);
+
+    return () => clearTimeout(timer);
+  }, [signedIn, accountId]);
 
   return {
     open: signedIn && founding !== undefined && founding.accountId === accountId,
