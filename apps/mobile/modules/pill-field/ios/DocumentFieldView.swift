@@ -1042,26 +1042,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return [] }
     let string = textView.textStorage.string as NSString
     var elements: [UIAccessibilityElement] = []
-    var laidEvery = true
     var location = 0
 
     while location < string.length {
       let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
       location = NSMaxRange(paragraph)
       let words = heardWords(in: paragraph)
-      guard !words.isEmpty else { continue }
-      guard let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
-        let paragraphEnd = content.location(start, offsetBy: paragraph.length),
-        let laidRange = NSTextRange(location: start, end: paragraphEnd)
-      else {
-        laidEvery = false
-        continue
-      }
-      layout.ensureLayout(for: laidRange)
-      guard let fragment = layout.textLayoutFragment(for: start) else {
-        laidEvery = false
-        continue
-      }
+      guard !words.isEmpty,
+        let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
+        let fragment = layout.textLayoutFragment(for: start)
+      else { continue }
       let laid = fragment.layoutFragmentFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
       let element = RestParagraph(accessibilityContainer: self)
       element.accessibilityLabel = words
@@ -1087,15 +1077,15 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       elements.append(element)
     }
 
-    if laidEvery { restKept = elements }
+    restKept = elements
     return elements
   }
 
   private func heardWords(in paragraph: NSRange) -> String {
     let storage = textView.textStorage
     var heard: [String] = []
-    storage.enumerateAttributes(in: paragraph) { attributes, range, _ in
-      switch attributes[.attachment] {
+    storage.enumerateAttribute(.attachment, in: paragraph) { attachment, range, _ in
+      switch attachment {
       case is PillAttachment: break
       case let box as TaskBoxAttachment: heard.append(box.accessibilityLabel ?? "")
       case let block as BlockAttachment: if block.card != nil { heard.append(block.accessibilityLabel ?? "") }
@@ -1109,7 +1099,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func forgetRestParagraphs() {
     guard restKept != nil else { return }
     restKept = nil
-    if window != nil { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
+    UIAccessibility.post(notification: .layoutChanged, argument: nil)
   }
 
   override var accessibilityIdentifier: String? {
@@ -1554,27 +1544,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     storage.endEditing()
     quiet = wasQuiet
     undo?.enableUndoRegistration()
-    layOut(was + shown)
-    restKept = nil
-    if window != nil { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
     underlined = shown
     underlinedInk = markedInk
   }
 
   private var underlined: [NSRange] = []
-
-  private func layOut(_ ranges: [NSRange]) {
-    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
-    let length = textView.textStorage.length
-
-    for range in ranges where NSMaxRange(range) <= length && range.length > 0 {
-      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
-        let end = content.location(start, offsetBy: range.length),
-        let laid = NSTextRange(location: start, end: end)
-      else { continue }
-      layout.ensureLayout(for: laid)
-    }
-  }
 
   private var copying = false
 
