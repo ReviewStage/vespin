@@ -748,7 +748,7 @@ function SidebarColumn({
       <SidebarPlaces>
         {inboxOn ? (
           <HeldInboxRow
-            count={inboxCount}
+            unread={inboxCount.value > 0}
             current={inInbox}
             disabled={!tasks.signedIn}
             onOpen={placeDoors.onInbox}
