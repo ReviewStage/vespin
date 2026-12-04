@@ -23,11 +23,12 @@ import { sharesUsageData } from "@repo/host/app-state";
 import type { AppStateStore } from "@repo/host/client";
 import type { EffectDesktopService } from "@repo/host/desktop-service";
 import type { ReportAttributes } from "@repo/host/effect";
-import type { MainStall } from "@repo/host/main-stall";
+import { MainSleeps, type MainStall } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/electron/main";
 import { Data, Effect, Exit, type Layer, Option, Predicate, Scope, Stream, Tracer } from "effect";
+import { powerMonitor } from "electron";
 import {
   type CpuSummary,
   sampleProcessCpu,
@@ -287,13 +288,26 @@ function watchMainStalls(
       workerData: { ticks: mainTicks.buffer, tickMs: LOOP_TICK_MS },
     });
 
+    const sleeps = new MainSleeps();
+    const suspended = () => sleeps.suspended();
+    const resumed = () => sleeps.resumed(Date.now());
+
+    powerMonitor.on("suspend", suspended);
+    powerMonitor.on("resume", resumed);
     worker.unref();
-    worker.on("message", report);
+    worker.on("message", (stall: MainStall) => {
+      if (!sleeps.sleptSince(stall.startedAt)) report(stall);
+    });
     worker.on("error", () => undefined);
 
     return Scope.addFinalizer(
       scope,
-      Effect.promise(() => worker.terminate()),
+      Effect.promise(() => {
+        powerMonitor.removeListener("suspend", suspended);
+        powerMonitor.removeListener("resume", resumed);
+
+        return worker.terminate();
+      }),
     );
   });
 }

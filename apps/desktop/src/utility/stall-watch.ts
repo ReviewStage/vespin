@@ -53,7 +53,11 @@ function waitForTick(): void {
     return;
   }
 
-  const stall: MainStall = { durationMs: Date.now() - stalled.since - tickMs, frames: caught };
+  const stall: MainStall = {
+    startedAt: stalled.since,
+    durationMs: Date.now() - stalled.since - tickMs,
+    frames: caught,
+  };
 
   stalled = undefined;
   parentPort?.postMessage(stall);
