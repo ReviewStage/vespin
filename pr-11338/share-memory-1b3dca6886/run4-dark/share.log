@@ -1,0 +1,11 @@
+Filtering the log data using "subsystem == "dev.vespin.ios.share""
+Timestamp               Ty Process[PID:TID]
+2026-12-04 05:39:16.562 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase controller loaded at 1443 ms, footprint 14.5 MB
+2026-12-04 05:39:16.562 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase factory ready at 1443 ms, footprint 14.5 MB
+2026-12-04 05:39:16.571 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase root view made at 1452 ms, footprint 16.5 MB
+2026-12-04 05:39:16.772 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase bundle loaded at 1653 ms, footprint 67.0 MB
+2026-12-04 05:39:17.295 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] cold start 2176 ms
+2026-12-04 05:39:17.295 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase first frame at 2176 ms, footprint 55.1 MB
+2026-12-04 05:39:20.435 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] phase settled at 5316 ms, footprint 80.7 MB
+2026-12-04 05:39:20.435 Df ShareExtension[31395:904da5] [dev.vespin.ios.share:gate] peak footprint 93.3 MB at settled
+Child process terminated with signal 15: Terminated
