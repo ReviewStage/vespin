@@ -1554,6 +1554,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     storage.endEditing()
     quiet = wasQuiet
     undo?.enableUndoRegistration()
+    layOut(was + shown)
     restKept = nil
     if window != nil { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
     underlined = shown
@@ -1561,6 +1562,19 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   private var underlined: [NSRange] = []
+
+  private func layOut(_ ranges: [NSRange]) {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
+    let length = textView.textStorage.length
+
+    for range in ranges where NSMaxRange(range) <= length && range.length > 0 {
+      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
+        let end = content.location(start, offsetBy: range.length),
+        let laid = NSTextRange(location: start, end: end)
+      else { continue }
+      layout.ensureLayout(for: laid)
+    }
+  }
 
   private var copying = false
 
