@@ -750,6 +750,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if gestureRecognizer === restTap, typing { return false }
     var view = touch.view
     while let current = view, current !== textView {
       if current is UIControl { return false }
