@@ -39,7 +39,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
-import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
+import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -572,7 +572,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         const reached = reaching(userId, sessions);
 
         const timers = Layer.succeedContext(
-          yield* Layer.build(dueCheckListener.pipe(Layer.provide(reached))),
+          yield* Layer.build(dueCheckListener.pipe(Layer.provide(Layer.merge(reached, noNetwork)))),
         );
 
         const post = yield* eventsRoute(Layer.merge(reached, timers));
