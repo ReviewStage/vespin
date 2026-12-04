@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { type AddressInfo, createServer, type Server } from "node:net";
+import { join } from "node:path";
+import { it } from "@effect/vitest";
+import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
+import { temporaryDirectory } from "@repo/wire/testing";
+import { Effect, Predicate, Schema } from "effect";
+import type { TestContext } from "vitest";
+import { WebSocket } from "ws";
+import { TUNNEL_BRIDGE, TUNNEL_BRIDGE_SOURCE, tunnelBridgePath } from "./bridge.js";
+
+const ECHOED_BYTES = 70_000;
+
+const START_TRIES = 300;
+
+const readDataFrame = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({ type: Schema.Literal("data"), channel: Schema.Int, data: Schema.String }),
+  ),
+);
+
+function portOf(server: Server): number {
+  const address = server.address();
+  assert.ok(address !== null && !Predicate.isString(address));
+
+  return (address satisfies AddressInfo).port;
+}
+
+const listening = (server: Server) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done(portOf(server)))),
+    ),
+    () => Effect.promise(() => new Promise<void>((done) => server.close(() => done()))),
+  );
+
+const echo = listening(createServer((socket) => socket.pipe(socket)));
+
+const freePort = Effect.scoped(listening(createHttpServer()));
+
+const answers = async (port: number): Promise<void> => {
+  for (let tries = 0; tries < START_TRIES; tries += 1) {
+    const reached = await fetch(`http://127.0.0.1:${port}/`).then(
+      (answer) => answer.headers.has(TUNNEL_BRIDGE.MARK_HEADER),
+      () => false,
+    );
+
+    if (reached) return;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+
+  assert.fail(`the tunnel bridge never answered on ${port}`);
+};
+
+const runningBridge = (t: TestContext) =>
+  Effect.gen(function* () {
+    const directory = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-"));
+    const script = join(directory, "tunnel-bridge.cjs");
+    writeFileSync(script, TUNNEL_BRIDGE_SOURCE);
+    const port = yield* freePort;
+
+    yield* Effect.acquireRelease(
+      Effect.sync(
+        (): ChildProcess =>
+          spawn(process.execPath, [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), directory], {
+            stdio: "ignore",
+          }),
+      ),
+      (child) => Effect.sync(() => child.kill()),
+    );
+    yield* Effect.promise(() => answers(port));
+
+    return port;
+  });
+
+const opened = (address: string) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{ socket: WebSocket; said: () => Promise<string> }>((done, fail) => {
+          const socket = new WebSocket(address);
+          const heard: string[] = [];
+          const waiting: ((frame: string) => void)[] = [];
+
+          socket.on("message", (data) => {
+            const frame = String(data);
+            const next = waiting.shift();
+
+            if (next === undefined) heard.push(frame);
+            else next(frame);
+          });
+
+          const said = () =>
+            new Promise<string>((take) => {
+              const held = heard.shift();
+
+              if (held === undefined) waiting.push(take);
+              else take(held);
+            });
+
+          socket.once("open", () => done({ socket, said }));
+          socket.once("error", fail);
+        }),
+    ),
+    ({ socket }) => Effect.sync(() => socket.close()),
+  );
+
+it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and back", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const target = yield* echo;
+      const bridge = yield* runningBridge(t);
+
+      const path = tunnelBridgePath({ kind: TUNNEL_KIND.PORT_FORWARD, port: target });
+      const { socket, said } = yield* opened(`ws://127.0.0.1:${bridge}${path}`);
+
+      assert.equal(yield* Effect.promise(said), JSON.stringify({ bridge: "ready" }));
+      const sent = randomBytes(ECHOED_BYTES);
+      socket.send(JSON.stringify({ type: "open", channel: 7 }));
+      socket.send(JSON.stringify({ type: "data", channel: 7, data: sent.toString("base64") }));
+
+      const echoed = yield* Effect.promise(async () => {
+        const parts: Buffer[] = [];
+
+        for (let size = 0; size < ECHOED_BYTES; ) {
+          const frame = readDataFrame(await said());
+          assert.equal(frame.channel, 7);
+          const bytes = Buffer.from(frame.data, "base64");
+          parts.push(bytes);
+          size += bytes.length;
+        }
+
+        return Buffer.concat(parts);
+      });
+
+      assert.ok(echoed.equals(sent));
+    }),
+  ),
+);
