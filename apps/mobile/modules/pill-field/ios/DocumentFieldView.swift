@@ -1513,10 +1513,10 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let whole = content.documentRange
     layout.removeRenderingAttribute(.underlineStyle, for: whole)
     layout.removeRenderingAttribute(.underlineColor, for: whole)
-    guard tapsToEdit, !typing else { return }
+    let shown = tapsToEdit && !typing ? marked : []
     let length = textView.textStorage.length
 
-    for span in marked where NSMaxRange(span.range) <= length && span.range.length > 0 {
+    for span in shown where NSMaxRange(span.range) <= length && span.range.length > 0 {
       guard let start = content.location(whole.location, offsetBy: span.range.location),
         let end = content.location(start, offsetBy: span.range.length),
         let range = NSTextRange(location: start, end: end)
@@ -1524,6 +1524,27 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       layout.addRenderingAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
       layout.addRenderingAttribute(.underlineColor, value: markedInk, for: range)
     }
+
+    redrawMarked(was: underlined, now: shown.map(\.range), in: layout, content: content)
+    underlined = shown.map(\.range)
+  }
+
+  private var underlined: [NSRange] = []
+
+  private func redrawMarked(was: [NSRange], now: [NSRange], in layout: NSTextLayoutManager, content: NSTextContentManager) {
+    let length = textView.textStorage.length
+    let touched = (was + now).filter { NSMaxRange($0) <= length && $0.length > 0 }
+    guard !touched.isEmpty else { return }
+
+    for range in touched {
+      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
+        let end = content.location(start, offsetBy: range.length),
+        let laid = NSTextRange(location: start, end: end)
+      else { continue }
+      layout.invalidateLayout(for: laid)
+    }
+
+    textView.setNeedsLayout()
   }
 
   private func relayFacts(_ lines: [DocumentLine]) {
