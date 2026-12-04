@@ -373,16 +373,26 @@ function statusAnswer(ready: boolean) {
 
 type PreviewReady = Extract<PreviewStanding, { readonly kind: typeof PREVIEW_STANDING.READY }>;
 
-const relayed = (ready: PreviewReady, asked: string, init: RequestInit & { duplex?: "half" }) =>
+const RELAY_MISS = { STALE: "stale", DOWN: "down" } as const;
+
+type RelayMiss = (typeof RELAY_MISS)[keyof typeof RELAY_MISS];
+
+const relayed = (
+  ready: PreviewReady,
+  asked: string,
+  init: RequestInit & { duplex?: "half" },
+): Effect.Effect<Response | RelayMiss> =>
   proxyRequest(ready.proxy, ready.port, asked, init).pipe(
     Effect.map((answered) => {
       if (answered.headers.has(RELAYED_HEADER)) return answered;
       void answered.body?.cancel();
 
-      return undefined;
+      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED
+        ? RELAY_MISS.STALE
+        : RELAY_MISS.DOWN;
     }),
     Effect.tapError((failure) => Effect.logWarning("a preview's sandbox did not answer", failure)),
-    Effect.orElseSucceed(() => undefined),
+    Effect.orElseSucceed(() => RELAY_MISS.STALE),
   );
 
 const serverAnswers = (answered: Response) => {
@@ -515,8 +525,10 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
       status ? { method: HTTP_METHOD.GET } : forwardedInit(request, previewOrigin(sandbox, name)),
     );
 
-    if (answered === undefined) {
-      return yield* unready(yield* onSandbox((agent) => agent.revivePreview(sessionId)));
+    if (!(answered instanceof Response)) {
+      const stale = answered === RELAY_MISS.STALE;
+
+      return yield* unready(yield* onSandbox((agent) => agent.revivePreview(sessionId, stale)));
     }
 
     if (status) return statusAnswer(serverAnswers(answered));

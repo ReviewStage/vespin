@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { CODER } from "../agents/coder-host/bounds.js";
+import { SANDBOX_SERVICE_PORT } from "../agents/sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../agents/sandbox-state-folder.js";
 import { MIRROR_SESSION_SOURCE } from "./mirror-bridge.js";
 
@@ -12,12 +13,14 @@ export type TunnelBridge =
 export const TUNNEL_BRIDGE_WORD = { KEY: "bridge", READY: "ready", FAILED: "failed" } as const;
 
 export const TUNNEL_BRIDGE = {
-  PORT: 9401,
+  PORT: SANDBOX_SERVICE_PORT.TUNNEL_BRIDGE,
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/tunnel-bridge`,
   WAIT_TENTHS: 50,
   MESSAGE_BYTES: 4 * 1024 * 1024,
   PATH: { FORWARD: "/forward", MIRROR: "/mirror" },
   PORT_QUERY: "port",
+  MARK_HEADER: "x-vespin-tunnel-bridge",
+  MODE: { SERVE: "serve", MIRROR: "mirror" },
 } as const;
 
 const TUNNEL_BRIDGE_START_EXIT = { NOT_STARTED: 6 } as const;
@@ -66,7 +69,8 @@ export const TUNNEL_BRIDGE_SOURCE = `"use strict";
 const http = require("node:http");
 const net = require("node:net");
 const crypto = require("node:crypto");
-const [listen, root] = process.argv.slice(-2).map(String);
+const { spawn } = require("node:child_process");
+const [self, mode, ...given] = process.argv.slice(1).map(String);
 const ACCEPT_KEY = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MESSAGE_BYTES = ${TUNNEL_BRIDGE.MESSAGE_BYTES};
 const OP = { TEXT: 1, CLOSE: 8, PING: 9, PONG: 10 };
@@ -134,16 +138,51 @@ const peerOf = (socket, heard, ended) => {
   });
   socket.on("close", finish);
   socket.on("error", () => socket.destroy());
-  return { say: (frame) => write(OP.TEXT, Buffer.from(JSON.stringify(frame))), close };
+  const sayText = (text) => write(OP.TEXT, Buffer.from(text));
+  return { say: (frame) => sayText(JSON.stringify(frame)), sayText, close };
 };
+const linesOf = (stream, heard) => {
+  let held = "";
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk) => {
+    held += chunk;
+    for (let at = held.indexOf("\\n"); at >= 0; at = held.indexOf("\\n")) {
+      const line = held.slice(0, at);
+      held = held.slice(at + 1);
+      if (line !== "") heard(line);
+    }
+  });
+};
+const runMirror = (root) => {
+  const session = mirrorSession(
+    root,
+    (frame) => process.stdout.write(JSON.stringify(frame) + "\\n"),
+    () => process.exit(1),
+  );
+  linesOf(process.stdin, (line) => session.take(line));
+  process.stdin.on("end", () => process.exit(0));
+};
+const mirrorChild = (root) => (peer) => {
+  const child = spawn(process.execPath, [self, "${TUNNEL_BRIDGE.MODE.MIRROR}", root], { stdio: ["pipe", "pipe", "ignore"] });
+  linesOf(child.stdout, (line) => peer.sayText(line));
+  child.on("exit", () => peer.close());
+  child.on("error", () => peer.close());
+  child.stdin.on("error", () => {});
+  return {
+    take: (message) => child.stdin.write(message.replace(/[\\r\\n]/g, "") + "\\n"),
+    end: () => child.kill(),
+  };
+};
+const forwarding = (port) => (peer) => forwardSession(port, peer.say);
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
+const serve = (listen, root) => {
 const startOf = (address) => {
-  if (address.pathname === "${TUNNEL_BRIDGE.PATH.MIRROR}") return (say, stop) => mirrorSession(root, say, stop);
+  if (address.pathname === "${TUNNEL_BRIDGE.PATH.MIRROR}") return mirrorChild(root);
   if (address.pathname !== "${TUNNEL_BRIDGE.PATH.FORWARD}") return undefined;
   const port = Number(address.searchParams.get("${TUNNEL_BRIDGE.PORT_QUERY}"));
-  return Number.isInteger(port) && port > 0 && port < 65536 ? (say) => forwardSession(port, say) : undefined;
+  return Number.isInteger(port) && port > 0 && port < 65536 ? forwarding(port) : undefined;
 };
-const server = http.createServer((request, response) => void response.writeHead(426).end());
+const server = http.createServer((request, response) => void response.writeHead(426, { "${TUNNEL_BRIDGE.MARK_HEADER}": "1" }).end());
 server.on("upgrade", (request, socket, head) => {
   const key = request.headers["sec-websocket-key"];
   const start = startOf(new URL(request.url || "/", "http://127.0.0.1"));
@@ -159,11 +198,14 @@ server.on("upgrade", (request, socket, head) => {
     },
     () => session?.end(),
   );
-  session = start(peer.say, peer.close);
+  session = start(peer);
   peer.say({ bridge: "ready" });
   if (head.length > 0) socket.emit("data", head);
 });
 server.listen(Number(listen), "127.0.0.1");
+};
+if (mode === "${TUNNEL_BRIDGE.MODE.MIRROR}") runMirror(given[0]);
+else serve(given[0], given[1]);
 `;
 
 const SOURCE_HASH = createHash("sha256").update(TUNNEL_BRIDGE_SOURCE).digest("hex").slice(0, 12);
@@ -174,7 +216,7 @@ const START_SCRIPT = [
   `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
   'mkdir -p "$dir" && chmod 700 "$dir"',
   'exec 9>"$dir/start.lock"',
-  "flock -w 30 9",
+  "flock -w 30 9 || { echo 'the tunnel bridge start lock was held' >&2; exit 1; }",
   'script="$dir/tunnel-bridge-$hash.cjs"',
   'pid=$(cat "$dir/pid" 2>/dev/null)',
   `cmdline=$(tr '\\0' '\\n' <"/proc/$pid/cmdline" 2>/dev/null)`,
@@ -185,10 +227,10 @@ const START_SCRIPT = [
   "fi",
   'rm -f "$dir"/tunnel-bridge-*.cjs',
   `printf '%s' "$source" >"$script"`,
-  'setsid node "$script" "$port" "$root" >"$dir/bridge.log" 2>&1 </dev/null 9>&- &',
+  `setsid node "$script" ${TUNNEL_BRIDGE.MODE.SERVE} "$port" "$root" >"$dir/bridge.log" 2>&1 </dev/null 9>&- &`,
   'echo "$!" >"$dir/pid"',
   "tries=0",
-  'until curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/"; do',
+  `until curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | grep -qi '^${TUNNEL_BRIDGE.MARK_HEADER}:'; do`,
   `  tries=$((tries + 1)); [ "$tries" -le ${TUNNEL_BRIDGE.WAIT_TENTHS} ] || { echo 'the tunnel bridge did not start' >&2; tail -n 20 "$dir/bridge.log" >&2; exit ${TUNNEL_BRIDGE_START_EXIT.NOT_STARTED}; }`,
   "  sleep 0.1",
   "done",

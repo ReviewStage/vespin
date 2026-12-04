@@ -27,6 +27,8 @@ const PORT_TOOL_REFUSAL = {
     `${AGENT_TOOL.LIST_PORTS} lists them, or null to stop sharing.`,
   STOPPED: "Not shared: the sandbox is not running, so no link can open on it.",
   NO_PREVIEW_LINKS: "Not shared: this deployment has no preview links.",
+  SERVICE_PORT:
+    "Not shared: that port is one the sandbox keeps for its own service. Share the port your app listens on.",
   SNAPSHOT_GONE: "Not run: the sandbox's snapshot is gone, so nothing in it can be reached.",
   UNREACHED: "Not run: the sandbox is not one you may reach.",
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
@@ -34,6 +36,7 @@ const PORT_TOOL_REFUSAL = {
 
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.SANDBOX_STOPPED, PORT_TOOL_REFUSAL.STOPPED],
+  [HOSTED_API_ERROR.INVALID_REQUEST, PORT_TOOL_REFUSAL.SERVICE_PORT],
   [HOSTED_API_ERROR.SANDBOX_SNAPSHOT_GONE, PORT_TOOL_REFUSAL.SNAPSHOT_GONE],
   [HOSTED_API_ERROR.NOT_FOUND, PORT_TOOL_REFUSAL.UNREACHED],
   [HOSTED_API_ERROR.NOT_PERMITTED, PORT_TOOL_REFUSAL.UNREACHED],

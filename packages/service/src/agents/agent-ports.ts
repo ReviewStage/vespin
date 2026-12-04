@@ -18,6 +18,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
+import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 import { reachedAgentSession, sandboxOrUpstream } from "./terminal/sandbox-reach.js";
@@ -92,7 +93,9 @@ export function shareAgentPort(
   return Effect.gen(function* () {
     const { sandbox: links } = yield* PageLinks;
 
-    if (links === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    if (links === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
+    if (isSandboxServicePort(port)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const sessionId = yield* cloudSession(userId, id);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);

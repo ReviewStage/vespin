@@ -13,8 +13,16 @@ import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
+export const SANDBOX_SERVICE_PORT = {
+  PROXY: 9400,
+  TUNNEL_BRIDGE: 9401,
+  PREVIEW_RELAY: 9402,
+} as const;
+
+const SERVICE_PORTS: ReadonlySet<number> = new Set(Object.values(SANDBOX_SERVICE_PORT));
+
 export const PORT_PROXY = {
-  PORT: 9400,
+  PORT: SANDBOX_SERVICE_PORT.PROXY,
   TARGET_HEADER: "x-vespin-port",
   MARK_HEADER: "x-vespin-port-proxy",
   AUTH_HEADER: "x-vespin-proxy-auth",
@@ -174,12 +182,28 @@ function portProxyBearerOf(run: CommandRun): Redacted.Redacted<string> | undefin
   return MINTED_BEARER.test(bearer) ? Redacted.make(bearer) : undefined;
 }
 
+export function isSandboxServicePort(port: number): boolean {
+  return SERVICE_PORTS.has(port);
+}
+
 function isProxyRoute(route: SandboxRoute): boolean {
   return route.port === PORT_PROXY.PORT;
 }
 
 function routedBeside(ports: readonly number[]): readonly number[] {
   return [...ports.filter((port) => port !== PORT_PROXY.PORT), PORT_PROXY.PORT];
+}
+
+export function onlyProxyRouted(
+  api: SandboxService,
+  name: string,
+): Effect.Effect<void, SandboxError> {
+  return Effect.gen(function* () {
+    const routes = (yield* api.get(name))?.routes ?? [];
+
+    if (routes.every(isProxyRoute)) return;
+    yield* api.updatePorts(name, routedBeside([]));
+  });
 }
 
 const proxyRouteOf = (api: SandboxService, name: string) =>
