@@ -71,13 +71,8 @@ export function useAgentBox(input: {
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
   const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
-<<<<<<< HEAD
-=======
-  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
->>>>>>> feat/start-agent-on-teammate-mac
   const permissionMode = agent?.permissionMode;
 
-  // Note that the switch offers what its starter's keys and Mac reach, as the transcript reads them, whoever reads it.
   const switchReach = useMemo(
     () =>
       switchOn && goalRuns === false && reach !== undefined
