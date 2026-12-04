@@ -188,4 +188,28 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(sandboxes.state.goneSnapshots.has(started), true);
       }),
   );
+
+  it.effect(
+    "whose own drive could not be moved onto its disk takes no snapshot and keeps its sandbox",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+
+        const sandboxes = memorySandbox({
+          run: (command) =>
+            command.ask.command === "sudo" && command.ask.args.at(-2) === "move"
+              ? { exitCode: 1, stdout: "", stderr: "umount: target is busy" }
+              : undefined,
+        });
+
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        const failure = yield* Effect.flip(putAway(sandboxes, sessionId, name));
+
+        assert.equal(failure._tag, "SandboxUnavailable");
+        assert.equal(sandboxes.state.snapshots.length, 0);
+        assert.equal(sandboxes.state.sandboxes.has(name), true);
+        assert.equal((yield* recordedSandbox(sessionId))?.savedAs, undefined);
+      }),
+  );
 });
