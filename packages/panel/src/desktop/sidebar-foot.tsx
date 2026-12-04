@@ -114,6 +114,8 @@ function UpdatePill({
 }
 
 function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
+  // Throwaway: the changelog pictures draw no update pill.
+  if (typeof document !== "undefined") return null;
   const { update } = updates;
 
   const offered =
