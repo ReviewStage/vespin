@@ -131,7 +131,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
   [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
   [SANDBOX_CALL.CMD]: "web/sandboxCommand",
-  [SANDBOX_CALL.STDIN]: "web/sandboxWriteStdin",
   [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
   [SANDBOX_CALL.TAGS]: "web/sandboxUpdateTags",
@@ -1206,7 +1205,6 @@ function vercelSandbox(
                   ...commandParams(ask),
                   ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
                   detached: true,
-                  stdin: true,
                   signal,
                 })
               : await session.runCommand({
@@ -1214,18 +1212,11 @@ function vercelSandbox(
                   env: { ...ask.env },
                   sudo: ask.sudo,
                   detached: true,
-                  stdin: true,
                   signal,
                 });
 
           return command.cmdId;
         }),
-      ),
-    writeStdin: (target, commandId, text) =>
-      said(
-        onCommand(SANDBOX_CALL.STDIN, target, commandId, (command, signal) =>
-          command.writeStdin(text, { abortSignal: signal }),
-        ),
       ),
     commandExit: (target, commandId, within = SANDBOX_API.EXIT_WAIT) =>
       said(

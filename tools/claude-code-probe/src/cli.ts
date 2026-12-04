@@ -63,6 +63,10 @@ const SOURCES = {
 
 const UPLOAD_DIRECTORY = "/tmp/agent-probe-upload";
 
+const DRIVER_INBOX = "/tmp/agent-probe-inbox";
+
+const DRIVER_INBOX_DIGITS = 6;
+
 const WAIT = {
   INIT: Duration.minutes(3),
   FIRST_TURN: Duration.minutes(20),
@@ -125,6 +129,9 @@ interface Settings {
 interface DriverRun {
   readonly command: Command;
   readonly events: Queue.Queue<WireValue>;
+  readonly sandbox: Sandbox;
+  readonly inbox: string;
+  readonly sent: { count: number };
 }
 
 const settingsConfig = Config.all({
@@ -289,6 +296,15 @@ const run = Effect.fn("probe/run")(function* (
   return stdout.trim();
 });
 
+function handed(scrub: Sanitizer, driver: DriverRun, step: string, text: string) {
+  const name = String(driver.sent.count).padStart(DRIVER_INBOX_DIGITS, "0");
+  driver.sent.count += 1;
+
+  return attempt(scrub, step, () =>
+    driver.sandbox.writeFiles([{ path: `${driver.inbox}/${name}.json`, content: text }]),
+  );
+}
+
 const launchDriver = Effect.fn("probe/launchDriver")(function* (
   scrub: Sanitizer,
   settings: Settings,
@@ -296,14 +312,15 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
   into: WireValue[],
   resume: string | undefined,
 ) {
+  const inbox = `${DRIVER_INBOX}/${randomBytes(8).toString("hex")}`;
+
   const command = yield* attempt(scrub, "launch the driver as the agent user", () =>
     sandbox.runCommand({
       cmd: AS_AGENT[0],
-      args: [...AS_AGENT.slice(1), "node", PROBE_FILES.DRIVER],
+      args: [...AS_AGENT.slice(1), "node", PROBE_FILES.DRIVER, inbox],
       cwd: PROBE_SANDBOX.CHECKOUT,
       sudo: true,
       detached: true,
-      stdin: true,
     }),
   );
 
@@ -345,11 +362,10 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
     options: QUERY_OPTIONS,
   };
 
-  yield* attempt(scrub, "configure the driver", () =>
-    command.writeStdin(`${JSON.stringify(config)}\n`),
-  );
+  const driver: DriverRun = { command, events, sandbox, inbox, sent: { count: 0 } };
+  yield* handed(scrub, driver, "configure the driver", JSON.stringify(config));
 
-  return { command, events } satisfies DriverRun;
+  return driver;
 });
 
 function waitFor(
@@ -374,9 +390,7 @@ function waitFor(
 }
 
 function send(scrub: Sanitizer, driver: DriverRun, line: WireRecord) {
-  return attempt(scrub, `send ${String(line.type)}`, () =>
-    driver.command.writeStdin(`${JSON.stringify(line)}\n`),
-  );
+  return handed(scrub, driver, `send ${String(line.type)}`, JSON.stringify(line));
 }
 
 const isInit = (value: WireValue) => sessionInit([value]) !== undefined;
