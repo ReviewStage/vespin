@@ -83,7 +83,7 @@ export function useEmojiGroups(): UseQueryResult<EmojiGroup[]> {
 }
 
 function EmojiFace({ emoji }: { emoji: string }): React.JSX.Element {
-  return <span className="ui-icon-picker-emoji text-foreground">{emoji}</span>;
+  return <span className="ui-icon-picker-emoji font-emoji text-foreground">{emoji}</span>;
 }
 
 export function IconPickerEmojiChoice({
