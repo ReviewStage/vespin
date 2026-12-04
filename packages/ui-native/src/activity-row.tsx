@@ -17,7 +17,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
 import { useContext, useState } from "react";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
-import { AskNote } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";

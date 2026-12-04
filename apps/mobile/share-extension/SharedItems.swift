@@ -2,14 +2,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-struct SharedRead {
-  let texts: [String]
-  let links: [String]
-  let title: String?
-  let pictures: [String]
-  let leftOut: Int
-}
-
 enum SharedItems {
   private static let maxImageBytes = 1_500_000
   private static let maxBytes = 3_000_000
@@ -19,7 +11,7 @@ enum SharedItems {
     .appendingPathComponent("shared-pictures", isDirectory: true)
   private static let leftAfter: TimeInterval = 60 * 60
 
-  static func read(_ items: [NSExtensionItem]) async -> SharedRead {
+  static func read(_ items: [NSExtensionItem]) async -> [String: Any] {
     var texts: [String] = []
     var links: [String] = []
     var title: String?
@@ -40,7 +32,9 @@ enum SharedItems {
       }
     }
     let (pictures, leftOut) = await pictures(of: items)
-    return SharedRead(texts: texts, links: links, title: title, pictures: pictures, leftOut: leftOut)
+    var read: [String: Any] = ["texts": texts, "links": links, "pictures": pictures, "leftOut": leftOut]
+    if let title { read["title"] = title }
+    return read
   }
 
   private static func pictures(of items: [NSExtensionItem]) async -> ([String], Int) {
@@ -75,12 +69,6 @@ enum SharedItems {
     let file = named.standardizedFileURL
     guard file.deletingLastPathComponent().path == folder.standardizedFileURL.path else { return nil }
     return try? Data(contentsOf: file)
-  }
-
-  static func thumbnail(_ address: String, side: Int) -> CGImage? {
-    guard let data = picture(address), let source = CGImageSourceCreateWithData(data as CFData, nil)
-    else { return nil }
-    return scaled(source, side: side)
   }
 
   static func removePictures() {

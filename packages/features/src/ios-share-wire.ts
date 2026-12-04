@@ -129,9 +129,72 @@ const shareDraftSchema = EffectSchema.Struct({
   keptAt: EffectSchema.Number,
 });
 
-type ShareDraft = typeof shareDraftSchema.Type;
+export type ShareDraft = typeof shareDraftSchema.Type;
 
 const decodeDraft = EffectSchema.decodeUnknownOption(EffectSchema.fromJsonString(shareDraftSchema));
+
+export function shareDraftJson(draft: ShareDraft): string {
+  return JSON.stringify(EffectSchema.encodeSync(shareDraftSchema)(draft));
+}
+
+const shareServiceSchema = EffectSchema.Struct({
+  origin: EffectSchema.String.check(
+    EffectSchema.makeFilter((origin) => {
+      if (!URL.canParse(origin)) return false;
+      const { protocol, hostname } = new URL(origin);
+
+      return protocol === "https:" || hostname === "localhost";
+    }),
+  ),
+  headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+});
+
+const shareSnapshotReadSchema = EffectSchema.Struct({
+  accountId: EffectSchema.String,
+  chosenWorkspaceId: EffectSchema.optionalKey(EffectSchema.String),
+  workspaces: EffectSchema.Array(
+    EffectSchema.Struct({
+      id: EffectSchema.String,
+      name: EffectSchema.String,
+      repositories: EffectSchema.Array(EffectSchema.String),
+    }),
+  ),
+  service: shareServiceSchema,
+  destinations: EffectSchema.optionalKey(EffectSchema.Unknown),
+});
+
+const shareDestinationsSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String,
+  rows: EffectSchema.Array(shareDestinationSchema),
+});
+
+const decodeSnapshotRead = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(shareSnapshotReadSchema),
+);
+
+const decodeDestinations = EffectSchema.decodeUnknownOption(shareDestinationsSchema);
+
+export interface ShareSnapshotRead {
+  readonly accountId: string;
+  readonly chosenWorkspaceId: string | undefined;
+  readonly workspaces: readonly ShareWorkspace[];
+  readonly service: ShareService;
+  readonly destinations: ShareDestinations | undefined;
+}
+
+export function shareSnapshotRead(json: string): ShareSnapshotRead | undefined {
+  const read = Option.getOrUndefined(decodeSnapshotRead(json));
+
+  if (read === undefined) return undefined;
+
+  return {
+    accountId: read.accountId,
+    chosenWorkspaceId: read.chosenWorkspaceId,
+    workspaces: read.workspaces,
+    service: read.service,
+    destinations: Option.getOrUndefined(decodeDestinations(read.destinations)),
+  };
+}
 
 export function shareDraftOf(json: string, accountId: string): ShareDraft | undefined {
   const read = decodeDraft(json);

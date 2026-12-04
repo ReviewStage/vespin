@@ -684,7 +684,11 @@
       "flows": ["share-page", "share-extension"]
     },
     {
-      "paths": ["apps/mobile/share-extension/"],
+      "paths": [
+        "apps/mobile/share-extension/",
+        "apps/mobile/modules/share-extension/",
+        "apps/mobile/share.ts"
+      ],
       "flows": ["share-extension"]
     },
     {

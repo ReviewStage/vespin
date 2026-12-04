@@ -5,7 +5,9 @@ import os
 final class ShareGate {
   enum Phase: String {
     case controller = "controller loaded"
+    case factory = "factory ready"
     case rootView = "root view made"
+    case bundle = "bundle loaded"
     case firstFrame = "first frame"
     case settled
   }

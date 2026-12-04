@@ -1,13 +1,37 @@
-import SwiftUI
+import React
+import ReactAppDependencyProvider
 import UIKit
+
+internal import Expo
+internal import VespinShareExtension
 
 private let padSheetHeight: CGFloat = 640
 
-final class ShareViewController: UIViewController, UISearchResultsUpdating {
+private let appearanceChanged = Notification.Name("RCTUserInterfaceStyleDidChangeNotification")
+private let appearanceTraitsKey = "traitCollection"
+
+private let pageModuleName = "ShareExtension"
+
+private let bundleLoadedNotice = Notification.Name("RCTInstanceDidLoadBundle")
+
+final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
+  override func sourceURL(for bridge: RCTBridge) -> URL? {
+    bundleURL()
+  }
+
+  override func bundleURL() -> URL? {
+    Bundle.main.url(forResource: "share", withExtension: "jsbundle")
+  }
+}
+
+final class ShareViewController: UIViewController, ShareExtensionHost, UISearchResultsUpdating {
   private let gate = ShareGate()
-  private var reading: Task<Void, Never>?
-  private var model: SharePageModel?
+  private var factory: ExpoReactNativeFactory?
+  private var factoryDelegate: ShareReactDelegate?
+  private var items: Task<[String: Any], Never>?
+  private var page: UIViewController?
   private var ended = false
+  private var bundleLoaded: NSObjectProtocol?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -16,19 +40,14 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
     if traitCollection.userInterfaceIdiom == .pad {
       preferredContentSize = CGSize(width: preferredContentSize.width, height: padSheetHeight)
     }
-    let model = SharePageModel { [weak self] in self?.finish() }
-    self.model = model
-    standPage(model)
-    let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-    reading = Task { @MainActor in
-      let shared = await SharedItems.read(inputs)
-      model.read(shared, snapshot: AppGroupFiles.snapshot())
+    ShareExtensionBridge.host = self
+    ShareExtensionBridge.colorScheme = Self.colorScheme(of: UIScreen.main.traitCollection)
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
+      self.tellAppearance()
     }
-  }
-
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    DispatchQueue.main.async { [weak self] in self?.gate.drawn() }
+    let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+    items = Task { await SharedItems.read(inputs) }
+    standPage()
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -36,23 +55,37 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
     gate.end()
   }
 
-  private func standPage(_ model: SharePageModel) {
-    let page = UIHostingController(rootView: SharePage(model: model))
-    page.navigationItem.title = SharePage.barTitle
+  private func standPage() {
+    let delegate = ShareReactDelegate()
+    let provider = (NSClassFromString("ShareDependencyProvider") as? NSObject.Type)?.init()
+    delegate.dependencyProvider = (provider as? RCTAppDependencyProvider) ?? RCTAppDependencyProvider()
+    let factory = ExpoReactNativeFactory(delegate: delegate)
+    factoryDelegate = delegate
+    self.factory = factory
+    gate.phase(.factory)
+    bundleLoaded = NotificationCenter.default.addObserver(
+      forName: bundleLoadedNotice, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.gate.phase(.bundle) }
+    }
+
+    let page = UIViewController()
+    page.view = factory.rootViewFactory.view(withModuleName: pageModuleName, initialProperties: [:])
+    gate.phase(.rootView)
+    page.view.backgroundColor = .systemBackground
+
     let search = UISearchController(searchResultsController: nil)
     search.searchResultsUpdater = self
     search.obscuresBackgroundDuringPresentation = false
     search.hidesNavigationBarDuringPresentation = false
-    search.searchBar.placeholder = SharePage.searchPrompt
     page.navigationItem.searchController = search
     page.navigationItem.hidesSearchBarWhenScrolling = false
     page.navigationItem.preferredSearchBarPlacement = .stacked
     page.navigationItem.largeTitleDisplayMode = .never
-    let close = UIBarButtonItem(
+    page.navigationItem.leftBarButtonItem = UIBarButtonItem(
       systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
-    close.accessibilityLabel = SharePage.closeLabel
-    close.accessibilityIdentifier = ShareTestId.close
-    page.navigationItem.leftBarButtonItem = close
+    page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
+    self.page = page
 
     let navigation = UINavigationController(rootViewController: page)
     navigation.view.tintColor = .label
@@ -66,14 +99,61 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
       navigation.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
     navigation.didMove(toParent: self)
-    gate.phase(.rootView)
   }
 
   func updateSearchResults(for searchController: UISearchController) {
-    model?.search = searchController.searchBar.text ?? ""
+    NotificationCenter.default.post(
+      name: ShareExtensionBridge.searched, object: nil,
+      userInfo: ["text": searchController.searchBar.text ?? ""])
   }
 
-  private func finish() {
+  func sharedItems() async -> [String: Any] {
+    await items?.value ?? [:]
+  }
+
+  func snapshot() -> String? {
+    AppGroupFiles.snapshot()
+  }
+
+  func accessToken() -> String? {
+    ShareToken.read()
+  }
+
+  func picture(_ address: String) -> String? {
+    SharedItems.picture(address)?.base64EncodedString()
+  }
+
+  func keepDraft(_ json: String, pictures: [String]) -> Bool {
+    let kept = pictures.compactMap(SharedItems.picture)
+    return kept.count == pictures.count && AppGroupFiles.keep(json, pictures: kept)
+  }
+
+  func notify(id: String, title: String, body: String, payload: [String: Any]) async -> Bool {
+    await ShareNotice.post(id: id, title: title, body: body, payload: payload)
+  }
+
+  func setBar(title: String, search: String, close: String) {
+    page?.navigationItem.title = title
+    page?.navigationItem.searchController?.searchBar.placeholder = search
+    page?.navigationItem.leftBarButtonItem?.accessibilityLabel = close
+  }
+
+  func drawn() {
+    gate.drawn()
+    tellAppearance()
+  }
+
+  private func tellAppearance() {
+    ShareExtensionBridge.colorScheme = Self.colorScheme(of: view.traitCollection)
+    NotificationCenter.default.post(
+      name: appearanceChanged, object: self, userInfo: [appearanceTraitsKey: view.traitCollection])
+  }
+
+  private static func colorScheme(of traits: UITraitCollection) -> String {
+    traits.userInterfaceStyle == .dark ? "dark" : "light"
+  }
+
+  func finish() {
     guard !ended else { return }
     ended = true
     extensionContext?.completeRequest(returningItems: nil)
@@ -90,7 +170,12 @@ final class ShareViewController: UIViewController, UISearchResultsUpdating {
 
   private func tearDown() {
     gate.end()
-    reading?.cancel()
+    if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
+    items?.cancel()
     SharedItems.removePictures()
+    page?.view = UIView()
+    factory = nil
+    factoryDelegate = nil
+    if ShareExtensionBridge.host === self { ShareExtensionBridge.host = nil }
   }
 }

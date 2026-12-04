@@ -1,0 +1,90 @@
+import ExpoModulesCore
+import Foundation
+
+@MainActor
+public protocol ShareExtensionHost: AnyObject {
+  func sharedItems() async -> [String: Any]
+  func snapshot() -> String?
+  func accessToken() -> String?
+  func picture(_ path: String) -> String?
+  func keepDraft(_ json: String, pictures: [String]) -> Bool
+  func notify(id: String, title: String, body: String, payload: [String: Any]) async -> Bool
+  func setBar(title: String, search: String, close: String)
+  func drawn()
+  func finish()
+}
+
+@MainActor
+public enum ShareExtensionBridge {
+  public static weak var host: ShareExtensionHost?
+  public static let searched = Notification.Name("dev.vespin.ios.share.searched")
+  nonisolated(unsafe) public static var colorScheme = "light"
+}
+
+public final class ShareExtensionModule: Module {
+  private var observer: NSObjectProtocol?
+
+  public func definition() -> ModuleDefinition {
+    Name("ShareExtension")
+
+    Constant("appVersion") {
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    Function("colorScheme") { () -> String in
+      ShareExtensionBridge.colorScheme
+    }
+
+    Events("onSearch")
+
+    OnStartObserving("onSearch") {
+      self.observer = NotificationCenter.default.addObserver(
+        forName: ShareExtensionBridge.searched, object: nil, queue: .main
+      ) { [weak self] note in
+        self?.sendEvent("onSearch", ["text": note.userInfo?["text"] as? String ?? ""])
+      }
+    }
+
+    OnStopObserving("onSearch") {
+      if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
+      self.observer = nil
+    }
+
+    AsyncFunction("sharedItems") { () async -> [String: Any] in
+      await ShareExtensionBridge.host?.sharedItems() ?? [:]
+    }
+
+    AsyncFunction("snapshot") { () async -> String? in
+      await ShareExtensionBridge.host?.snapshot()
+    }
+
+    AsyncFunction("accessToken") { () async -> String? in
+      await ShareExtensionBridge.host?.accessToken()
+    }
+
+    AsyncFunction("picture") { (path: String) async -> String? in
+      await ShareExtensionBridge.host?.picture(path)
+    }
+
+    AsyncFunction("keepDraft") { (json: String, pictures: [String]) async -> Bool in
+      await ShareExtensionBridge.host?.keepDraft(json, pictures: pictures) ?? false
+    }
+
+    AsyncFunction("notify") {
+      (id: String, title: String, body: String, payload: [String: Any]) async -> Bool in
+      await ShareExtensionBridge.host?.notify(id: id, title: title, body: body, payload: payload) ?? false
+    }
+
+    AsyncFunction("setBar") { (title: String, search: String, close: String) async in
+      await ShareExtensionBridge.host?.setBar(title: title, search: search, close: close)
+    }
+
+    AsyncFunction("drawn") { () async in
+      await ShareExtensionBridge.host?.drawn()
+    }
+
+    AsyncFunction("finish") { () async in
+      await ShareExtensionBridge.host?.finish()
+    }
+  }
+}
