@@ -94,6 +94,7 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
+  readFailedWords,
   readingWords,
   SELECTION_WORDS,
   selectedWords,
@@ -1734,6 +1735,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   );
 }
 
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
+
 const FEED_LIST_WORDS = {
   LABEL: "Show",
   [FEED_LIST.NEEDS_YOU]: "Needs you",
@@ -1837,6 +1840,21 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
+  if (screen.shown.retryThreads !== undefined) {
+    return (
+      <EmptyState
+        title={THREADS_NOT_READ}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: screen.shown.retryThreads,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
   if (screen.shown.retryOlder !== undefined) {
     return (
       <EmptyState
@@ -1889,6 +1907,7 @@ function feedView(
   onOpenItem: (id: string) => void,
 ) {
   const { shown } = screen;
+  const listing = shown.entries.length > 0;
 
   return (
     <InboxFeedList
@@ -1901,7 +1920,12 @@ function feedView(
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
-      empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      failure={
+        listing && shown.retryThreads !== undefined
+          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
+          : undefined
+      }
+      empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={shown.onAtEnd}
     />
   );

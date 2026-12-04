@@ -69,6 +69,7 @@ import {
   FeedList,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
   feedCardBody,
@@ -1252,6 +1253,7 @@ export function InboxFeedList({
   scopes,
   messageMenu,
   removeDue,
+  failure,
   onAtEnd,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
@@ -1264,6 +1266,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
@@ -1337,6 +1340,7 @@ export function InboxFeedList({
       scopes={scopes}
       lead={<NotificationAskCard asked={asked} />}
       leadShown={asked !== undefined}
+      failure={failure}
       onAtEnd={onAtEnd}
     />
   );
