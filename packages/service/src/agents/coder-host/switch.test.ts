@@ -201,7 +201,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     readonly name: string;
     readonly asked: AccountAsked;
     readonly to: string;
-    readonly byAnother?: true;
     readonly standing?: (agent: Agent) => Effect.Effect<unknown, StoreFailure, DatabaseServices>;
     readonly error: HostedApiError;
   }
@@ -209,13 +208,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   const KEYS = [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI];
 
   const REFUSED: readonly RefusedCase[] = [
-    {
-      name: "a teammate asking for a Mac agent's starter",
-      asked: { keys: KEYS, model: CLAUDE, onMac: true },
-      to: GPT,
-      byAnother: true,
-      error: HOSTED_API_ERROR.NOT_PERMITTED,
-    },
     {
       name: "a mode the new harness does not take",
       asked: {
@@ -252,10 +244,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const { userId, agent } = yield* accountWith(refusedCase.asked);
       const { reached } = yield* harnessesOf(userId);
       yield* refusedCase.standing?.(agent) ?? Effect.void;
-      const account = refusedCase.byAnother === true ? `user-${randomUUID()}` : userId;
 
       const switched = yield* Effect.result(
-        switchedAgent(account, agent, { model: refusedCase.to, effort: "high" }).pipe(
+        switchedAgent(userId, agent, { model: refusedCase.to, effort: "high" }).pipe(
           Effect.provide(reached),
         ),
       );

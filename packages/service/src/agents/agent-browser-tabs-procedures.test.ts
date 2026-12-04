@@ -203,14 +203,6 @@ const agentTabsPath = (agentId: string) => `/api/agents/${agentId}/browser-tabs`
 
 const SESSION = "wrun_open_tab_fixture";
 
-function openRequest(userId: string, taskId: string, agentId: string, address: string) {
-  return new Request(new URL(tabsPath(taskId), ORIGIN), {
-    method: "POST",
-    headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
-    body: JSON.stringify({ agentId, address }),
-  });
-}
-
 function agentOpenRequest(userId: string, agentId: string, address: string) {
   return new Request(new URL(agentTabsPath(agentId), ORIGIN), {
     method: "POST",
@@ -289,18 +281,13 @@ function tabOf(answered: Answer): AgentBrowserTab {
 
 it.layer(getTestDB())("a task's Browser tabs route", (it) => {
   it.effect(
-    "a tab of a coding agent on its starter's token is driven by its starter alone, and a task or tab out of reach is not found",
+    "a tab of a coding agent on its starter's token is driven by its starter, and a task or tab out of reach is not found",
     () =>
       Effect.gen(function* () {
-        const { starter, teammate, reader, outsider, taskId, coderTab, tokenTab, ask } =
-          yield* openTask;
+        const { starter, teammate, outsider, taskId, coderTab, tokenTab, ask } = yield* openTask;
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
-        assert.deepEqual(
-          yield* ask(request(reader, driverPath(taskId, tokenTab.id), "POST")),
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
         assert.deepEqual(
           yield* ask(request(teammate, driverPath(taskId, tokenTab.id), "POST")),
           notFound,
@@ -347,22 +334,6 @@ it.layer(getTestDB())("a task's Browser tabs route", (it) => {
         assert.deepEqual(
           yield* ask(agentOpenRequest(teammate, coder.id, "https://shop.test/login"), layer),
           notFound,
-        );
-        assert.deepEqual(yield* openedAddresses(peer), []);
-      }),
-  );
-
-  it.effect(
-    "a member who sees the agent but does not control it is refused, and nothing opens",
-    () =>
-      Effect.gen(function* () {
-        const { reader, taskId, tokenCoder, ask } = yield* openTask;
-        yield* runAgent(tokenCoder);
-        const { peer, layer } = yield* runningBrowser;
-
-        assert.deepEqual(
-          yield* ask(openRequest(reader, taskId, tokenCoder.id, "https://side.test/login"), layer),
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.deepEqual(yield* openedAddresses(peer), []);
       }),

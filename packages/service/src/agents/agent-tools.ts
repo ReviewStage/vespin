@@ -148,7 +148,6 @@ import {
   changedAgent,
   choiceRouteOf,
 } from "./agent-change.js";
-import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
@@ -1052,10 +1051,6 @@ export const UPDATE_AGENT_REFUSAL = {
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
   CHIEF_OF_STAFF_NAME:
     "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
-  INSTRUCTIONS_NOT_PERMITTED:
-    "Not changed: that Manager runs on its starter's own Mac or GitHub token, so only its starter and their agents may change its instructions; leave instructions out.",
-  SWITCH_NOT_PERMITTED:
-    "Not changed: only its starter and their agents can move that agent to another provider's model.",
   SWITCH_BUSY:
     "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
   SWITCH_MODE:
@@ -2071,10 +2066,6 @@ const sourceLanding = (
     if (Option.isNone(found)) return Result.fail(START_AGENT_REFUSAL.NO_SOURCE);
     const { agent: source, workspaceId } = found.value;
 
-    if (!startsFromAgent(callerUserId(caller), source)) {
-      return Result.fail(`Not started: only ${yield* agentStarterName(source)} can do this.`);
-    }
-
     if (named !== source.taskId) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
     }
@@ -2578,8 +2569,6 @@ function switchRefusalWords(refusal: HostedRefusal): string {
       return UPDATE_AGENT_REFUSAL.SWITCH_MAC;
     case HOSTED_API_ERROR.NOT_FOUND:
       return AGENT_TOOL_REFUSAL.NO_AGENT;
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return UPDATE_AGENT_REFUSAL.SWITCH_NOT_PERMITTED;
     case HOSTED_API_ERROR.AGENT_NOT_READY:
       return UPDATE_AGENT_REFUSAL.SWITCH_BUSY;
     case HOSTED_API_ERROR.PERMISSION_MODE_REFUSED:
@@ -2844,20 +2833,15 @@ export function runUpdateTask(
   );
 }
 
-const stopRefusalWords = (refusal: HostedRefusal, agent: Agent) =>
-  Effect.gen(function* () {
-    if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
+function stopRefusalWords(refusal: HostedRefusal): string {
+  if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
 
-    if (refusal.error === HOSTED_API_ERROR.NOT_PERMITTED) {
-      return `Not stopped: ${yield* agentStarterName(agent)}'s own subscription pays for that agent, so only they and their agents can stop it.`;
-    }
+  if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
+    return STOP_AGENT_REFUSAL.NATIVE_NOT_HERE;
+  }
 
-    if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
-      return STOP_AGENT_REFUSAL.NATIVE_NOT_HERE;
-    }
-
-    return STOP_AGENT_REFUSAL.UNAVAILABLE;
-  });
+  return STOP_AGENT_REFUSAL.UNAVAILABLE;
+}
 
 function stopStands(turn: AgentLatestTurn | undefined): boolean {
   return (
@@ -2918,7 +2902,7 @@ export function runStopAgent(
       const stop = yield* Effect.result(stopOf(call, agent));
 
       if (Result.isFailure(stop)) {
-        return agentToolRejected(yield* stopRefusalWords(stop.failure, agent));
+        return agentToolRejected(stopRefusalWords(stop.failure));
       }
 
       const { stopped, status } = stop.success;
@@ -2940,22 +2924,17 @@ export function runStopAgent(
 
 class TaskChangeRefused extends Data.TaggedError("TaskChangeRefused")<{ readonly words: string }> {}
 
-const archiveRefusalWords = (refusal: HostedRefusal, agent: Agent) =>
-  Effect.gen(function* () {
-    if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
+function archiveRefusalWords(refusal: HostedRefusal): string {
+  if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
 
-    if (refusal.error === HOSTED_API_ERROR.AGENT_NOT_READY) return ARCHIVE_AGENT_REFUSAL.NOT_READY;
+  if (refusal.error === HOSTED_API_ERROR.AGENT_NOT_READY) return ARCHIVE_AGENT_REFUSAL.NOT_READY;
 
-    if (refusal.error === HOSTED_API_ERROR.NOT_PERMITTED) {
-      return `Not archived: ${yield* agentStarterName(agent)}'s own subscription pays for that agent, so only they and their agents can stop and archive it.`;
-    }
+  if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
+    return ARCHIVE_AGENT_REFUSAL.NATIVE_NOT_HERE;
+  }
 
-    if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
-      return ARCHIVE_AGENT_REFUSAL.NATIVE_NOT_HERE;
-    }
-
-    return ARCHIVE_AGENT_REFUSAL.UNAVAILABLE;
-  });
+  return ARCHIVE_AGENT_REFUSAL.UNAVAILABLE;
+}
 
 function archiveAnswer(agent: Agent, task: AgentTaskReading): WireRecord {
   return {
@@ -3000,7 +2979,7 @@ const archiveOrBringBack = (
       );
 
       if (Result.isFailure(written)) {
-        return agentToolRejected(yield* archiveRefusalWords(written.failure, agent));
+        return agentToolRejected(archiveRefusalWords(written.failure));
       }
 
       if (Option.isNone(written.success)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
@@ -3125,10 +3104,6 @@ export function runUpdateAgent(
 
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
       const member = callerUserId(caller);
-
-      if (instructions !== undefined && !controlsAgent(member, found.value.agent)) {
-        return agentToolRejected(UPDATE_AGENT_REFUSAL.INSTRUCTIONS_NOT_PERMITTED);
-      }
 
       const changes = { title, pinned, disabledServers, face, instructions };
 

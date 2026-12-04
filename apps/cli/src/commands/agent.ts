@@ -5,7 +5,6 @@ import {
   QUEUE_DELIVERY,
   type QueuedMessage,
 } from "@repo/features/agent-queue-wire";
-import { STARTER_ONLY_WORDS } from "@repo/features/agent-queue-words";
 import {
   AGENT_CURSOR_START,
   AGENT_MACHINE,
@@ -780,7 +779,6 @@ const logsCommand = Command.make(
 );
 
 const QUEUE_REFUSAL_WORDS = {
-  [HOSTED_API_ERROR.NOT_PERMITTED]: `Not queued: ${STARTER_ONLY_WORDS}.`,
   [HOSTED_API_ERROR.INVALID_REQUEST]: "That agent's queue is full.",
 };
 
@@ -795,7 +793,7 @@ const sendCommand = Command.make(
     queue: Flag.Boolean("queue").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        `Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it, though ${STARTER_ONLY_WORDS}; a paused queue sends nothing until \`vespin agent queue resume\``,
+        "Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume`",
       ),
     ),
     messageId: Flag.String("message-id").pipe(
@@ -900,7 +898,6 @@ const queueAnswer = (id: string, queue: AgentQueue) =>
   });
 
 const QUEUE_CHANGE_REFUSAL_WORDS = {
-  [HOSTED_API_ERROR.NOT_PERMITTED]: `Not changed: ${STARTER_ONLY_WORDS}.`,
   [HOSTED_API_ERROR.NOT_FOUND]:
     "No agent of yours has that id, or its queue holds no message of that id, which may have gone already; `vespin agent queue <id>` lists the queue.",
   [HOSTED_API_ERROR.INVALID_REQUEST]:

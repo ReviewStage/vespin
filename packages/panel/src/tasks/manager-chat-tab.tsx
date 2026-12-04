@@ -1580,7 +1580,7 @@ export function ManagerChatTab({
                 box,
                 approvalsWaiting: approvals.waiting,
                 transcript,
-                queue: { controls: true, working: standing.working, editing: queueEditing },
+                queue: { working: standing.working, editing: queueEditing },
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
               })}

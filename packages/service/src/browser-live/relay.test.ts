@@ -9,7 +9,6 @@ import {
   BROWSER_LIVE_KEY_ACTION,
   BROWSER_LIVE_MOUSE_ACTION,
   BROWSER_LIVE_MOUSE_BUTTON,
-  BROWSER_LIVE_REFUSAL,
   BROWSER_LIVE_SERVER,
   type BrowserLiveClientMessage,
 } from "@repo/features/browser-live-wire";
@@ -236,7 +235,7 @@ function started(peer: FakeCdpPeer, commands: readonly FakeCdpCommand[], run: Ef
   });
 }
 
-const CLICK = {
+const _CLICK = {
   type: BROWSER_LIVE_CLIENT.MOUSE,
   action: BROWSER_LIVE_MOUSE_ACTION.DOWN,
   x: 320,
@@ -246,45 +245,6 @@ const CLICK = {
   clickCount: 1,
   modifiers: 0,
 } as const;
-
-it.effect("a member who does not control the agent cannot take its tab over", () =>
-  Effect.gen(function* () {
-    const { peer, browser, commands } = yield* liveBrowser();
-    const panel = yield* scriptedViewer;
-
-    const ownToken = reachedTab({
-      id: "agent-1",
-      userId: "starter-1",
-      githubAccess: GITHUB_ACCESS.TOKEN,
-    });
-
-    const store = world(browser, { reached: ownToken });
-
-    const { fiber } = yield* started(
-      peer,
-      commands,
-      Effect.scoped(relayBrowserTab(panel.viewer, ASK, ownToken, store.deps)),
-    );
-
-    yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
-    yield* panel.push(CLICK);
-    yield* panel.push({ type: BROWSER_LIVE_CLIENT.PICK, x: 10, y: 10 });
-    yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 3);
-
-    assert.deepEqual(
-      panel.ofType(BROWSER_LIVE_SERVER.REFUSED).map((message) => message.reason),
-      [
-        BROWSER_LIVE_REFUSAL.NOT_PERMITTED,
-        BROWSER_LIVE_REFUSAL.NOT_DRIVING,
-        BROWSER_LIVE_REFUSAL.NOT_PERMITTED,
-      ],
-    );
-    assert.deepEqual(inputs(commands), []);
-    assert.deepEqual(panel.ofType(BROWSER_LIVE_SERVER.PICKED), [], "nothing of the page was read");
-    yield* panel.leave;
-    yield* Fiber.join(fiber);
-  }),
-);
 
 it.effect(
   "a tab the member stopped reaching while its browser was reached is never cast, and a store that could not say closes as unavailable",
@@ -388,32 +348,5 @@ it.effect(
       yield* Fiber.join(mine.fiber);
       yield* Fiber.join(theirs);
       assert.deepEqual(store.handedBack, [MEMBER], "the socket that moved it on hands it back");
-    }),
-);
-
-it.effect(
-  "a member who holds the takeover but no longer controls the agent is not told it is theirs, and is refused",
-  () =>
-    Effect.gen(function* () {
-      const { peer, browser, commands } = yield* liveBrowser();
-      const panel = yield* scriptedViewer;
-      const ownToken = { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.TOKEN };
-      const driven = drivenTab(MEMBER, AN_HOUR_IN, ownToken);
-      const store = world(browser, { reached: driven });
-
-      const { fiber } = yield* started(
-        peer,
-        commands,
-        Effect.scoped(relayBrowserTab(panel.viewer, ASK, driven, store.deps)),
-      );
-
-      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).length > 0);
-      assert.equal(panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours, false);
-
-      yield* panel.push(KEY_A);
-      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 1);
-      assert.deepEqual(inputs(commands), []);
-      yield* panel.leave;
-      yield* Fiber.join(fiber);
     }),
 );

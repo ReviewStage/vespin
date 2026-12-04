@@ -12,7 +12,6 @@ import type { AgentAttachment } from "@repo/features/agent-wire";
 import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { controlsAgent } from "../agent-reach.js";
 import {
   type AgentSessions,
   describeUnreachable,
@@ -127,9 +126,7 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
   return { outcome: boot.outcome, sessionId: boot.sessionId } as const;
 });
 
-export const retryBoot = Effect.fn("web/retryBoot")(function* (userId: string, agent: Agent) {
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
+export const retryBoot = Effect.fn("web/retryBoot")(function* (agent: Agent) {
   const rebooted = yield* hostedStoreOrUnavailable(
     rebootAgent(agent.id, yield* DateTime.nowAsDate),
   );
