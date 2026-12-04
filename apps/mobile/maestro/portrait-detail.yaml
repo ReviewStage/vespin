@@ -125,11 +125,11 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: DMs
+            TAB: Agents
       - extendedWaitUntil:
           visible: "Release manager"
           timeout: 30000
-      - assertNotVisible: "No conversation selected"
+      - assertNotVisible: "No agent selected"
       - takeScreenshot: portrait-dms
       - tapOn: "Release manager"
       - extendedWaitUntil:
@@ -143,7 +143,7 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Release manager"
-      - assertNotVisible: "No conversation selected"
+      - assertNotVisible: "No agent selected"
       - takeScreenshot: portrait-dms-back
       - runFlow:
           file: subflows/show-sidebar.yaml

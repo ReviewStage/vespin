@@ -27,6 +27,7 @@ import { MentionSourceProvider } from "../mention-source.js";
 import { useFeedStandsAlone } from "../place-standing.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -161,7 +162,9 @@ function KeptScreens() {
             <RowPickContext value={notePick}>
               <KeyHeardContext value={noteKey}>
                 <MentionSourceProvider>
-                  <AppFrame />
+                  <AgentListProvider>
+                    <AppFrame />
+                  </AgentListProvider>
                 </MentionSourceProvider>
               </KeyHeardContext>
             </RowPickContext>
