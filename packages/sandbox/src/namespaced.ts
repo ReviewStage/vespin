@@ -1,11 +1,9 @@
 import { Effect, Predicate } from "effect";
 import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import type {
-  CreatedSandbox,
-  DriveOrigin,
   ListedSandbox,
+  OpenedSandbox,
   SandboxCreate,
-  SandboxDrive,
   SandboxSession,
   SandboxTarget,
 } from "./vocabulary.js";
@@ -28,20 +26,10 @@ function namespaceOf(namespace: string) {
   const target = (each: SandboxTarget): SandboxTarget =>
     Predicate.isString(each) ? inner(each) : { ...each, name: inner(each.name) };
 
-  const origin = (each: DriveOrigin): DriveOrigin =>
-    "base" in each ? { base: inner(each.base) } : { ownedBy: inner(each.ownedBy) };
-
-  const drive = (each: SandboxDrive): SandboxDrive => {
-    if ("fill" in each) return { ...each, fill: inner(each.fill) };
-
-    return "fork" in each ? { ...each, fork: origin(each.fork) } : each;
-  };
-
   const ask = (each: SandboxCreate): SandboxCreate => ({
     ...each,
     name: inner(each.name),
     tags: tags(each.tags),
-    ...(each.drive === undefined ? undefined : { drive: drive(each.drive) }),
   });
 
   const listed = <S extends ListedSandbox>(each: S): S => ({
@@ -85,8 +73,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
       Effect.map(sandbox.get(named.inner(name)), (found) =>
         found === undefined ? undefined : named.listed(found),
       ),
-    driveStands: (name) => sandbox.driveStands(named.inner(name)),
-    ownDriveStands: (sandboxName) => sandbox.ownDriveStands(named.inner(sandboxName)),
     resume: (name) => Effect.map(sandbox.resume(named.inner(name)), named.listed),
     create: (ask) => handedOuter(Effect.map(sandbox.create(named.ask(ask)), named.listed)),
     getOrCreate: (ask, onCreate) =>
@@ -96,13 +82,12 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
             named.ask(ask),
             onCreate === undefined
               ? undefined
-              : (created: CreatedSandbox) => onCreate(named.listed(created)),
+              : (created: OpenedSandbox) => onCreate(named.listed(created)),
           ),
           named.listed,
         ),
       ),
     delete: (name, keeping) => handedOuter(sandbox.delete(named.inner(name), keeping)),
-    deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
     stop: (target) => sandbox.stop(named.target(target)),
     updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),
     updatePorts: (name, ports) => sandbox.updatePorts(named.inner(name), ports),

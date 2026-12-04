@@ -6,7 +6,7 @@ import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import { type SandboxSession, SESSION_END } from "./vocabulary.js";
 
-const NAME = "agent-workspace-drive-fixture";
+const NAME = "agent-workspace-seed-fixture";
 
 const ENDED: SandboxSession = {
   id: "sbs_fixture",

@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { TestClock } from "effect/testing";
 import { Sandbox } from "../sandbox.js";
 import { type SandboxError, SNAPSHOTS_KEPT } from "../vocabulary.js";
 import {
   commandAnswered,
   commandRunStreamed,
-  driveAnswered,
   fixtureToken,
   sandboxDeleted,
   sandboxFetchOver,
@@ -21,8 +19,6 @@ const SESSION = "sbs_fixture";
 const NAME = "luke-native-fixture";
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
-
-const DRIVE_NAME_MOST = 64;
 
 const RUNNING_SANDBOX = {
   name: NAME,
@@ -97,60 +93,6 @@ function resumableSandbox(first: string) {
   return { respond, asked, resumedAs, lookups, sentTo };
 }
 
-const SOURCE = "luke-native-source";
-
-const FORK_ASK = {
-  ...CREATE_ASK,
-  drive: { fork: { ownedBy: SOURCE }, at: "/workspace" },
-} as const;
-
-function detachingSource(attachedOn: (read: number) => boolean) {
-  const forkedWhileHeld: boolean[] = [];
-  const state = { reads: 0, forkedWhileHeld };
-  const waiting = new Map<number, () => void>();
-
-  const respond: Responder = (url, init) => {
-    const path = new URL(url).pathname;
-    const drive = /\/drives\/([^/]+)(\/fork)?$/u.exec(path);
-    const held = attachedOn(state.reads);
-
-    if (drive?.[1] === `${SOURCE}-drive` && drive[2] !== undefined) {
-      state.forkedWhileHeld.push(held);
-
-      return Response.json(driveAnswered({ id: "drv_fork", name: `${NAME}-drive` }));
-    }
-
-    if (drive?.[1] === `${SOURCE}-drive`) {
-      state.reads += 1;
-      waiting.get(state.reads)?.();
-      const answered = driveAnswered({ id: "drv_source", name: drive[1] });
-
-      return Response.json(
-        attachedOn(state.reads)
-          ? { drive: { ...answered.drive, currentSessionId: "sbs_source" } }
-          : answered,
-      );
-    }
-
-    if (init.method === "POST" && path.endsWith("/sandboxes")) {
-      return Response.json(sandboxFound(RUNNING_SANDBOX));
-    }
-
-    return Response.json({ error: { code: "not_found", message: "none" } }, { status: 404 });
-  };
-
-  const read = (count: number) =>
-    Effect.promise(
-      () =>
-        new Promise<void>((resolve) => {
-          if (state.reads >= count) resolve();
-          else waiting.set(count, resolve);
-        }),
-    );
-
-  return { respond, read, state };
-}
-
 const TRUE = { command: "true", args: [] } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
@@ -208,25 +150,6 @@ it.effect(
 
       assert.equal((yield* minted.openInteractive(NAME)).url, "wss://sbx-fixture.vercel.run/ws");
     }),
-);
-
-it.effect("a deployment's prefix never pushes a drive name past Vercel's limit", () =>
-  Effect.gen(function* () {
-    const prefixed = `pv52c6a7-agent-workspace-drive-${"0".repeat(32)}`;
-    const asked: string[] = [];
-
-    const api = yield* apiOver((url) => {
-      const drive = new URL(url).pathname.split("/drives/")[1] ?? "";
-      asked.push(drive);
-
-      return drive.length > DRIVE_NAME_MOST
-        ? Response.json({ error: { code: "bad_request", message: "name" } }, { status: 400 })
-        : Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
-    });
-
-    yield* api.delete(prefixed);
-    assert.ok(asked.some((drive) => drive.length > 0));
-  }),
 );
 
 it.effect("a command started as a user carries its env's values outside its arguments", () =>
@@ -296,65 +219,6 @@ it.effect("a session's handle never reaches the session a stop and resume made",
     assert.equal(stopped._tag, "SandboxGone");
     yield* api.run({ name: NAME, running: "sbs_third" }, TRUE);
     assert.equal(sandbox.sentTo("sbs_third"), 1);
-  }),
-);
-
-it.effect("a drive is forked only once Vercel no longer holds it attached to a sandbox", () =>
-  Effect.gen(function* () {
-    const heldReads = 2;
-    const source = detachingSource((read) => read <= heldReads);
-    const api = yield* apiOver(source.respond);
-    const opening = yield* Effect.forkChild(api.getOrCreate(FORK_ASK));
-
-    for (let read = 1; read <= heldReads; read += 1) {
-      yield* Effect.raceFirst(source.read(read), Fiber.await(opening));
-      yield* TestClock.adjust("1 second");
-    }
-
-    yield* Fiber.join(opening);
-    assert.deepEqual(source.state.forkedWhileHeld, [false]);
-  }),
-);
-
-it.effect("a drive Vercel never lets go of is not forked, and the open may be taken again", () =>
-  Effect.gen(function* () {
-    const source = detachingSource(() => true);
-    const api = yield* apiOver(source.respond);
-    const opening = yield* Effect.forkChild(Effect.flip(api.getOrCreate(FORK_ASK)));
-
-    yield* source.read(1);
-    yield* TestClock.adjust("2 minutes");
-
-    const failure = yield* Fiber.join(opening);
-    assert.equal(failure._tag, "SandboxUnavailable");
-    assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
-    assert.deepEqual(source.state.forkedWhileHeld, []);
-  }),
-);
-
-it.effect(
-  "a drive that reattaches after the wait is not forked, and the open may be taken again",
-  () =>
-    Effect.gen(function* () {
-      const source = detachingSource((read) => read === 2);
-      const api = yield* apiOver(source.respond);
-
-      const failure = yield* Effect.flip(api.getOrCreate(FORK_ASK));
-      assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
-      assert.deepEqual(source.state.forkedWhileHeld, []);
-    }),
-);
-
-it.effect("a standing sandbox is resumed though the drive it would fork from is gone", () =>
-  Effect.gen(function* () {
-    const api = yield* apiOver((url) =>
-      new URL(url).pathname.includes("/drives/")
-        ? Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 })
-        : Response.json(sandboxFound(RUNNING_SANDBOX)),
-    );
-
-    const opened = yield* api.getOrCreate(FORK_ASK);
-    assert.equal(opened.name, NAME);
   }),
 );
 
