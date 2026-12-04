@@ -1,5 +1,5 @@
 import { literalsReadingUnknown } from "@repo/wire";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -21,8 +21,10 @@ const ProviderReadSchema = literalsReadingUnknown(
 );
 
 const SessionSandboxSchema = Schema.Struct({
+  agentId: Schema.String,
   provider: ProviderReadSchema,
   instanceId: Schema.String,
+  snapshotId: Schema.NullOr(Schema.String),
 });
 
 export type SessionSandbox = typeof SessionSandboxSchema.Type;
@@ -39,8 +41,10 @@ export interface SessionSandboxAsk {
 }
 
 const SESSION_SANDBOX_COLUMNS = {
+  agentId: agentSessionSandboxTable.agentId,
   provider: agentSessionSandboxTable.provider,
   instanceId: agentSessionSandboxTable.instanceId,
+  snapshotId: agentSessionSandboxTable.snapshotId,
 };
 
 const RecordSchema = Schema.Struct({
@@ -103,6 +107,8 @@ const upsertSessionSandbox = SqlSchema.void({
             agentId: record.agentId,
             provider: record.provider,
             instanceId: record.instanceId,
+            snapshotId: null,
+            snapshotAt: null,
             recordedAt: record.recordedAt,
           },
         }),
@@ -132,6 +138,69 @@ const deleteSessionSandbox = SqlSchema.void({
             eq(agentSessionSandboxTable.instanceId, instanceId),
           ),
         ),
+    ),
+});
+
+const SnapshotWriteSchema = Schema.Struct({
+  sessionId: Schema.String,
+  instanceId: Schema.String,
+  snapshotId: Schema.String,
+  at: Schema.Date,
+});
+
+const updateSessionSnapshot = SqlSchema.findAll({
+  Request: SnapshotWriteSchema,
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: ({ sessionId, instanceId, snapshotId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ snapshotId, snapshotAt: at })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+          ),
+        )
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
+    ),
+});
+
+const clearSessionSnapshot = SqlSchema.void({
+  Request: Schema.Struct({ sessionId: Schema.String, snapshotId: Schema.String }),
+  execute: ({ sessionId, snapshotId }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ snapshotId: null, snapshotAt: null })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.snapshotId, snapshotId),
+          ),
+        ),
+    ),
+});
+
+const findInstanceSnapshot = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, instanceId: Schema.String }),
+  Result: Schema.Struct({ sessionId: Schema.String, snapshotId: Schema.String }),
+  execute: ({ agentId, instanceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          sessionId: agentSessionSandboxTable.sessionId,
+          snapshotId: sql<string>`${agentSessionSandboxTable.snapshotId}`,
+        })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.agentId, agentId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            isNotNull(agentSessionSandboxTable.snapshotId),
+          ),
+        )
+        .limit(1),
     ),
 });
 
@@ -185,7 +254,7 @@ export function adoptedSessionSandbox(
   return Effect.andThen(
     insertSessionSandbox({ ...ask, ...instance }),
     Effect.map(findSessionSandbox(ask.sessionId), (stored) =>
-      Option.getOrElse(stored, () => instance),
+      Option.getOrElse(stored, () => ({ ...instance, agentId: ask.agentId, snapshotId: null })),
     ),
   );
 }
@@ -195,4 +264,32 @@ export function forgetSessionSandbox(
   instanceId: string,
 ): SessionSandboxEffect<void> {
   return deleteSessionSandbox({ sessionId, instanceId });
+}
+
+export function recordSessionSnapshot(
+  sessionId: string,
+  instanceId: string,
+  snapshotId: string,
+  at: Date,
+): SessionSandboxEffect<boolean> {
+  return Effect.map(
+    updateSessionSnapshot({ sessionId, instanceId, snapshotId, at }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function forgetSessionSnapshot(
+  sessionId: string,
+  snapshotId: string,
+): SessionSandboxEffect<void> {
+  return clearSessionSnapshot({ sessionId, snapshotId });
+}
+
+export function instanceSnapshotOf(
+  agentId: string,
+  instanceId: string,
+): SessionSandboxEffect<
+  Option.Option<{ readonly sessionId: string; readonly snapshotId: string }>
+> {
+  return findInstanceSnapshot({ agentId, instanceId });
 }

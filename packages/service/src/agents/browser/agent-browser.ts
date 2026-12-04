@@ -422,10 +422,13 @@ export function agentBrowserOver(
 
       if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
 
-      const opened = yield* Effect.flatMap(
-        Effect.provideContext(reopenedOf(sessionId, sandbox), context),
-        (of) => openAgentSandboxPromptly(of),
-      ).pipe(Effect.provideService(AgentImage, image), Effect.provideService(Sandbox, api));
+      const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
+        openAgentSandboxPromptly(of),
+      ).pipe(
+        Effect.provideContext(context),
+        Effect.provideService(AgentImage, image),
+        Effect.provideService(Sandbox, api),
+      );
 
       return opened.sandbox;
     });

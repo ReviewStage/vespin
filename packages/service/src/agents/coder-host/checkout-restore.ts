@@ -23,7 +23,12 @@ import {
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
-import { agentSandboxOf, isRecordedSandbox } from "../agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  isPutAway,
+  isRecordedSandbox,
+  savedSandboxRunning,
+} from "../agent-sandbox-open.js";
 import {
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
@@ -87,11 +92,13 @@ const ranInCheckout = (
 
     const running =
       runningOf(sandbox) ??
-      ((yield* sandboxes.ownDriveStands(sandbox.name))
-        ? yield* wokenOnDrive(sandboxes, sessionId, sandbox.name)
-        : yield* resumedRunning(sandbox.name).pipe(
-            Effect.catchTag("SnapshotGone", () => Effect.succeed(undefined)),
-          ));
+      ((yield* isPutAway(sessionId, sandbox))
+        ? yield* savedSandboxRunning(sessionId, sandbox)
+        : (yield* sandboxes.ownDriveStands(sandbox.name))
+          ? yield* wokenOnDrive(sandboxes, sessionId, sandbox.name)
+          : yield* resumedRunning(sandbox.name).pipe(
+              Effect.catchTag("SnapshotGone", () => Effect.succeed(undefined)),
+            ));
 
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
