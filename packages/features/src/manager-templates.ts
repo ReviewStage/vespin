@@ -1,5 +1,3 @@
-// manager-templates.ts -- the starter Managers a member may create from: each one's name, face, one-line charter, and instructions.
-
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR, type ManagerFace } from "./manager-face.js";
 
 const MANAGER_TEMPLATE = {

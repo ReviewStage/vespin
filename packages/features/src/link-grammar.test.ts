@@ -10,8 +10,6 @@ import {
   readMarkdownLink,
 } from "./link-grammar.js";
 
-/** A repository's full name, `owner/name`, as GitHub allows it; a name of `.` or `..` is none. */
-
 const decode = Schema.decodeUnknownResult(githubRepositoryFullNameSchema);
 
 describe("a GitHub repository's full name", () => {
@@ -48,5 +46,12 @@ describe("a link to vespin.dev", () => {
       place: { kind: LINK_DESTINATION.INBOX },
     });
     assert.equal(readLink("https://vespin.dev/docs/inbox"), undefined);
+  });
+
+  it("reads an older build's Inbox link narrowed to a task as the plain Inbox", () => {
+    assert.deepEqual(readLink("https://vespin.dev/acme/inbox/task/81e2a425"), {
+      workspace: "acme",
+      place: { kind: LINK_DESTINATION.INBOX },
+    });
   });
 });

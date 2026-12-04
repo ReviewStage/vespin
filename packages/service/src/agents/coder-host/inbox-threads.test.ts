@@ -18,22 +18,6 @@ import {
 } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 
-/**
- * An inbox item as a thread of messages, through the store's public
- * functions against a real dialect: every post is the agent's message on
- * the thread, the ask it ends with held open and the one before replaced;
- * a post that asks nothing is a notice, open until the developer's nod
- * and holding no ask, or, on a thread whose ask stands open, a message on
- * it; the revision moves only with what the agent asks; an answer is the
- * member's message that answers the open ask, checked against it; a nod
- * settles a notice at the revision the member was shown, once under its
- * key; a read's `thread` carries its first message and its open ask
- * however long it runs; and an account outside the workspace reads and
- * answers none of it.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -42,7 +26,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An account with one task and one agent started on it, and the workspace the task is in. */
 const openAgentIn = Effect.gen(function* () {
   const userId = yield* openUser;
   const task = yield* startTask(userId, { name: "Preview deploys" });
@@ -64,7 +47,6 @@ const openAgentIn = Effect.gen(function* () {
   return { agent, workspaceId: task.workspaceId };
 });
 
-/** A choice between two regions, one recommended. */
 const REGION = {
   key: "deploy-region",
   title: "Where should the preview deploy?",
@@ -76,14 +58,12 @@ const REGION = {
   },
 } as const;
 
-/** The item a post wrote, where it was written. */
 function posted(result: Result.Result<InboxItem, InboxPostRefusal>): InboxItem {
   assert.ok(Result.isSuccess(result));
 
   return result.success;
 }
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) => {

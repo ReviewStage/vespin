@@ -254,7 +254,6 @@ export const FEED_WORDS = {
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
 } as const;
 
-// Note that the key is the one the three lists were kept under, so a reader who kept All keeps it, and one who kept Needs you or Unread, which no longer decode, opens on the Inbox.
 const KEPT_VIEW = keptKey(
   "app.inboxList",
   Schema.fromJsonString(Schema.Literals(Object.values(FEED_VIEW))),
@@ -294,12 +293,10 @@ interface FeedActs {
   }) => void;
 }
 
-/** What a thread's mark or reminder answers. */
 type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
   | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
 
-/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread. */
 function threadWriteRefused(words: string) {
   return (
     answer: ThreadWriteAnswer,
@@ -449,14 +446,6 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
   );
 }
 
-/**
- * The line under a thread's first message where messages older than those
- * the account's items carry stand, which asks for the page of them as it
- * nears the view, so they are laid among those drawn as the reader scrolls
- * up to them; where its last ask failed, that failure with Try again. Note
- * that the page lands below this line and above the message the reader is
- * on, which the feed's scroll anchoring holds still.
- */
 function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   const [place, { near }] = useNearView();
   const { load } = older;
@@ -1039,7 +1028,6 @@ function TaskThreadBody({
     }),
   );
 
-  // Note that replies that landed since the feed laid the card take New, so the reader finds what came while they read on.
   const fresh = useFreshReplies(row.id);
 
   const newAt = newLineAt(
@@ -1677,6 +1665,7 @@ function ManagerThreadCard({
           messages={messages}
           replyScope={scope}
           landed={landed}
+          slack={thread.root.slackMirrored === true}
         />
       )}
     </ManagerAsksProvider>
@@ -1854,12 +1843,6 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-/**
- * Where a feed with no card reaches the Manager threads older than those
- * held, as its last card does in a feed with cards, so a feed whose threads
- * all stand below the newest page of the account's, every workspace's,
- * still reads down to them.
- */
 function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
@@ -1874,12 +1857,6 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
-/**
- * The Inbox's two sections: Needs you over New, each drawing the cards of
- * `drawn` it holds, in the feed's order. Needs you stands even while empty,
- * saying nothing waits on the reader, so New never reads as all there is;
- * New stands only while it holds a card.
- */
 function InboxSections({
   drawn,
   needsYou,
@@ -1988,7 +1965,6 @@ const TRIAGE_KEYS: readonly SheetGroup[] = [
 
 const STOOD_ON_INSET = 12;
 
-/** The keys a feed laid as `order` and `laid` hold them drew in `view`: in the Inbox, Needs you's over New's; in All, every one. */
 function laidKeysOf(order: readonly string[], laid: FeedLaid, view: FeedView): readonly string[] {
   if (view === FEED_VIEW.ALL) return order;
   const inSection = (section: string) => order.filter((key) => laid.sections.get(key) === section);
@@ -2014,7 +1990,6 @@ const KeysAsideContext = createContext(false);
 
 const NO_FRESH: ReadonlyMap<string, FeedFresh> = new Map();
 
-// Note that the replies that landed on each card since the feed laid it are told apart here, so a card outside the feed, as a thread drawn whole in its tab, counts none.
 const FreshRepliesContext = createContext<ReadonlyMap<string, FeedFresh>>(NO_FRESH);
 
 function useFreshReplies(key: string): FeedFresh | undefined {
@@ -2023,7 +1998,6 @@ function useFreshReplies(key: string): FeedFresh | undefined {
 
 type PlaceNamed = (key: string, name: string | undefined) => void;
 
-/** Where each card the feed draws tells the name of its place while it stands, so a pill that points at a card can name it. */
 const PlaceNamesContext = createContext<PlaceNamed | undefined>(undefined);
 
 function usePlaceName(key: string, name: string): void {
@@ -2259,7 +2233,6 @@ function useFeedTriage({
   return { current, sheet, onHideSheet: () => setSheet(false) };
 }
 
-// Note that the feed opens each time it comes to be shown, and when it is first drawn shown, so it is laid afresh as the reader comes to it, whatever stood in the window's session before.
 function useOpenings(shown: boolean, onOpen: () => void): number {
   const [openings, setOpenings] = useState(0);
 
@@ -2308,11 +2281,6 @@ interface KeptAt {
   readonly place: KeptPlace;
 }
 
-/**
- * Where the reader stands once the feed is laid afresh under them: the card
- * at the top of their view if the fresh lay still has it, else the first card
- * below it that it has, else the top (`undefined`).
- */
 function placeAfresh(
   place: KeptPlace | undefined,
   before: readonly { readonly key: string }[],
@@ -2336,22 +2304,13 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
-/**
- * What a holder's feed keeps for as long as the window stands, however
- * often it is drawn anew: where the reader stood in each list, the order its
- * cards were laid in, and the section each card was laid in. So the Inbox
- * stands as the reader left it, a card read meanwhile kept where it was,
- * until they come back to it, which lays it afresh at its top.
- */
 interface FeedSession {
   readonly places: FeedPlaces;
   order: FeedOrder | undefined;
   laid: FeedLaid;
-  /** How recent each card's thread was when the reader last saw it in view, so replies they saw point no pill at it. */
   readonly seen: Map<string, number>;
 }
 
-// Note that a session is the reader's own as well as the holder's, so an account signed in after another in the same window never stands in the first one's list.
 const sessionsByReader = new Map<string | undefined, Map<string | undefined, FeedSession>>();
 
 function holderSession(readerId: string | undefined, holderId: string | undefined): FeedSession {
@@ -2401,10 +2360,8 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const bringUpToDate = useCallback(() => layAfresh(FEED_NOTHING_LAID), [layAfresh]);
   const openings = useOpenings(props.shown, () => forget(FEED_NOTHING_LAID));
 
-  // Note that the feed holds still while the reader looks at it and lays itself afresh as they come back, as Slack's Unreads do: opened, the Inbox pressed while it stands (the account's own feed alone; a Manager's is laid afresh from its own head), or the window or tab regained, which keeps the reader's place (`OpenedFeed`).
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 
-  // Note that another holder's feed is another feed, never one opening of this one, and a feed laid afresh is drawn anew.
   return (
     <Fragment key={props.tasks.me}>
       <Fragment key={holderId}>
@@ -2476,7 +2433,6 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  // Note that the order is held from the first card drawn, and from the session's where this window laid the feed before, so threads that land after cards stand are laid among them by their time and move none of them.
   const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session]);
 
   const [list, chooseList] = useKept(KEPT_VIEW, FEED_VIEW.INBOX);
@@ -2487,7 +2443,6 @@ function OpenedFeed({
     [ordered, session, focusKey],
   );
 
-  // Note that only a feed whose reads all landed lays its sections down for the next opening, so a read still on its way never drops a thread from them; the order keeps a thread whose read is on its way at its place (`feedOrder`).
   useLayoutEffect(() => {
     session.order = ordered.order;
 
@@ -2501,7 +2456,6 @@ function OpenedFeed({
     [inbox, laidOut, ordered],
   );
 
-  // Note that coming back to the window lays the feed afresh without losing the reader's place, which is not the top as it is on opening the Inbox.
   const comeBack = () => {
     const afresh = feedOrder(undefined, entries).entries;
     const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey);
@@ -2517,7 +2471,6 @@ function OpenedFeed({
   const counted = feedInboxCount(ordered.entries);
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
-  // Note that a list stands where the reader last left it, once every read landed, unless a link asks for a card of its own.
   const [opened, setOpened] = useState(() => (focus === undefined ? places.get(list) : undefined));
   const from = landed && focusKey === undefined ? opened : undefined;
   const fromKey = from?.held?.key;
@@ -2529,7 +2482,6 @@ function OpenedFeed({
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
   const showList = (next: FeedView) => {
-    // Note that a list never left opens at its top, each switch its own place to stand, so a second such list is not taken for the first.
     setOpened(places.get(next) ?? { held: undefined, top: 0 });
     chooseList(next);
   };
@@ -2543,7 +2495,6 @@ function OpenedFeed({
           : [],
     );
 
-    // Note that a refused mark brings the list up to date, so the threads it laid aside while their reads were on their way come back as they stand.
     (managerId === undefined ? marks.onMarkAll : marks.onMarkEach)(rows, onBringUpToDate);
 
     for (const entry of ordered.entries) {
@@ -2554,7 +2505,6 @@ function OpenedFeed({
       }
     }
 
-    // Note that the list is laid afresh as read at once, since the marks land only as the reads come back.
     onLayAfresh(feedLaidRead(ordered.entries));
   };
 
@@ -2635,7 +2585,6 @@ function OpenedFeed({
 
   const [seenTick, setSeenTick] = useState(0);
 
-  // Note that a changed card the feed has yet to draw, past its page, stands below every card it draws, so it is pointed at below without a place to measure.
   const { changed, undrawn } = useMemo(() => {
     const drawing = new Set(drawn.map((entry) => entry.key));
 
@@ -2704,7 +2653,6 @@ function OpenedFeed({
     session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid, list),
   );
 
-  // Note that while a read is on its way the keys counted for New stand as they were drawn once every read landed, so a thread the feed laid, read again as the reader comes back, takes its place rather than landing above them as new.
   const countedKeys = landed ? drawnKeys : (landedKeys.current ?? drawnKeys);
 
   useLayoutEffect(() => {
@@ -2716,7 +2664,6 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing: list,
     holding: centering,
-    // Note that a place is kept only once every read landed, so the feed's top while it reads is never kept over the reader's.
     keeping: {
       from,
       onKeep: (place) => {
@@ -2779,7 +2726,6 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
-  // Note that a feed laid before waits for every read before it draws, so a thread whose read lands late takes its laid place rather than landing above the reader as new.
   const waiting = !landed && cards.length === 0;
   const lastDrawn = drawn.at(-1)?.key;
 
@@ -2810,7 +2756,6 @@ function OpenedFeed({
         {around.above[0] === undefined ? (
           <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
         ) : (
-          // Note that threads landed above count with the replies there, and the pill goes to the nearest reply first, then to the top once that is seen.
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.UP}
             count={repliesTo(around.above) + newAbove.count}

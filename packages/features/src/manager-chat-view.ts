@@ -27,6 +27,10 @@ export const CHAT_THREAD_WORDS = {
   BOX: "Reply…",
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
+  /** The mark on a thread's root that a Slack thread mirrors it. */
+  SLACK: "Slack",
+  /** The line over the reply box of a thread a Slack thread mirrors. */
+  SLACK_REPLIES: "Replies here are also posted to Slack.",
 } as const;
 
 export const CHAT_NEW_WORDS = "New";
@@ -84,13 +88,6 @@ export type ChatLanding =
   | { readonly kind: typeof CHAT_LANDING.THREAD; readonly root: string }
   | { readonly kind: typeof CHAT_LANDING.UNREAD };
 
-/**
- * Where a message of the chat lands: on its row in the chat, in its thread
- * by the message it stands on, or nowhere read yet. Note that where the chat
- * is read by its own messages a reply is held only in its thread's read, so
- * its root is found where a row's summary names it among the replies asks
- * stand on, or where `rootOf` knows it, as the reader's threads do.
- */
 export function chatMessageLanding(
   view: ManagerChatView,
   messageId: string,
@@ -108,7 +105,10 @@ export function chatMessageLanding(
     : { kind: CHAT_LANDING.THREAD, root };
 }
 
-type RunMark = Pick<ManagerChatLiveMessage, "authorKind" | "authorUserId" | "createdAt">;
+type RunMark = Pick<
+  ManagerChatLiveMessage,
+  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
+>;
 
 function sameSender(a: RunMark, b: RunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
@@ -116,7 +116,10 @@ function sameSender(a: RunMark, b: RunMark): boolean {
   return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT || a.authorUserId === b.authorUserId;
 }
 
+// Note that a root a Slack thread mirrors opens a run of its own, so its head stands to carry the Slack mark.
 function continuesRun(before: RunMark, next: RunMark): boolean {
+  if (next.slackMirrored === true) return false;
+
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 

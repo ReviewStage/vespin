@@ -77,7 +77,6 @@ function archiveAsRead<A extends FinishedAgentRead>(
         ? yield* archivedUnmovedAgent(read, agent.conversationSeq, reason)
         : { archived: false, discarded: true };
 
-      // Note that only the run's own archive releases early; an agent archived by hand keeps the bound.
       if (written.archived) yield* releasedAtNextSweep(agent.agentId, now);
 
       const discarded =

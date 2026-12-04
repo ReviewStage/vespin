@@ -62,7 +62,6 @@
           "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
-          "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/subflows/switcher.yaml",
           "apps/mobile/maestro/subflows/switcher-shown.yaml",
           "apps/mobile/maestro/task-agent-row.yaml",

@@ -5,12 +5,6 @@ import { describe, it } from "vitest";
 import { geminiMoments } from "./gemini-moments.js";
 import type { NativeHeld } from "./native-moments.js";
 
-/**
- * agy calls a workspace tool it loaded lazily through `call_mcp_tool`, and
- * one it loaded eagerly as `mcp_team_<tool>` (`@repo/agent-runner`'s
- * `agy-mcp.ts`); the transcript must read the two alike. Synthetic ids.
- */
-
 const SESSION = "agy-session-fixture";
 
 const HELD: NativeHeld = {

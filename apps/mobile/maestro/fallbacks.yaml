@@ -97,7 +97,7 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/open-row.yaml

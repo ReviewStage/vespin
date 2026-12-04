@@ -915,14 +915,6 @@ export function mentionChipLabel(mention: Mention, name: string): string {
   return key.length < name.length && key.endsWith(`#${page.number}`) ? key : name;
 }
 
-/**
- * The title a pull request's link was written with, which its chip leaves
- * out for its key (`mentionChipLabel`): "Fix the refresh" of
- * `[relay#131 Fix the refresh](…)`, or the whole label where it leads with
- * no key, `[Fix the refresh](…)`; none for a label of its key alone, or for
- * any other mention. Note that a label spelling out the address is the
- * caller's to leave out, since it reads as no key either.
- */
 export function mentionWrittenTitle(mention: Mention, name: string): string | undefined {
   if (mention.kind !== MENTION_KIND.LINK) return undefined;
   const page = readGitHubPage(mention.url);

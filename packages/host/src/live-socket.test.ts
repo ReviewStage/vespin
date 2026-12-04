@@ -12,24 +12,11 @@ import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effe
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { liveSocketClient } from "./live-socket.js";
 
-/**
- * The host's client with its live reads over one socket, on a scripted
- * relay, a scripted HTTP client, and the test clock: a read goes over HTTP
- * while a socket opens, and once one stands, a live read's GET travels over
- * it as its path and query and is answered with what the socket answered,
- * while a write goes over HTTP; a 401 closes the socket and is asked again
- * over HTTP; a socket past its time takes no new asks while the ones it
- * holds are still answered; and an ask left unanswered closes its socket and
- * fails before the deadline it travels under, so the read is asked again on
- * a fresh connection rather than over HTTP with too little time left.
- */
-
 const SERVICE = "https://app.test";
 const TASKS_POLL = `${SERVICE}/api/live/tasks?userId=user-1&poll=true&after=d1`;
 const HTTP_BODY = JSON.stringify({ over: "http" });
 const INBOX_READ = `${SERVICE}${HOSTED_SERVICE_PATH.INBOX_READ}`;
 
-/** One relay socket as a test drives it: once the host reads it, the asks it sent read in order, answers pushed in, and whether its scope closed. */
 const scriptedSocket = Effect.gen(function* () {
   const arrivals = yield* Queue.unbounded<TerminalSocketArrival, Cause.Done>();
   const asked = yield* Queue.unbounded<LiveSocketAsk>();
@@ -58,7 +45,6 @@ const scriptedSocket = Effect.gen(function* () {
   return {
     opening,
     state,
-    /** Done once the host reads the socket, which it does from the moment the socket takes asks. */
     reading: Deferred.await(read),
     asked: Queue.take(asked),
     answer: (id: number, status: number, body: string) =>
@@ -69,7 +55,6 @@ const scriptedSocket = Effect.gen(function* () {
 
 type Scripted = Effect.Success<typeof scriptedSocket>;
 
-/** A relay whose every open stands a new scripted socket, read in order, its scope's close marking it closed. */
 const scriptedRelay = Effect.gen(function* () {
   const opened = yield* Queue.unbounded<Scripted>();
   const addresses: string[] = [];
@@ -94,7 +79,6 @@ const scriptedRelay = Effect.gen(function* () {
   return { open, opened: Queue.take(opened), addresses };
 });
 
-/** An HTTP client that answers every request itself, keeping what it was asked. */
 function scriptedHttp() {
   const asked: string[] = [];
 
@@ -109,7 +93,6 @@ function scriptedHttp() {
   return { client, asked };
 }
 
-/** The client under test, over a scripted relay and HTTP client. */
 const subject = Effect.gen(function* () {
   const relay = yield* scriptedRelay;
   const http = scriptedHttp();
@@ -122,7 +105,6 @@ const subject = Effect.gen(function* () {
     client: { platform: CLIENT_PLATFORM.DESKTOP, version: "0.30.0" },
   });
 
-  /** A live poll asked, as a fiber its answer is joined from. */
   const poll = Effect.forkChild(
     Effect.flatMap(client.execute(HttpClientRequest.get(TASKS_POLL)), (response) =>
       Effect.map(response.text, (text) => ({ status: response.status, text })),
@@ -139,7 +121,6 @@ it.effect(
       Effect.gen(function* () {
         const { relay, http, client, poll } = yield* subject;
 
-        // The first read goes over HTTP while the socket opens, so no read waits on an open.
         assert.deepEqual(yield* Fiber.join(yield* poll), { status: 200, text: HTTP_BODY });
         const socket = yield* relay.opened;
         assert.deepEqual(relay.addresses, [

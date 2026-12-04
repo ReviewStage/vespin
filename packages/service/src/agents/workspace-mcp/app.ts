@@ -420,7 +420,6 @@ function integrationServerOf(request: Request): Option.Option<McpServer> {
   if (!pathname.startsWith(prefix)) return Option.none();
   const connection = pathname.slice(prefix.length);
 
-  // Note that a member's own server goes by any name no built-in one does, which the connection door finds among those its agent is handed.
   return integrationConnectionOf(connection) === undefined && !isCustomMcpName(connection)
     ? Option.none()
     : Option.some(integrationServer(connection));

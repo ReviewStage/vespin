@@ -1,17 +1,3 @@
-/**
- * settings-writes.ts -- the Settings writes drawn at once over the fetched reads they change: a provider key saved, removed, reordered, or renamed, the GitHub token saved or removed, an always-allowed command written, and an MCP client revoked.
- *
- * Each read is fetched whole (`heldFetch`) and stands beside the pool
- * (`fetch-beside.ts`) on a kind of its own, so each write here is drawn
- * over it the moment it is asked, stands until the service answers, and is
- * taken back where the service refused it, its caller hearing the refusal
- * as it did before. A key saved is drawn by its hint alone
- * (`pastedKeyHint`), as a GitHub token is (`pastedTokenHint`), never the
- * key, so its secret never stands over a row.
- * A row the service has not made yet is drawn under an id the host mints,
- * and the service's answer, laid on the read whole, replaces it.
- */
-
 import type {
   AllowedCommandsWriteAnswerView,
   AllowedCommandWriteParams,
@@ -45,36 +31,23 @@ import type {
 } from "./app-state.js";
 import { type FetchedChange, type FetchedWrite, fetchedKind } from "./fetch-beside.js";
 
-/** The account's provider keys and plans, as their fetched read stands beside the pool. */
 export const PROVIDER_KEYS_KIND = fetchedKind<AppProviderKeyList>();
 
-/** The account's always-allowed commands, as their fetched read stands beside the pool. */
 export const ALLOWED_COMMANDS_KIND = fetchedKind<AppAllowedCommandList>();
 
-/** The account's GitHub token, as its fetched read stands beside the pool. */
 export const GITHUB_TOKEN_KIND = fetchedKind<AppGitHubToken>();
 
-/** The account's MCP clients, as their fetched read stands beside the pool. */
 export const MCP_CLIENTS_KIND = fetchedKind<McpClientsAnswer>();
 
-/** The one key every token write stands on, so a save and a removal reach the service in the order asked. */
 const TOKEN_KEY = "token";
 
-/** The one key every command write stands on, so they reach the service in the order asked. */
 const COMMANDS_KEY = "commands";
 
-/** A write as the pool holds it: its input, and the account signed in as it was asked. */
 export interface AskedAs<Input> {
   readonly input: Input;
   readonly accountId: string | undefined;
 }
 
-/**
- * `declaration` held to the account that asked it: sent only while that
- * account is still the one signed in, and refused as `elsewhere` once
- * another is, since a write waits its turn behind earlier ones on its keys
- * and is never carried under another account's credential.
- */
 export function heldToAccount<Row extends object, Change, Input, Answer>(
   declaration: WriteDeclaration<Row, Change, Input, Answer>,
   accountId: () => string | undefined,
@@ -93,13 +66,11 @@ export function heldToAccount<Row extends object, Change, Input, Answer>(
   };
 }
 
-/** What a row the service has not made yet is drawn with: the instant, and an id minted for it. */
 export interface MadeNow {
   readonly now: () => number;
   readonly createId: () => string;
 }
 
-/** The place after every credential `provider` holds, where one added lands. */
 function lastPlace(rows: AppProviderKeyList, provider: string): number {
   const places = [...rows.keys, ...(rows.subscriptions ?? [])].flatMap((each) =>
     each.provider === provider && each.position !== undefined ? [each.position] : [],
@@ -108,7 +79,6 @@ function lastPlace(rows: AppProviderKeyList, provider: string): number {
   return places.length === 0 ? 0 : Math.max(...places) + 1;
 }
 
-/** The index in `rows` a write naming `subscriptionId` moves: that one, or where it names none, the first. */
 function targetOf<Row extends { readonly id?: string | undefined }>(
   rows: readonly Row[],
   subscriptionId: string | undefined,
@@ -120,7 +90,6 @@ function targetOf<Row extends { readonly id?: string | undefined }>(
     : rows.findIndex((each) => each.id === subscriptionId);
 }
 
-/** `rows` with the credential at `index` among `mine` put in `drawn`'s place, or `drawn` added where none is. */
 function placed<Row>(
   rows: readonly Row[],
   mine: readonly Row[],
@@ -134,15 +103,12 @@ function placed<Row>(
     : rows.map((each) => (each === was ? drawn(was) : each));
 }
 
-/** The key or plan `save` keeps, drawn by its hint and unchecked over where it lands. */
 function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<AppProviderKeyList> {
-  // Note that the hint is taken as the write is asked and the change holds only what it names, so nothing of the key stands past it.
   const hint = pastedKeyHint(save.key);
   const { provider, kind, subscriptionId, add } = save;
   const at = made.now();
   const id = made.createId();
 
-  // Note that an API key naming no key to replace is added, as the service adds it, and a plan naming none lands on the first of its kind.
   const apiKey = kind === undefined || kind === PROVIDER_KEY_KIND.API_KEY;
 
   const index = (mine: readonly { readonly id?: string | undefined }[]) =>
@@ -197,7 +163,6 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
   };
 }
 
-/** The key or plan `removal` names, gone. */
 function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
   return (rows) => {
     if (removal.kind === undefined || removal.kind === PROVIDER_KEY_KIND.API_KEY) {
@@ -219,7 +184,6 @@ function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProvide
   };
 }
 
-/** The provider's credentials at the places `order` names, each by its id. */
 function reorderedOver(order: SubscriptionOrderParams): FetchedChange<AppProviderKeyList> {
   const place = new Map(order.subscriptionIds.map((id, index) => [id, index]));
 
@@ -238,14 +202,12 @@ function reorderedOver(order: SubscriptionOrderParams): FetchedChange<AppProvide
   });
 }
 
-/** A provider-key write's answer as the pool takes it: refused where the service refused it or kept nothing. */
 function keysAnswered(answer: ProviderKeysAnswerView) {
   return "failure" in answer || answer.rejected !== undefined
     ? { refused: answer }
     : { answer, txid: undefined };
 }
 
-/** A key or plan saved, drawn by its hint at once, sent as `send` asks, which lays the service's answer on the read. */
 export function providerKeySaved(
   send: (save: ProviderKeySaveParams) => Effect.Effect<ProviderKeysAnswerView>,
   made: MadeNow,
@@ -258,7 +220,6 @@ export function providerKeySaved(
   };
 }
 
-/** A key or plan removed, gone at once, sent as `send` asks. */
 export function providerKeyRemoved(
   send: (removal: ProviderKeyRemoveParams) => Effect.Effect<ProviderKeysAnswerView>,
 ): FetchedWrite<AppProviderKeyList, ProviderKeyRemoveParams, ProviderKeysAnswerView> {
@@ -270,7 +231,6 @@ export function providerKeyRemoved(
   };
 }
 
-/** A provider's credentials reordered, at their new places at once, sent as `send` asks. */
 export function subscriptionsReordered(
   send: (order: SubscriptionOrderParams) => Effect.Effect<ProviderKeysAnswerView>,
 ): FetchedWrite<AppProviderKeyList, SubscriptionOrderParams, ProviderKeysAnswerView> {
@@ -282,7 +242,6 @@ export function subscriptionsReordered(
   };
 }
 
-/** The credential `rename` names given its new name, or its default where it names none. */
 function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProviderKeyList> {
   const named = (row: { readonly provider: string; readonly id?: string | undefined }) =>
     row.provider === rename.provider && row.id === rename.subscriptionId;
@@ -310,7 +269,6 @@ function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProvider
         };
 }
 
-/** A key or plan renamed, under its new name at once, sent as `send` asks. */
 export function subscriptionRenamed(
   send: (rename: SubscriptionLabelParams) => Effect.Effect<ProviderKeysAnswerView>,
 ): FetchedWrite<AppProviderKeyList, SubscriptionLabelParams, ProviderKeysAnswerView> {
@@ -322,18 +280,12 @@ export function subscriptionRenamed(
   };
 }
 
-/** A token write's answer as the pool takes it: refused where the service refused it or GitHub kept nothing. */
 function tokenAnswered(answer: GitHubTokenAnswerView) {
   return "failure" in answer || answer.rejected !== undefined
     ? { refused: answer }
     : { answer, txid: undefined };
 }
 
-/**
- * The token `save` keeps, drawn by its hint and sending, under no login
- * until GitHub names whose it is. Note that the hint is taken as the write
- * is asked, so nothing of the token stands in the change.
- */
 function tokenSavedOver(save: GitHubTokenSaveParams, made: MadeNow): FetchedChange<AppGitHubToken> {
   const hint = pastedTokenHint(save.token);
   const at = made.now();
@@ -351,7 +303,6 @@ function tokenSavedOver(save: GitHubTokenSaveParams, made: MadeNow): FetchedChan
   });
 }
 
-/** The account's GitHub token saved, drawn by its hint at once, sent as `send` asks, which lays the service's answer on the read. */
 export function githubTokenSaved(
   send: (save: GitHubTokenSaveParams) => Effect.Effect<GitHubTokenAnswerView>,
   made: MadeNow,
@@ -364,7 +315,6 @@ export function githubTokenSaved(
   };
 }
 
-/** The account's GitHub token removed, gone at once, sent as `send` asks, which lays the service's answer on the read. */
 export function githubTokenRemoved(
   send: () => Effect.Effect<GitHubTokenAnswerView>,
 ): FetchedWrite<AppGitHubToken, undefined, GitHubTokenAnswerView> {
@@ -376,7 +326,6 @@ export function githubTokenRemoved(
   };
 }
 
-/** The commands with `prefix` among them, added under a minted id where none has its words. */
 function commandAdded(
   commands: readonly AppSending<AllowedCommand>[],
   prefix: readonly string[],
@@ -388,7 +337,6 @@ function commandAdded(
     : [...commands, { id, prefix, agentId: null, addedAt: at, sending: true }];
 }
 
-/** The commands as `write` leaves them. */
 function commandsOver(
   write: AllowedCommandWriteParams,
   made: MadeNow,
@@ -403,7 +351,6 @@ function commandsOver(
       return { commands: commands.filter((each) => !samePrefix(each.prefix, write.remove)) };
     }
 
-    // Note that an edit of a command no longer held adds it, as the service does.
     return commands.some((each) => samePrefix(each.prefix, write.edit))
       ? {
           commands: commands.map((each) =>
@@ -414,7 +361,6 @@ function commandsOver(
   };
 }
 
-/** An always-allowed command added, edited, or removed, drawn at once, sent as `send` asks, which lays the service's answer on the read. */
 export function allowedCommandWritten(
   send: (write: AllowedCommandWriteParams) => Effect.Effect<AllowedCommandsWriteAnswerView>,
   made: MadeNow,
@@ -430,7 +376,6 @@ export function allowedCommandWritten(
   };
 }
 
-/** An MCP client revoked, gone from the list at once, sent as `send` asks, which lays the service's answer on the read. */
 export function mcpClientRevoked(
   send: (clientId: string) => Effect.Effect<McpClientsView>,
 ): FetchedWrite<McpClientsAnswer, string, McpClientsView> {

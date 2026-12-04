@@ -61,7 +61,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
-import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
@@ -616,6 +616,7 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
+      mark={item.slackMirrored === true ? <SlackThreadMark /> : undefined}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >

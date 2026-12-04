@@ -685,11 +685,6 @@ function emptyWayOn(
   return undefined;
 }
 
-/**
- * The one empty state the Inbox's list, its pane, and its feed draw: the
- * Inbox's own glyph, as its sidebar row wears it, over the words given.
- * With no words it is the caught-up state, the one both lists reach.
- */
 export function InboxEmpty({
   action,
   children,
@@ -988,7 +983,6 @@ export function InboxPaneEmpty({
   none,
 }: {
   listed: number;
-  /** What it says beside an empty list; the caught-up state where none is given. */
   none?: string | undefined;
 }): React.JSX.Element {
   const coarse = useCoarsePointer();
@@ -1030,7 +1024,6 @@ export function InboxListNote({
   failed: boolean;
   reading: boolean;
   readingOlder?: boolean | undefined;
-  /** Reads the page of older items again where the last failed, and draws that failure; none while it did not. */
   onRetryOlder?: (() => void) | undefined;
   empty: boolean;
   alone: boolean;
@@ -1056,7 +1049,6 @@ export function InboxListNote({
     );
   }
 
-  // Note that an active search says its own state first, since it is a read of its own and the pages' failure says nothing of what it finds.
   if (onRetryOlder !== undefined && searched === undefined) {
     return (
       <ReplayUnmask>

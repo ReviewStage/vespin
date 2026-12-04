@@ -30,6 +30,7 @@ import {
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
@@ -49,6 +50,7 @@ import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
+  acceptInvitation,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -201,6 +203,65 @@ it.layer(getTestDB())(
                 [
                   { id: shared, role: WORKSPACE_ROLE.MEMBER },
                   { id: alone, role: WORKSPACE_ROLE.MEMBER },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
+            }),
+        );
+      });
+      describe("who invited a member", () => {
+        it.effect(
+          "names the inviter to the member they invited alone, and to no one once the inviter has left",
+          () =>
+            Effect.gen(function* () {
+              const db = yield* Database;
+
+              const [ada, grace, alan, linus] = [
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+              ];
+
+              yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
+              const acme = yield* openWorkspace(ada);
+              yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
+              // Alan joins Acme uninvited, beside Grace's accepted invitation.
+              yield* joinWorkspace(acme, alan);
+              const own = yield* openWorkspace(grace);
+              const left = yield* openWorkspace(ada);
+              yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(left, ada);
+              // Grace leaves a workspace Ada invited her to and rejoins on Linus's invitation; then Linus leaves.
+              const rejoined = yield* openWorkspace(ada);
+              yield* joinWorkspace(rejoined, linus);
+              yield* acceptInvitation(rejoined, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, grace);
+              yield* TestClock.adjust("1 minute");
+              yield* acceptInvitation(rejoined, { inviterId: linus, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, linus);
+
+              const invitedBy = (userId: string) =>
+                Effect.map(listWorkspaces(userId), (workspaces) =>
+                  workspaces
+                    .map(({ id, invitedBy }) => ({ id, invitedBy }))
+                    .toSorted((a, b) => a.id.localeCompare(b.id)),
+                );
+
+              assert.deepEqual(
+                yield* invitedBy(grace),
+                [
+                  { id: acme, invitedBy: { name: "Ada" } },
+                  { id: own, invitedBy: undefined },
+                  { id: left, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
+              assert.deepEqual(yield* invitedBy(alan), [{ id: acme, invitedBy: undefined }]);
+              assert.deepEqual(
+                yield* invitedBy(ada),
+                [
+                  { id: acme, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
                 ].toSorted((a, b) => a.id.localeCompare(b.id)),
               );
             }),
