@@ -36,7 +36,6 @@ import {
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { SESSION_TAG } from "./agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
@@ -62,19 +61,13 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
 
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
-    deleteFor: ({ sessionId, instanceId, savedAs }) =>
+    deleteFor: ({ instanceId, savedAs }) =>
       Effect.gen(function* () {
-        const tagged = (yield* api.listTagged(SESSION_TAG, sessionId)).map(
-          (sandbox) => sandbox.name,
-        );
-
-        const names = new Set(instanceId === undefined ? tagged : [instanceId, ...tagged]);
-
-        for (const name of names) yield* api.delete(name);
+        if (instanceId !== undefined) yield* api.delete(instanceId);
 
         if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 
-        return names.size;
+        return instanceId === undefined ? 0 : 1;
       }),
   };
 }

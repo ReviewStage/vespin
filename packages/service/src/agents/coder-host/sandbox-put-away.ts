@@ -1,5 +1,11 @@
 import { idleAgentSandboxes } from "@repo/database/models/agent-sandboxes";
-import { SANDBOX_CAPABILITY, SANDBOX_LEASE_TTL, sandboxProviderCan } from "@repo/sandbox";
+import {
+  SANDBOX_CAPABILITY,
+  SANDBOX_LEASE_TTL,
+  SANDBOX_STOP_AFTER,
+  Sandbox,
+  sandboxProviderCan,
+} from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
 import { Duration, Effect, Option } from "effect";
 import { sandboxPutAwayIfIdle } from "./runner-sessions.js";
@@ -9,7 +15,6 @@ const PUT_AWAY_SWEEP = {
   CONCURRENCY: 10,
   EACH: Duration.seconds(30),
   SWEEP: Duration.seconds(40),
-  LOOK_BACK: Duration.minutes(20),
 } as const;
 
 const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
@@ -18,9 +23,11 @@ const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
 
 export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSandboxes")(
   function* (now: number) {
+    const lookBack = Duration.sum((yield* Sandbox).untouchedLifetime, SANDBOX_STOP_AFTER);
+
     const idle = yield* idleAgentSandboxes(
       new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL)),
-      new Date(now - Duration.toMillis(PUT_AWAY_SWEEP.LOOK_BACK)),
+      new Date(now - Duration.toMillis(lookBack)),
       PUT_AWAY_SWEEP.LIMIT,
       SNAPSHOTTING_PROVIDERS,
     );

@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
-import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import { forgetWorkspaceSeed, recordWorkspaceSeed, workspaceSeedOf } from "../workspace-seeds.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 const BUILT = new Date("2026-12-04T12:00:00Z");
 const REBUILT = new Date("2026-12-04T13:00:00Z");
@@ -20,7 +21,7 @@ const openAccount = Effect.gen(function* () {
 });
 
 const seedOf = (snapshotId: string, builtAt: Date) => ({
-  provider: SANDBOX_PROVIDER.VERCEL,
+  provider: FIXTURE_PROVIDER,
   baseSnapshotId: "snap_base",
   snapshotId,
   builtAt,

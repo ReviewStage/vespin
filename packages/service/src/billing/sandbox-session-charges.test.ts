@@ -10,9 +10,14 @@ import {
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { Sandbox, type SandboxSession, SESSION_END, type SessionEnd } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
-import { Duration, Effect, Redacted } from "effect";
+import { memorySandbox, memorySandboxSessions } from "@repo/sandbox/testing";
+import {
+  type SandboxSession,
+  SandboxSessions,
+  SESSION_END,
+  type SessionEnd,
+} from "@repo/sandbox/vercel-usage";
+import { Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import {
@@ -125,8 +130,8 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
           });
         }
 
-        const memory = memorySandbox();
-        memory.state.sessions.push(
+        const memory = memorySandboxSessions();
+        memory.sessions.push(
           session(agentSandbox, SESSION_END.STOPPED, {
             durationMs: 18_277,
             activeCpuMs: 21_780,
@@ -166,7 +171,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
               Effect.map((run) => [run.charged, run.open] as const),
             ),
         ).pipe(
-          Effect.provideService(Sandbox, memory.service),
+          Effect.provideService(SandboxSessions, memory.service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_ON),
         );
@@ -235,10 +240,9 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         });
 
         const memory = memorySandbox();
+        const sessions = memorySandboxSessions();
         memory.stand({ name: sandboxName });
-        memory.state.sessions.push(
-          session(sandboxName, SESSION_END.STOPPED, { durationMs: 60_000 }),
-        );
+        sessions.sessions.push(session(sandboxName, SESSION_END.STOPPED, { durationMs: 60_000 }));
 
         const refusing = {
           ...recordingQueues().service,
@@ -248,7 +252,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         yield* memory.service
           .delete(sandboxName)
           .pipe(
-            Effect.provide(endedSessionsChargedOnDelete),
+            Effect.provide(endedSessionsChargedOnDelete.pipe(Layer.provide(sessions.layer))),
             Effect.provideService(UsageQueues, refusing),
           );
 
@@ -259,7 +263,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         const queues = recordingQueues();
 
         yield* consumeSandboxUsageCheck(sandboxName).pipe(
-          Effect.provideService(Sandbox, memory.service),
+          Effect.provideService(SandboxSessions, sessions.service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_ON),
         );

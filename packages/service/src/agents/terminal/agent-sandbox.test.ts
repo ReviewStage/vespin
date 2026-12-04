@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
@@ -11,7 +12,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { agentSandboxTags } from "../agent-sandbox-open.js";
+import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { RUN_ACTION_LOG } from "./run-action-log.js";
@@ -155,14 +156,15 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   );
 
   it.effect.each([
-    ["no run of it left", () => ""],
+    ["no run of it left", "wrun_woken_unrun", () => ""],
     [
       "its ended run left from before the stop",
+      "wrun_woken_ended",
       (id: string) => `${id} 1 ${btoa("Dev server")} ended\n`,
     ],
   ] as const)(
     "a woken sandbox runs again the run action that was running when it stopped, and nothing else, with %s",
-    ([, left]) =>
+    ([, session, left]) =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -180,13 +182,13 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.ok(devServer !== undefined);
 
         const { layer, sandbox } = woken(devServer.id, left(devServer.id));
-        sandbox.stand({
-          name: SANDBOX,
-          status: SANDBOX_STATUS.STOPPED,
-          tags: agentSandboxTags(SESSION, { id: agentId, organizationId: task.workspaceId }),
-        });
+        sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId, recordedAt: yield* DateTime.nowAsDate },
+          { provider: ACTIVE_SANDBOX_PROVIDER, instanceId: SANDBOX },
+        );
 
-        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(SESSION)).pipe(
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(
           Effect.provide(layer),
         );
 

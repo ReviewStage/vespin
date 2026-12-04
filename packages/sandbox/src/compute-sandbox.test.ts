@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import { Duration, Effect, Fiber, Predicate } from "effect";
+import { TestClock } from "effect/testing";
+import { MEMORY_CALL } from "./testing/memory-provider.js";
+import { memorySandbox } from "./testing/memory-sandbox.js";
+import { COMMAND_GONE, type SandboxError } from "./vocabulary.js";
+
+const NAME = "agent-sandbox-fixture";
+const SECRET = "fixture-secret-env-value-0123456789";
+
+const CREATE_ASK = { name: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+
+function detailOf(failure: SandboxError): string | undefined {
+  return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
+}
+
+it.effect("a secret a provider echoes back is redacted from the detail", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.CREATE ? { status: 400, message: `env SECRET=${SECRET}` } : undefined,
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.match(detailOf(failure) ?? "", /env SECRET=\[redacted\]/u);
+    assert.equal(failure.message.includes(SECRET), false);
+  }),
+);
+
+it.effect("a detached command keeps its user, folder, and env, and reads back its end", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "node",
+      args: ["runner.js", "it's quoted"],
+      cwd: "/home/agent/work",
+      env: { TOKEN: SECRET, HOME: "/home/agent" },
+      user: "agent",
+    });
+
+    assert.deepEqual(memory.state.commands.at(-1)?.ask, {
+      command: "node",
+      args: ["runner.js", "it's quoted"],
+      cwd: "/home/agent/work",
+      env: { TOKEN: SECRET, HOME: "/home/agent" },
+      user: "agent",
+    });
+
+    const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
+    yield* TestClock.adjust(Duration.seconds(3));
+    assert.equal(yield* Fiber.join(waiting), null);
+
+    const ran = memory.state.commands.find((each) => each.id === commandId);
+    assert.ok(ran !== undefined);
+    ran.stderr = `failed with ${SECRET}\nwas sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123\n`;
+    memory.exited(commandId, 3);
+
+    assert.equal(yield* memory.service.commandExit(opened, commandId), 3);
+    assert.equal(
+      yield* memory.service.commandStderrTail(opened, commandId, [SECRET]),
+      "failed with [redacted] was [redacted]",
+    );
+  }),
+);
+
+it.effect("a target from before the sandbox stopped finds it gone once it runs again", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const before = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(before, {
+      command: "sleep",
+      args: ["600"],
+      sudo: false,
+    });
+
+    yield* memory.service.snapshot(before);
+    const after = yield* memory.service.resume(NAME);
+
+    assert.notEqual(after.running, before.running);
+    assert.equal(yield* memory.service.commandExit(before, commandId), COMMAND_GONE);
+
+    const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
+
+    assert.equal(stale._tag, "SandboxGone");
+  }),
+);
+
+it.effect("written files land with their bytes and mode", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const contents = new Uint8Array([0, 1, 2, 250, 255]);
+
+    yield* memory.service.writeFiles(opened, [
+      { path: "/home/agent/.config/it's.bin", contents, mode: 0o600 },
+    ]);
+
+    assert.deepEqual(
+      memory.state.files.map(({ file }) => file),
+      [{ path: "/home/agent/.config/it's.bin", contents, mode: 0o600 }],
+    );
+  }),
+);

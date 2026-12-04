@@ -1,28 +1,16 @@
-import { literalsReadingUnknown } from "@repo/wire";
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import {
-  agentSessionSandboxTable,
-  SANDBOX_PROVIDER,
-  type SandboxProvider,
-} from "../schemas/agent-session-sandbox.js";
+import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 
 type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export const UNKNOWN_SANDBOX_PROVIDER = "unknown";
-
-const ProviderReadSchema = literalsReadingUnknown(
-  [...Object.values(SANDBOX_PROVIDER), UNKNOWN_SANDBOX_PROVIDER],
-  UNKNOWN_SANDBOX_PROVIDER,
-);
-
 const SessionSandboxSchema = Schema.Struct({
   agentId: Schema.String,
-  provider: ProviderReadSchema,
+  provider: Schema.String,
   instanceId: Schema.String,
   snapshotId: Schema.NullOr(Schema.String),
   snapshotAt: Schema.NullOr(Schema.Date),
@@ -31,7 +19,7 @@ const SessionSandboxSchema = Schema.Struct({
 export type SessionSandbox = typeof SessionSandboxSchema.Type;
 
 export interface SessionSandboxInstance {
-  readonly provider: SandboxProvider;
+  readonly provider: string;
   readonly instanceId: string;
 }
 
@@ -52,7 +40,7 @@ const SESSION_SANDBOX_COLUMNS = {
 const RecordSchema = Schema.Struct({
   sessionId: Schema.String,
   agentId: Schema.String,
-  provider: Schema.Literals(Object.values(SANDBOX_PROVIDER)),
+  provider: Schema.NonEmptyString,
   instanceId: Schema.String,
   recordedAt: Schema.Date,
 });
@@ -294,7 +282,7 @@ export function sessionSandboxesOf(
 
 export function settledSessionSandbox<E, R>(
   ask: SessionSandboxAsk,
-  provider: SandboxProvider,
+  provider: string,
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
 ): Effect.Effect<SessionSandboxInstance, E | StoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>

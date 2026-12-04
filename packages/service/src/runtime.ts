@@ -1,4 +1,5 @@
 import { Sandbox } from "@repo/sandbox";
+import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
@@ -63,20 +64,20 @@ const slackBot = slackBotFromEnvironment.pipe(
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
 
+const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
+
 const usageQueues = usageQueuesFromEnvironment.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      webSqlClient,
-      FetchHttpClient.layer,
-      billingEnvironment,
-      Layer.effect(Sandbox, Effect.service(Sandbox)),
-    ),
+    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
   ),
 );
 
 export const webServices = Layer.mergeAll(
   Layer.effect(Sandbox, Effect.service(Sandbox)),
-  endedSessionsChargedOnDelete.pipe(Layer.provide(Layer.merge(webSqlClient, usageQueues))),
+  sandboxSessionsHanded,
+  endedSessionsChargedOnDelete.pipe(
+    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+  ),
   usageQueues,
   FetchHttpClient.layer,
   webSqlClient,

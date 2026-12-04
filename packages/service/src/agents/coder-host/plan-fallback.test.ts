@@ -31,13 +31,11 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -552,16 +550,11 @@ const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_K
   }),
 );
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   it.effect.each([...CASES, ...GEMINI_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[harness];
 
         const { userId, agent, sessions, sequence, launches, beat } = yield* accountWith(
@@ -636,7 +629,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
     "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
 
         const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
@@ -854,7 +846,6 @@ it.layer(SUITE)("a Gemini key's model call Google refused", (it) => {
     "stores the key as Google's docs read the error: $code",
     ({ detail, stored }) =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         yield* TestClock.setTime(REFUSED_AT);
 
         const { userId, agent, sessions, sequence, launches } = yield* accountWith(
@@ -900,7 +891,6 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
     "carries on the plan's waiting Codex agent before its reset, a retry ChatGPT did not answer sending the same key, and leaves another account's waiting agent waiting",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[CONVERSATION_RUNTIME.CODEX];
 
         const limitedAgent = Effect.gen(function* () {
