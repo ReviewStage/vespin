@@ -4,6 +4,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat } from "@repo/features/manager-chat-ask";
 import {
+  anchoredThreadRead,
   rootOfThreadRead,
   threadGapsOf,
   threadMessagesOf,
@@ -25,6 +26,7 @@ import {
   ComposerInCard,
   composerHead,
   DockChips,
+  type GapReads,
   GLYPH,
   GlassDock,
   managerThreadItems,
@@ -237,35 +239,55 @@ export function ManagerThread({
   const retryThread = useManagerChatThreadRetry(id, named);
   const threadGaps = useThreadGaps(id, named);
 
-  const listedRoot = useManagerThreads(false).page?.threads.find(
+  const listed = useManagerThreads(false).page?.threads.find(
     (each) => each.agentId === id && each.rootId === named,
-  )?.root;
+  );
+
+  const askOnReply = askId !== named;
+  const askListed = !askOnReply || listed?.replies.some((reply) => reply.id === askId) === true;
+  const [anchor, setAnchor] = useState<string | undefined>(undefined);
+  const [released, setReleased] = useState(false);
+
+  const drawnRead = useMemo(
+    () =>
+      threadRead === undefined || anchor === undefined || released
+        ? threadRead
+        : (anchoredThreadRead(threadRead, anchor) ?? threadRead),
+    [threadRead, anchor, released],
+  );
 
   const read = useMemo(
     () =>
-      threadRead === undefined
+      drawnRead === undefined
         ? kept
         : {
             ...(kept ?? NO_CHAT),
-            messages: withThreadReplies(kept?.messages, threadMessagesOf(threadRead)),
+            messages: withThreadReplies(kept?.messages, threadMessagesOf(drawnRead)),
           },
-    [threadRead, kept],
+    [drawnRead, kept],
   );
 
   const seeded = useMemo(() => {
-    if (threadRead !== undefined || threadFailed || askRow === undefined) return undefined;
+    if (threadRead !== undefined || threadFailed || askRow === undefined || !askListed)
+      return undefined;
 
     const rooted =
-      listedRoot === undefined || read?.messages.some((each) => each.id === named) === true
+      listed === undefined || read?.messages.some((each) => each.id === named) === true
         ? (read ?? NO_CHAT)
-        : { ...(read ?? NO_CHAT), messages: withThreadReplies(read?.messages, [listedRoot]) };
+        : { ...(read ?? NO_CHAT), messages: withThreadReplies(read?.messages, [listed.root]) };
 
     return askSeededChat(rooted, named, {
       id: askId,
       digest: askRow.digest,
       authorName: managerName,
     });
-  }, [threadRead, threadFailed, askRow, read, listedRoot, named, askId, managerName]);
+  }, [threadRead, threadFailed, askRow, askListed, read, listed, named, askId, managerName]);
+
+  const seededAsk = askOnReply
+    ? seeded?.page.messages.find((each) => each.id === askId && each.threadRoot === named)
+    : undefined;
+
+  if (seededAsk !== undefined && anchor === undefined) setAnchor(seededAsk.id);
 
   const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
 
@@ -333,7 +355,33 @@ export function ManagerThread({
   const rootSeq = rootLine?.message.seq;
   const [heads] = useState(() => new Set<string>());
 
-  const gaps = useMemo(() => threadGapsOf(threadRead, rootSeq), [threadRead, rootSeq]);
+  const seedGap = threadRead === undefined ? seededAsk?.seq : undefined;
+
+  const gaps = useMemo(
+    () =>
+      threadGapsOf(
+        drawnRead ?? (seedGap === undefined ? undefined : { messages: [], before: seedGap }),
+        rootSeq,
+      ),
+    [drawnRead, seedGap, rootSeq],
+  );
+
+  const anchorGap =
+    threadRead === undefined ? seedGap : drawnRead !== threadRead ? drawnRead?.before : undefined;
+
+  const gapReads = useMemo(
+    (): GapReads =>
+      anchorGap === undefined
+        ? threadGaps
+        : {
+            ...threadGaps,
+            onRead: (before) => {
+              if (before !== anchorGap) threadGaps.onRead(before);
+              else if (threadRead !== undefined) setReleased(true);
+            },
+          },
+    [anchorGap, threadGaps, threadRead],
+  );
 
   const threadIds = useMemo(
     () =>
@@ -583,7 +631,7 @@ export function ManagerThread({
           head={null}
           empty={empty}
           reveal={reveal}
-          gaps={threadGaps}
+          gaps={gapReads}
           sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}

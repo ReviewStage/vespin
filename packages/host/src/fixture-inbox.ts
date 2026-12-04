@@ -2859,7 +2859,7 @@ const MANAGER_CHAT: AppManagerChat = {
 const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
   MANAGER_CHAT,
   { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
-  GRACE,
+  { reader: ADA, teammate: GRACE },
 );
 
 const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(

@@ -2781,7 +2781,6 @@ export function AgentTranscript({
   const calls = useRef(new Map<string, HostInstance>());
   const sentTo = useRef<string | undefined>(undefined);
   const settled = useRef(false);
-  const revealScrolled = useRef(Number.NEGATIVE_INFINITY);
 
   const focusSentTo = useCallback(() => {
     settled.current = true;
@@ -2999,7 +2998,6 @@ export function AgentTranscript({
     const view = list.current?.getWindowSize().height;
 
     const wholeAtEnd =
-      Date.now() - revealScrolled.current >= REVEAL_SETTLE_MS &&
       endsAt.current < ANCHOR_REACH &&
       top !== undefined &&
       height !== undefined &&
@@ -3021,7 +3019,6 @@ export function AgentTranscript({
     const frame = wholeAtEnd
       ? undefined
       : requestAnimationFrame(() => {
-          revealScrolled.current = Date.now();
           void list.current?.scrollToIndex({
             index,
             viewPosition: REVEAL_POSITION,

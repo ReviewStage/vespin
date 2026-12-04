@@ -9,6 +9,8 @@ const MINUTE = 60_000;
 
 const LONG_THREAD = { REPLIES: 37, PAGE: 12, FIRST_AT: 6 * MINUTE, LAST_AT: 30 * MINUTE } as const;
 
+const OLD_THREAD = { ID: "fixture-top-old-root", REPLIES: 6, BACK: 6 * 24 * 60 * MINUTE } as const;
+
 const CHIEF_THREAD_REPLIES = [
   1, 37, 9, 4, 1, 3, 2, 8, 5, 8, 0, 0, 5, 8, 16, 9, 41, 47, 2, 2, 12, 0, 1, 6, 30, 7, 11, 98, 23,
   22,
@@ -71,6 +73,44 @@ function longReplies(root: ManagerChatLiveMessage, teammate: Person): ManagerCha
   }).toReversed();
 }
 
+function oldThread(
+  root: ManagerChatLiveMessage,
+  reader: Person,
+): AppHostRead<AppManagerChatThread> {
+  const startedAt = root.createdAt - OLD_THREAD.BACK;
+
+  const old: ManagerChatLiveMessage = {
+    ...bare(root),
+    id: OLD_THREAD.ID,
+    clientKey: OLD_THREAD.ID,
+    seq: -1,
+    text: "Last week's invites: 412 sent, 388 opened, 9 bounced.",
+    createdAt: startedAt,
+    editedAt: null,
+    reactions: [],
+  };
+
+  const replies = Array.from({ length: OLD_THREAD.REPLIES }, (_, at): ManagerChatLiveMessage => {
+    const person = at % 2 === 0;
+    const id = `${OLD_THREAD.ID}-reply-${String(at + 1)}`;
+
+    return {
+      ...old,
+      id,
+      clientKey: id,
+      seq: 2_000 + at,
+      authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: person ? reader.userId : null,
+      authorName: person ? reader.name : root.authorName,
+      text: `Bounce note ${String(at + 1)} of ${String(OLD_THREAD.REPLIES)}.`,
+      threadRoot: old.id,
+      createdAt: startedAt + (at + 1) * MINUTE,
+    };
+  }).toReversed();
+
+  return { rows: { messages: replies, root: old }, kept: true };
+}
+
 function summaryOf(
   root: ManagerChatLiveMessage,
   replies: readonly ManagerChatLiveMessage[],
@@ -107,8 +147,9 @@ function summaryOf(
 export function fixtureTopReleaseManager(
   chat: AppManagerChat,
   roots: { readonly answered: string; readonly asked: readonly string[]; readonly long: string },
-  teammate: Person,
+  people: { readonly reader: Person; readonly teammate: Person },
 ): TopReleaseManager {
+  const { reader, teammate } = people;
   const top = chat.messages.filter((message) => message.threadRoot === null);
   const answered = top.find((message) => message.id === roots.answered);
   const long = top.find((message) => message.id === roots.long);
@@ -147,6 +188,7 @@ export function fixtureTopReleaseManager(
     kept: {
       [answered.id]: answeredRead,
       ...Object.fromEntries(answeredReplies.map(({ id }) => [id, answeredRead])),
+      [OLD_THREAD.ID]: oldThread(answered, reader),
     },
     landing: { root: long.id, read: longRead },
   };

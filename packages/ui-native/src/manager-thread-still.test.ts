@@ -1,6 +1,9 @@
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { askSeededChat } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
+  anchoredThreadRead,
   type ThreadRead,
   threadGapsOf,
   threadMessagesOf,
@@ -87,6 +90,46 @@ function drawn(thread: ThreadRead, standing: Standing): readonly TranscriptItem[
   });
 }
 
+function seededDrawn(ask: number, standing: Standing): readonly TranscriptItem[] | undefined {
+  const asked = said(ask, ROOT);
+
+  const { page } = askSeededChat(
+    { messages: withThreadReplies(CHAT_PAGE, [said(ROOT)]) },
+    idOf(ROOT),
+    {
+      id: asked.id,
+      authorName: asked.authorName,
+      digest: {
+        tail: [],
+        openAsks: [
+          {
+            id: "0b0e0f0a-0000-4000-8000-000000000003",
+            author: INBOX_MESSAGE_AUTHOR.AGENT,
+            text: asked.text,
+            createdAt: asked.createdAt,
+          },
+        ],
+        allMember: false,
+        withdrawn: false,
+      },
+    },
+  );
+
+  const view = managerChatView(page.messages, TRANSCRIPT, { running: undefined });
+  const rootSeq = view.top.find((line) => line.message.id === idOf(ROOT))?.message.seq;
+  const seeded = page.messages.find((message) => message.id === asked.id)?.seq;
+
+  return managerThreadItems(view, idOf(ROOT), TRANSCRIPT, {
+    writing: false,
+    readerId: undefined,
+    toggles: NO_TOGGLES,
+    now: NOW,
+    pullRequests: [],
+    chatGaps: threadGapsOf({ messages: [], before: seeded }, rootSeq),
+    heads: standing.heads,
+  });
+}
+
 function keyOf(item: TranscriptItem): string {
   return JSON.stringify(item.place);
 }
@@ -154,5 +197,41 @@ describe("a Manager chat's thread read on its own", () => {
       asDrawn(items?.find((item) => item.place.row === idOf(85)));
 
     expect(linked(whole)).toEqual(linked(earlier));
+  });
+
+  it("draws an Inbox ask on a reply under its root and a gap before the thread is read, and holds them still as the read lands with replies newer than the ask under it and older ones left in the gap until the gap is read", () => {
+    const standing: Standing = { heads: new Set(), workAt: new Map() };
+    const root = said(ROOT);
+    const seeded = seededDrawn(97, standing);
+
+    expect(rowsDrawn(seeded)).toEqual([
+      `${TRANSCRIPT_ITEM.SAID} ${idOf(ROOT)}`,
+      `${TRANSCRIPT_ITEM.RULE} ${idOf(ROOT)}`,
+      `${TRANSCRIPT_ITEM.GAP} ${String(ROOT)}`,
+      `${TRANSCRIPT_ITEM.SAID} ${idOf(97)}`,
+    ]);
+
+    const thread: ThreadRead = { messages: replies(99, 90, ROOT), before: 90, root };
+    const anchored = anchoredThreadRead(thread, idOf(97));
+
+    expect(anchored, "the newest page holds the ask").toBeDefined();
+    const landed = drawn(anchored ?? thread, standing);
+    expectStill(seeded, landed);
+    expect(rowsDrawn(landed).slice(0, 4), "nothing lands over the ask").toEqual(rowsDrawn(seeded));
+    expect(rowsDrawn(landed).slice(-3)).toEqual([
+      `${TRANSCRIPT_ITEM.SAID} ${idOf(97)}`,
+      `${TRANSCRIPT_ITEM.SAID} ${idOf(98)}`,
+      `${TRANSCRIPT_ITEM.SAID} ${idOf(99)}`,
+    ]);
+    expect(rowsDrawn(landed)).not.toContain(`${TRANSCRIPT_ITEM.SAID} ${idOf(96)}`);
+
+    const later = anchoredThreadRead({ ...thread, messages: replies(100, 90, ROOT) }, idOf(97));
+    const appended = drawn(later ?? thread, standing);
+    expectStill(landed, appended);
+    expect(rowsDrawn(appended).at(-1)).toBe(`${TRANSCRIPT_ITEM.SAID} ${idOf(100)}`);
+
+    const read = drawn({ ...thread, messages: replies(100, 90, ROOT) }, standing);
+    expectStill(appended, read);
+    expect(rowsDrawn(read)).toContain(`${TRANSCRIPT_ITEM.SAID} ${idOf(96)}`);
   });
 });
