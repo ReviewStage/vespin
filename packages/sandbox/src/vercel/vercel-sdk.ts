@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
-import { APIError, Drive, Sandbox as SdkSandbox, type Session, StreamError } from "@vercel/sandbox";
+import {
+  APIError,
+  Drive,
+  Sandbox as SdkSandbox,
+  type Session,
+  Snapshot,
+  StreamError,
+} from "@vercel/sandbox";
 import {
   Clock,
   Context,
@@ -21,6 +28,8 @@ import { HttpClient } from "effect/http";
 import {
   EndedSessionsOnDelete,
   SANDBOX_IDLE,
+  SANDBOX_PUT_AWAY_GRACE,
+  SANDBOX_STOP_AFTER,
   Sandbox,
   type SandboxService,
   type TouchBound,
@@ -64,6 +73,8 @@ const NAME_TAKEN_STATUS = 409;
 const SESSION_STOPPED = { STATUS: 410, CODE: "sandbox_stopped" } as const;
 
 const SNAPSHOT_GONE = { STATUS: 410, BODY: /snapshot/iu } as const;
+
+const SNAPSHOT_DELETED = "deleted";
 
 const SESSION_ENDING = {
   STATUS: 422,
@@ -465,11 +476,7 @@ async function driveFor(
 
   if (standing !== undefined) return { drive: standing, at: asked.at, made: false, kept: true };
 
-  if ("own" in asked) {
-    const made = await Drive.getOrCreate({ ...under, name: own, signal });
-
-    return { drive: made, at: asked.at, made: true, kept: false };
-  }
+  if ("own" in asked) return undefined;
 
   const origin = await Drive.get({
     ...under,
@@ -570,7 +577,7 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
     name: ask.name,
     persistent: false,
     tags: { ...ask.tags },
-    timeout: Duration.toMillis(SANDBOX_IDLE),
+    timeout: Duration.toMillis(SANDBOX_STOP_AFTER),
     ...(ask.vcpus === undefined ? undefined : { resources: { vcpus: ask.vcpus } }),
     env: { ...ask.env },
   };
@@ -579,7 +586,7 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
 type ListedMetadata = Awaited<ReturnType<typeof SdkSandbox.list>>["sandboxes"][number];
 
 async function idleTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkSandbox> {
-  const idle = Duration.toMillis(SANDBOX_IDLE);
+  const idle = Duration.toMillis(SANDBOX_STOP_AFTER);
 
   if (sandbox.timeout === undefined || sandbox.timeout === idle) return sandbox;
   await sandbox.update({ timeout: idle }, { signal });
@@ -600,7 +607,8 @@ function touchExtension(session: Session, now: number, bound: TouchBound): numbe
   if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return undefined;
 
   const wanted = Math.min(
-    Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now),
+    Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now) +
+      Duration.toMillis(SANDBOX_PUT_AWAY_GRACE),
     startedAt + Duration.toMillis(TOUCH.LONGEST_RUN),
   );
 
@@ -1250,6 +1258,14 @@ function vercelSandbox(
 
           return (await session.snapshot({ expiration, signal })).snapshotId;
         }),
+      ),
+    deleteSnapshot: (snapshotId) =>
+      said(
+        asked(SANDBOX_CALL.SNAPSHOT, async (signal, under) => {
+          const snapshot = await Snapshot.get({ ...under, snapshotId, signal });
+
+          if (snapshot.status !== SNAPSHOT_DELETED) await snapshot.delete({ signal });
+        }).pipe(Effect.catchIf(isGone, () => Effect.void)),
       ),
     touch: (name, bound = {}) =>
       said(

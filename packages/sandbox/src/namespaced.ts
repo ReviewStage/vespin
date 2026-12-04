@@ -117,6 +117,7 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     openInteractive: (target) => sandbox.openInteractive(named.target(target)),
     connectPty: (shell) => sandbox.connectPty(shell),
     snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
+    deleteSnapshot: (snapshotId) => sandbox.deleteSnapshot(snapshotId),
     touch: (name, bound) => sandbox.touch(named.inner(name), bound),
   };
 }
