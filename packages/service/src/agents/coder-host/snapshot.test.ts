@@ -6,20 +6,19 @@ import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, recordedSessionSandbox } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { commandRunStreamed, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
+import { SANDBOX_STATUS } from "@repo/sandbox";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Layer, Logger, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import type { TestContext } from "vitest";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import {
-  type SentToSandbox,
   SOURCE_SANDBOX,
   type SourceCheckout,
   type SourceSandbox,
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
+import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import type { RepositoryCredential } from "../github-credential.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
@@ -48,10 +47,7 @@ function standing({ checkout, sh }: SourceCheckout) {
   };
 }
 
-function copyOver(
-  respond: Parameters<typeof vercelSandboxOver>[0],
-  credential: RepositoryCredential = CREDENTIAL.APP,
-) {
+function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENTIAL.APP) {
   return Effect.gen(function* () {
     yield* Effect.flatMap(Database, (db) =>
       db
@@ -59,7 +55,10 @@ function copyOver(
         .values({ id: SOURCE_OWNER, name: "Test User", email: `${SOURCE_OWNER}@app.test` })
         .onConflictDoNothing(),
     );
-    yield* recordedSessionSandbox(SOURCE_OWNER, SESSION, SOURCE_SANDBOX.NAME);
+    yield* recordedSessionSandbox(SOURCE_OWNER, SESSION, {
+      provider: ACTIVE_SANDBOX_PROVIDER,
+      instanceId: SOURCE_SANDBOX.NAME,
+    });
 
     return yield* snapshotSource({
       userId: SOURCE_OWNER,
@@ -68,31 +67,7 @@ function copyOver(
       message: MESSAGE,
       credential: Effect.succeed(credential),
     });
-  }).pipe(
-    Effect.provide(
-      Layer.merge(
-        vercelSandboxOver(respond).pipe(Layer.provide(FetchHttpClient.layer)),
-        LOCAL_AGENT_ENVIRONMENT,
-      ),
-    ),
-  );
-}
-
-async function sentOf(url: string, init: RequestInit): Promise<SentToSandbox> {
-  return {
-    url,
-    method: init.method ?? "GET",
-    headers: new Headers(init.headers),
-    body: init.body === undefined ? "" : await new Response(init.body).text(),
-  };
-}
-
-async function answerOf(sandbox: SourceSandbox, url: string, init: RequestInit): Promise<Response> {
-  return sandbox.answer(await sentOf(url, init)) ?? assert.fail(`no Vercel answer for ${url}`);
-}
-
-function copy(sandbox: SourceSandbox, credential?: RepositoryCredential) {
-  return copyOver((url, init) => answerOf(sandbox, url, init), credential);
+  }).pipe(Effect.provide(Layer.merge(sandbox.memory.layer, LOCAL_AGENT_ENVIRONMENT)));
 }
 
 function logging(logged: string[]) {
@@ -126,7 +101,7 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
         mkdirSync(join(checkout, "certs"));
         writeFileSync(join(checkout, "certs", "dev.pem"), "fixture\n");
         const before = standing(source);
-        const sandbox = sourceSandbox(source, "running");
+        const sandbox = sourceSandbox(source);
 
         const outcome = yield* copy(sandbox);
 
@@ -165,7 +140,13 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
             GH_TOKEN: token,
           },
         ]);
-        assert.deepEqual([sandbox.state.status, sandbox.stops], ["running", []]);
+        assert.deepEqual(
+          [
+            sandbox.memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.status,
+            sandbox.memory.state.stopped,
+          ],
+          [SANDBOX_STATUS.RUNNING, []],
+        );
       }),
   );
 
@@ -173,19 +154,17 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
     "a failed copy logs only the end of its stderr, on one line, with a token it printed redacted",
     (t) =>
       Effect.gen(function* () {
-        const sandbox = sourceSandbox(yield* checkoutFor(t), "running");
         const token = `ghs_${"A1b2".repeat(9)}`;
         const stderr = `${"remote: noise\n".repeat(400)}fatal: push to https://x-access-token:${token}@github.com refused\nfatal: the end\n`;
         const logged: string[] = [];
 
-        const outcome = yield* copyOver(async (url, init) =>
-          new URL(url).pathname.endsWith("/cmd")
-            ? commandRunStreamed(
-                { id: "cmd_1", sessionId: SOURCE_SANDBOX.RUNNING },
-                { exitCode: 1, stdout: "", stderr },
-              )
-            : answerOf(sandbox, url, init),
-        ).pipe(logging(logged));
+        const sandbox = sourceSandbox(yield* checkoutFor(t), () => ({
+          exitCode: 1,
+          stdout: "",
+          stderr,
+        }));
+
+        const outcome = yield* copy(sandbox).pipe(logging(logged));
 
         assert.deepEqual(outcome, { copied: false, miss: SNAPSHOT_MISS.FAILED });
         const [line] = logged.filter((one) => one.includes("the copy exited 1"));

@@ -14,7 +14,6 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
-  SNAPSHOTS_KEPT,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option } from "effect";
@@ -41,7 +40,6 @@ import {
   type SeedStanding,
   seedGoneForgotten,
   seedStanding,
-  WORKSPACE_SEED,
   workspaceFolderOf,
   workspaceSeedBuilderName,
 } from "./workspace-drive.js";
@@ -151,7 +149,6 @@ const builderOpened = (workspaceId: string, standing: SeedStanding) =>
     if (standing.fresh && seed !== undefined) {
       const created = yield* builderCreated(api, name, workspaceId, {
         snapshotId: seed.snapshotId,
-        holdsUser: true,
       }).pipe(
         Effect.catchTag("SnapshotGone", () =>
           Effect.as(seedGoneForgotten(workspaceId, seed.snapshotId), undefined),
@@ -420,7 +417,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const held = [...new Set([...builder.held, ...landed])];
 
     yield* copiesCleared(api, place);
-    const snapshotId = yield* api.snapshot(place, WORKSPACE_SEED.KEPT_FOR);
+    const snapshotId = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 
     const [kept, earlier] = yield* Effect.all(
@@ -482,25 +479,21 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
     UP_STATUSES.has(standing.status) &&
     standing.running === built.builder.running;
 
-  const seeded = sealable
-    ? yield* sealed(api, built.builder, built.landed).pipe(
-        Effect.catch((failure) =>
-          Effect.as(
-            reportedBroken(
-              workspaceId,
-              DRIVE_BROKEN.BUILD_FAILED,
-              `${SEED_UNSEALED}: ${failure._tag}`,
-            ),
-            false,
+  if (sealable) {
+    yield* sealed(api, built.builder, built.landed).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          reportedBroken(
+            workspaceId,
+            DRIVE_BROKEN.BUILD_FAILED,
+            `${SEED_UNSEALED}: ${failure._tag}`,
           ),
+          false,
         ),
-      )
-    : false;
-
-  if (!seeded && UP_STATUSES.has(standing.status) && standing.running !== undefined) {
-    yield* api.stop({ name, running: standing.running });
+      ),
+    );
   }
 
-  yield* seeded ? api.delete(name, SNAPSHOTS_KEPT) : api.delete(name);
+  yield* api.delete(name);
   yield* Effect.logInfo("a workspace's seed build closed");
 });

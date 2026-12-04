@@ -28,8 +28,7 @@ const WORKSPACE_DRIVE = {
   FAILED_LATELY: Duration.hours(24),
 } as const;
 
-export const WORKSPACE_SEED = {
-  KEPT_FOR: Duration.days(30),
+const WORKSPACE_SEED = {
   OPENED_WITHIN: Duration.days(29),
   REBUILT_AFTER: Duration.days(7),
 } as const;

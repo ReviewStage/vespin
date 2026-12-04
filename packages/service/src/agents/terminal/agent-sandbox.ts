@@ -7,7 +7,6 @@ import {
   type TerminalsAnswer,
 } from "@repo/features/terminal-wire";
 import {
-  type InteractiveShell,
   type ListedSandbox,
   SANDBOX_STATUS,
   Sandbox,
@@ -26,7 +25,7 @@ import {
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
-import { onlyProxyRouted, type PortProxy, type PortProxyRefused } from "../sandbox-port-proxy.js";
+import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
@@ -98,7 +97,6 @@ type SandboxAttach =
       readonly state: typeof SANDBOX_STATE.RUNNING;
       readonly sandboxName: string;
       readonly sandboxSessionId: string;
-      readonly shell: InteractiveShell;
       readonly readOnly: boolean;
     }
   | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING };
@@ -312,7 +310,6 @@ function agentSandboxOver(
 
         if (running === undefined) return false;
         yield* api.run(running, STOP_RELAY);
-        yield* onlyProxyRouted(api, running.name);
         yield* api.start(running, recordingRelay(port));
 
         return true;
@@ -324,7 +321,6 @@ function agentSandboxOver(
         if (running === undefined) return;
         yield* api.run(running, STOP_RELAY);
         yield* api.run(running, FORGET_RECORD);
-        yield* onlyProxyRouted(api, running.name);
       }),
     preview: (sessionId) =>
       Effect.gen(function* () {
@@ -527,7 +523,6 @@ function agentSandboxOver(
             state: SANDBOX_STATE.RUNNING,
             sandboxName: sandbox.name,
             sandboxSessionId,
-            shell: yield* api.openInteractive(running),
             readOnly: true,
           };
         }
@@ -543,14 +538,12 @@ function agentSandboxOver(
         }
 
         yield* heldIn(sandboxName);
-        const shell = yield* api.openInteractive(running);
         const readOnly = standingShell.exitCode === 0 && standingShell.stdout.trim() !== "";
 
         return {
           state: SANDBOX_STATE.RUNNING,
           sandboxName: sandbox.name,
           sandboxSessionId,
-          shell,
           readOnly,
         };
       }),
