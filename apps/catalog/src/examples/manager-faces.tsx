@@ -18,21 +18,10 @@ import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/m
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * manager-faces.tsx -- every character, and a few emoji and Lucide glyphs, in every color a
- * face is given in, at a row's and a message's size, at rest and working, a
- * row of each so the colors line up; and a few faces beside the Managers'
- * names, as the sidebar and the chat draw them, and among words, in a
- * mention's chip.
- */
-
-/** A few emoji a face may wear in its character's place, a row of each in the grid. */
 const EMOJI = ["🚀", "🦊", "📚", "🧪"] as const;
 
-/** A few Lucide glyphs a face may wear in its character's place, a row of each in the grid: suggested ones, drawn at once, and one loaded with Lucide whole. */
 const GLYPHS = ["rocket", "star", "bug", "book-open"] as const;
 
-/** The faces beside their names, each a character or an emoji in a different color, some of them at work. */
 const MANAGERS = [
   {
     name: "Release train",
@@ -88,7 +77,6 @@ const MANAGERS = [
   working: boolean;
 }[];
 
-/** Every character, each emoji, and each glyph in every color a face is given in at `size`, a row to each. */
 function FaceGrid({
   size,
   working,

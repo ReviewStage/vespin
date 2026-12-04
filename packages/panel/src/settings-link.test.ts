@@ -1,13 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * settings-link.test.ts -- Back through Settings goes one page at a time: each
- * page turned is one entry of the window's history, the page already shown
- * pressed again, as ⌘K offers it over a narrow room's page, is none, and
- * going back to the entry Settings opened on shows the page it opened on.
- * Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { act, createElement } from "react";
@@ -40,7 +32,6 @@ test("Back from a page turned in Settings stands the page Settings opened on, on
 
   press(SETTINGS_VIEW.ACCOUNT, true);
   press(SETTINGS_VIEW.APPEARANCE);
-  // Note that the window writes its step into each entry it lands on, which no press names (`places/window-history.ts`).
   const { href } = window.history.location;
   act(() => window.history.replace(href, { step: { place: routedPlace(href), index: 2 } }));
   press(SETTINGS_VIEW.APPEARANCE);

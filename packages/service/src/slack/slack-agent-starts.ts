@@ -28,7 +28,7 @@ import { type SettledAgentTurn, storeWriter, turnOpeningLine } from "@repo/datab
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { shownPicturesOf } from "@repo/features/agent-pictures-model";
-import { isShowMediaTool } from "@repo/features/agent-tools";
+import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -58,7 +58,7 @@ import {
   storedToolName,
   TOOL_PART_STATE,
 } from "@repo/wire/ui-messages";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { calledId } from "../agents/called-id.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
@@ -468,16 +468,8 @@ function messageAt(addressed: SlackAddressed): string {
   return `channel \`${addressed.channel}\`, message \`${addressed.ts}\``;
 }
 
-function inDirectMessage(addressed: SlackAddressed): boolean {
-  return addressed.channel.startsWith(DIRECT_CHANNEL_PREFIX);
-}
-
-function managerReplyPlace(addressed: SlackAddressed, userId: string): string {
-  const place = inDirectMessage(addressed)
-    ? `\`member\` \`${userId}\``
-    : `\`channel\` \`${addressed.channel}\``;
-
-  return `That thread sees only what you send there with \`send_slack_message\`, with ${place} and \`thread\` \`${threadOf(addressed)}\`; neither your chat nor your final message is posted there.`;
+function managerReplyPlace(chatRoot: string): string {
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there.`;
 }
 
 function startPrompt(
@@ -550,7 +542,7 @@ function followUpPrompt(addressed: SlackAddressed, permalink: Option.Option<stri
 function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
-  userId: string,
+  chatRoot: string,
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "a Slack thread you speak in",
@@ -560,7 +552,7 @@ function managerFollowUpPrompt(
   return [
     addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
     "---",
-    `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(addressed, userId)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
+    `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
   ].join("\n\n");
 }
 
@@ -667,9 +659,10 @@ const sendToAgent = Effect.fnUntraced(function* (
       userId,
       agent.value,
       {
-        text: manager
-          ? managerFollowUpPrompt(addressed, permalink, userId)
-          : followUpPrompt(addressed, permalink),
+        text:
+          chat === undefined
+            ? followUpPrompt(addressed, permalink)
+            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id),
         attachments,
         serverWords: addressed.text,
         clientKey: addressed.eventId,
@@ -921,7 +914,14 @@ export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) 
 
   return {
     heard: heardLine(kind, "acted"),
-    work: fired === undefined ? acted : Effect.andThen(acted, fired),
+    work:
+      fired === undefined
+        ? acted
+        : Effect.flatMap(Effect.exit(acted), (actedExit) =>
+            Effect.flatMap(Effect.exit(fired), (firedExit) =>
+              Exit.isFailure(actedExit) ? Effect.failCause(actedExit.cause) : firedExit,
+            ),
+          ),
   };
 }
 

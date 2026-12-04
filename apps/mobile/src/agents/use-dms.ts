@@ -30,7 +30,6 @@ export function useDms(): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
   const managersRead = listed.read;
-  // Note that a Manager still on its way stands among them as Starting, sorted as the one it becomes is.
   const managers = useWithPendingManagers(workspaceId, listed.managers);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 

@@ -9,6 +9,7 @@ export const TILE_SIZE = {
   HEAD: "head",
   NESTED: "nested",
   BAR: "bar",
+  PAGE: "page",
 } as const;
 
 type TileSize = (typeof TILE_SIZE)[keyof typeof TILE_SIZE];
@@ -19,6 +20,7 @@ const AVATAR_OF = {
   [TILE_SIZE.HEAD]: AVATAR_SIZE.CARD,
   [TILE_SIZE.NESTED]: AVATAR_SIZE.STACK,
   [TILE_SIZE.BAR]: AVATAR_SIZE.ACCOUNT,
+  [TILE_SIZE.PAGE]: AVATAR_SIZE.PAGE,
 } as const satisfies Record<TileSize, AvatarSize>;
 
 function useWorkspacePhoto(workspaceId: string, version: string | undefined): string | undefined {

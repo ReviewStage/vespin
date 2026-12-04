@@ -30,6 +30,7 @@ export function NewAgentServersRow({ view }: { view: SettingsRowsInput }): React
 
   return (
     <OwnServersRow
+      workspaceId={undefined}
       disabled={newAgentServersOffFrom(latest)}
       onSwitch={(off) => {
         const list = newAgentServersOffJsonOf(off);

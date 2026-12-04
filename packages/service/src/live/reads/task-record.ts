@@ -1,6 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskReachedByJoin } from "@repo/database/models/workspace-store";
+import { pageReadableBy, taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
@@ -13,7 +13,7 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
@@ -45,9 +45,7 @@ function pagesStatement(userId: string, taskId: string) {
       queryBuilder
         .select(selection)
         .from(taskPageVersion)
-        .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-        .innerJoin(member, taskReachedByJoin(userId))
-        .where(eq(taskPageVersion.taskId, taskId))
+        .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId)))
         .groupBy(taskPageVersion.pageId),
   );
 }

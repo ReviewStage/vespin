@@ -457,6 +457,8 @@ const updateAgentThread = SqlSchema.void({
           userId: row.userId,
           postedTurnId: null,
           activeAt: row.now,
+          chatRoot: null,
+          chatRootAt: null,
         })
         .where(
           and(
@@ -596,6 +598,22 @@ const findChatRoot = SqlSchema.findOneOption({
         .select({ chatRoot: sql<string>`${slackAgentThread.chatRoot}` })
         .from(slackAgentThread)
         .where(and(threadOfAgent(row), isNotNull(slackAgentThread.chatRoot))),
+    ),
+});
+
+const findThreadOfChatRoot = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String }),
+  Result: SlackThreadSchema,
+  execute: ({ agentId, root }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: slackAgentThread.organizationId,
+          channelId: slackAgentThread.channelId,
+          threadTs: slackAgentThread.threadTs,
+        })
+        .from(slackAgentThread)
+        .where(and(eq(slackAgentThread.agentId, agentId), eq(slackAgentThread.chatRoot, root))),
     ),
 });
 
@@ -951,6 +969,13 @@ export function claimSlackThreadTurn(
 
 export function currentSlackThread(agentId: string): TaskStoreEffect<Option.Option<SlackThread>> {
   return findCurrentThread({ agentId });
+}
+
+export function slackThreadOfChatRoot(
+  agentId: string,
+  root: string,
+): TaskStoreEffect<Option.Option<SlackThread>> {
+  return findThreadOfChatRoot({ agentId, root });
 }
 
 export function claimSlackThreadChatRoot(

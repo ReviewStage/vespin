@@ -18,14 +18,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * landing.tsx -- the product's landing: its bar, the one line under its
- * backer's chip beside the copper ball, a feature over its scene, a feature with facts beside its
- * stage, and the close over the site's foot and the wordmark in dots, and the page an unknown
- * address is answered with, each in a frame that scrolls as a document would.
- * Every name and line is made up.
- */
-
 function Bar(): React.JSX.Element {
   return (
     <nav className="catalog-public-banner" aria-label="Site">
@@ -41,7 +33,6 @@ function Bar(): React.JSX.Element {
   );
 }
 
-/** The site's foot: its facts and links in one dotted row, two columns of a control's rows on a phone. */
 function Foot(): React.JSX.Element {
   return (
     <SiteFootLinks

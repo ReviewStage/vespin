@@ -13,6 +13,8 @@ import { AUTH_DEPLOYMENT_ENVIRONMENT } from "@repo/service/auth/auth-deployment"
 import { localServerRefusal } from "@repo/service/local/local-server-guard";
 import {
   CRON_ENVIRONMENT,
+  MAINTENANCE_RECONCILE,
+  MAINTENANCE_RECONCILE_PATH,
   MAINTENANCE_SWEEP,
   MAINTENANCE_SWEEP_PATH,
 } from "@repo/service/maintenance/maintenance-bounds";
@@ -291,10 +293,15 @@ function routingUpgrades(upgrades: ReadonlyMap<string, Server>): Server {
   return server;
 }
 
-function sweepOnSchedule(deployment: LocalDeployment, origin: string, secret: Redacted.Redacted) {
+function calledOnSchedule(
+  deployment: LocalDeployment,
+  origin: string,
+  secret: Redacted.Redacted,
+  scheduled: { readonly path: string; readonly crontab: string },
+) {
   const sweep = Effect.tryPromise(async () => {
     const answered = await deployment.fetch(
-      new Request(new URL(MAINTENANCE_SWEEP_PATH, origin), {
+      new Request(new URL(scheduled.path, origin), {
         headers: { authorization: `Bearer ${Redacted.value(secret)}` },
       }),
     );
@@ -304,12 +311,14 @@ function sweepOnSchedule(deployment: LocalDeployment, origin: string, secret: Re
     return answered.status;
   }).pipe(
     Effect.flatMap((status) =>
-      status < 300 ? Effect.void : Effect.logWarning(`The scheduled sweep answered ${status}`),
+      status < 300
+        ? Effect.void
+        : Effect.logWarning(`The scheduled ${scheduled.path} answered ${status}`),
     ),
-    Effect.catch((error) => Effect.logWarning("The scheduled sweep failed", error)),
+    Effect.catch((error) => Effect.logWarning(`The scheduled ${scheduled.path} failed`, error)),
   );
 
-  return Effect.repeat(sweep, Schedule.cron(MAINTENANCE_SWEEP.CRONTAB)).pipe(Effect.orDie);
+  return Effect.repeat(sweep, Schedule.cron(scheduled.crontab)).pipe(Effect.orDie);
 }
 
 const program = Effect.gen(function* () {
@@ -336,9 +345,23 @@ const program = Effect.gen(function* () {
   const pages = yield* sitePages(built);
 
   if (Option.isSome(cronSecret)) {
-    yield* Effect.forkScoped(sweepOnSchedule(deployment, origin, cronSecret.value));
+    yield* Effect.forkScoped(
+      calledOnSchedule(deployment, origin, cronSecret.value, {
+        path: MAINTENANCE_SWEEP_PATH,
+        crontab: MAINTENANCE_SWEEP.CRONTAB,
+      }),
+    );
+
+    yield* Effect.forkScoped(
+      calledOnSchedule(deployment, origin, cronSecret.value, {
+        path: MAINTENANCE_RECONCILE_PATH,
+        crontab: MAINTENANCE_RECONCILE.CRONTAB,
+      }),
+    );
   } else {
-    yield* Effect.logWarning(`${ENV.CRON_SECRET} is not set, so the scheduled sweep does not run`);
+    yield* Effect.logWarning(
+      `${ENV.CRON_SECRET} is not set, so the scheduled sweep and reconcile do not run`,
+    );
   }
 
   const listening = NodeHttpServer.layer(() => routingUpgrades(deployment.upgrades), {

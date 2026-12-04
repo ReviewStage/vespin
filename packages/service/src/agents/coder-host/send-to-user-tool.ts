@@ -23,6 +23,8 @@ import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture } from "../../inbox/inbox-store.js";
+import type { SlackBot } from "../../slack/slack-bot.js";
+import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
@@ -91,6 +93,13 @@ const CHAT_THREAD_WORDS =
   "Reply in threads. When you answer or follow up on a message, set thread_ts to its thread's " +
   "parent message id. Leave thread_ts out only to bring up something new.";
 
+const SLACK_THREAD_WORDS =
+  " A thread of your chat may mirror a Slack thread: its people's Slack messages land in it, and " +
+  "your reply there with thread_ts is posted in that Slack thread too, under your name, so answer " +
+  `a Slack thread's message this way rather than with ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
+
+const SLACK_MIRRORED = "Also posted in the Slack thread this thread mirrors.";
+
 const SEND_TO_USER_WORDS =
   "Send a message to your chat, the only way your words reach people: your page shows people's " +
   `messages, these, and the files you show with ${AGENT_TOOL.SHOW_MEDIA} alone, never your other text or tool calls. ` +
@@ -104,7 +113,8 @@ const SEND_TO_USER_WORDS =
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
   pictureWords({ pdf: false }) +
-  CHAT_THREAD_WORDS;
+  CHAT_THREAD_WORDS +
+  SLACK_THREAD_WORDS;
 
 const CHAT_ASK_WORDS =
   "If you need someone to decide, answer, approve, or do something, even a small question, add an ask to that message rather than asking in its words alone: " +
@@ -279,7 +289,7 @@ export function runSendToUser(
   call: AgentCall,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord, never, DatabaseServices> {
+): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   const read = readSend(input);
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
@@ -362,17 +372,31 @@ export function runSendToUser(
       thread_ts: written.threadRoot,
     };
 
-    if (asked === undefined) return yield* stampedSaid(manager.id, answer);
-    const posted = yield* postChatAsk(poster, written.id, asked.success);
+    const posted =
+      asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
+
+    const askStands = posted?.status === ACTION_RESULT_STATUS.ACCEPTED;
+
+    const inSlack =
+      written.threadRoot !== null &&
+      !written.repeated &&
+      (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
+        manager: true,
+        asks: askStands,
+      }));
+
+    const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
+
+    if (posted === undefined) return yield* stampedSaid(manager.id, mirrored);
 
     const withAsk: WireRecord =
       posted.status === ACTION_RESULT_STATUS.ACCEPTED
         ? {
-            ...answer,
+            ...mirrored,
             ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
             ...(posted.note === undefined ? undefined : { note: posted.note }),
           }
-        : { ...answer, ask_refused: posted.reason };
+        : { ...mirrored, ask_refused: posted.reason };
 
     return yield* stampedSaid(manager.id, withAsk);
   }).pipe(
@@ -386,7 +410,7 @@ export function runManagerPost(
   call: AgentCall,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord | InboxWriteResult, never, DatabaseServices> {
+): Effect.Effect<WireRecord | InboxWriteResult, never, DatabaseServices | SlackBot> {
   const read = readPost(input);
   const manager = callerAgent(call.caller);
 

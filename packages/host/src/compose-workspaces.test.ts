@@ -40,7 +40,6 @@ import {
 } from "./testing/tasks-subject.js";
 import { workspaceMembersReads } from "./workspace-members-read.js";
 
-/** The account signed in, a member of the workspace whose people a test holds. */
 const DANA: WorkspaceMember = {
   userId: "user-dana",
   name: "Dana Scully",
@@ -62,10 +61,8 @@ const ALAN: WorkspaceMember = {
   role: WORKSPACE_ROLE.MEMBER,
 };
 
-/** One the workspace's work names but who left. */
 const LEE = { userId: "user-lee", name: "Lee Park" };
 
-/** A member's row as the people's live read carries it: their membership, the plugin's role text, and no picture. */
 function memberRow(member: WorkspaceMember, role: string = member.role) {
   return {
     id: `membership-${member.userId}`,
@@ -77,10 +74,8 @@ function memberRow(member: WorkspaceMember, role: string = member.role) {
   };
 }
 
-/** A workspace call the service did not answer. */
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
-/** Lets every fiber settle, the test clock moved past the poll floor, and settle again. */
 const nextPoll = (turns: Effect.Effect<void>) =>
   Effect.andThen(turns, Effect.andThen(TestClock.adjust(Duration.millis(500)), turns));
 
@@ -121,7 +116,6 @@ it.effect(
         owedMicroUsd: 1_500_000,
       };
 
-      // One launch of the app signed in as `reader`, holding Acme's billing, where the service answers or does not; what Settings › Billing drew.
       const launch = (reader: string, answers: boolean) =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -137,7 +131,6 @@ it.effect(
             const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING).at(-1);
             // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
             const billing = told?.[1] as AppWorkspaceBilling | undefined;
-            // The last answer is kept as its stretch ends.
             yield* TestClock.adjust(Duration.seconds(10));
             yield* settled;
 
@@ -169,7 +162,6 @@ it.effect(
         days: [danaDay, { day: "2026-12-02", userId: ALAN.userId, amountMicroUsd: 5_000_000 }],
       };
 
-      // One launch signed in as Dana, holding Acme's usage this month; what Settings › Billing drew.
       const launch = Effect.scoped(
         Effect.gen(function* () {
           const { call, workspaces, pushed, settled } = yield* subject(service, {
@@ -186,7 +178,6 @@ it.effect(
 
           // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
           const held = told?.[1] as AppWorkspaceBillingUsage | undefined;
-          // The last answer is kept as its stretch ends.
           yield* TestClock.adjust(Duration.seconds(10));
           yield* settled;
 
@@ -212,7 +203,6 @@ it.effect(
       service.memberships = [PERSONAL, ACME];
       const general = { id: "C1", name: "general", private: false, member: true };
 
-      // One launch holding Acme's Slack channels; what Settings › Slack drew.
       const launch = Effect.scoped(
         Effect.gen(function* () {
           const { call, workspaces, pushed, settled } = yield* subject(service, {
@@ -226,7 +216,6 @@ it.effect(
           const told = pushed.filter(([read]) => read === LIVE_READ.SLACK_CHANNELS).at(-1);
           // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
           const channels = told?.[1] as AppSlackChannels | undefined;
-          // The last answer is kept as its stretch ends.
           yield* TestClock.adjust(Duration.seconds(10));
           yield* settled;
 
@@ -243,7 +232,6 @@ it.effect(
       service.slackBotAnswer = UNANSWERED_WORKSPACE;
       assert.deepEqual((yield* launch)?.rows, [general], "a Slack outage leaves the copy standing");
 
-      // A reader no longer its admin is answered the team without its channels, which lets the copy go.
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
       service.slackBotAnswer = {
         ok: true,
@@ -293,7 +281,6 @@ it.effect(
 
       service.memberships = [PERSONAL, ACME];
 
-      // One launch of the app signed in as `reader`, holding Grace's page in Acme, where the service answers or does not; what that page drew, Grace's machines and her page each.
       const launch = (reader: string, answers: boolean) =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -311,14 +298,12 @@ it.effect(
             yield* tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold({ ...grace, personId: GRACE.userId });
             yield* settled;
 
-            // Note that her page, held before the task list stood, is read once it stands.
             if (answers) yield* listed();
             const shown = (read: LiveRead) => pushed.filter(([told]) => told === read).at(-1)?.[1];
             // SAFETY: each held read's slice is told whole as its name's slice (`liveTold`).
             const machines = shown(LIVE_READ.PERSON_MACHINES) as AppPersonMachines | undefined;
             // SAFETY: as above.
             const page = shown(LIVE_READ.PERSON_PAGE) as AppPersonPages | undefined;
-            // The last answer is kept as its stretch ends.
             yield* TestClock.adjust(Duration.seconds(10));
             yield* settled;
 
@@ -362,7 +347,6 @@ it.effect(
       service.sandboxSetup = before;
       const { call, workspaces, act, pushed, settled } = yield* subject(service);
 
-      // The setup's slice as it was last told the windows.
       const shown = (): WireValue | undefined =>
         pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_SANDBOX_SETUP).at(-1)?.[1];
 
@@ -416,13 +400,11 @@ it.effect(
       const admin = { ...GRACE, role: WORKSPACE_ROLE.ADMIN };
       let reached = true;
 
-      // Note that Lee's last work is taken away after the first answer, which no delta carries, so only a whole answer lets them go.
       let whole = {
         members: [DANA, GRACE, ALAN].map((each) => memberRow(each)),
         former: [{ ...LEE, image: null }],
       };
 
-      // Note that the store hands back a list kept as a workspace's people were kept whole, under its sync id, which must be neither drawn nor read past.
       const pool = yield* entityPool({
         mintKey: () => "key",
         replayRefused: Effect.void,
@@ -446,7 +428,6 @@ it.effect(
             if (!reached)
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND, gone: true });
 
-            // Note that a reader naming no sync id is answered whole as a snapshot, with nothing of where a delta stands.
             if (sync === "" || sync === undefined) {
               const next = sync === "" ? { next: "1" } : undefined;
 
@@ -471,7 +452,6 @@ it.effect(
 
             const quiet = { past: "2", next: "2" };
 
-            // A hold nothing moved ends with nothing.
             return Effect.delay(
               Effect.succeed({
                 url: LIVE_POLL_URL,
@@ -504,7 +484,6 @@ it.effect(
       assert.deepEqual(asked.slice(3).includes(""), true, "the people are asked whole again");
       assert.deepEqual(told.at(-1)?.[ACME.id], { rows: { members: [DANA, admin] } });
 
-      // A workspace the account no longer reaches lets the people it read past a sync id go, rather than standing as they were.
       reached = false;
       yield* TestClock.adjust(Duration.seconds(25));
       yield* nextPoll(turns);
@@ -512,12 +491,10 @@ it.effect(
     }),
 );
 
-/** Every telling of the live follow's slice `read` the host told the windows, whole, the latest last, as the subject keeps it by its slice. */
 function toldOn(pushed: readonly (readonly [string, WireValue])[], read: LiveRead): WireValue[] {
   return pushed.flatMap(([kind, payload]) => (kind === read ? [payload] : []));
 }
 
-/** A config of the workspace as the environment read delivers it, its value beside it. */
 const REGION_ROW = {
   name: "REGION",
   secret: false,
@@ -529,7 +506,6 @@ const REGION_ROW = {
   updatedByName: null,
 };
 
-/** The variables the host last told the windows of the workspace; none where it told none. */
 function variablesShown(
   pushed: readonly (readonly [string, WireValue])[],
 ): readonly AppWorkspaceVariable[] | undefined {
@@ -627,7 +603,6 @@ it.effect(
     Effect.gen(function* () {
       const service = fakeService([]);
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
-      // Note that the read never answers, so only the copy kept at the last launch stands.
       service.environmentGate = Effect.never;
       const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
       const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
@@ -695,7 +670,6 @@ it.effect(
       });
 
       yield* act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "API_TOKEN" });
-      // Note that the first answer was read after the save and before the delete.
       service.live.environment.set({
         variables: [REGION_ROW, { ...REGION_ROW, ...added, createdById: DANA.userId }],
       });
@@ -730,7 +704,6 @@ it.effect(
       );
 
       yield* settled;
-      // Note that the teammate's replacement, which the delete then removes by name, is read before the delete answers.
       service.live.environment.set({ variables: [{ ...REGION_ROW, createdAt: 5, updatedAt: 5 }] });
       yield* nextPoll(settled);
       yield* Deferred.succeed(answered, undefined);

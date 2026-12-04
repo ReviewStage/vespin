@@ -255,7 +255,6 @@ describe("the account's local database", () => {
 
   const ACME_ID = "workspace-acme";
 
-  /** The service, Linear's tools answered on the first launch and unanswered on the next. */
   const toolsService = (tools: boolean) =>
     recordingHttpClient((request) => {
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
@@ -269,10 +268,6 @@ describe("the account's local database", () => {
       return new Response(null, { status: 503 });
     });
 
-  /**
-   * A browser tab's store over the SQLite database; where `workspacesLaid` is given, the gate's read of
-   * the kept workspaces says it was `reached` and waits until they are `laid`.
-   */
   const tabBackend = (
     stateRoot: string,
     workspacesLaid?: {
@@ -308,7 +303,6 @@ describe("the account's local database", () => {
       Effect.repeat({ until, times: 1_000 }),
     );
 
-  /** What `key` held of `read` each time the host told it, as a window draws it. */
   const heldTold = (told: readonly WireValue[], read: string, key: string) =>
     told.flatMap((payload) => {
       // SAFETY: the host tells each live read's slice whole, under its name, as built.
@@ -324,11 +318,9 @@ describe("the account's local database", () => {
       return told.read === read && rows !== undefined ? [rows] : [];
     });
 
-  /** Linear's tools each time the host told them, as a window draws them. */
   const toolsTold = (told: readonly WireValue[]) =>
     heldTold(told, LIVE_READ.INTEGRATION_TOOLS, INTEGRATION_PROVIDER.LINEAR);
 
-  /** A tab over `stateRoot` as it is built, the account signed in, and every read the host tells its windows. */
   const tab = <Standing>(
     stateRoot: string,
     standing: Layer.Layer<Standing, never, HostAssemblyTag>,
@@ -361,7 +353,6 @@ describe("the account's local database", () => {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
       const linear = { provider: INTEGRATION_PROVIDER.LINEAR };
 
-      // The first launch keeps the tools it read once the workspaces stand, as the window lets them go.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const service = toolsService(true);
@@ -384,7 +375,6 @@ describe("the account's local database", () => {
         }),
       );
 
-      // The next holds them while its gate still reads the kept workspaces, and the service answers none.
       const drawn = yield* Effect.scoped(
         Effect.gen(function* () {
           const workspacesLaid = {
@@ -419,7 +409,6 @@ describe("the account's local database", () => {
   const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: ACME_ID };
   const MACHINES = { machines: [] };
 
-  /** The service with its task and agent listed in Acme, and the agent's tools answered on the first launch and nothing answered on the next. */
   const listedService = (answers: boolean) =>
     recordingHttpClient((request) => {
       if (!answers) return new Response(null, { status: 503 });
@@ -444,7 +433,6 @@ describe("the account's local database", () => {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
       const agent = { agentId: ACME_AGENT.id };
 
-      // The first launch keeps the agent's tools it read once the list stands, as the window lets them go.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const first = yield* tab(stateRoot, hostStandingLayer, listedService(true));
@@ -463,7 +451,6 @@ describe("the account's local database", () => {
         }),
       );
 
-      // The next holds them while its gate still reads the kept workspaces, before the list stands, and the service answers nothing.
       const drawn = yield* Effect.scoped(
         Effect.gen(function* () {
           const workspacesLaid = {

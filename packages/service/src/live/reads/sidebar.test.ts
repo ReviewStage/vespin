@@ -33,7 +33,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** Dean's workspace with Charles a member of it, and two tasks Dean started there. */
 const openSharedWorkspace = Effect.gen(function* () {
   const dean = yield* openAccount;
   const charles = yield* openAccount;
@@ -45,7 +44,6 @@ const openSharedWorkspace = Effect.gen(function* () {
   return { dean, charles, workspace, first, second };
 });
 
-/** A write the test expects taken, answering the sections as they then stand. */
 const written = (userId: string, write: TaskSectionWrite) =>
   Effect.map(writeTaskSections(userId, write), (answer) => {
     const { txid: _txid, ...sections } = Option.getOrElse(answer, () =>
@@ -69,7 +67,6 @@ const place = (taskId: string, sectionId: string | null, position?: string): Tas
   ...(position === undefined ? undefined : { position }),
 });
 
-/** Every part's rows in one order, by what keys each, since the host orders them as the held reads do. */
 function byKey(rows: SidebarRows): SidebarRows {
   const sorted = <Row>(each: readonly Row[], key: (row: Row) => string) =>
     each.toSorted((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
@@ -82,7 +79,6 @@ function byKey(rows: SidebarRows): SidebarRows {
   };
 }
 
-/** The sidebar's rows as the host takes them from the live statements, run as the service runs them. */
 const liveSidebarOf = (userId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

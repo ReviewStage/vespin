@@ -97,11 +97,9 @@ import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   useInboxGroupsRead,
   useInboxThreadRowRead,
-  useInboxWaiting,
   useInboxWholeGroupsIn,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
-import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
@@ -193,7 +191,6 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-/** Whether any item the kept older rows hold stands among `drawn`, the list's items the screen displays. */
 function holdsDrawn(
   older: AppInboxItems | undefined,
   drawn: readonly { readonly item: { readonly id: string } }[],
@@ -309,11 +306,9 @@ export function useInboxListing(view: {
     return { standing, list };
   }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
 
-  // Note that the row stays until an older item the list displays stands: rows kept for another workspace and rows in a folded run hide nothing.
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
   const keptOlder = useMemo(() => {
-    // Note that sections draw only their unfolded runs, and the flat list draws every item where no section stands.
     const runs = inboxPinnedRuns(list);
     const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
 
@@ -397,14 +392,6 @@ export function useStandFrontSteps(
 
 export function useFrontSteps(): FrontSteps {
   return useHeldValue(frontSteps, (stood) => stood.steps);
-}
-
-export function useInboxBadge(): number {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const waiting = useInboxWaiting(chosen?.id).total;
-
-  return useInboxShown() ? waiting : 0;
 }
 
 type UseInboxThreadResult = {

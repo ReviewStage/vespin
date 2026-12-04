@@ -110,6 +110,7 @@ import {
   takeDispatchClaim,
   waitingOutDispatchClaim,
 } from "./dispatch-claim.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchPendingSql } from "./handed-switch.js";
 import {
   deleteDroppedManagerChat,
@@ -669,7 +670,7 @@ const insertMessageRow = SqlSchema.findOneOption({
 
 const BUMPED_REVISION = "bumped";
 
-export const bumpedRevision = (conversationId: string) =>
+const bumpedRevision = (conversationId: string) =>
   queryBuilder.$with(BUMPED_REVISION, { journalRevision: conversations.journalRevision }).as(
     sql`update ${conversations}
         set ${sql.identifier(conversations.journalRevision.name)} = ${conversations.journalRevision} + 1
@@ -677,7 +678,7 @@ export const bumpedRevision = (conversationId: string) =>
         returning ${conversations.journalRevision}`,
   );
 
-export const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
+const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
   sql<number>`(select ${bumped.journalRevision} from ${bumped})`;
 
 const updateMessageParts = SqlSchema.void({
@@ -2742,29 +2743,27 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     write: (context: WriterContext) => Effect.Effect<A, StoreFailure | E, DatabaseServices>,
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
-    return Effect.flatMap(SqlClient.SqlClient, (client) => {
+    return Effect.suspend(() => {
       const after: AfterCommit = { settled: [], queued: [], started: [] };
 
-      return client
-        .withTransaction(
-          Effect.gen(function* () {
-            const row = yield* lockConversation(target);
+      return transactionArmingDueChecks(
+        Effect.gen(function* () {
+          const row = yield* lockConversation(target);
 
-            return yield* lockedWrite(target, row, after, write, absent);
-          }),
-        )
-        .pipe(
-          Effect.tap(() =>
-            Effect.all(
-              [
-                startedAfterCommit(after.started),
-                settledAfterCommit(after.settled),
-                queuedAfterCommit(after.queued),
-              ],
-              { discard: true },
-            ),
+          return yield* lockedWrite(target, row, after, write, absent);
+        }),
+      ).pipe(
+        Effect.tap(() =>
+          Effect.all(
+            [
+              startedAfterCommit(after.started),
+              settledAfterCommit(after.settled),
+              queuedAfterCommit(after.queued),
+            ],
+            { discard: true },
           ),
-        );
+        ),
+      );
     });
   }
 

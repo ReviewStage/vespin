@@ -40,7 +40,6 @@ const EVENTS_URL = "https://app.test/runner/events";
 const FIRST_SEQUENCE = 11;
 const THREAD = "00000000-0000-4000-8000-000000000002";
 
-// Note that a host's launch handed a key runs on it at OpenAI, past the machine's own login and the gateway its shell names.
 it.effect.each([
   { place: "in a sandbox", env: () => SANDBOX_ENV },
   {

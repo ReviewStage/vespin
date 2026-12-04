@@ -359,10 +359,6 @@ function scheduleSpelling(schedule: ScheduleDraft): string {
   return schedule.kind === SCHEDULE_KIND.ONCE ? atOf(schedule) : cronOf(schedule);
 }
 
-/**
- * How a schedule reads: the editor's fields, and the list's words drawn from
- * them, so both name the same kind for the same cron.
- */
 export function scheduleDraftOfTrigger(trigger: ScheduleTrigger): ScheduleDraft {
   if (!scheduleRunsOnce(trigger)) return scheduleDraftOf(trigger.cron);
   const spelled = ONCE_AT.exec(trigger.at);

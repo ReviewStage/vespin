@@ -1,5 +1,3 @@
-// offer-tree.ts -- what an `@` or a `/` offers as the plain tree the pill field's native list draws (`PillFieldModule.swift`'s offer list), and the presses it sends back: each row's words and mark, each group's header, a narrowed list's way back, and the inks, the tree naming the words it answers, so the field stands it on the keystroke and never acts on a row older than its words.
-
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -8,12 +6,10 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
-/** The marks that start a word the field's native list answers: an `@`'s mentions, and a `/`'s skills. */
 export const OFFER_SIGIL = { MENTION: "@", SKILL: "/" } as const;
 
 type OfferSigil = (typeof OFFER_SIGIL)[keyof typeof OFFER_SIGIL];
 
-/** What an `@` or a `/` offers for the words after it, as the composer hands it to the field: those words, its groups, what stands where nothing is offered, and a narrowed list's way back. */
 export interface OfferSource {
   readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
@@ -21,24 +17,20 @@ export interface OfferSource {
   readonly crumb: MentionCrumb | undefined;
 }
 
-/** A glyph by its catalog's name or the system's. */
 interface OfferGlyph {
   readonly asset?: string | undefined;
   readonly system?: string | undefined;
 }
 
-/** One row of the native list: its words, its mark, and whether a press narrows the list rather than naming it, which its chevron says. */
 interface OfferRow {
   readonly id: string;
   readonly title: string;
   readonly detail?: string | undefined;
   readonly opens: boolean;
   readonly mark: PreviewNode;
-  /** Whether it is offered for the message's first word alone, which the field leaves out of a tree it stands for a later word; none for every other row. */
   readonly leading?: true | undefined;
 }
 
-/** What the pill field's native list draws for an `@` word, as one JSON string: the words it answers, its groups, its way back, and its inks. */
 interface OfferTree {
   readonly sigil: OfferSigil;
   readonly query: string;
@@ -46,10 +38,8 @@ interface OfferTree {
     readonly title?: string | undefined;
     readonly rows: readonly OfferRow[];
   }[];
-  /** A narrowed list's way back: its words, the kind's mark, and what VoiceOver hears it as. */
   readonly crumb?: { readonly title: string; readonly mark: PreviewNode } | undefined;
   readonly empty?: string | undefined;
-  /** The glyphs its rows end and its way back leads with. */
   readonly chevron: OfferGlyph;
   readonly back: OfferGlyph;
   readonly inks: {
@@ -59,7 +49,6 @@ interface OfferTree {
   };
 }
 
-/** What the native list sends back: a row pressed, by its group's place and its id, or the way back, each with the words its tree answered. */
 const OFFER_PRESS = { PICK: "pick", BACK: "back" } as const;
 
 export type OfferPress =
@@ -72,13 +61,11 @@ export type OfferPress =
     }
   | { readonly kind: typeof OFFER_PRESS.BACK; readonly sigil: OfferSigil; readonly query: string };
 
-/** What a field of pills is handed to offer an `@`'s and a `/`'s lists natively: the trees, and where their presses go. */
 export interface FieldOffer {
   readonly trees: OfferTrees;
   readonly onPress: (press: OfferPress) => void;
 }
 
-/** A press as the native field sends it, read; none where it names no press this side knows. */
 export function offerPressOf(told: {
   readonly kind: string;
   readonly sigil?: string | undefined;
@@ -99,14 +86,12 @@ export function offerPressOf(told: {
   return { kind: OFFER_PRESS.PICK, sigil, query: told.query, group: told.group, id: told.id };
 }
 
-/** A glyph as the native list reads it. */
 function offerGlyph(glyph: Parameters<typeof glyphImage>[0]): OfferGlyph {
   const image = glyphImage(glyph);
 
   return "assetName" in image ? { asset: image.assetName } : { system: image.systemName };
 }
 
-/** What `source` offers as the native list's tree, its marks drawn in `look`. Note that a narrowed list's one group stands with no header, since its way back names it. */
 function offerTree(
   sigil: OfferSigil,
   source: OfferSource,
@@ -140,25 +125,21 @@ function offerTree(
   };
 }
 
-/** The trees the native field takes, as JSON: what the word the caret ends offers, and what each bare mark offers; none where nothing is. */
 export interface OfferTrees {
   readonly offer: string | undefined;
   readonly bare: string | undefined;
 }
 
-/** What the word the caret ends offers, by the mark that starts it. */
 export interface OfferedWord {
   readonly sigil: OfferSigil;
   readonly source: OfferSource;
 }
 
-/** What a bare `@` and a bare `/` offer, either none where the field offers it otherwise. */
 export interface OfferBares {
   readonly mention: OfferSource | undefined;
   readonly skill: OfferSource | undefined;
 }
 
-/** The trees of what the word the caret ends offers and of what each bare mark offers, as the JSON the native field takes. */
 export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBares): OfferTrees {
   const colors = useColors();
   const scale = useScaledSize(1);
@@ -200,7 +181,6 @@ export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBare
   return { offer, bare };
 }
 
-/** The skills a `/` offers as a native list's source: one group with no header, each skill a row by its word (`/name`), as the composer's old list and the panel's draw it, its description under it, led by the skill's glyph. */
 export function skillSource(offered: {
   readonly query: string;
   readonly skills: readonly {
@@ -231,7 +211,6 @@ export function skillSource(offered: {
   };
 }
 
-/** What a press acts on, by the mark of the word it was pressed under: an `@`'s mentions, picked by group and id, and a `/`'s skills, picked by name. */
 export interface OfferedPicks {
   readonly mention:
     | (OfferSource & { readonly pick: (group: string, id: string) => void })
@@ -239,13 +218,6 @@ export interface OfferedPicks {
   readonly skill: (OfferSource & { readonly pick: (name: string) => void }) | undefined;
 }
 
-/**
- * Acts on a press the native list sent back, against what was offered for
- * the same mark and words: a mention's row by its group and id, its way
- * back, or a skill by its name. Note that a press whose words no longer
- * match what is offered is let go, since the native list holds a press
- * until a tree answering its words lands.
- */
 export function offerPressed(press: OfferPress, offered: OfferedPicks): void {
   if (press.sigil === OFFER_SIGIL.SKILL) {
     const skills = offered.skill;

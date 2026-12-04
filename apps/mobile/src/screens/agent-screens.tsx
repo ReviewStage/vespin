@@ -61,7 +61,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
-  ArchivedBar,
+  ARCHIVED_SEND_LABEL,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -445,6 +445,8 @@ function AgentComposerBar({
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
+  onUnarchive,
 }: {
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
@@ -460,6 +462,8 @@ function AgentComposerBar({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
@@ -475,6 +479,7 @@ function AgentComposerBar({
     onOpenPullRequest,
     apps,
     ports,
+    onUnarchive: archived ? onUnarchive : undefined,
   });
 
   const lead =
@@ -499,7 +504,11 @@ function AgentComposerBar({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
-    onSend: composer.send,
+    onSend:
+      onUnarchive === undefined
+        ? composer.send
+        : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     addMenu,
     trailing,
     dictation,
@@ -507,7 +516,7 @@ function AgentComposerBar({
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
     stopping: composer.stopping,
-    call,
+    call: onUnarchive === undefined ? call : undefined,
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
@@ -541,6 +550,8 @@ function AgentComposerArea({
   pullRequest,
   onOpenPullRequest,
   apps,
+  archived,
+  onUnarchive,
 }: {
   readonly id: string;
   readonly agent: Parameters<typeof useAgentComposer>[1];
@@ -562,6 +573,8 @@ function AgentComposerArea({
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
+  readonly archived: boolean;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
@@ -591,6 +604,8 @@ function AgentComposerArea({
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
         threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        archived={archived}
+        onUnarchive={onUnarchive}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -850,7 +865,6 @@ const AgentConversation = memo(function AgentConversation({
   const threadReasons = useChatThreadReasons(id, chatView);
   const managerThreads = useManagerThreads(chatView !== undefined);
 
-  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
   const readerThreads = useMemo(
     () => ({
       agentId: id,
@@ -1194,7 +1208,6 @@ const AgentConversation = memo(function AgentConversation({
     else router.replace("/tasks");
   };
 
-  // Note that a Manager may be absent from the followed list, so its box reads the shown agent, as its composer does.
   const composerAgent = agent ?? (chat ? shown : undefined);
   const box = useAgentBox(id, composerAgent);
 
@@ -1381,8 +1394,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const composerBar = !composerStands ? (
     <LatestFoot />
-  ) : archived ? (
-    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
       id={id}
@@ -1410,10 +1421,11 @@ const AgentConversation = memo(function AgentConversation({
       otherCall={otherCall}
       trailing={box.trailing}
       ports={box.ports}
+      archived={archived}
+      onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
     />
   );
 
-  // Note that a chip naming a pull request one of the agent's task's agents opened, its own among them, lifts what the task's row holds of it.
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
       <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>

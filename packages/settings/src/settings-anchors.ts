@@ -24,6 +24,7 @@ export const SETTINGS_SEARCH_ROW = {
   API_KEY_GOOGLE: "api-key-google",
   ADD_SKILL: "add-skill",
   MCP_CLIENTS: "mcp-clients",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MCP_CONNECT: "mcp-connect",
   CLI_INSTALL: "cli-install",
   CLI_SIGN_IN: "cli-sign-in",
@@ -59,7 +60,7 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
-  [EXPERIMENT.INBOX_FEED]: "experiment-inbox-feed",
   [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
   [EXPERIMENT.GEMINI]: "experiment-gemini",
+  [EXPERIMENT.CUSTOM_MCP_SERVERS]: "experiment-custom-mcp-servers",
 } as const satisfies Record<Experiment, string>;

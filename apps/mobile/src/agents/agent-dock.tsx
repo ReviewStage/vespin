@@ -4,6 +4,7 @@ import type { AgentPullRequest } from "@repo/features/agent-wire";
 import type { AppsInUse } from "@repo/features/apps-in-use";
 import type { AgentThreadsLine } from "@repo/features/inbox-list-model";
 import {
+  archivedChip,
   type DockChip,
   DockChips,
   GLYPH,
@@ -75,6 +76,7 @@ export interface AgentDockReading {
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
   readonly ports: AgentPortsDock | undefined;
+  readonly onUnarchive: (() => void) | undefined;
 }
 
 type PicturesView = ReturnType<typeof usePicturesView>;
@@ -227,6 +229,7 @@ export function useAgentDock(reading: AgentDockReading): AgentDock {
   const view = usePicturesView();
 
   const chips = [
+    ...(reading.onUnarchive === undefined ? [] : [archivedChip(reading.onUnarchive)]),
     ...approvalChip(reading, heldShown, () => setHeldFolded((was) => !was)),
     ...appChips(reading.apps, view),
     ...placeChips(reading),

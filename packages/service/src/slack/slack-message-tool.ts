@@ -35,7 +35,7 @@ import { type InboxSandboxDoor, readSandboxImage } from "../agents/coder-host/in
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import type { SlackBot, SlackMessage, SlackUpload } from "./slack-bot.js";
+import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach, slackAsker } from "./slack-reach.js";
 import { slackSenderOf } from "./slack-sender.js";
@@ -138,21 +138,26 @@ function namedMember(named: string): string {
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : named;
 }
 
-const withSlackMentions = Effect.fn("web/slackMentions")(function* (
-  reach: SlackReach,
+export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
+  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
+  organizationId: string,
   text: string,
 ) {
-  const { organizationId } = reach.agent;
   let out = "";
   let at = 0;
+  const found = new Map<string, Option.Option<string>>();
 
   for (const link of mentionLinksIn(text)) {
     const mention = decodeMention(link.target, null);
 
     if (mention?.kind !== MENTION_KIND.PERSON) continue;
-    const member = yield* isWorkspaceMember(mention.userId, organizationId);
+    let slackId = found.get(mention.userId);
 
-    const slackId = member ? yield* reach.bot.memberSlackId(mention.userId) : Option.none<string>();
+    if (slackId === undefined) {
+      const member = yield* isWorkspaceMember(mention.userId, organizationId);
+      slackId = member ? yield* bot.memberSlackId(mention.userId) : Option.none<string>();
+      found.set(mention.userId, slackId);
+    }
 
     const written = Option.match(slackId, {
       onNone: () => mentionName(link.label),
@@ -296,7 +301,7 @@ export function runSendSlackMessage(
       const files = yield* sharedFiles(sandbox, read.success.files ?? []);
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
-      const text = yield* withSlackMentions(reach, read.success.text);
+      const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);
       const posted = yield* postedMessage(reach, read.success, text);
 
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
+import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   claimMachineCommand,
   claimMachineCommands,
@@ -47,7 +48,7 @@ import {
   routeOf,
 } from "./machine-routing.js";
 
-export const MACHINE_LISTENER_FRESH = Duration.seconds(45);
+export const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
 const MACHINE_COMMAND_SERVICE = {
   HOLD: Duration.seconds(20),

@@ -346,7 +346,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       </Stack.Screen>
       {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
-        {/* Note that a pushed Automations page, as Home pushes it, keeps its toolbar free of the switcher, as it keeps the bar's leading edge free of it. */}
         {pushed ? null : railSwitcher}
         {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
         <Stack.Toolbar.Button

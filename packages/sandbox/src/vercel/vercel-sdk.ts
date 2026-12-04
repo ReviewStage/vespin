@@ -25,7 +25,13 @@ import {
   Schema,
 } from "effect";
 import { HttpClient } from "effect/http";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxService } from "../sandbox.js";
+import {
+  EndedSessionsOnDelete,
+  SANDBOX_IDLE,
+  Sandbox,
+  type SandboxService,
+  type TouchBound,
+} from "../sandbox.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -636,12 +642,14 @@ function portsClosedOnResume(signal: AbortSignal) {
   };
 }
 
-function touchExtension(session: Session, now: number): number | undefined {
+function touchExtension(session: Session, now: number, bound: TouchBound): number | undefined {
   const startedAt = (session.startedAt ?? session.createdAt).getTime();
   const endsAt = startedAt + session.timeout;
 
+  if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return undefined;
+
   const wanted = Math.min(
-    now + Duration.toMillis(SANDBOX_IDLE),
+    Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now),
     startedAt + Duration.toMillis(TOUCH.LONGEST_RUN),
   );
 
@@ -1305,7 +1313,7 @@ function vercelSandbox(
           return (await session.snapshot({ expiration, signal })).snapshotId;
         }),
       ),
-    touch: (name) =>
+    touch: (name, bound = {}) =>
       said(
         Effect.gen(function* () {
           const sandbox = yield* found(SANDBOX_CALL.TOUCH, name).pipe(
@@ -1313,16 +1321,20 @@ function vercelSandbox(
             Effect.catchIf(isGone, () => Effect.succeed(Option.none<SdkSandbox>())),
           );
 
-          if (Option.isNone(sandbox)) return;
+          if (Option.isNone(sandbox)) return false;
           const session = sandbox.value.currentSession();
 
-          if (STATUS_OF_VERCEL.get(session.status) !== SANDBOX_STATUS.RUNNING) return;
-          const extension = touchExtension(session, yield* Clock.currentTimeMillis);
+          if (STATUS_OF_VERCEL.get(session.status) !== SANDBOX_STATUS.RUNNING) return false;
+          const extension = touchExtension(session, yield* Clock.currentTimeMillis, bound);
 
-          if (extension === undefined) return;
-          yield* sdkCall(SANDBOX_CALL.TOUCH, (signal) =>
+          if (extension === undefined) return false;
+
+          return yield* sdkCall(SANDBOX_CALL.TOUCH, (signal) =>
             session.extendTimeout(extension, { signal }),
-          ).pipe(Effect.catchIf(sessionGone, () => Effect.void));
+          ).pipe(
+            Effect.as(true),
+            Effect.catchIf(sessionGone, () => Effect.succeed(false)),
+          );
         }),
       ),
   };

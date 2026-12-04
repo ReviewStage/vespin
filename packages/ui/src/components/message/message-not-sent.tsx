@@ -23,7 +23,6 @@ export function MessageNotSent({
 }): React.JSX.Element {
   useFailureDetails(isReported(failure) ? failure : undefined);
 
-  // Note that why it did not go stands in words beside the label, because a hint alone hid it from a reader who never hovered Try again.
   const said =
     reason === label ? null : (
       <>

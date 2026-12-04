@@ -1,7 +1,3 @@
-/**
- * agents-app-messages.test.ts -- messaging a coding agent through the hosted router: what a message reaches, queues, refuses, and writes to the transcript, over a fake harness.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -85,7 +81,6 @@ import {
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
@@ -93,10 +88,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a teammate's session cookie messages the owner's agent through its harness acting for the owner, and stops it and deletes its task through the harness acting for the teammate and never for the owner the rows name",
     () =>
       Effect.gen(function* () {
-        // An idle agent of the owner's, which the teammate messages.
         const messaged = yield* messagedAgent(fakeAgentSessions(), { running: false });
         yield* joinWorkspace(messaged.task.workspaceId, messaged.other);
-        // A running agent of the owner's, which the teammate stops, and then deletes its task.
         const stopped = yield* messagedAgent(fakeAgentSessions(), { running: true });
         yield* joinWorkspace(stopped.task.workspaceId, stopped.other);
         const teammate = sessionCookieOf(stopped.other);
@@ -216,7 +209,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             }),
           );
 
-        // The teammate's chat message goes while the Manager is a shared one, so the refusals below are the Chief of Staff's alone.
         readAnswer(
           agentChatSendAnswerSchema,
           HOSTED_HTTP_STATUS.ACCEPTED,
@@ -333,7 +325,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           listed.agents.map((each) => [each.id, each.status]),
           [[agent.id, AGENT_STATUS.COMPLETED]],
         );
-        // The teammate reads whose agent it is, which the window says as "Started by".
         assert.deepEqual(
           listed.agents.map((each) => each.startedBy?.userId),
           [owner],
@@ -461,7 +452,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         });
 
         yield* joinWorkspace(task.workspaceId, other);
-        // The task is seen on its starter's own token, which the teammate holds none of, while the agent is seen through the App.
         yield* Database.use((db) =>
           db
             .update(taskTable)
@@ -482,7 +472,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           reason: RUN_ON_MAC_OFF.MAC_AWAY,
           owner: { userId: owner, name: "Test User" },
         });
-        // An agent on a device is offered run_on_mac too, so its panel draws its Default machine row.
         yield* Database.use((db) =>
           db
             .update(agentTable)
@@ -517,7 +506,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const billing = yield* startTask(owner, { name: "Billing", repository: RELAY_FULL_NAME });
         const onBilling = yield* startedAgentOf(owner, billing.id, ask);
         const foreign = yield* startedAgentOf(owner, task.id, ask);
-        // The sender is a member of a second workspace, which holds the foreign agent on a task there.
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const elsewhereTask = yield* createTask(other, { organizationId: elsewhere });
@@ -559,7 +547,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
         const { owner, other, task, sent } = yield* messagedAgent(agentSessions, { running: true });
-        // The sender and the other account share a second workspace, which is not the agent's.
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const place = { workspace: "acme", repository: task.repository };
@@ -658,7 +645,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
         assert.deepEqual(agentSessions.sent, []);
         assert.deepEqual((yield* transcript()).lines, [SNAPSHOT]);
-        // The bounds themselves are taken.
         readAnswer(
           agentMessageAnswerSchema,
           HOSTED_HTTP_STATUS.ACCEPTED,
@@ -833,7 +819,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               readAnswer(managerChatReactAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
           );
 
-        // Note that `+1` is Slack's own name for 👍, which the reaction stands under as `thumbsup`.
         const given = [
           yield* changed(owner, true),
           yield* changed(owner, true, "+1"),

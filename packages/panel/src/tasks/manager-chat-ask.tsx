@@ -206,7 +206,6 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  threadReply = false,
   onResolve,
 }: {
   inbox: TaskInboxControl;
@@ -217,7 +216,6 @@ export function ItemReplyBox({
   agent: AgentSummary | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  threadReply?: boolean | undefined;
   onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
@@ -273,7 +271,6 @@ export function ItemReplyBox({
         keywords={keywords}
         replyScope={replyScope}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-        threadReply={threadReply}
       />
     </div>
   );
@@ -342,7 +339,6 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        threadReply
         onResolve={asks.onResolve}
       />
     </InboxPictures>

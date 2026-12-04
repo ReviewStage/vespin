@@ -21,20 +21,10 @@ import { type RefObject, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * reaction-picker.tsx -- a reaction picked from every emoji in the app's
- * one emoji picker (`IconPicker` over `IconPickerEmoji`, as a section's
- * icon is picked): a Manager chat message's actions, 👍 and 👎 then Add
- * reaction, which hangs the picker, 👍 and 👎 leading it, the reactions it was given under it, the reader's own lit, and
- * the picker alone, as a menu's Add reaction › opens it beside its item.
- */
-
 const SENT_AT = new Date(2026, 10, 26, 10, 42).getTime();
 
-/** Every emoji, from the app's one table of them, as the picker loads them. */
 const EMOJI = emojiGroups(EMOJI_DATA);
 
-/** 👍 and 👎, leading the picker as they lead a message's actions. */
 const QUICK: EmojiGroup = {
   name: "Quick reactions",
   emojis: [
@@ -43,7 +33,6 @@ const QUICK: EmojiGroup = {
   ],
 };
 
-/** The app's one emoji picker as a reaction is picked in it, 👍 and 👎 leading. */
 function ReactionEmojiPicker({
   search,
   onEmoji,
@@ -73,7 +62,6 @@ function ReactionEmojiPicker({
   );
 }
 
-/** A reaction the message wears: its emoji, how many gave it, and whether the reader did. */
 interface Worn {
   readonly emoji: string;
   readonly count: number;
@@ -86,7 +74,6 @@ const START: readonly Worn[] = [
   { emoji: "👀", count: 1, reacted: false },
 ];
 
-/** `worn` with the reader's own of `emoji` given or taken back, a new one standing last. */
 function pressed(worn: readonly Worn[], emoji: string): readonly Worn[] {
   const held = worn.find((one) => one.emoji === emoji);
 

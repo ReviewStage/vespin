@@ -7,12 +7,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - tapOn: "Both, Recommended.*"
 - assertVisible:
     text: "Both, Recommended.*"
@@ -36,12 +36,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "How should a finished turn end\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
     timeout: 15000
@@ -80,12 +80,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Run the memberships migration on preview\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
 - assertVisible: "Decline"
 - runFlow:
     when:
@@ -144,12 +144,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Verify the digest's sender domain"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

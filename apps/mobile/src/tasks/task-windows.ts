@@ -489,15 +489,6 @@ export function useTaskPullRequestsRow(taskId: string | undefined): TaskPullRequ
   );
 }
 
-/**
- * Every pull request a task's agents opened, archived agents' among them,
- * as their rows hold each whole, its files changed among it: each agent's
- * every one where the rows are kept on disk; else the one each agent's row
- * marks, then the task's list of the rest, which leaves archived agents'
- * out and holds no files, so a lookup finds the whole record first. Each
- * is held to the task asked for, since a read moving to another task holds
- * over the last task's rows until the new one answers.
- */
 export function useTaskAgentPullRequests(
   taskId: string | undefined,
 ): readonly (AgentPullRequest | TaskPullRequestLine)[] {

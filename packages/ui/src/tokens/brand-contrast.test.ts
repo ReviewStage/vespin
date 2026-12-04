@@ -1,31 +1,20 @@
 import { BRAND_PALETTE } from "@repo/brand";
 import { expect, test } from "vitest";
 
-/**
- * brand-contrast.test.ts -- the brand's colors hold WCAG 2.2's contrast
- * minimums on the grounds they are drawn on: 4.5:1 for words (1.4.3), 3:1
- * for the keyboard's ring (1.4.11), in either theme. A change of brand is a
- * change of the one table `brand.css` is generated from, so this is what
- * says a new brand still reads before anyone sees it.
- */
-
 type Theme = (typeof BRAND_PALETTE)[keyof typeof BRAND_PALETTE];
 
 const WORDS = 4.5;
 const NON_TEXT = 3;
 const WHITE = "#ffffff";
 
-/** How much of the links' ink the sidebar's current row is mixed from (`palettes.css`'s fill-current). */
 const CURRENT_ROW_INK = 0.12;
 
-/** A hex color's channels, 0 to 1. */
 function channels(hex: string): [number, number, number] {
   const value = Number.parseInt(hex.slice(1), 16);
 
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
-/** Relative luminance, as WCAG 2.2 defines it. */
 function luminance(hex: string): number {
   const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const [r, g, b] = channels(hex);
@@ -33,7 +22,6 @@ function luminance(hex: string): number {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
-/** The contrast ratio of two colors, as WCAG 2.2 defines it. */
 function contrast(a: string, b: string): number {
   const light = Math.max(luminance(a), luminance(b));
   const dark = Math.min(luminance(a), luminance(b));
@@ -41,7 +29,6 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** `color-mix(in srgb, ink share, ground)`: each channel mixed by the share. */
 function mixed(ink: string, ground: string, share: number): string {
   const a = channels(ink);
   const b = channels(ground);
@@ -55,7 +42,6 @@ function mixed(ink: string, ground: string, share: number): string {
   return `#${hex.join("")}`;
 }
 
-/** Every ink the brand draws, each against a ground it is drawn on, and the ratio it owes there. */
 function pairs(theme: Theme): [string, string, string, number][] {
   const current = mixed(theme.ACCENT_TEXT, theme.SIDEBAR, CURRENT_ROW_INK);
 

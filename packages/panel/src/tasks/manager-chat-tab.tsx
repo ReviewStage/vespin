@@ -56,6 +56,8 @@ import {
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
+  SlackThreadMark,
+  SlackThreadNote,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
@@ -247,6 +249,10 @@ function useChatReminders(agentId: string, readerId: string | undefined): ChatRe
   }, [threads, agentId, now, remindThread]);
 }
 
+function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
+  return message.slackMirrored === true ? <SlackThreadMark /> : null;
+}
+
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
   const { thread } = doors;
 
@@ -353,6 +359,7 @@ function ManagerMessage({
             avatar={<ChatFace face={doors.manager.face} />}
             name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
+            mark={slackMarkOf(message)}
             continues={!place.opens}
             open={thread.open}
             reminded={reminded}
@@ -411,6 +418,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
+            mark={slackMarkOf(message)}
             continues={!place.opens}
           >
             {body.files}
@@ -480,6 +488,7 @@ function PersonMessageRow({
         avatar={avatar}
         name={name}
         at={sentTime(message.createdAt)}
+        mark={slackMarkOf(message)}
         continues={!place.opens}
         open={thread.open}
         reminded={reminded}
@@ -1187,7 +1196,6 @@ function useManagerChatBox({
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
     readonly talks?: boolean | undefined;
-    readonly inThread?: boolean | undefined;
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
@@ -1212,7 +1220,6 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
-        archivedField={wiring.inThread === true}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1971,17 +1978,21 @@ export function ManagerThreadTab({
                 replyScope={askScope}
                 inThread={composer.sendWords}
                 askAt={logDrawn ? askAt : undefined}
-                chatBox={chatBox.dock({
-                  box: threadReplyBox(box),
-                  approvalsWaiting: chatBox.approvals.waiting,
-                  transcript: THREAD_USAGE,
-                  queue: undefined,
-                  wording: THREAD_BOX_WORDS,
-                  talks: false,
-                  inThread: true,
-                  replyScope: logDrawn ? list : undefined,
-                  takesFocus,
-                })}
+                chatBox={
+                  <>
+                    {rootLine?.message.slackMirrored === true ? <SlackThreadNote /> : null}
+                    {chatBox.dock({
+                      box: threadReplyBox(box),
+                      approvalsWaiting: chatBox.approvals.waiting,
+                      transcript: THREAD_USAGE,
+                      queue: undefined,
+                      wording: THREAD_BOX_WORDS,
+                      talks: false,
+                      replyScope: logDrawn ? list : undefined,
+                      takesFocus,
+                    })}
+                  </>
+                }
               />
             </AgentTabFoot>
           </UndeliveredLines>
@@ -1999,6 +2010,7 @@ export function ManagerThreadBox({
   messages,
   replyScope,
   landed,
+  slack,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2007,6 +2019,7 @@ export function ManagerThreadBox({
   messages: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
+  slack: boolean;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2039,17 +2052,21 @@ export function ManagerThreadBox({
             agent={agent}
             replyScope={replyScope}
             inThread={chatBox.composer.sendWords}
-            chatBox={chatBox.dock({
-              box: threadReplyBox(chatBox.box),
-              approvalsWaiting: chatBox.approvals.waiting,
-              transcript: THREAD_USAGE,
-              queue: undefined,
-              wording: THREAD_BOX_WORDS,
-              talks: false,
-              inThread: true,
-              replyScope,
-              takesFocus: false,
-            })}
+            chatBox={
+              <>
+                {slack ? <SlackThreadNote /> : null}
+                {chatBox.dock({
+                  box: threadReplyBox(chatBox.box),
+                  approvalsWaiting: chatBox.approvals.waiting,
+                  transcript: THREAD_USAGE,
+                  queue: undefined,
+                  wording: THREAD_BOX_WORDS,
+                  talks: false,
+                  replyScope,
+                  takesFocus: false,
+                })}
+              </>
+            }
           />
         </div>
       </UndeliveredLines>

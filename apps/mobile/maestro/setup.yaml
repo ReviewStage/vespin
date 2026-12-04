@@ -6,20 +6,20 @@ appId: dev.vespin.ios
       fixture: inbox
       setupOwed: "true"
 - extendedWaitUntil:
-    visible: "Tell us about yourself"
+    visible: "You're joining Relay"
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 - assertNotVisible: "Share usage data"
+- assertVisible: "Invited by Grace Hopper"
+- assertNotVisible: "Just me"
+- assertNotVisible: "With my team"
 - waitForAnimationToEnd
+- takeScreenshot: setup-joining
+- tapOn: "Continue"
+- waitForAnimationToEnd
+- assertVisible: "Tell us about yourself"
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
-- waitForAnimationToEnd
-- assertVisible: "Welcome to Vespin"
-- assertVisible: "Just me"
-- assertVisible: "With my team"
-- takeScreenshot: setup-welcome
-- tapOn: "Just me"
-- tapOn: "Continue"
 - waitForAnimationToEnd
 - assertVisible: "Connect an agent"
 - assertVisible: "Paste a Claude token"

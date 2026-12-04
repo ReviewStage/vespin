@@ -14,7 +14,6 @@ import { and, asc, eq, inArray, isNotNull, notInArray, or, type SQL } from "driz
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
-/** The columns of a member row, the one list the held read and the live read select. */
 export const MEMBER_COLUMNS = {
   id: member.id,
   userId: user.id,

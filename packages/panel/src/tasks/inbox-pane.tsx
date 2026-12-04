@@ -359,14 +359,6 @@ function AnswerValues({
   );
 }
 
-/**
- * The row under a thread's first message where messages older than those
- * the account's items carry stand: read as the
- * reader moves toward the top (`Conversation`'s `onNearTop`), each page
- * landing below this row and above the messages drawn after it, which the
- * log's anchoring holds still; where the last ask failed, that failure with
- * Try again.
- */
 function ThreadOlderRow({
   older,
   place,
@@ -450,7 +442,6 @@ const THREAD_ROW_ESTIMATE_PX = 96;
 
 const DRAFT_ROW_KEY = "draft-reply";
 
-/** What stands under a thread's first message where it carries no more than its newest run: the row its older pages are read at. */
 type ThreadEarlier = typeof THREAD_ROW.OLDER;
 
 function threadRows(
@@ -907,7 +898,6 @@ export interface InboxNewThread {
   ) => Promise<NewThreadRefused | undefined>;
 }
 
-// Note that where `instantIn` names the workspace, the host draws the start at once at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`pendingRepliesOn`).
 function startThread(
   offer: InboxNewThread,
   control: Pick<TaskInboxControl, "onUndeliveredStart">,
@@ -1120,7 +1110,6 @@ export function InboxPane({
 
   const events = useMemo(() => inboxThreadEvents(item, thread), [item, thread]);
 
-  // Note that the thread's older pages are read in place.
   const earlier: ThreadEarlier | undefined =
     older.load !== undefined || older.failed ? THREAD_ROW.OLDER : undefined;
 

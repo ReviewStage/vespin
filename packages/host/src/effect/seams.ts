@@ -165,7 +165,6 @@ export class LocalAgentClisUnavailable extends Data.TaggedError("LocalAgentClisU
   readonly detail: string;
 }> {}
 
-/** A new file written at a path no one held, with exactly the mode given. */
 export type FreshFileWrite = (
   path: string,
   contents: Uint8Array,
@@ -201,7 +200,6 @@ export interface LocalAgentPlatformSeam {
   }) => string;
   readonly repositoryReachedScript: (repository: string) => string;
   readonly clis: LocalAgentClis;
-  /** Writes a file only this call made (`wx`) and sets its exact mode on the open file, never by its name. */
   readonly freshFile: FreshFileWrite;
 }
 

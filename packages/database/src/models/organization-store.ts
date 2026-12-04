@@ -8,6 +8,8 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
 import { memory } from "../schemas/memory.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -151,21 +153,19 @@ export function deleteWorkspaceRows(
   organizationId: string,
   keepRemembered = false,
 ): OrganizationStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (keepRemembered) {
-          yield* lockOrganizationRow(organizationId);
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      if (keepRemembered) {
+        yield* lockOrganizationRow(organizationId);
 
-          if (Option.isSome(yield* findChiefOfStaffMemory(organizationId))) return false;
-        }
+        if (Option.isSome(yield* findChiefOfStaffMemory(organizationId))) return false;
+      }
 
-        yield* deleteMembersOf(organizationId);
-        yield* deleteInvitationsOf(organizationId);
-        yield* deleteOrganizationRow(organizationId);
+      yield* deleteMembersOf(organizationId);
+      yield* deleteInvitationsOf(organizationId);
+      yield* deletingAttachments(deleteOrganizationRow(organizationId));
 
-        return true;
-      }),
-    ),
+      return true;
+    }),
   );
 }

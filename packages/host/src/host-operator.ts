@@ -231,11 +231,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     workspacesRefresh: () => fire(client.call(GATEWAY_METHOD.WORKSPACES_REFRESH)),
     tasksPage: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TASKS_PAGE, {
-          taskId: params.taskId,
-          pageId: params.pageId,
-          version: params.version,
-        }),
+        client.call(
+          GATEWAY_METHOD.TASKS_PAGE,
+          "taskId" in params
+            ? { taskId: params.taskId, pageId: params.pageId, version: params.version }
+            : { agentId: params.agentId, pageId: params.pageId, version: params.version },
+        ),
         answerOf(tasksPageAnswerSchema, TASK_UNANSWERED),
       ),
     onWorkspacePhotosChanged: (listener) =>

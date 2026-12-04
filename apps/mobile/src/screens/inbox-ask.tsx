@@ -67,9 +67,11 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
   type AskStep,
+  archivedChip,
   type BarAction,
   type BarFootItem,
   type BarMenu,
@@ -81,6 +83,7 @@ import {
   ComposerFoot,
   ComposerInCard,
   composerHead,
+  DockChips,
   GLYPH,
   HeldAsk,
   type MessageParts,
@@ -795,7 +798,6 @@ export function ThreadComposer({
 
   const head = composerHead({
     lead: replies,
-    onUnarchive,
     controls: asks ? (
       <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
     ) : undefined,
@@ -814,9 +816,16 @@ export function ThreadComposer({
     onWords: onNote,
     pills,
     sendable: !asNew && (answerReady || nods) && reads === 0,
-    onSend: (typed: string) => reads === 0 && sendTyped(typed),
+    onSend: (typed: string) =>
+      reads === 0 &&
+      (onUnarchive === undefined || nods
+        ? sendTyped(typed)
+        : onUnarchive().then((took) => took && sendTyped(typed))),
     sendAs: nods ? GOT_IT_SEND : undefined,
+    sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
+    above:
+      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
     dictation: dictated.dictation,
     onDropPictures: drop,
     onLongPaste: pasteText,

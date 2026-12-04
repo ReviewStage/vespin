@@ -1,12 +1,10 @@
-// index.ts -- @repo/ui-native: the iOS app's components over @expo/ui's SwiftUI, its Markdown in React Native views, and the brand's tokens they draw with.
-
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
-export { ArchivedBar, ArchivedNote } from "./agent-end.js";
+export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,

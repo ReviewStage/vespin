@@ -14,8 +14,11 @@ import {
   PULL_REQUEST_CHAPTERS_FUNCTION,
   PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
 } from "@repo/service/chapters/chapters-function";
+import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
+  MAINTENANCE_RECONCILE,
+  MAINTENANCE_RECONCILE_PATH,
   MAINTENANCE_SWEEP,
   MAINTENANCE_SWEEP_PATH,
 } from "@repo/service/maintenance/maintenance-bounds";
@@ -39,6 +42,7 @@ const FUNCTION_GROUP = {
   WORKSPACE_MCP: "workspace-mcp",
   MEMBER_MCP: "member-mcp",
   MAINTENANCE_SWEEP: "maintenance-sweep",
+  MAINTENANCE_RECONCILE: "maintenance-reconcile",
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
@@ -66,6 +70,11 @@ const GROUPS: readonly GroupDefinition[] = [
     file: FUNCTION_GROUP.MAINTENANCE_SWEEP,
     maxDuration: MAINTENANCE_SWEEP.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(MAINTENANCE_SWEEP_PATH)],
+  },
+  {
+    file: FUNCTION_GROUP.MAINTENANCE_RECONCILE,
+    maxDuration: MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(MAINTENANCE_RECONCILE_PATH)],
   },
   {
     file: FUNCTION_GROUP.PULL_REQUEST_CHAPTERS,
@@ -118,6 +127,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(AGENT_WAKEUP.PATH)],
     dispatches: false,
     queueTopic: AGENT_WAKEUP.TOPIC,
+  },
+  {
+    file: routeKeyOf(DUE_CHECK.PATH),
+    maxDuration: DUE_CHECK.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(DUE_CHECK.PATH)],
+    dispatches: false,
+    queueTopic: DUE_CHECK.TOPIC,
   },
   {
     file: routeKeyOf(SANDBOX_RELEASE.PATH),

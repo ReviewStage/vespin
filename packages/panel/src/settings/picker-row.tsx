@@ -104,7 +104,7 @@ export function Picker({
 
   return (
     <span
-      className="settings-picker relative inline-flex min-w-0 flex-initial items-center"
+      className={`settings-picker relative inline-flex min-w-0 items-center ${width === CHIP_WIDTH.FILL ? "w-full" : "flex-initial"}`}
       ref={row}
     >
       <Tooltip
