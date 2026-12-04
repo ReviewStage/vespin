@@ -19,6 +19,7 @@ import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import {
   addCustomMcpServer,
@@ -28,29 +29,16 @@ import {
   settleCustomMcpSignIn,
   signInCustomMcpServer,
 } from "./custom-mcp-servers.js";
-
-/**
- * A member's own MCP server is saved only once it answered with its tools:
- * a server that refuses the header saves nothing and says so, the
- * experiment off or an address no public host stands at sends nothing at
- * all, and a server that admits the header is saved with its tools. An
- * OAuth server is saved waiting on the member's sign-in, registered with
- * its authorization server, and connected with its tools once the code the
- * browser brings back is traded for a grant, once.
- *
- * Synthetic accounts and a fake server throughout.
- */
+import { DRAFT_REFUSAL, runDraftMcpServer } from "./draft-tool.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
-/** A public address written as one, so nothing is looked up. */
 const SERVER_URL = "https://93.184.215.14/mcp";
 
 const KEY = "fixture-key";
 
 const ORIGIN = "https://vespin.example.test";
 
-/** The address the service was asked at. */
 const SERVICE = `${ORIGIN}/api/account/custom-mcp-servers`;
 
 const openAccount = Effect.gen(function* () {
@@ -74,13 +62,11 @@ const openWithExperiment = Effect.gen(function* () {
   return member;
 });
 
-/** The tools every fixture server lists. */
 const TOOLS = [
   { name: "search", inputSchema: { type: "object" } },
   { name: "fetch", inputSchema: { type: "object" } },
 ];
 
-/** The MCP SDK's own server listing `TOOLS`, answering the request. */
 async function mcpAnswer(url: string, init: RequestInit): Promise<Response> {
   const server = new Server({ name: "fixture", version: "1.0.0" }, { capabilities: { tools: {} } });
 
@@ -91,16 +77,10 @@ async function mcpAnswer(url: string, init: RequestInit): Promise<Response> {
   return transport.handleRequest(new Request(url, init));
 }
 
-/** The authorization server an OAuth fixture server names, written as a public address. */
 const ISSUER = "https://93.184.215.15";
 
 const GRANTED = "granted-access-token";
 
-/**
- * An OAuth fixture: the server publishes its authorization server, which
- * registers a client, takes the fixture code at its token endpoint, and
- * issues `GRANTED`, the one bearer the server lists its tools to.
- */
 const oauthFetch: typeof globalThis.fetch = async (input, init = {}) => {
   const url = new URL(input instanceof Request ? input.url : input);
 
@@ -148,7 +128,6 @@ const oauthServer = Layer.mergeAll(
   Layer.succeed(FetchHttpClient.Fetch, oauthFetch),
 );
 
-/** The member's server: the MCP SDK's own, admitting `x-api-key: KEY` alone and listing two tools; anything else answers 401. */
 const keyedServer = fakeHttpClientLayer(async (url, init) => {
   if (url !== SERVER_URL) return new Response("not found", { status: 404 });
 
@@ -158,6 +137,15 @@ const keyedServer = fakeHttpClientLayer(async (url, init) => {
 
   return mcpAnswer(url, init);
 });
+
+function memberCall(member: string) {
+  return { caller: { kind: AGENT_CALLER.MEMBER, userId: member, workspaceId: "", clientId: "" } };
+}
+
+const namesAndStatuses = (member: string) =>
+  Effect.map(listCustomMcpServersAnswer(member), ({ servers }) =>
+    servers.map(({ name, status }) => ({ name, status })),
+  );
 
 function withKey(name: string, headerValue: string) {
   return {
@@ -247,7 +235,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           `${ORIGIN}/api/account/custom-mcp-servers/begin`,
         );
 
-        // The begin step sends a browser signed in to no one through the sign-in page, and another member's to a refusal.
         assert.deepEqual(yield* customMcpBeginTarget(ring, firstState, undefined), {
           to: CUSTOM_MCP_BEGIN_TO.SIGN_IN,
         });
@@ -269,7 +256,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           `${ORIGIN}/api/account/custom-mcp-servers/connected`,
         );
 
-        // A forwarded authorization address brought back by another member's browser connects nothing, and ends that sign-in.
         const callback = { state: firstState, code: "fixture-code", issuer: null, error: null };
 
         assert.equal(
@@ -284,7 +270,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           [{ status: CUSTOM_MCP_STATUS.SIGN_IN, tools: 0 }],
         );
 
-        // Another member asking to sign in under the same name starts nothing on this member's server.
         assert.deepEqual(yield* signInCustomMcpServer(ring, stranger, "tracker", SERVICE), {
           started: false,
           reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN,
@@ -297,7 +282,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.CONNECTED);
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.EXPIRED);
 
-        // A connected server's grant stands: no sign-in begins over it.
         assert.deepEqual(yield* signInCustomMcpServer(ring, member, "tracker", SERVICE), {
           started: false,
           reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN,
@@ -310,5 +294,45 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           [{ status: CUSTOM_MCP_STATUS.CONNECTED, tools: 2 }],
         );
       }).pipe(Effect.provide(oauthServer)),
+  );
+  it.effect("an agent's draft is kept once, at a public address alone", () =>
+    Effect.gen(function* () {
+      const member = yield* openWithExperiment;
+      const call = memberCall(member);
+
+      const drafted = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
+      const again = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
+
+      const internal = yield* runDraftMcpServer(call, {
+        name: "wiki",
+        url: "https://10.0.0.7/mcp",
+      });
+
+      assert.equal(drafted.status, "accepted");
+      assert.deepEqual(again, { status: "rejected", reason: DRAFT_REFUSAL.TAKEN });
+      assert.deepEqual(internal, { status: "rejected", reason: DRAFT_REFUSAL.PRIVATE });
+      assert.deepEqual(yield* namesAndStatuses(member), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
+      ]);
+    }).pipe(Effect.provide(noNetwork)),
+  );
+
+  it.effect("a member's add under a draft's name replaces their own draft and no one else's", () =>
+    Effect.gen(function* () {
+      const member = yield* openWithExperiment;
+      const other = yield* openWithExperiment;
+      yield* runDraftMcpServer(memberCall(member), { name: "tracker", url: SERVER_URL });
+      yield* runDraftMcpServer(memberCall(other), { name: "tracker", url: SERVER_URL });
+
+      const added = yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+
+      assert.equal(added.added, true);
+      assert.deepEqual(yield* namesAndStatuses(member), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.CONNECTED },
+      ]);
+      assert.deepEqual(yield* namesAndStatuses(other), [
+        { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
+      ]);
+    }).pipe(Effect.provide(keyedServer)),
   );
 });

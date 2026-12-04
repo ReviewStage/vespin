@@ -1,9 +1,14 @@
-import { Context, Effect, Option } from "effect";
+import { Array as Arr, Context, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 import type { DatabaseServices } from "../core/query.js";
 
-const DUE_CHECK_KIND = {} as const;
+export const DUE_CHECK_KIND = {
+  WAITED_TURN: "waited-turn",
+  LIVE_ACTIVITY: "live-activity",
+  HELD_PUSH: "held-push",
+  ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
+} as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];
 
@@ -66,7 +71,12 @@ export const transactionArmingDueChecks = <A, E, R>(
       Effect.provideService(write, ArmedInTransaction, armed),
     );
 
-    yield* told(armed);
+    yield* told(
+      Arr.dedupeWith(
+        armed,
+        (one, other) => one.kind === other.kind && one.id === other.id && one.dueAt === other.dueAt,
+      ),
+    );
 
     return written;
   });

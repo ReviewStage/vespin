@@ -8,10 +8,11 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "../github-installation-vocabulary.js";
+import { INVITATION_STATUS } from "../models/invitation-store.js";
 import { createTask, type NewTask } from "../models/task-store.js";
 import { setWorkspaceExperiment } from "../models/workspace-experiment-store.js";
 import type { WorkspaceSeams } from "../models/workspace-seams.js";
-import { member, organization } from "../schemas/auth.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 
 /**
@@ -46,6 +47,39 @@ export const joinWorkspace = (
     yield* db
       .insert(member)
       .values({ id: randomUUID(), organizationId, userId, role, createdAt: now });
+  });
+
+/**
+ * Adds the account to the workspace as the plugin's `acceptInvitation` would:
+ * an invitation from the inviter to the account's address, accepted, and the
+ * account a member under the role it handed.
+ */
+export const acceptInvitation = (
+  organizationId: string,
+  invite: { readonly inviterId: string; readonly inviteeId: string },
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const now = yield* DateTime.nowAsDate;
+
+    const [invitee] = yield* db
+      .select({ email: user.email })
+      .from(user)
+      .where(eq(user.id, invite.inviteeId));
+
+    if (invitee === undefined) return yield* Effect.die(`no account ${invite.inviteeId}`);
+
+    yield* db.insert(invitation).values({
+      id: randomUUID(),
+      organizationId,
+      email: invitee.email,
+      role: WORKSPACE_ROLE.MEMBER,
+      status: INVITATION_STATUS.ACCEPTED,
+      expiresAt: now,
+      createdAt: now,
+      inviterId: invite.inviterId,
+    });
+    yield* joinWorkspace(organizationId, invite.inviteeId);
   });
 
 /** Takes the account out of the workspace, as the plugin's `removeMember` would. */

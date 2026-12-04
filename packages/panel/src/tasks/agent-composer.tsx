@@ -138,7 +138,6 @@ export interface ComposerQueueing {
   readonly onQueue: () => void;
   readonly editing: boolean;
   readonly onSave: () => void;
-  /** Steers the queued message being edited; none while it may not go now (`queuedMayGoNow`). */
   readonly onSteer: (() => void) | undefined;
   readonly onCancel: () => void;
 }
@@ -314,6 +313,7 @@ export function AgentComposer({
     keywords,
     servers: {
       statuses,
+      workspaceId: servers?.workspaceId,
       place: {
         disabled: servers?.disabled ?? [],
         handed: steers ? SERVER_HANDED.STEERS : SERVER_HANDED.OPENS,

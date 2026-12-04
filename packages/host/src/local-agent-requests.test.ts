@@ -19,13 +19,11 @@ const NODE = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 
-/** The box a request is answered on: the test's own PATH, and git told to read no system config. */
 const BOX = {
   env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1" },
   gh: "/usr/local/bin/gh",
 };
 
-/** The agent's layout on a device whose home, machine temp, and state folders stand under the root given. */
 const layoutUnder = (root: string) =>
   deviceAgentLayoutIn(
     {
@@ -36,18 +34,10 @@ const layoutUnder = (root: string) =>
     AGENT,
   );
 
-/** The folders the host trusts on that device: its home, its state folder, and its machine temp. */
 const anchorsUnder = (root: string) => [`${root}/home`, `${root}/state`, `${root}/tmp`];
 
-/** Another agent of the machine, whose shared files stand beside this one's in the machine's temp folder. */
 const OTHER_AGENT = "0b2d4f6a-8c1e-4a3b-9d5f-7e9a1c3b5d70";
 
-/**
- * A home, a machine temp folder, and a state folder, with one agent's
- * worktree, attachments, and shared files each holding a file, a secret
- * beside the home, another agent's shared file, and a symlink in the
- * worktree pointing at the secret.
- */
 const staged = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const root = yield* temporaryDirectoryScoped("local-agent-");

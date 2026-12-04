@@ -1,7 +1,3 @@
-/**
- * agents-app-inbox.test.ts -- the developer's inbox through the hosted router, over a fake harness.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -68,7 +64,6 @@ import {
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
-  /** The owner's task with one agent started on it, its session claimed so a message reaches it, and the inbox as each side sees it. */
   const openInbox = (agentSessions = fakeAgentSessions(), titleModel?: InboxTitleModelOf) =>
     Effect.gen(function* () {
       const opened = yield* openTask({
@@ -81,11 +76,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.equal(yield* claimRuntimeSession(target, sessionId, yield* DateTime.nowAsDate), true);
       const owned = { userId: opened.owner, taskId: opened.task.id, agentId: agent.id };
 
-      /** A thread posted for the agent, as its tool posts one, with the pictures its words name read. */
       const post = (value: ThreadPost, pictures?: Parameters<typeof postInboxThread>[2]) =>
         postInboxThread(owned, value, pictures).pipe(Effect.provide(opened.blobs.layer));
 
-      /** The task's inbox as the owner reads it past the cursor. */
       const read = (after?: string) =>
         Effect.map(
           opened.ask(
@@ -97,15 +90,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           (answered) => readAnswer(inboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
         );
 
-      /** The owner's nod on a notice, Got it, as the route answers it. */
       const answer = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
         opened.ask(request(INBOX_ITEM, bearer, { method: "POST", id: itemId, body }));
 
-      /** A member's close of an item without an answer, as the route answers it. */
       const close = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
         opened.ask(request(INBOX_CLOSE, bearer, { method: "POST", id: itemId, body }));
 
-      /** A member's own nod or close taken back by its key, as the route answers it. */
       const takeBack = (itemId: string, clientKey: string, bearer = opened.owner) =>
         Effect.map(
           opened.ask(
@@ -118,18 +108,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           (answered) => readAnswer(inboxTakenBackSchema, HOSTED_HTTP_STATUS.OK, answered),
         );
 
-      /** What waits across the account, as the bearer reads it past the cursor. */
       const waiting = (after?: string, bearer = opened.owner) =>
         Effect.map(
           opened.ask(request(ACCOUNT_INBOX, bearer, after === undefined ? undefined : { after })),
           (answered) => readAnswer(accountInboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
         );
 
-      /** A member's message on an item's thread, as the route answers it. */
       const message = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
         opened.ask(request(INBOX_MESSAGES, bearer, { method: "POST", id: itemId, body }));
 
-      /** The agent's transcript as the owner reads it: the developer's lines, and where it stands. */
       const transcript = () =>
         Effect.map(
           opened.ask(request(AGENT_MESSAGES, opened.owner, { id: agent.id })),
@@ -202,7 +189,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             ["CSV or JSON?", second.id, secondAgent.id, secondAgent.model],
           ].sort(),
         );
-        // Each item names its agent as the agent goes by, its title.
         assert.deepEqual(
           all.items.map((item) => [item.title, item.agentTitle]).sort(),
           [
@@ -211,7 +197,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ].sort(),
         );
 
-        // Done, the plan settles its open item; one its agent asks on it after waits like any other.
         yield* updateTask(owner, second.id, { status: TASK_STATUS.DONE });
         assert.deepEqual(
           (yield* waiting()).items.map((item) => item.title),
@@ -277,7 +262,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           [[id, true]],
         );
 
-        // Each mark answers the transaction it was written in, which a window following the inbox waits for.
         const { txid: readIn, ...markedRead } = readAnswer(
           inboxReadStateSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -504,7 +488,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const file = item?.thread?.[0]?.files?.[0];
         assert.ok(item && file);
 
-        // Note that each read is a browser's, which is piped the bytes, since a native reader is sent to the store.
         const at = (bearer: string | undefined, id = item.id, attachment = file.attachmentId) =>
           request(INBOX_ATTACHMENT, bearer, { id, attachment, fetchMode: "cors" });
 

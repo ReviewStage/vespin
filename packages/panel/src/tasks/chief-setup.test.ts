@@ -1,13 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * chief-setup.test.ts -- the reader's Chief of Staff's chat where the
- * models' read failed before any listed them: it says so over its box with
- * Try again, however much of the chat is read, and holds Send, rather than
- * sending a message the service refuses with nothing here to mend it.
- * Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import {
   AGENT_KIND,
@@ -77,7 +69,6 @@ const CHIEF: ListedAgent = {
   startedBy: READER,
 };
 
-/** The Chief of Staff's newest message, a page of older ones under it unread. */
 const SAID: ManagerChatLiveMessage = {
   id: "00000002",
   seq: 2,
@@ -104,7 +95,6 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/** The reader's Chief of Staff's page, opened where the models' read failed with none listed, and every message its box sent. */
 async function openChief() {
   const sent: string[] = [];
 
@@ -124,7 +114,6 @@ async function openChief() {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
-      // Note that the chat's newest page stands over older ones, so its start, and the setup heading it, are not drawn.
       [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1 } } },
     },
   );

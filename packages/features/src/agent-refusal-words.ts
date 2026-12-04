@@ -317,7 +317,6 @@ function planPayer(payer: AgentPayer | undefined): payer is keyof typeof PLAN_PA
   return payer !== undefined && payer in PLAN_PAYER_WORDS;
 }
 
-/** The one way a signed-out plan is said, naming its provider's plan where the payer is known. */
 function planSignedOutWords(payer: AgentPayer | undefined, purpose = ""): string {
   const plan = planPayer(payer) ? PLAN_PAYER_WORDS[payer] : "plan";
 
@@ -424,7 +423,6 @@ export function startRefusalNote(
   );
 }
 
-/** A note's words where no Settings button stands beside them, so a refusal that sends the reader to Settings says so itself. */
 function wordsAlone(
   refused: RefusedCall,
   note: Failure,

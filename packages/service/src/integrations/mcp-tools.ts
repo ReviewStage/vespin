@@ -56,16 +56,10 @@ function looksLikeCredential(line: string): boolean {
 
 const TOKEN_ECHO_CHARS = 12;
 
-/**
- * What every request to an MCP server signs in with: one header, and the
- * secret within its value that no server message may echo; none for a
- * server that is open.
- */
 export type McpCredential =
   | { readonly header: string; readonly value: string; readonly secret: string }
   | undefined;
 
-/** A grant's access token, as the bearer header a built-in integration's server takes. */
 export function bearerCredential(token: string): McpCredential {
   return { header: "authorization", value: `Bearer ${token}`, secret: token };
 }

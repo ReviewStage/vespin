@@ -418,8 +418,8 @@ socket alone: an upgrade at `/api/live/socket` is handed to the server that
 function exports, before the Effect server's own upgrade handler hears it, so a
 page's live reads run over one socket as deployed rather than as long polls
 that hold the browser's six HTTP/1.1 sockets. The terminal, tunnel, and Browser
-tab relays and the feedback courier are not served, and the scheduled sweep is
-called in process on the cron's cadence under `CRON_SECRET`.
+tab relays and the feedback courier are not served, and the scheduled sweep and
+reconcile are called in process on their schedules' cadence under `CRON_SECRET`.
 
 It refuses to start beside any `VERCEL*` variable or over a database host off
 the loopback (`@repo/service/local/local-server-guard`), and imports no route
@@ -954,9 +954,9 @@ guide's: `Sentry.effectLayer` starts the SDK and registers its
 `ErrorReporter`, so a route that fails or dies is captured as the router
 answers 500, and the tracer and metrics layers send Effect's spans and
 metrics. `webServices` adds `Sentry.SentryEffectLogger` beside the JSON
-logger, so every log line is a Sentry log. The scheduled sweep checks in to the `maintenance-sweep` Cron monitor
-as a run starts and as it ends, and Sentry creates the monitor from the
-first check-in.
+logger, so every log line is a Sentry log. The scheduled sweep checks in to the `maintenance-sweep` Cron monitor,
+and the ten-minute reconcile to `maintenance-reconcile`, as a run starts and
+as it ends, and Sentry creates each monitor from its first check-in.
 
 The SDK runs with Sentry's default data collection, which `PRIVACY.md` and
 root `AGENTS.md`'s "Never" describe. Sentry's Vercel integration, which maps

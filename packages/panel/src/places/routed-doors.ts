@@ -7,8 +7,7 @@ import { useEffect, useState } from "react";
 import { useAdminRoute } from "../admin/admin-route.js";
 import type { AdminView } from "../admin/routing.js";
 import { useAutomationsOpen } from "../automations-route.js";
-import { type InboxAt, useInboxRoute } from "../inbox-route.js";
-import { beginPanelSpan, PANEL_SPAN } from "../panel-spans.js";
+import { useInboxRoute } from "../inbox-route.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -170,30 +169,23 @@ export interface InboxDoor {
   readonly open: () => void;
   readonly openItem: (chosen: InboxChoice) => void;
   readonly choose: (chosen: InboxChoice) => void;
-  readonly widen: () => void;
 }
 
 export function useInboxDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): InboxDoor {
   const route = useInboxRoute();
   const { placeLeave, workspace } = tasks;
-  const { open: standing, narrowed } = route;
+  const { open: standing } = route;
 
-  const stand = (keepNarrowing: boolean, chosen: InboxChoice | undefined) => {
+  const stand = (chosen: InboxChoice | undefined) => {
     if (workspace === undefined) return;
-
-    const at: InboxAt = {
-      workspace: stepOf(workspace),
-      narrowed: keepNarrowing ? narrowed : undefined,
-    };
+    const step = stepOf(workspace);
 
     placeLeave.arrive(
       () => {
-        if (chosen === undefined) route.onOpen(at);
-        else route.onGoTo(chosen, at);
+        if (chosen === undefined) route.onOpen(step);
+        else route.onGoTo(chosen, step);
       },
       () => {
-        if (!standing) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-
         if (chosen !== undefined) route.onHold(chosen);
       },
     );
@@ -201,12 +193,11 @@ export function useInboxDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
 
   return {
     open: () => {
-      if (standing && narrowed === undefined) askInboxFeed();
-      stand(false, undefined);
+      if (standing) askInboxFeed();
+      stand(undefined);
     },
-    openItem: (chosen) => stand(true, chosen),
+    openItem: (chosen) => stand(chosen),
     choose: (chosen) => route.onChoose(chosen),
-    widen: route.onWiden,
   };
 }
 

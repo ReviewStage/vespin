@@ -155,7 +155,9 @@ for your account, encrypted, and we keep the connection's state and a display
 name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
-out, goes to the agent's model and into its transcript. Where you connect more
+out, goes to the agent's model and into its transcript. You can also connect
+your own MCP server. We store its address, keep its credentials encrypted, and
+handle its data like any other integration's. Where you connect more
 than one account at a service, a call your agent makes keeps the display name
 of the account it ran on (which can be an email address), and anyone who can
 open the task sees it beside the call. If your workspace

@@ -30,20 +30,8 @@ import { startFromOf } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/**
- * What still keeps a teammate from a coding agent once every member controls
- * every agent, over a real dialect: an agent the App reaches, on a task on its
- * owner's token, takes no message from a teammate who reaches the agent but
- * not the task, nor reads its pull requests; and a teammate continues or forks
- * an agent on its starter's Mac from the branch it pushed, reading nothing of
- * the Mac. Synthetic accounts, tasks, and words throughout; the harness and
- * GitHub answer nothing.
- */
-
-/** An agent on its starter's own token, with a teammate whose token reads its repository and one who keeps none. */
 const openTokenAgent = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const reader = yield* openTokenMember({ token: "fixture-reader-token" });
@@ -83,7 +71,6 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
     () =>
       Effect.gen(function* () {
         const { owner, tokenless, workspace, task } = yield* openTokenAgent;
-        // Note that a native runtime with no payer asks for no API key, so the send reaches the task's gate.
         const repository = "octo-member/app-side";
 
         const started = yield* createAgent(owner, {
@@ -113,7 +100,6 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
 
         assert.deepEqual(refused, HOSTED_REFUSAL.NOT_FOUND);
 
-        // The workspace's installation reaches the agent's repository, so only the task's visibility refuses the read.
         const installation: InstallationFixture = {
           id: 300,
           login: "octo-member",

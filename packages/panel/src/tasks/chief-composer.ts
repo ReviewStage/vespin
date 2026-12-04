@@ -19,12 +19,10 @@ function asksNow(): number {
   return asked;
 }
 
-// Whether an ask is still waiting on a box to take the caret.
 function askPending(): boolean {
   return pendingUntil !== undefined && performance.now() <= pendingUntil;
 }
 
-// Note that the caret goes after the box's words, so words laid in for the reader to finish are finished where they stop.
 function caretAtEnd(field: HTMLElement): void {
   const selection = field.ownerDocument.getSelection();
 
@@ -43,7 +41,6 @@ export function askChiefComposer(): void {
   for (const hear of hearers) hear();
 }
 
-// Note that a page mounted by the ask's own move hears the ask still waiting, so a chat that reopens on another tab turns to its messages.
 export function useChiefAsks(heard: () => void, hears: boolean): void {
   const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
   const seen = useRef(askPending() ? asks - 1 : asks);

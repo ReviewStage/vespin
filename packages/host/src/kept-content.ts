@@ -127,6 +127,10 @@ export function keptOfAgent(agentId: string): (key: KeptKey) => boolean {
         KEPT_KIND.GITHUB_IMAGE,
         (kept) => kept.agentId === agentId,
       ),
+      Match.tag(
+        KEPT_KIND.PAGE_VERSION,
+        (kept) => kept.ownerKind === PAGE_OWNER.AGENT && kept.ownerId === agentId,
+      ),
       Match.orElse(() => false),
     );
 }

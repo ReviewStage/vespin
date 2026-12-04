@@ -4,6 +4,7 @@ import {
   HostedAgentClient,
   HostedAgentPortsClient,
   HostedAutomationClient,
+  HostedCustomMcpClient,
   HostedDeviceAgentClient,
   HostedGitHubConnectionClient,
   HostedIntegrationsClient,
@@ -397,6 +398,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           credential: account.credential,
         }),
         mcpClients: new HostedMcpClientsClient({
+          serviceBaseUrl: kernel.hostedServiceBaseUrl,
+          credential: account.credential,
+        }),
+        customMcp: new HostedCustomMcpClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
         }),

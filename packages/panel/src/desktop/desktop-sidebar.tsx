@@ -613,7 +613,6 @@ function SidebarColumn({
 
   const phone = room === SHELL_ROOM.NARROW;
 
-  // Note that a phone heads no list with the Chief of Staff, its bar opening it instead, so there its agents stand under Other agents.
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
@@ -655,7 +654,6 @@ function SidebarColumn({
     () =>
       walkedAgents(
         { chief, pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
         managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),

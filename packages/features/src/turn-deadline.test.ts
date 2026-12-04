@@ -2,8 +2,6 @@ import { GEMINI_UNANSWERED, RUNNER_UNANSWERED } from "@repo/agent-runner/protoco
 import { describe, expect, it } from "vitest";
 import { TURN_DEADLINE } from "./turn-deadline.js";
 
-// Note that a throttled renewal can leave a running turn's deadline this close, so a runner's
-// own silence watchdog must fire inside it, or the sweep fails the turn `no_progress` first.
 const SHORTEST_PROGRESS_WINDOW_MS = TURN_DEADLINE.PROGRESS_MS - TURN_DEADLINE.RENEW_AFTER_MS;
 
 describe("a harness's silence watchdog", () => {

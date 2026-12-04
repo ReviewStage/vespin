@@ -20,15 +20,6 @@ import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB, openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { relayDependencies } from "./production.js";
 
-/**
- * The Terminal's reach as the deployment stands it, over a real dialect: a
- * teammate reaches an agent the App reaches and an account outside its
- * workspace does not, and a teammate whose own token reads the repository
- * of an agent on its starter's own token sees the agent but opens no shell
- * in it, which its starter does.
- * Synthetic accounts throughout; no sandbox or GitHub is asked.
- */
-
 const REPOSITORY = "acme/api";
 
 const SUITE = Layer.mergeAll(

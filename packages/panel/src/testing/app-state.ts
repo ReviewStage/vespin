@@ -1,7 +1,3 @@
-/**
- * app-state.ts -- what a test of a surface gated by an experiment or a platform capability, or one that names the signed-in account or draws a call, stands on: main's document as the bridge hands it, with the account's experiments, the platform's capabilities, its identity, and its call as given.
- */
-
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
 import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
@@ -72,40 +68,20 @@ import {
 import { writeAppState } from "./copy-feedback.js";
 import { onOutbox, resetOutbox, withOutbox } from "./outbox.js";
 
-/**
- * Main's document as a test writes it, the task list's lists in its tasks
- * slice, which the test's bridge hands the window beside the document, as
- * the host holds them beside it (`app-bridge.ts`).
- */
 export type ListedAppState = Omit<AppStateSnapshot, "tasks"> & { tasks: WrittenTasksView };
 
-/** A tasks slice as a test writes it: the document's, and any of the task list's lists beside it. */
 export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
-/** What the desktop offers: every capability there is. */
 const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
 
-/**
- * The workspaces the panel's test builders file their tasks under, by the ids
- * and slugs they write: listed in main's document wherever a case turns a
- * workspace experiment on, so a surface about a task of any of them draws as
- * one in a workspace that chose it.
- */
 const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[] = [
   { id: "workspace-personal", slug: "personal" },
-  // Note that the mention cases name the workspace of their place `acme` and read its repositories through `workspace-1`.
   { id: "workspace-1", slug: "acme" },
   { id: "workspace-acme" },
   { id: "workspace-listed", slug: "listed" },
   { id: "workspace-stage", slug: "stage" },
 ];
 
-/**
- * A tasks' view with the workspace experiments among `experiments` on in
- * every workspace it lists that chose none of its own, and in each of
- * `CASE_WORKSPACES` it does not list: as it stands where none of them is on,
- * unless `listed` asks for the case's workspaces all the same.
- */
 function withWorkspaceExperiments(
   view: TasksView,
   experiments: ExperimentChoices,
@@ -142,7 +118,6 @@ function withWorkspaceExperiments(
   };
 }
 
-/** Main's document for a signed-in account in a panel on the desktop, idle, the account's experiments as given on its settings. */
 function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
   return {
     version: 1,
@@ -253,13 +228,6 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
   };
 }
 
-/**
- * Main's document as a case that turns a workspace experiment on stands in
- * it: the workspaces it files tasks under listed with that experiment on,
- * and what a surface about a task of theirs reads of them, the account's
- * feed and each one's automations, read and holding nothing where the case
- * lays none of its own.
- */
 function inCaseWorkspaces(
   snapshot: AppStateSnapshot,
   experiments: ExperimentChoices,
@@ -285,19 +253,16 @@ function inCaseWorkspaces(
   };
 }
 
-/** Main's document for a signed-in account in a panel on the desktop, idle, its experiments as given: the account's own on its settings, a workspace's on the workspaces cases file tasks under. */
 function snapshotWith(experiments: ExperimentChoices): AppStateSnapshot {
   return inCaseWorkspaces(idleDocument(experiments), experiments, {});
 }
 
-/** A document as main's push delivers it to a window that holds none of it yet: every entry. */
 export function deliveryOf(snapshot: AppStateSnapshot): AppStateDelivery {
   const { version, ...entries } = snapshot;
 
   return { version, entries };
 }
 
-/** Main's document with the account's experiments as given and the slices patched, the window's facts among them. */
 export function stateWith(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState>,
@@ -305,7 +270,6 @@ export function stateWith(
   return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch);
 }
 
-/** Main's document for the account signed in as given, no experiment on. */
 export function signedInAs(account: {
   readonly id: string;
   readonly email: string;
@@ -316,7 +280,6 @@ export function signedInAs(account: {
   return { ...snapshot, account: { ...snapshot.account, ...account } };
 }
 
-/** Hands the window main's document with the account's experiments as given and the slices patched, beside whatever else the bridge already holds. */
 export function handState(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState> = {},
@@ -324,7 +287,6 @@ export function handState(
   handDocument(stateWith(experiments, patch));
 }
 
-/** Hands the window main's document as given, as `handState` does. */
 function handDocument(snapshot: AppStateSnapshot): void {
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
@@ -333,13 +295,6 @@ function handDocument(snapshot: AppStateSnapshot): void {
   });
 }
 
-/**
- * Writes a document whose settings hold these experiments into the test's
- * Query client, `patch` over its slices as `stateWith` lays it, for a case
- * that draws synchronously and must find them in its first frame. Note that
- * the document is read again once main's lands, so the bridge must hand the
- * same experiments (`handState`, `readExperiments`) for them to stand.
- */
 export function writeExperiments(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState> = {},
@@ -347,7 +302,6 @@ export function writeExperiments(
   writeAppState(stateWith(experiments, patch));
 }
 
-/** How the host's reads are delivered again as each moves, as the host tells them. */
 export interface HostReadsHanded {
   readonly deliverItems: (next: AppHostRead<AppInboxItems>) => void;
   readonly deliverOlder: (next: AppHostRead<AppInboxItems>) => void;
@@ -359,17 +313,13 @@ export interface HostReadsHanded {
   readonly deliverAutomations: (next: Partial<AppAutomationReads>) => void;
   readonly deliverComments: (next: AppDescriptionComments) => void;
   readonly deliverTools: (next: AppIntegrationTools) => void;
-  /** The parts of the pull requests held by their repository, and what each agent published. */
   readonly deliverParts: (
     next: Partial<
       AppRepositoryPullRequestParts & Pick<AppState, typeof LIVE_READ.PULL_REQUEST_PUBLISHED>
     >,
   ) => void;
-  /** The signed-in account's keys, held under its id. */
   readonly deliverKeys: (next: AppHostRead<AppProviderKeyList>) => void;
-  /** The models the signed-in account is offered and its devices, held under its id. */
   readonly deliverModels: (next: AppHostRead<ModelsAnswer>) => void;
-  /** The signed-in account's preferences row, held under its id. */
   readonly deliverPreferences: (next: AppHostRead<AccountPreferencesLive>) => void;
   readonly deliverRepositoryLists: (next: AppRepositoryLists) => void;
   readonly deliverMembers: (next: AppWorkspaceMembers) => void;
@@ -378,16 +328,12 @@ export interface HostReadsHanded {
   readonly deliverInvitations: (next: AppWorkspaceInvitations) => void;
   readonly deliverTokenRepositories: (next: AppTokenRepositories) => void;
   readonly deliverTranscripts: (next: AppTranscripts) => void;
-  /** The account's task list, as the host lays it whole. */
   readonly deliverTasks: (next: WrittenTasksView) => void;
-  /** Main's read of the account's inbox, as the host lays it whole. */
   readonly deliverInbox: (next: AppInboxSlice) => void;
 }
 
-/** The id the signed-in account of a test's document goes by where the document names none, since the host holds the account's own reads by it. */
 const HELD_ACCOUNT_ID = "user-held";
 
-/** The document with its signed-in account given an id where it names none. */
 function withAccountId(snapshot: AppStateSnapshot): AppStateSnapshot {
   const { account } = snapshot;
 
@@ -396,16 +342,6 @@ function withAccountId(snapshot: AppStateSnapshot): AppStateSnapshot {
   return { ...snapshot, account: { ...account, id: HELD_ACCOUNT_ID } };
 }
 
-/**
- * Lays the host's reads as given, the account's feed of every item, main's
- * read of the account's inbox, the holders' own inboxes, the pull requests' chapters, the servers' tools, the
- * signed-in account's keys, preferences, and models, the workspaces' people and token
- * repositories, the agents' transcripts and where their `run_on_mac` stands, over whatever document the window was handed, its
- * experiments and the reads handed before among it, and answers with how
- * each is delivered again as it moves, as the host tells it; what the bridge
- * delivered before still reaches the window. The account is given an id
- * where the document names none, since the host holds its keys by it.
- */
 export function handHostReads(first: {
   readonly items?: AppHostRead<AppInboxItems>;
   readonly holders?: AppHolderInboxes;
@@ -424,13 +360,11 @@ export function handHostReads(first: {
   const handed = fakeAppBridgeCalls().requestAppState;
   const earlier = fakeAppBridgeCalls().onAppState;
   const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  /** Everything delivered here, which what the bridge delivered before never takes back. */
   let laid: AppStateDelivery["entries"] = {};
   let version = 1;
   let account = HELD_ACCOUNT_ID;
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
-    // Note that the document answers at the version it was asked at, so a read delivered while the handed one was awaited stands over it.
     requestAppState: async () => {
       const asked = version;
       const snapshot = withAccountId(handed === undefined ? snapshotWith({}) : await handed());
@@ -478,7 +412,6 @@ export function handHostReads(first: {
     onAppState: (listener: (delivery: AppStateDelivery) => void) => {
       listeners.add(listener);
 
-      // Note that what the bridge delivered before, a test's settings among it, still reaches the window, stamped as newer than all delivered here, with what was delivered here laid over it.
       const off = earlier?.((delivery) => {
         version += 1;
         listener({ version, entries: { ...delivery.entries, ...laid } });
@@ -525,21 +458,18 @@ export function handHostReads(first: {
   };
 }
 
-/** The automations' read each kind of hold names, by the kind. */
 const AUTOMATIONS_READ_OF = {
   [AUTOMATION_FOLLOW.WORKSPACE]: LIVE_READ.AUTOMATIONS,
   [AUTOMATION_FOLLOW.RUNS]: LIVE_READ.AUTOMATION_RUNS,
   [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
 } as const satisfies Record<AutomationFollow["kind"], keyof AppAutomationReads>;
 
-/** What a test's host reads of each of the automations' holds, by its kind: the key's read, none while it answers nothing. */
 export type AutomationReadsOf = {
   readonly [Kind in AutomationFollow["kind"]]?: (
     id: string,
   ) => AppAutomationReads[(typeof AUTOMATIONS_READ_OF)[Kind]][string] | undefined;
 };
 
-/** One hold the window asked of the automations' reads, and whether it has let it go. */
 interface AutomationsHold {
   readonly held: AutomationFollow;
   closed: boolean;
@@ -551,17 +481,6 @@ type HoldAutomationsResult = {
   readonly lay: () => void;
 };
 
-/**
- * Answers the window's holds on the automations' reads as the host does,
- * beside whatever acts the test answers by now: each key `readsOf`
- * answers laid on the document through `deliver` as it is held, as a
- * window opened anew draws it where it stands, and again as Try again
- * reads it, and every key held since laid again as `lay` asks, as the host
- * lays a read that moved, each staying laid once let go; a read that
- * fails over rows keeps them, as the host keeps them. Answers with every
- * hold asked for, in order, and every read asked for, by a hold or a Try
- * again, in order.
- */
 export function holdAutomations(
   deliver: HostReadsHanded["deliverAutomations"],
   readsOf: AutomationReadsOf,
@@ -578,7 +497,6 @@ export function holdAutomations(
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {},
   };
 
-  /** Lays the key's read as the test's host reads it now, answering whether it read any. */
   const layKey = ({ kind, id }: AutomationFollow) => {
     const read = readsOf[kind]?.(id);
 
@@ -601,7 +519,6 @@ export function holdAutomations(
       holds.push(hold);
       asked.push(held);
 
-      // Note that the host lays what it read once the hold is taken, never inside it.
       if (layKey(held)) void Promise.resolve().then(delivered);
 
       return heldUntilClosed(() => {
@@ -627,34 +544,22 @@ export function holdAutomations(
   };
 }
 
-/** The chapters of each pull request held by its repository and number, as the host holds them for the Pull request tabs. */
 export type AppRepositoryChapters = AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
 
-/** How a test's host lays one transcript anew, as the host does as its read moves, every hold the window asked, and every hold it let go, each in order. */
 export interface TranscriptsHeld {
   readonly lay: (transcript: AgentTranscriptKey, read: AppHostRead<AppTranscript>) => void;
   readonly asked: readonly AgentTranscriptKey[];
   readonly closed: readonly AgentTranscriptKey[];
 }
 
-/**
- * Answers the window's holds on an agent's or a worker's transcript as the
- * host does, beside whatever acts the test answers by now: where
- * `transcriptOf` names a transcript's read, laid on the document through
- * `deliver` each time it is held, and staying there once let go. Answers
- * with how the test's host lays a transcript anew, and the holds asked and
- * let go.
- */
 export function holdTranscripts(
   deliver: HostReadsHanded["deliverTranscripts"],
   transcriptOf: (transcript: AgentTranscriptKey) => AppHostRead<AppTranscript> | undefined,
 ): TranscriptsHeld {
   const asked: AgentTranscriptKey[] = [];
   const closed: AgentTranscriptKey[] = [];
-  // Each transcript as it was laid, before the agent's messages on their way are laid over it.
   let read: AppTranscripts = NO_TRANSCRIPTS;
 
-  /** Every transcript laid, an agent's own carrying its messages on their way, as the host lays it. */
   const deliverLaid = () =>
     deliver(
       Object.fromEntries(
@@ -671,7 +576,6 @@ export function holdTranscripts(
       ),
     );
 
-  // A test's host starts with no message on its way, and lays each transcript again as one moves.
   resetOutbox();
   onOutbox(deliverLaid);
 
@@ -688,7 +592,6 @@ export function holdTranscripts(
       asked.push(transcript);
       const read = transcriptOf(transcript);
 
-      // Note that the host lays what it read once the hold is taken, never inside it.
       if (read !== undefined) void Promise.resolve().then(() => lay(transcript, read));
 
       return heldUntilClosed(() => closed.push(transcript));
@@ -698,28 +601,14 @@ export function holdTranscripts(
   return { lay, asked, closed };
 }
 
-/** The id the account a test's own reads are held for goes by, where the document handed names none. */
 const HELD_FOR_ACCOUNT_ID = "user-integrations";
 
-/** The window's hold on a read keyed by the account signed in, as a test's host answers it. */
 export interface IntegrationsHeld {
-  /** Lays the read as the test's host reads it now, as the host lays a read that moved. */
   readonly lay: () => void;
-  /** How many holds the window took. */
   readonly holds: () => number;
-  /** How many Try agains the window asked. */
   readonly retries: () => number;
 }
 
-/**
- * Lays the read `readOf` answers on the document under the account signed
- * in, given an id where the document names none, as the window first asks
- * for the document, and again as the answered `lay` asks, as the host lays
- * a read that moved; none is laid while it answers none. Note that each read
- * is laid under the newest version the window was handed, by the document or
- * a delivery of the helpers beneath this one, which a delivery repeating it
- * is adopted at, so it never puts another helper's later delivery behind it.
- */
 function heldForAccount<Rows>(
   sliceOf: (held: Readonly<Record<string, AppHostRead<Rows>>>) => Partial<ListedAppState>,
   readOf: () => AppHostRead<Rows> | undefined,
@@ -768,13 +657,6 @@ function heldForAccount<Rows>(
   };
 }
 
-/**
- * Answers the window's hold on the account's integrations as the host does,
- * beside whatever acts the test answers by now: the read `readOf` answers
- * laid on the document under the account signed in (`heldForAccount`), as
- * the window first asks for the document, again as Try again asks, and
- * again as `lay` asks.
- */
 export function holdIntegrations(
   readOf: () => AppHostRead<IntegrationStatusesAnswer> | undefined,
 ): IntegrationsHeld {

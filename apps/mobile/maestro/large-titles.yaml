@@ -15,7 +15,7 @@ env:
           file: subflows/large-title.yaml
           env:
             TITLE: Inbox
-            FIRST: Recorded the invite flow
+            FIRST: Release manager
             SHOT: large-title-activity-list
       - runFlow:
           file: subflows/tab.yaml
@@ -31,7 +31,6 @@ env:
           clearState: true
           arguments:
             fixture: inbox
-            inboxFeed: "true"
       - runFlow:
           file: subflows/large-title.yaml
           env:

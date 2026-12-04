@@ -1,26 +1,3 @@
-/**
- * custom-mcp-servers.ts -- a member's own MCP servers: list them, add one once it answered with its tools, remove one, and sign in to an OAuth one.
- *
- * An add is refused before anything is sent where the Custom MCP servers
- * experiment is on in none of the member's workspaces, the member already
- * keeps a server of its name or as many as one may, or its address is no
- * public https host (`public-fetch.ts`). A server that signs in with a
- * header, or none, is then connected to once, over that same fetch, and
- * its tools listed: a server that refuses the credential, cannot be
- * reached, or answers as no MCP server is not saved, and the answer says
- * which. Only then is the row written, its credential sealed under its own
- * id, and the tools it listed kept beside it. A header's value goes nowhere
- * but its seal and the server.
- *
- * A server that signs in with OAuth cannot list its tools before the
- * member signs in, so its add begins the sign-in instead
- * (`custom-mcp-oauth.ts`): it is saved waiting on it, no agent handed it,
- * and the answer carries the address the member's browser opens. The
- * callback (`custom-mcp-app.ts`) trades the code the browser brings back
- * for the grant, lists the server's tools with it, and only then connects
- * the server. A sign-in stands fifteen minutes and settles once.
- */
-
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -79,22 +56,18 @@ type CustomMcpHeaderAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP
 
 type CustomMcpOAuthAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP_AUTH.OAUTH }>;
 
-/** How long a sign-in waits on the browser before its callback is refused. */
 const SIGN_IN_WINDOW = Duration.minutes(15);
 
 const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
-/** The most a server's tool listing may weigh as it is kept, in characters of JSON. */
 const MAX_TOOLS_CHARS = 512 * 1024;
 
-/** Whether a listing can be kept: within its bound, and with no NUL, which Postgres' JSON refuses. */
-function keepable(tools: readonly McpToolSchema[]): boolean {
+export function keepableTools(tools: readonly McpToolSchema[]): boolean {
   const written = JSON.stringify(tools);
 
   return written.length <= MAX_TOOLS_CHARS && !written.includes("\\u0000");
 }
 
-/** Why a listing failed, as the add answers it. */
 const LISTING_FAILURE: Readonly<Record<McpToolsFailureReason, CustomMcpAddFailure>> = {
   [MCP_TOOLS_FAILURE.REFUSED]: CUSTOM_MCP_ADD_FAILURE.REFUSED,
   [MCP_TOOLS_FAILURE.UNREACHABLE]: CUSTOM_MCP_ADD_FAILURE.UNREACHABLE,
@@ -128,14 +101,12 @@ function headerOf(request: CustomMcpHeaderAdd): CustomMcpHeaderCredential {
   };
 }
 
-/** The credential a header server signs in with, as the MCP client sends it; none for an open server. */
 function headerCredential(header: CustomMcpHeaderCredential | undefined): McpCredential {
   return header === undefined
     ? undefined
     : { header: header.header, value: header.value, secret: header.value };
 }
 
-/** Where the member's browser begins the sign-in that carries this state: the begin step on the host the sign-in began on. */
 function beginUrlOf(serviceUrl: string, state: string): string {
   const url = new URL(HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN, serviceUrl);
   url.searchParams.set(CUSTOM_MCP_CALLBACK_QUERY.STATE, state);
@@ -143,7 +114,6 @@ function beginUrlOf(serviceUrl: string, state: string): string {
   return url.href;
 }
 
-/** Where a member's server's authorization server returns the browser: the callback on the host the sign-in began on. */
 function callbackUrlOf(serviceUrl: string): string {
   return new URL(HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED, serviceUrl).href;
 }
@@ -174,10 +144,8 @@ const serversAnswer = Effect.fn("web/customMcpServersAnswer")(function* (
   return { servers: rows.map(wireServer) };
 });
 
-/** The member's servers in name order. */
 export const listCustomMcpServersAnswer = serversAnswer;
 
-/** Why an add sends nothing at all, where it would not: the experiment, the name, the count, and the address. */
 const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(function* (
   userId: string,
   request: CustomMcpAddRequest,
@@ -189,16 +157,23 @@ const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(func
   if (!on) return CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF;
   const standing = yield* hostedStoreOrUnavailable(listCustomMcpServers(userId));
 
-  if (standing.some((each) => each.name === request.name)) return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  const named = standing.find((each) => each.name === request.name);
 
-  if (standing.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  if (named !== undefined && named.status !== CUSTOM_MCP_STATUS.DRAFT) {
+    return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  }
+
+  const servers = standing.filter((each) => each.status !== CUSTOM_MCP_STATUS.DRAFT);
+
+  if (named === undefined && servers.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) {
+    return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  }
 
   return (yield* resolvesPublicly(request.url))
     ? undefined
     : CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS;
 });
 
-/** The answer to an add once its row was written, or the name taken since its check, by another of the member's adds. */
 const addedAnswer = Effect.fn("web/customMcpAddedAnswer")(function* (
   userId: string,
   added: boolean,
@@ -210,7 +185,6 @@ const addedAnswer = Effect.fn("web/customMcpAddedAnswer")(function* (
   return signInUrl === undefined ? { added: true, servers } : { added: true, servers, signInUrl };
 });
 
-/** A header server, or an open one, saved once it listed its tools. */
 const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
   ring: KeyRing,
   userId: string,
@@ -221,7 +195,7 @@ const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
 
   if (Result.isFailure(listed)) return failed(LISTING_FAILURE[listed.failure.reason]);
 
-  if (!keepable(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
+  if (!keepableTools(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
   const id = randomUUID();
 
   const added = yield* hostedStoreOrUnavailable(
@@ -242,7 +216,6 @@ const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
   return yield* addedAnswer(userId, added);
 });
 
-/** An OAuth server saved waiting on its first sign-in, which the answer's address begins. */
 const addOAuthServer = Effect.fn("web/addOAuthCustomMcpServer")(function* (
   ring: KeyRing,
   userId: string,
@@ -273,13 +246,6 @@ const addOAuthServer = Effect.fn("web/addOAuthCustomMcpServer")(function* (
   return yield* addedAnswer(userId, added, beginUrlOf(serviceUrl, state));
 });
 
-/**
- * The member's server added once it listed its tools, or for OAuth once its
- * sign-in began, or why it was not. Its requests go out on the HTTP client
- * and the fetch it is handed, which the procedure makes the public fetch's
- * (`public-fetch.ts`); `serviceUrl` is the address the request reached,
- * whose host the sign-in returns the browser to.
- */
 export const addCustomMcpServer = Effect.fn("web/addCustomMcpServer")(function* (
   ring: KeyRing,
   userId: string,
@@ -295,12 +261,6 @@ export const addCustomMcpServer = Effect.fn("web/addCustomMcpServer")(function* 
     : yield* addListedServer(ring, userId, request);
 });
 
-/**
- * An OAuth sign-in begun again on the member's server of that name: one
- * waiting on its first, or one whose grant expired, never one connected. The client it
- * registered stands where the sign-in returns the browser to the same
- * callback, and is registered again where not.
- */
 export const signInCustomMcpServer = Effect.fn("web/signInCustomMcpServer")(function* (
   ring: KeyRing,
   userId: string,
@@ -309,7 +269,6 @@ export const signInCustomMcpServer = Effect.fn("web/signInCustomMcpServer")(func
 ): Effect.fn.Return<CustomMcpSignInAnswer, HostedRefusal, DatabaseServices> {
   const row = yield* hostedStoreOrUnavailable(readCustomMcpServer(userId, name));
 
-  // Note that a connected server is never signed in to again: its grant stands, and a sign-in begun would put it aside.
   if (
     row?.auth !== CUSTOM_MCP_AUTH.OAUTH ||
     row.sealed === undefined ||
@@ -344,19 +303,14 @@ export const signInCustomMcpServer = Effect.fn("web/signInCustomMcpServer")(func
     beginCustomMcpSignIn(userId, row.id, { state, sealed, at }),
   );
 
-  // Note that a server removed, or connected, since it was read keeps no sign-in, so none is opened.
   return begunOnRow
     ? { started: true, signInUrl: beginUrlOf(serviceUrl, state) }
     : { started: false, reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN };
 });
 
-/** Where the begin step sends the member's browser. */
 export const CUSTOM_MCP_BEGIN_TO = {
-  /** On to the server's authorization server. */
   AUTHORIZATION: "authorization",
-  /** Through the sign-in page first, and back. */
   SIGN_IN: "sign-in",
-  /** To the landing, with why the sign-in goes no further. */
   LANDING: "landing",
 } as const;
 
@@ -368,7 +322,6 @@ export type CustomMcpBeginTarget =
       readonly status: IntegrationLandingStatus;
     };
 
-/** Whether a sign-in issued at `issuedAt` still waits on the browser at `now`. */
 function signInStands(issuedAt: Date | undefined, now: Date): boolean {
   return (
     issuedAt !== undefined &&
@@ -376,13 +329,6 @@ function signInStands(issuedAt: Date | undefined, now: Date): boolean {
   );
 }
 
-/**
- * Where the begin step sends the browser that opened the sign-in carrying
- * this state: on to the server's authorization server where the browser is
- * signed in to us as the member who began it, through the sign-in page
- * where it is signed in to none, and to a landing where the sign-in no
- * longer stands or the browser is another member's.
- */
 export const customMcpBeginTarget = Effect.fn("web/customMcpBeginTarget")(function* (
   ring: KeyRing,
   state: string | null,
@@ -415,7 +361,6 @@ export const customMcpBeginTarget = Effect.fn("web/customMcpBeginTarget")(functi
     : expired;
 });
 
-/** What the authorization server sent the browser back to the callback with, and the account the browser's own session names. */
 export interface CustomMcpCallback {
   readonly browserAccount: string | undefined;
   readonly state: string | null;
@@ -424,7 +369,6 @@ export interface CustomMcpCallback {
   readonly error: string | null;
 }
 
-/** How the sign-in that carries the state settled; it stands only where it connected the server. */
 const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
   ring: KeyRing,
   callback: CustomMcpCallback,
@@ -438,7 +382,6 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
 
   if (row?.sealed === undefined) return INTEGRATION_LANDING_STATUS.EXPIRED;
 
-  // Note that only the member who began the sign-in, signed in to us in this browser, completes it, so a forwarded sign-in address puts no one else's grant on their server.
   if (callback.browserAccount !== row.userId) return INTEGRATION_LANDING_STATUS.NOT_PERMITTED;
   const now = yield* DateTime.nowAsDate;
 
@@ -467,7 +410,7 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
     listMcpToolSchemas(row.url, bearerCredential(completed.success.accessToken)),
   );
 
-  if (Result.isFailure(listed) || !keepable(listed.success)) {
+  if (Result.isFailure(listed) || !keepableTools(listed.success)) {
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 
@@ -483,12 +426,6 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
   return connected ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.EXPIRED;
 });
 
-/**
- * How a sign-in the browser returned from settled: the code traded for the
- * grant, the server's tools listed with it, and the server connected,
- * which clears its state; or why not, its state cleared all the same, so a
- * sign-in settles once.
- */
 export const settleCustomMcpSignIn = Effect.fn("web/settleCustomMcpSignIn")(function* (
   ring: KeyRing,
   callback: CustomMcpCallback,
@@ -509,7 +446,6 @@ export const settleCustomMcpSignIn = Effect.fn("web/settleCustomMcpSignIn")(func
   return landed;
 });
 
-/** The member's server of that name removed, where they keep one, answering their servers as they then stand. */
 export const deleteCustomMcpServer = Effect.fn("web/deleteCustomMcpServer")(function* (
   userId: string,
   name: string,

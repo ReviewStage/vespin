@@ -418,6 +418,8 @@ export * from "./components/sidebar/sidebar.js";
 
 export * from "./components/skeleton/skeleton.js";
 
+export * from "./components/slack-thread/slack-thread.js";
+
 export * from "./components/slider/slider.js";
 
 export * from "./components/spinner/spinner.js";

@@ -89,7 +89,7 @@ import {
   type ModelChoice,
   modelChoiceSchema,
 } from "@repo/features/models-wire";
-import { READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
@@ -308,8 +308,7 @@ export const READ_PAGE_CHARS = 40_000;
 
 export const READ_PAGE_REFUSAL = {
   UNREADABLE: `Not read: name the page by its id in pageId, and the version to read in version: a whole number from 1, or "${READ_PAGE_VERSION.NEWEST}" for the newest.`,
-  NO_PAGE:
-    "Not read: no page of a task of your workspace has that id, or that page has no such version.",
+  NO_PAGE: "Not read: no page of your workspace has that id, or that page has no such version.",
 } as const;
 
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
@@ -3383,10 +3382,13 @@ function pageCut(html: string): PageCut {
   return { html: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-interface PageStanding {
-  readonly task: { readonly id: string; readonly name: string | null };
-  readonly isYourTask: boolean;
-}
+type PageStanding =
+  | {
+      readonly task: { readonly id: string; readonly name: string | null };
+      readonly isYourTask: boolean;
+    }
+  | { readonly agent: { readonly id: string } }
+  | Record<string, never>;
 
 const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
@@ -3436,10 +3438,14 @@ export function runReadPage(
       );
 
       if (Option.isNone(found)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const { taskId, page, newestVersion } = found.value;
+      const { workspaceId, home, page, newestVersion } = found.value;
 
-      if (taskId === null) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const standing = yield* pageStandingOf(caller, taskId);
+      if (workspaceId !== workspace.value) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
+
+      const standing =
+        home?.kind === PAGE_OWNER.TASK
+          ? yield* pageStandingOf(caller, home.taskId)
+          : Option.some<PageStanding>(home === null ? {} : { agent: { id: home.agentId } });
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const cut = pageCut(page.html);

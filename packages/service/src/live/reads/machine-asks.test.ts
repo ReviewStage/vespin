@@ -17,7 +17,6 @@ import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { machineAsksRead } from "./machine-asks.js";
 
-/** The account's asks as a device following them live decodes them, the statement run as Realtime runs it. */
 const liveAsksOf = (userId: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(machineAsksRead.statements({ userId }));
@@ -29,7 +28,6 @@ const liveAsksOf = (userId: string) =>
     );
   });
 
-/** An account with one Mac holding one ask of a command it claimed; the account, the Mac, and the ask's id. */
 const askingAccount = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;

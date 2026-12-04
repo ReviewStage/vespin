@@ -89,6 +89,7 @@ export function useAgentBox(input: {
   const servers = useSteadyDoors(
     useAgentServers({
       agent: agent ?? { id: agentId },
+      workspaceId,
       write: agents.onSwitchServers,
       onOpenSettings: agents.onOpenIntegrations,
     }),

@@ -20,20 +20,8 @@ import { postInboxThread } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
-/**
- * What waits on the account as a client asks for it through the live
- * procedures, beside the rows of the tasks it names that the live list
- * holds not: carried to an ask for them alone, past no digest, each with
- * every agent of it, and none of a task the live list holds, of one no
- * item names, or of one the account may not read.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
-/** The instant each case reads at, so the live list's window stands where a task touched a year before it is outside it. */
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
-/** A year, in milliseconds. */
 const YEAR = 365 * 24 * 60 * 60 * 1000;
 
 const openUser = Effect.gen(function* () {
@@ -44,7 +32,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent the account starts on the task named, or on no task in the workspace named; its id. */
 const startAgentOn = (
   userId: string,
   place: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
@@ -64,7 +51,6 @@ const startAgentOn = (
     (started) => Option.getOrThrow(started).agent.id,
   );
 
-/** A task of the account's in its test workspace, with an agent of it that posted a notice where `posts`; the task and its agent. */
 const openTask = (userId: string, name: string, posts: boolean) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, {
@@ -83,7 +69,6 @@ const openTask = (userId: string, name: string, posts: boolean) =>
     return { task, agentId };
   });
 
-/** The tasks named, Done and last touched a year before the case reads, outside the live list's window. */
 const doneLongAgo = (taskIds: readonly string[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -95,13 +80,11 @@ const doneLongAgo = (taskIds: readonly string[]) =>
       .where(inArray(taskTable.id, [...taskIds]));
   });
 
-/** What waits asked as `bearer`, polled, with the query `asked` names beside it: the ids of the tasks it carries outside the list, and of their agents, each sorted. */
 const askOutside = (bearer: string, asked: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so the window the service binds stands where the test put it.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -140,7 +123,6 @@ const askOutside = (bearer: string, asked: Readonly<Record<string, string>>) =>
     };
   });
 
-/** The query an ask for the tasks outside the list names. */
 const CARRY = { [ACCOUNT_INBOX_OUTSIDE.QUERY]: ACCOUNT_INBOX_OUTSIDE.CARRY };
 
 it.layer(getTestDB())(
@@ -154,15 +136,12 @@ it.layer(getTestDB())(
           const reader = yield* openUser;
           const outsider = yield* openUser;
           const old = yield* openTask(reader, "Payroll", true);
-          // An agent of the old task that posted nothing, which rides with it as every agent of it does.
           const idle = yield* startAgentOn(reader, { taskId: old.task.id });
-          // An open task it names, which the live list holds.
           yield* openTask(reader, "Audit log", true);
           const unnamed = yield* openTask(reader, "Onboarding", false);
           const theirs = yield* openTask(outsider, "Billing export", true);
           yield* doneLongAgo([old.task.id, unnamed.task.id, theirs.task.id]);
 
-          // A pinned Manager on no task, whose null task among the pinned agents' tasks must not hide every task from the rule.
           const manager = yield* startAgentOn(reader, {
             taskId: null,
             workspaceId: old.task.workspaceId,

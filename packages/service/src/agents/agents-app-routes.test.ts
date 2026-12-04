@@ -1,7 +1,3 @@
-/**
- * agents-app-routes.test.ts -- the coding-agent routes' Start, list, transcript, and Stop, a blank agent, and an agent's pictures, over a fake harness and a real dialect.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -330,7 +326,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
 
         assert.deepEqual(
           listed.agents.map((agent) => [agent.id, agent.status]),
-          // The first has no turn yet, but its Start's line awaits the one its harness opens on it.
           [
             [first.id, AGENT_STATUS.RUNNING],
             [second.id, AGENT_STATUS.RUNNING],
@@ -349,7 +344,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
       Effect.gen(function* () {
         const { owner, other, task, ask } = yield* openTask();
         const now = yield* DateTime.nowAsDate;
-        // A revision a later build wrote, by a kind of writer this build has no name for.
         yield* Database.use((db) =>
           db.insert(descriptionRevision).values({
             taskId: task.id,
@@ -361,7 +355,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
             at: now,
           }),
         );
-        // The whole read, which reads who wrote each section, cannot answer the plan.
         assert.equal(
           (yield* ask(request(TASK(task.id), owner))).status,
           HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
@@ -402,7 +395,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         const thought = "Weigh the build again. ".repeat(500);
         const thinking = { type: "reasoning", text: thought, state: "done" };
 
-        // An answer the window reads for what it means is carried whole, however long.
         const read = {
           type: "tool-read_agent",
           toolCallId: "call-2",
@@ -424,7 +416,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
 
         assert.ok(JSON.stringify(answered.body).length < 20_000);
 
-        // The Start's line stands ahead of the journal.
         const [, cutJournal] = readAnswer(
           agentMessagesAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -451,7 +442,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         const { text: _text, ...withoutText } = thinking;
         assert.deepEqual(cutJournal?.parts, [text("Building."), withoutOutput, withoutText, read]);
 
-        // A reader that asks no cut, as a released desktop, is answered the part whole.
         const [, wholeJournal] = readAnswer(
           agentMessagesAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -461,7 +451,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.deepEqual(wholeJournal?.parts, [text("Building."), command, thinking, read]);
         assert.equal(wholeJournal?.cutParts, undefined);
 
-        // The read back from the end cuts the same parts where it is asked to.
         const [, newestJournal] = readAnswer(
           agentNewestAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -519,7 +508,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.deepEqual(openedPagePolicy(served.headers), SANDBOXED_PAGE);
         assert.equal(served.headers.get("x-content-type-options"), "nosniff");
         assert.equal(served.headers.get("cache-control"), "private, no-store");
-        // No other site's page may embed it, since its <img> would load it with the viewer's cookie.
         assert.equal(served.headers.get("cross-origin-resource-policy"), "same-origin");
         assert.deepEqual(
           new Uint8Array(yield* Effect.promise(() => served.arrayBuffer())),
@@ -580,10 +568,8 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
 });
 
 it.layer(getTestDB())("the lines of a call into an agent", (it) => {
-  /** Where a line of a call is recorded. */
   const VOICE_LINES = "/api/agents/voice-lines";
 
-  /** One line of a call as the window holding the call records it, as the member given. */
   const recordAs = (
     bearer: string,
     agentId: string,
@@ -651,7 +637,6 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
           ).pipe(Effect.provide(blobs.layer)),
         );
 
-        // Note that each read is a browser's, which is piped the bytes, since a native reader is sent to the store.
         const at = (bearer: string | undefined, pictureId: string, call?: string) =>
           request(AGENT_PICTURE, bearer, {
             id: agent.id,
@@ -716,7 +701,6 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
 
         const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
         const [NEWEST, PAGE] = [CODER.NEWEST_PAGE, AGENT_BOUNDS.MESSAGES_PAGE];
-        // The newest page, a full page below it, and some, so the oldest page is the short one that ends the read.
         const total = NEWEST + PAGE + 37;
         const said = Array.from({ length: total }, (_, at) => `Step ${at}.`);
         yield* Database.use((db) =>
@@ -749,7 +733,6 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
         );
 
         assert.deepEqual(wordsOf(newest), said.slice(-NEWEST), "the newest page, oldest first");
-        // The Start's line awaits the first turn.
         assert.equal(newest.status, AGENT_STATUS.RUNNING);
         assert.notEqual(newest.before, undefined, "a full page says more stands below it");
 
@@ -764,7 +747,6 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
             yield* ask(request(AGENT_NEWEST, owner, { id: agent.id, before })),
           );
 
-          // A page below the newest carries a full page's most, but the transcript's start.
           if (older.before !== undefined) assert.equal(older.messages.length, PAGE);
           read.unshift(...wordsOf(older));
           before = older.before;
@@ -778,7 +760,6 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
         );
         assert.equal(pages, 3);
 
-        // A row written after the newest page was read is heard by the follow from its cursor, and nothing before it.
         yield* transcriptRow(stored, total + 2, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
 
         const followed = readAnswer(

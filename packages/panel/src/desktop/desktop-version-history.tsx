@@ -367,12 +367,6 @@ class OlderVersionsUnread extends Error {
   }
 }
 
-/**
- * The row below the versions read that reads the page older than them: on
- * its press, or as the reader scrolls it near, once for each page, a page that failed read again on Try again. Note
- * that the page lands below the rows drawn, so nothing the reader sees
- * moves as it does.
- */
 function EarlierRow({
   before,
   onRead,

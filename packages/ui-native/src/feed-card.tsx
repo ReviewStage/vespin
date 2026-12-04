@@ -54,6 +54,7 @@ import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
 import { RunEnd } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
@@ -151,15 +152,19 @@ export function FeedList<Entry>({
 
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => {
-      const row = <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>;
       const key = keyOf(item);
+      const row = <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>;
 
-      return onAtEnd !== undefined && key === lastKey ? (
-        <RunEnd key={key} onAtEnd={onAtEnd}>
-          {row}
-        </RunEnd>
-      ) : (
-        row
+      return (
+        <RecycledRow value={key}>
+          {onAtEnd !== undefined && key === lastKey ? (
+            <RunEnd key={key} onAtEnd={onAtEnd}>
+              {row}
+            </RunEnd>
+          ) : (
+            row
+          )}
+        </RecycledRow>
       );
     },
     [card, swipesOf, keyOf, onAtEnd, lastKey],
@@ -376,6 +381,7 @@ export function FeedCard({
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
+  const row = useRecycledRow();
 
   const body = [
     padding({ top: SPACE.ROW }),
@@ -429,7 +435,7 @@ export function FeedCard({
               ))}
             </VStack>
           ))}
-          {foot === undefined ? null : <CardFoot foot={foot} />}
+          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
         </VStack>
       </MessageWashProvider>
     </VStack>
@@ -438,7 +444,8 @@ export function FeedCard({
 
 function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   const { height: viewport } = useWindowDimensions();
-  const [inView, setInView] = useState<boolean | undefined>(undefined);
+  const row = useRecycledRow();
+  const [inView, setInView] = useRecycledRowState<boolean | undefined>(undefined);
   const heard = useRef(onInView);
   const watched = onInView !== undefined;
 
@@ -454,12 +461,14 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
     heard.current?.(inView);
   }, [inView]);
 
-  useEffect(
-    () => () => {
-      if (told.current) heard.current?.(false);
-    },
-    [],
-  );
+  useEffect(() => {
+    const drawn = heard.current;
+
+    return () => {
+      if (told.current) drawn?.(false);
+      told.current = false;
+    };
+  }, [row]);
 
   return useMemo(
     () =>

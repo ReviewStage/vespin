@@ -14,7 +14,6 @@ const NODE = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 
-/** A release of the test's own: `tool-1.0/bin/tool` and a file beside it no member names, gzipped, pinned by its own size and digest. */
 const release = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const scratch = yield* temporaryDirectoryScoped("agent-tool-release-");
@@ -40,7 +39,6 @@ const release = Effect.gen(function* () {
   return { archive, pin };
 });
 
-/** A part of the test's own: `package/index.js`, gzipped, pinned by its own size and digest, kept at `node_modules/part`. */
 const part = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const scratch = yield* temporaryDirectoryScoped("agent-tool-part-");
@@ -60,7 +58,6 @@ const part = Effect.gen(function* () {
   return { archive, pinned };
 });
 
-/** Answers the build's archive or its part's, by the address asked. */
 const answering = (build: Uint8Array<ArrayBuffer>, piece: Uint8Array<ArrayBuffer>) =>
   fakeHttpClientLayer((url) => new Response(url.includes("part-") ? piece : build));
 
