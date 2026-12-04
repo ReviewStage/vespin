@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, notExists } from "drizzle-orm";
+import { and, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
@@ -12,6 +12,8 @@ const TakenHoldSchema = Schema.Struct({
   inboxItemId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
   turnId: Schema.NullOr(Schema.String),
+  heldAt: Schema.Date,
+  lastActiveAt: Schema.NullOr(Schema.Date),
 });
 
 export type TakenHold = typeof TakenHoldSchema.Type;
@@ -84,6 +86,14 @@ const deleteAbsentHolds = SqlSchema.findAll({
           inboxItemId: heldPush.inboxItemId,
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
+          heldAt: heldPush.heldAt,
+          // Note that the presence read is a built subquery, because a returning list writes its own columns bare, which would leave `user_id = user_id` matching every member.
+          lastActiveAt: sql<Date | null>`(${queryBuilder
+            .select({ lastActiveAt: memberPresence.lastActiveAt })
+            .from(memberPresence)
+            .where(eq(memberPresence.userId, heldPush.userId))})`.mapWith(
+            memberPresence.lastActiveAt,
+          ),
         }),
     ),
 });

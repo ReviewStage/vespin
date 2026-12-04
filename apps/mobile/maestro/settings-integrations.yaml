@@ -1,8 +1,3 @@
-# settings-integrations.yaml -- Settings › Integrations on the Inbox fixture: the account's servers under Connected and Not connected, two accounts at one provider named apart, an expired one's page offering Reconnect, and a connection's page asking Disconnect first, canceled.
-#
-# Launched on the host's Inbox fixture, whose account holds Linear, two
-# Notion accounts, and an expired Sentry (`@repo/host/fixture-inbox`), so no
-# server is reached and no sign-in opens.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -25,7 +20,6 @@ appId: dev.vespin.ios
 - assertVisible: "Not connected"
 - assertVisible: "Notion · Relay"
 - takeScreenshot: settings-integrations
-# The expired Sentry opens its own page, which leads with Reconnect.
 - tapOn: "Sentry"
 - waitForAnimationToEnd
 - assertVisible: "Sign-in expired"
@@ -34,7 +28,6 @@ appId: dev.vespin.ios
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-# A connected account's page closes with Disconnect, which asks first.
 - tapOn: "Linear"
 - waitForAnimationToEnd
 - assertVisible: "Connected"

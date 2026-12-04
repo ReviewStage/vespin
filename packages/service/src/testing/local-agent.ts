@@ -1,9 +1,3 @@
-/**
- * local-agent.ts -- a local agent over the test's real store, the sessions of its harness, Claude Code or Cursor, that reach it through its Mac's lines, and one whose runner its Mac took and left warm past its first turn.
- *
- * Synthetic accounts, agents, Macs, and keys throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
@@ -24,7 +18,6 @@ import { LINK_OUTCOME } from "../github/github-installations.js";
 import { AGENT_KEY_RING } from "./agent-credentials.js";
 import { connectWorkspaceGitHub, type InstallationFixture } from "./github-app-fake.js";
 
-/** The harnesses a local agent runs on here, each with a model it runs and the SDK its Mac registers for it, where it runs one. */
 const LOCAL_HARNESS = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: {
     model: "anthropic/claude-opus-5.5",
@@ -38,26 +31,15 @@ const LOCAL_HARNESS = {
   },
 } as const;
 
-/** A harness a local agent runs on here. */
 type LocalHarness = keyof typeof LOCAL_HARNESS;
 
-/** How a local agent is opened: in the repository the installation given reaches, on the harness given, on a host as old as asked. */
 export interface LocalAgentOptions {
-  /** The installation reaching the repository it works in, connected to its task's workspace; none for an agent in no repository. */
   readonly installation?: InstallationFixture;
-  /** The harness its conversation runs on, as Start records it, which picks its model and what its Mac registers; Claude Code where none is named. */
   readonly harness?: LocalHarness;
-  /** Whether its host is a build from before it works in every repository on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`), which every host registers now. */
   readonly hostPredatesOwnSignIn?: boolean;
-  /** Whether its host keeps the commit identity its checkout was made with (`DEVICE_CAPABILITY.KEEPS_IDENTITY`), which hosts from before register none of. */
   readonly keepsIdentity?: boolean;
 }
 
-/**
- * An account with a Mac that just registered, and an agent pinned to it
- * whose conversation runs in a session: its starter, its Mac, the agent,
- * and the session.
- */
 export const openLocalAgent = (options: LocalAgentOptions = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -111,7 +93,6 @@ export const openLocalAgent = (options: LocalAgentOptions = {}) =>
     return { userId, deviceId, agent, session };
   });
 
-/** The deployment's environment a local agent's launch is sealed under, and its saved keys opened with: a key ring, and nothing else. */
 export const LOCAL_AGENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,

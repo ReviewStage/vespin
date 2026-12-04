@@ -76,6 +76,7 @@ const DeviceSchema = Schema.Struct({
   cursorSdk: Schema.NullOr(Schema.String),
   setup: Schema.NullOr(deviceSetupSchema),
   setupFailure: Schema.NullOr(Schema.String),
+  agentsPausedAt: Schema.NullOr(Schema.Date),
 });
 
 export type Device = typeof DeviceSchema.Type;
@@ -246,7 +247,7 @@ const touchDevice = SqlSchema.findAll({
 
 const markAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
@@ -260,7 +261,7 @@ const markAway = SqlSchema.findAll({
             lt(device.lastSeenAt, staleBefore),
           ),
         )
-        .returning({ id: device.id }),
+        .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
     ),
 });
 
@@ -282,6 +283,7 @@ const findSeen = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(
@@ -316,6 +318,7 @@ const findNamed = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(inArray(device.id, [...ids])),
@@ -492,6 +495,19 @@ const changeSettings = SqlSchema.findAll({
     ),
 });
 
+const writeAgentsPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ ...DeviceKeySchema.fields, pausedAt: Schema.NullOr(Schema.Date) }),
+  Result: TxidRowSchema,
+  execute: ({ userId, id, pausedAt }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ agentsPausedAt: pausedAt })
+        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt)))
+        .returning(TXID_RETURNING),
+    ),
+});
+
 const accountMachine = alias(device, "account_machine");
 
 export const isDefaultMachine: SQL<boolean> = sql<boolean>`coalesce(${device.id} = (${queryBuilder
@@ -544,7 +560,7 @@ const stampMachineRemoved = SqlSchema.findAll({
 
 const markCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, listenerSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
@@ -567,7 +583,14 @@ const markCommandsAway = SqlSchema.findAll({
             ),
           ),
         )
-        .returning({ id: device.id }),
+        .returning({
+          id: device.id,
+          // Note that the stale listener the update found is the oldest one, since any one stale is enough to mark the device.
+          listenerSeenAt:
+            sql<Date>`(select min(${machineCommandDeviceListener.seenAt}) from ${machineCommandDeviceListener} where ${machineCommandDeviceListener.deviceId} = ${device.id})`.mapWith(
+              machineCommandDeviceListener.seenAt,
+            ),
+        }),
     ),
 });
 
@@ -715,10 +738,11 @@ export function beatDevice(
   );
 }
 
-export function markAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+/** Stamps the devices whose beats stopped `freshMs` before `now` away, answering when each was last seen. */
+export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.lastSeenAt),
   );
 }
 
@@ -815,6 +839,20 @@ export interface MachineChange {
   readonly removeApp?: string | undefined;
   readonly addApp?: string | undefined;
   readonly makeDefault?: true | undefined;
+  readonly runsAgents?: boolean | undefined;
+}
+
+function changeAgentsPaused(
+  userId: string,
+  id: string,
+  runsAgents: boolean,
+): DeviceEffect<string | undefined> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(
+      writeAgentsPaused({ userId, id, pausedAt: runsAgents ? null : now }),
+      ([paused]) => paused?.txid,
+    ),
+  );
 }
 
 export function changeMachine(
@@ -822,6 +860,12 @@ export function changeMachine(
   id: string,
   change: MachineChange,
 ): DeviceEffect<string | undefined> {
+  const { runsAgents, ...settings } = change;
+
+  if (runsAgents !== undefined && Object.values(settings).every((each) => each === undefined)) {
+    return changeAgentsPaused(userId, id, runsAgents);
+  }
+
   const write = Effect.gen(function* () {
     const [changed] = yield* changeSettings({
       userId,
@@ -832,12 +876,16 @@ export function changeMachine(
       addApp: change.addApp,
     });
 
-    if (changed !== undefined && change.makeDefault === true) {
+    if (changed === undefined) return undefined;
+
+    if (change.makeDefault === true) {
       yield* clearDefault({ userId, id });
       yield* markDefault({ userId, id });
     }
 
-    return changed?.txid;
+    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
+
+    return changed.txid;
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
@@ -849,10 +897,14 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   );
 }
 
-export function markCommandsAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+/** Stamps the devices whose command listener went quiet `freshMs` before `now`, answering when each one's oldest listener was last seen. */
+export function markCommandsAwayDevices(
+  now: number,
+  freshMs: number,
+): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.listenerSeenAt),
   );
 }
 

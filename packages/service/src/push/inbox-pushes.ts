@@ -42,6 +42,7 @@ import {
   readInboxItem,
   readInboxItemHome,
 } from "../inbox/inbox-store.js";
+import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
 import { APNS_PUSH_TYPE, type ApnsPayload, ApnsSender } from "./apns.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 import { markdownLeads } from "./markdown-leads.js";
@@ -457,9 +458,22 @@ function releaseHold(hold: TakenHold): Effect.Effect<void, StoreFailure, Databas
 
 export function releaseHeldPushes(
   now: number,
+  late?: LateCatches,
 ): Effect.Effect<number, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const taken = yield* takeAbsentHolds(new Date(now - PRESENCE.WINDOW_MS), HELD_PUSH_SWEEP.BATCH);
+
+    late?.add(
+      lateAmong(
+        taken.map((hold) =>
+          Math.max(
+            hold.heldAt.getTime(),
+            (hold.lastActiveAt?.getTime() ?? Number.NEGATIVE_INFINITY) + PRESENCE.WINDOW_MS,
+          ),
+        ),
+        yield* Clock.currentTimeMillis,
+      ),
+    );
     yield* Effect.forEach(
       taken,
       (hold) =>

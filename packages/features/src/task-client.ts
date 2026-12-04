@@ -776,14 +776,16 @@ export class HostedTaskClient {
   ): Effect.Effect<PageVersion | undefined, never, HttpClient.HttpClient> {
     const named = { page: pageId, version: String(version) };
 
-    return Effect.map(
-      hostedCall(this.#hosted.taskFiles.page, { id: place.taskId, ...named }),
-      (read) => ("failure" in read ? undefined : read.page),
-    );
+    const read =
+      "taskId" in place
+        ? hostedCall(this.#hosted.taskFiles.page, { id: place.taskId, ...named })
+        : hostedCall(this.#hosted.agentPages.version, { id: place.agentId, ...named });
+
+    return Effect.map(read, (answer) => ("failure" in answer ? undefined : answer.page));
   }
 
   readNewestPage(
-    place: PagePlace,
+    place: { readonly taskId: string },
     pageId: string,
   ): Effect.Effect<PageVersion | undefined, never, HttpClient.HttpClient> {
     return Effect.map(

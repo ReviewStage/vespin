@@ -573,6 +573,10 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/"],
+      "flows": ["pill-field", "compose", "mention-list", "description-edit"]
+    },
+    {
       "paths": ["apps/mobile/modules/pill-field/ios/Document"],
       "flows": [
         "description-edit",
@@ -591,7 +595,7 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field", "description-edit"]
     },
     {
       "paths": [

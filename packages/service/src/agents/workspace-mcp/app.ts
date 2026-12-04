@@ -1,6 +1,7 @@
 import { MCP_SERVER } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { RENAMED_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
+import { isCustomMcpName } from "@repo/features/custom-mcp-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -419,7 +420,8 @@ function integrationServerOf(request: Request): Option.Option<McpServer> {
   if (!pathname.startsWith(prefix)) return Option.none();
   const connection = pathname.slice(prefix.length);
 
-  return integrationConnectionOf(connection) === undefined
+  // Note that a member's own server goes by any name no built-in one does, which the connection door finds among those its agent is handed.
+  return integrationConnectionOf(connection) === undefined && !isCustomMcpName(connection)
     ? Option.none()
     : Option.some(integrationServer(connection));
 }

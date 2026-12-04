@@ -9,7 +9,20 @@ import {
   machineAskSubjectSchema,
 } from "@repo/features/machine-ask-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -33,6 +46,15 @@ const PostedRowSchema = Schema.Struct({
 });
 
 const SUBJECT_APP = sql`coalesce(${machineCommandAsk.subject} -> 'app' ->> 'bundleId', ${machineCommandAsk.subject} -> 'app' ->> 'name')`;
+
+function standing(standsAfter: Date): SQL {
+  return gt(machineCommandAsk.askedAt, standsAfter);
+}
+
+const standsAfterOf = (now: Date) =>
+  new Date(now.getTime() - MACHINE_ASK_BOUNDS.STANDS_SECONDS * 1000);
+
+const nowStandsAfter = Effect.map(DateTime.nowAsDate, standsAfterOf);
 
 function sameSubject(subject: MachineAskSubject): SQL {
   return "command" in subject
@@ -82,9 +104,10 @@ const takeGrant = SqlSchema.findAll({
     deviceId: Schema.String,
     agentId: Schema.String,
     subject: machineAskSubjectSchema,
+    standsAfter: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, deviceId, agentId, subject }) =>
+  execute: ({ userId, id, deviceId, agentId, subject, standsAfter }) =>
     Database.use((db) =>
       db
         .delete(machineCommandAsk)
@@ -103,6 +126,7 @@ const takeGrant = SqlSchema.findAll({
                   isNotNull(machineCommandAsk.lapsedAt),
                   eq(machineCommandAsk.decision, MACHINE_ASK_DECISION.ALLOW_ONCE),
                   sameSubject(subject),
+                  standing(standsAfter),
                 ),
               )
               .orderBy(asc(machineCommandAsk.askedAt))
@@ -121,6 +145,7 @@ const writeAnswer = SqlSchema.findAll({
     note: Schema.NullOr(Schema.String),
     now: Schema.Date,
     lateBefore: Schema.Date,
+    standsAfter: Schema.Date,
   }),
   Result: Schema.Struct({
     decision: machineAskDecisionSchema,
@@ -131,7 +156,7 @@ const writeAnswer = SqlSchema.findAll({
     late: Schema.Boolean,
     txid: Schema.String,
   }),
-  execute: ({ userId, id, decision, note, now, lateBefore }) =>
+  execute: ({ userId, id, decision, note, now, lateBefore, standsAfter }) =>
     Database.use((db) =>
       db
         .update(machineCommandAsk)
@@ -145,6 +170,7 @@ const writeAnswer = SqlSchema.findAll({
             eq(machineCommandAsk.id, id),
             eq(machineCommandAsk.userId, userId),
             isNull(machineCommandAsk.decision),
+            standing(standsAfter),
           ),
         )
         .returning({
@@ -178,22 +204,30 @@ const writeLapse = SqlSchema.findAll({
     ),
 });
 
+const StandingKeySchema = Schema.Struct({ ...AskKeySchema.fields, standsAfter: Schema.Date });
+
 const findAnswer = SqlSchema.findOneOption({
-  Request: AskKeySchema,
+  Request: StandingKeySchema,
   Result: Schema.Struct({ decision: DecisionSchema, note: Schema.NullOr(Schema.String) }),
-  execute: ({ userId, id }) =>
+  execute: ({ userId, id, standsAfter }) =>
     Database.use((db) =>
       db
         .select({ decision: machineCommandAsk.decision, note: machineCommandAsk.note })
         .from(machineCommandAsk)
-        .where(and(eq(machineCommandAsk.id, id), eq(machineCommandAsk.userId, userId))),
+        .where(
+          and(
+            eq(machineCommandAsk.id, id),
+            eq(machineCommandAsk.userId, userId),
+            standing(standsAfter),
+          ),
+        ),
     ),
 });
 
 const findAnswerInTime = SqlSchema.findOneOption({
-  Request: AskKeySchema,
+  Request: StandingKeySchema,
   Result: Schema.Struct({ decision: DecisionSchema, note: Schema.NullOr(Schema.String) }),
-  execute: ({ userId, id }) =>
+  execute: ({ userId, id, standsAfter }) =>
     Database.use((db) =>
       db
         .select({ decision: machineCommandAsk.decision, note: machineCommandAsk.note })
@@ -203,6 +237,7 @@ const findAnswerInTime = SqlSchema.findOneOption({
             eq(machineCommandAsk.id, id),
             eq(machineCommandAsk.userId, userId),
             isNull(machineCommandAsk.lapsedAt),
+            standing(standsAfter),
           ),
         ),
     ),
@@ -253,8 +288,10 @@ function standingOf(row: {
 }
 
 const standingAnswer = (userId: string, id: string) =>
-  Effect.map(findAnswer({ userId, id }), (found) =>
-    Option.isNone(found) ? undefined : standingOf(found.value),
+  Effect.flatMap(nowStandsAfter, (standsAfter) =>
+    Effect.map(findAnswer({ userId, id, standsAfter }), (found) =>
+      Option.isNone(found) ? undefined : standingOf(found.value),
+    ),
   );
 
 export interface PostedMachineAsk {
@@ -277,6 +314,7 @@ export function postMachineAsk(
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
+        const standsAfter = standsAfterOf(now);
 
         const [posted] = yield* insertAsk({
           userId,
@@ -288,7 +326,7 @@ export function postMachineAsk(
         });
 
         if (posted === undefined) {
-          const found = yield* findAnswer({ userId, id: ask.id });
+          const found = yield* findAnswer({ userId, id: ask.id, standsAfter });
 
           if (Option.isNone(found)) return { stands: false };
           const answer = standingOf(found.value);
@@ -304,6 +342,7 @@ export function postMachineAsk(
           deviceId: ask.deviceId,
           agentId: posted.agentId,
           subject: ask.subject,
+          standsAfter,
         });
 
         if (taken.length === 0) return { stands: true };
@@ -326,7 +365,7 @@ export function lapseMachineAsk(
 
     if (lapsed !== undefined) return undefined;
 
-    const found = yield* findAnswerInTime({ userId, id });
+    const found = yield* findAnswerInTime({ userId, id, standsAfter: standsAfterOf(now) });
 
     return Option.isNone(found) ? undefined : standingOf(found.value);
   });
@@ -363,6 +402,7 @@ const answered = (
       note,
       now,
       lateBefore,
+      standsAfter: standsAfterOf(now),
     });
 
     if (written === undefined) {
@@ -408,7 +448,7 @@ export function closeMachineAsk(userId: string, id: string): TaskStoreEffect<voi
 
 export function pruneMachineAsks(now: number): TaskStoreEffect<number> {
   return Effect.map(
-    deleteStale({ askedBefore: new Date(now - MACHINE_ASK_BOUNDS.STANDS_SECONDS * 1000) }),
+    deleteStale({ askedBefore: standsAfterOf(new Date(now)) }),
     (rows) => rows.length,
   );
 }

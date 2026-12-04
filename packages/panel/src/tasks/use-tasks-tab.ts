@@ -40,7 +40,6 @@ import {
   heldValue,
   taskListStanding,
 } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -83,12 +82,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import {
-  beginPanelSpan,
-  PANEL_SPAN,
-  PANEL_SPAN_ATTRIBUTE,
-  recordPanelSpan,
-} from "../panel-spans.js";
+import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
   LINK_ROUTED_PLACE,
   ON_STANDING_TASK,
@@ -114,7 +108,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -191,75 +185,18 @@ import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-view.js";
 
-/**
- * use-tasks-tab.ts -- the panel's Tasks tab as one control: which page shows, the presses each page makes, and the host's read of the tasks as the tab shows.
- *
- * The tab draws the tasks view main holds, and every press is an act. It
- * saves nothing and decides nothing about a task: the task's agents write
- * the document, and the tab redraws it in
- * place as the host brings its drafts and its reads. A rename, a pin, and an
- * archive are the presses drawn before the host answers them: each shows at
- * once, and goes back if the service refuses it, a pin or an archive with a
- * quiet note on the task's row. The open task archived leaves for the
- * home page once the service has kept the archive. The task the host has open is the
- * document page in every panel, and it stays open through a tab switch or a
- * collapse; only Escape, another task, a task started, archiving it, a delete, or a
- * sign-out leaves it. With none open, the tab is the home page. The open task's
- * coding agents are the tab's too (`use-agents.ts`): read when the
- * task opens, started from the toolbar or the column's "+", and each drawn
- * on a tab of the task's column beside the task's own (`use-main-tabs.ts`),
- * their workers' in the side panel; New task's Agent mode starts the task
- * and its agent in the one start, and the task opens on that agent's tab,
- * or on a draft holding the words with why where the agent was refused.
- * Main is told which agent's tab is shown, so an agent that ends while the
- * developer is looking at it is not marked unseen, and the agents main says
- * ended unseen read in semibold until their tab is shown (`@repo/host/agent-notices`). The open description's history is the
- * tab's as well (`use-description-history.ts`): its version history, opened from
- * the task's menu or its "Edited by" line, or from a section's on the
- * revision that last changed the section, takes the whole window in the
- * task's place (`desktop-version-history.tsx`) until it is left or another
- * task opens, and a version restored through the service is answered with
- * the window's toast. The side panel stands as it was behind it.
- */
+export type InboxChoice = (
+  | { readonly taskId: string; readonly itemAgentId?: string; readonly itemId: string }
+  | { readonly itemId: string }
+) & {
+  readonly opened?: true;
+};
 
-/** The item chosen in the window's Inbox, by the task it stands on. */
-export type InboxChoice =
-  // Note that an item of a task names the agent that posted it too, which its link is written under, but for one an older link named under its task alone.
-  (
-    | { readonly taskId: string; readonly itemAgentId?: string; readonly itemId: string }
-    // An item a link named by its id alone that the account may not read, which the Inbox says is missing.
-    | { readonly itemId: string }
-  ) & {
-    /** Whether a link or New thread asked for the item, rather than a row's choice: one no read holds then says it is missing. */
-    readonly opened?: true;
-  };
-
-/**
- * The window's Inbox, standing in the task's place beside the sidebar: the
- * items of every task holding one in a column of their own, and the chosen
- * item beside them. It is the window's alone, as a version history is, so
- * it leaves the task the host has open, and the call bound to it, as they
- * stand; opening any task, or a new one, leaves it. Nothing is chosen in it
- * until a row is pressed or a link asks for an item (`onOpenItem`), and the
- * item chosen is kept while it stands, so the item answered stays in sight;
- * it opens again on nothing chosen, its list beside an empty pane, or alone
- * where the Inbox shows one column (`inbox-columns.ts`).
- */
 export interface InboxViewControl {
-  /**
-   * Goes back from the item chosen to its list, which stands the list alone where the Inbox shows one column: the
-   * window's Back, one step back, else, where none stands behind, its route's own move, unasked (`inbox-route.ts`),
-   * standing the list in the item's step (`places/narrow-backs.ts`). The Inbox's other doors are `places/routed-doors.ts`'s `useInboxDoor`,
-   * and where it stands, what is chosen in it, and its narrowing are read through `useInboxView`.
-   */
   readonly onClear: () => void;
-  /** Whether the open Inbox shows one column by its own width (`inbox-columns.ts`), which the window's history steps between its list and its item by. */
   readonly single?: boolean;
-  /** Says whether the Inbox shows one column. */
   readonly onSingle?: (single: boolean) => void;
-  /** The pages of the chosen item's task as they move, which the panel beside it opens; none until read. */
   readonly pages: readonly PageLine[] | undefined;
-  /** Tells the agents the Inbox read of the chosen item's task, whose Pull request tabs the panel beside it draws (`use-inbox-task-agents.ts`). */
   readonly onTaskAgents: (
     taskId: string,
     agentIds: readonly string[],
@@ -267,21 +204,11 @@ export interface InboxViewControl {
   ) => void;
 }
 
-/**
- * One agent's own address, standing in the task's place beside the sidebar
- * as the Inbox does while it reads the agent, which it then opens on its task
- * (`desktop-agent-page.tsx`). It is the router's (`agent-route.ts`), as the
- * Inbox is, so it leaves the task the host has open as it stands; opening
- * any task, the Inbox, or home leaves it.
- */
 interface AgentViewControl {
-  /** The agent whose page stands, none while none does. */
   readonly agentId: string | undefined;
-  /** Opens the agent's page, under the workspace `home` names where given (its slug or id), else where it stands. */
   readonly onOpen: (agentId: string, home?: string) => void;
 }
 
-/** The places that are an agent's own, which open on its task where it has one, else on its page. */
 type AgentPlaceKind =
   | typeof LINK_DESTINATION.AGENT
   | typeof LINK_DESTINATION.MESSAGE
@@ -305,7 +232,6 @@ function isAgentPlace(place: LinkDestination): place is AgentPlace {
   return AGENT_PLACE_KINDS.has(place.kind);
 }
 
-/** A place the task's Overview shows: the task itself, one of its description's sections, or one of its comments. */
 type OverviewPlace = Extract<
   LinkDestination,
   {
@@ -316,7 +242,6 @@ type OverviewPlace = Extract<
   }
 >;
 
-/** A place of a task's own that its side panel draws as a tab, named under the task. */
 type TaskTabPlace =
   | (AgentPlaceOf<
       | typeof LINK_DESTINATION.WORKER
@@ -328,248 +253,115 @@ type TaskTabPlace =
       { readonly kind: typeof LINK_DESTINATION.PAGE; readonly taskId: string }
     >;
 
-/** The step a workspace's address names it by: its slug, or its id where an older service answered none, as `linkOf` writes it. */
 function stepOf(workspace: Pick<Workspace, "id" | "slug">): string {
   return workspace.slug ?? workspace.id;
 }
 
-/** Everything the Tasks tab draws and presses, handed to the panel body whole. */
 export interface TasksControl {
   page: TasksPage;
-  /** Whether the tab is on screen: the panel open, on this tab. */
   shown: boolean;
-  /** Whether an account is signed in to plan with, or a fixture's tasks stand in for one. */
   signedIn: boolean;
-  /** The signed-in account's id, whose own edits a task names "you"; none while signed out, for a fixture, or an identity stored without one. */
   me: string | undefined;
-  /** The names being typed for tasks, which a read of the task list draws over their listed names (`task-list-collections.tsx`); empty while none is typed. */
   typedNames: TaskNames;
-  /** The tasks a rename, a pin, or where they stand, asked here and not yet carried by the list, is drawn over (main's view's own), which a list held still moves at once; none where nothing waits. */
   pendingTasks?: ReadonlySet<string>;
-  /** The workspaces in which the account reaches any task, as the service last said, whatever the list holds of them (`TasksView.taskWorkspaces`); absent before it says. */
   taskWorkspaces?: readonly string[];
-  /** The workspaces the account is a member of, its first one first; none before the first read lands. */
   workspaces: readonly Workspace[];
-  /** The workspace the sidebar lists and New task starts in; absent while none is listed, when every task is listed. */
   workspace: Workspace | undefined;
-  /** Lists another of the account's workspaces, and starts the next new task in it. */
   onChooseWorkspace: (workspaceId: string) => void;
-  /** Lists the account's own workspace, else the first other, once one is left, and turns to the home page. */
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
-  /**
-   * The task the tab is on its way to: the one a press asked the host for,
-   * until the host's open task next moves, else the open one. Nothing is the
-   * home page, asked for or standing.
-   */
   boundFor: string | undefined;
-  /** Reads `taskId`'s description once the pointer rests on its row, ahead of a press it says is coming, so the task opens on it drawn; none calls off a rest begun, as the pointer leaving the row does. */
   onPointTask: (taskId: string | undefined) => void;
   listFailed: boolean;
-  /** What failed beneath the list's read where it stands failed and the host said, which its failure is reported under. */
   listFailure?: FailureFacts;
-  /** Whether the list drawn is one the service answered, rather than the empty one before the first read lands. */
   listRead: boolean;
-  /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
   listStanding: HeldStanding;
-  /** Whether the host is drawing a list the device kept (`TasksView.listKept`), so a surface draws no reading line or skeleton for the moment it takes. */
   listKept: boolean;
   region: TaskRegion;
-  /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
-  /** The task's column's tabs: its agents' and its draft's, and which is shown. */
   mainTabs: MainTabsControl;
-  /** The side panel beside the open task's column: shown or not, its tab, and its width. */
   sidePanel: SidePanelControl;
-  /** The side panel's tabs holding something that arrived while the panel showed another, and the agents' tabs that ended unseen, each until it is shown. */
   unreadTabs: readonly StripTab[];
-  /** The pages agents wrote for the open task, each by its newest version, as the window holds them (`LIVE_READ.PAGES`); none until read. */
   pages: readonly PageLine[] | undefined;
-  /** The open task's coding agents: their tabs, the Start, and the Stop; their rows are read where they are drawn (`useTaskAgents`). */
   agents: TaskAgentsControl;
-  /** The open description's version history: whether it stands, its versions, the one drawn, and its restore. */
   history: VersionHistoryControl;
-  /**
-   * Opens a description's version history on the description as it stands, or, given the
-   * moment of a save, on the revision that made it, opening the task first
-   * where it is not the open one. Its close and read ahead are its route's
-   * (`places/routed-doors.ts`'s `useVersionHistoryDoor`).
-   */
   onOpenHistory: (taskId: string, save?: number) => void;
-  /** Opens a task on its details: what a chip, a link, the Tasks list, the Board, the Inbox, a crumb, a related task's row, a sidebar row, ⌘K, or Recent asks. */
   onSelect: (taskId: string) => void;
-  /** Opens a task on its own place as it last stood, as ⌃Tab's card asks, the panes its screen held stood by the card itself; `over` a place standing beside the task's place too. */
   onRestoreTask: (taskId: string, over?: boolean) => void;
-  /** Stands the own place of the task bound, whatever stands in its place giving way, as a version history over it does. */
   onStandTask: () => void;
-  /** The task's own place as the router stands it: the task its address names, among the tasks the window holds. */
   taskView: { readonly taskId: string | undefined };
-  /** Asks the host for the task the window arrived on, by Back, Forward, or the browser's own move, where the door that arrived there did not ask for it already (`places/place-binding.ts`). */
   onArriveTask: (taskId: string) => void;
-  /** Opens a task on one agent's tab: what a row's press or the call card's way back asks. */
   onShowAgent: (taskId: string, agentId: string) => void;
-  /** Opens a task on a tab of its column, as it last stood: what ⌃Tab's card asks (`tab-switcher.tsx`), `over` a place standing beside the task's place too. */
   onShowColumnTab: (taskId: string, tab: MainTab, over?: boolean) => void;
-  /** Opens a task on a tab of its side panel, opening the panel where it was shut: what ⌃Tab's card asks, `over` a place standing beside the task's place too. */
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
-  /** The column the last door that opened a tab outside a page's own presses asked the keys of, a link, a pin, or ⌃Tab's card, which the page standing hands them to (`useColumnFocus`) and lets go (`tab-press.ts`). */
   tabKeys: ColumnKeys | undefined;
-  /** Asks the keys of the page standing for the column given, as such a door does. */
   onTabKeys: (column: Column) => void;
-  /** Says the page standing handed the keys as asked; only the ask taken is let go. */
   onTabKeysTaken: (ask: number) => void;
-  /** Leaves the version history for the place that wrote a version: its agent's tab. */
   onShowSource: (taskId: string, source: RevisionSource) => void;
-  /** Opens a task on its own document tab, out from under its version history and a side panel filling the window: the call card's way back. */
   onShowTask: (taskId: string) => void;
-  /** Opens a task the same way, scrolled to the section a mention or an app link names, or at its top for the task's own. */
   onShowMention: (mention: DescriptionMention) => void;
-  /**
-   * Opens the place an app link names, of the Plans tab's: a task, its
-   * section, version, page, call, or turn; an agent, on its task's tab; an
-   * Inbox item, in its task's Inbox tab; Automations, on one. A
-   * place of a workspace the account lists by the link's slug is shown in
-   * it. Whoever cannot read the place is told so where it would stand, by
-   * the place's own read, which is checked against them. The window moves
-   * there first, held by a page's leave ask, and the rest, `landed` among
-   * it, follows once the move lands.
-   */
   onOpenLink: (link: ReadLink, landed?: () => void) => void;
-  /** The last ask to bring one of an agent's messages into view, which a link to it makes; let go once its tab answers it (`message-links.tsx`). */
   messageReveal: MessageReveal | undefined;
-  /** The agent's tab answered the ask, so a later visit to the agent does not answer it again. */
   onMessageRevealed: (ask: number) => void;
-  /** Asks the agent's transcript, wherever it is drawn, to bring one of its messages into view, going nowhere: what a link to it opened beside an Inbox item asks; with `thread`, a Manager's page opens the message's thread beside its chat too. */
   onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
-  /** The last ask to bring one review thread of an agent's pull request into view, which a link to it makes; let go once its Pull request tab takes it (`thread-reveal.tsx`). */
   threadReveal: ThreadReveal | undefined;
-  /** The pull request's tab took the ask, so a later visit to the tab does not answer it again. */
   onThreadRevealed: (ask: number) => void;
-  /** Asks the Pull request tab of `pullRequest`, wherever it is drawn, to bring one review thread into view, going nowhere: what a link to it opened beside an Inbox item asks. */
   onRevealThread: (pullRequest: NumberedAddress, thread: ThreadAsked) => void;
-  /** The last ask to show a section, under the task it was asked of, so a section of a task not yet open is shown once it is drawn; let go once shown. */
   sectionReveal: { readonly taskId: string; readonly reveal: SectionReveal } | undefined;
-  /** The task's page showed the section an ask named, so a later visit to the task does not show it again. */
   onSectionRevealed: (ask: number) => void;
-  /** The last ask to open one of a task's comment threads, as a link to it asks, under the task it was asked of; counted so each ask is its own. */
   commentReveal:
     | { readonly taskId: string; readonly thread: string; readonly ask: number }
     | undefined;
-  /** The task's page took the ask, so a later visit to the task opens the thread neither beside its words nor in its list again. */
   onCommentRevealed: (ask: number) => void;
-  /** Opens the window's Inbox narrowed to one task's items, on the item named, or on nothing chosen: what a task's "needs you" count, or an agent's waiting threads, ask. */
   onShowInbox: (narrowed: {
     readonly taskId: string;
     readonly itemId?: string;
     readonly itemAgentId?: string;
   }) => void;
-  /** The task whose Inbox is on screen, or the agent whose own page's Inbox tab is, or none. */
   inboxShown: string | null;
-  /** The window's Inbox: whether it stands in the task's place, the task chosen in it, and its presses. */
   inboxView: InboxViewControl;
-  /** Says which agent's card in the column shows its threads in its transcript's place (`agent-threads.tsx`), none while it shows its transcript, so main is not told that transcript is on screen. */
   onThreadsShown: (agentId: string | undefined) => void;
-  /** Which agents' cards show their threads, by task and agent, which the window's history stands as it lands on a task's step (`agent-thread-views.ts`). */
   agentThreads: AgentThreadViews;
-  /** One agent's own address: which agent's stands in the task's place, if any, and its presses. */
   agentView: AgentViewControl;
-  /**
-   * Opens `userId`'s page in `workspaceId`, the window listing it first where it lists another; in the listed workspace
-   * where none is named. `name` is what the place that opened it knew them by, which names someone the page finds nowhere
-   * else. Its page stands, is left, and is read ahead through its route (`places/routed-doors.ts`).
-   */
   onOpenPerson: (userId: string, name?: string, workspaceId?: string) => void;
-  /**
-   * Stands an automation's page's runs alone, or its setup again, a narrow room's by a step back where the setup is the
-   * step behind (`places/narrow-backs.ts`); it leaves no page, so it asks nothing. Its pages stand, open, and are left
-   * through their route (`places/routed-doors.ts`).
-   */
   onAutomationRuns: (shown: boolean) => void;
-  /** Whether the workspace's root stands, the page of no task bound, which only its own route draws (`ROUTED_PLACE.HOME`), with no task still bound there; it opens on the reader's Chief of Staff (`ChiefOfStaffHome`). */
   atHome: boolean;
-  /** Whether the task's own place stands, with neither Home nor any routed place, the not-found page among them, standing in its place. */
   taskPlaceStands: boolean;
-  /** Opens a task's file in its side panel at the commit named, or its default branch's head where none is, the reference's lines lit, opening the task first where it is not the open one: what an inbox item's code opens. */
   onShowFile: (taskId: string, ref: CodeRef, commit: string | undefined) => void;
-  /** Opens a tab-shaped pin of the sidebar's: its holder, the task where it is not the open one, and the tab in its column, an agent's in the task's own and any other in the side panel. */
   onOpenPinnedTab: (pin: SidebarPin) => void;
-  /** Opens the tab closed latest again as it stood, on its task, opening the task first where it is not the open one; none while no closed tab is kept. */
   onReopenClosedTab: (() => void) | undefined;
-  /** The pin the open task was last opened from, which the sidebar marks in the task's place for as long as the task stays open; none once a task is opened otherwise. */
   chosenPin: SidebarPin | undefined;
-  /** The ask standing for the open task's chip to open its menu: which task it is about, and how many asks so far. */
   repositoryMenu: RepositoryMenuAsk | undefined;
-  /** Opens a task's repository chip menu, opening the task first where it is not the open one. */
   onChangeRepository: (taskId: string) => void;
-  /** The ask standing for the open task's head to open the add menu on a kind: which task it is about, the kind, and how many asks so far. */
   relationMenu: RelationMenuAsk | undefined;
-  /** Opens a task's add menu on a kind (`task-relation-menu.tsx`), opening the task first where it is not the open one. */
   onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
-  /**
-   * Moves a task to another of the account's workspaces, whose GitHub
-   * reaches its repository, and lists that workspace so the task stays in
-   * sight; answers whether it moved, a refusal saying why in a toast unless
-   * the caller says it itself (`quiet`), as the Move dialog does under its list.
-   */
   onMoveTask: (
     taskId: string,
     workspaceId: string,
     told?: { readonly quiet: boolean },
   ) => Promise<boolean>;
-  /** The same move, as a question asking it first holds its own mutation over it. */
   moveTask: TaskMoveMutation;
   onRetryList: () => void;
-  /** What a start reads beside its task: the workspaces, their repositories, and the models (`use-new-task.ts`). */
   newTask: NewTask;
-  /** Leaves the open task for the workspace's root, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a call on it stands, as opening another task leaves one. */
   onLeaveTask: () => void;
-  /** Goes to the workspace's root from wherever the tab stands, which lets go of the open task as it arrives and opens on the reader's Chief of Staff. */
   onGoHome: () => void;
-  /**
-   * Leaves the place standing for the place the window's state says, as a
-   * navigation the router's blocker holds: the own place of the task bound
-   * for as the window stands at the call, or Home where none is
-   * (`places/routed-exits.ts`'s `leave`).
-   */
   onLeaveRouted: () => void;
-  /** Asks the host to bind no task, as arriving on Home does (`places/place-binding.ts`); no door of its own. */
   onUnbindTask: () => void;
-  /** The names being typed as they stand at the call (`typedNames`), which a row write draws over the rows it reads (`task-row-doors.ts`); the same function for the tab's life. */
   typedNamesNow: () => TaskNames;
-  /**
-   * Draws a name being typed for a task everywhere the task is named, before
-   * any of it is saved, or none, which draws its saved name again.
-   */
   onDraftName: (taskId: string, name: string | undefined) => void;
-  /**
-   * Whether the list followed live carries the agents, the archived ones
-   * among them, in the task list's collections (`useTaskListCollections`);
-   * false until it says its lists are drawn. Note that the agents themselves
-   * are read where they are drawn, by id or by a query of their own, never
-   * here, so a step of any agent's turn draws no part that reads the tab.
-   */
   agentsCarried: boolean;
-  /** The window's one ask before leaving a page whose unsaved work would be lost (`places/place-leave.ts`). */
   placeLeave: PlaceLeave;
 }
 
-/** The open description's history as the window opens and draws it, over what is read of it. */
 export interface VersionHistoryControl extends DescriptionHistoryControl {
-  /** Whether the description's version history takes the window in its place: its route stands and its task has opened under it. */
   open: boolean;
 }
 
-/** The save a version history opened on, on its task, whose revision it seeks. */
 interface HistorySeek {
   readonly taskId: string;
   readonly save: number;
 }
 
-/**
- * The pin the open place was last opened from, which the sidebar marks for
- * as long as it stays open: one on a task while that task is the one bound;
- * none otherwise.
- */
 function chosenPinOf(
   chosen: PinChoice | undefined,
   boundFor: string | undefined,
@@ -580,89 +372,65 @@ function chosenPinOf(
   return pin.task === boundFor ? pin : undefined;
 }
 
-/** Whether a pin of the sidebar's is of the task: a tab pinned on it, or an agent on it. */
 function pinOnTask(pin: SidebarPin, taskId: string): boolean {
   return pin.task === taskId;
 }
 
-/** A pin pressed in the sidebar, and the task open when it was, or its own once that opens. */
 interface PinChoice {
   readonly pin: SidebarPin;
   readonly over: string | undefined;
 }
 
-/** Takes back nothing, as a fixture run's select, which asks nothing of the host it binds. */
 const NO_TAKE_BACK = (): void => undefined;
 
-/** How long the pointer rests on a task's row before its description is read ahead of a press: long enough that a pointer crossing the rows reads none. */
 const POINT_RESTS = "120 millis";
 
-/**
- * Does nothing: a door's move that is none of the router's, which a page holding unsaved work asks about up front, or
- * what a door whose move is all it does does once it lands (`places/place-leave.ts`'s `arrive`).
- */
 const NOTHING = (): void => undefined;
 
-/** No task a write asked here stands over, as main's view says where it names none. */
 const NO_PENDING_TASKS: readonly string[] = [];
 
-/** A task with no page, the same array every render, so the arrivals read no change in it. */
 const NO_PAGES: readonly PageLine[] = [];
 
-/** What the Inbox's bare panel holds of the plan's panel kinds: nothing, the task's page drawing what they show. */
 const NO_HOLDS: TaskHolds = {};
 
-/** No ids, the same array every render. */
 const NO_IDS: readonly string[] = [];
 
-/** A task's act that never answered, settled as unanswered with the error beneath. */
 const taskUnreached = unreachedAs(TASK_CALL_FAILURE.UNANSWERED);
 
-/** No pin of an agent on a plan, the same array every render. */
 const NO_TASK_AGENT_PINS: readonly TaskAgentPin[] = [];
 
-/** What the toast says once Copy description has put the description on the clipboard. */
 const TASK_COPIED_NOTE = "Description copied";
 
-/** What the toast says when the service did not move a task, which stays where it was. */
 const MOVE_REFUSED_NOTE = "The task could not be moved. Try again.";
 
-/** A task moved to another workspace, and whether a refusal goes unsaid, as the Move dialog says it under its list. */
 interface TaskMoveAsk {
   readonly taskId: string;
   readonly workspaceId: string;
   readonly quiet: boolean;
 }
 
-/** A task's move as each place asking it holds its own mutation over it, run through `run`, answering whether it moved. */
 export function taskMoveMutation(run: (asked: TaskMoveAsk) => Promise<boolean>) {
   return mutationOptions({ mutationKey: [ACT_KIND.TASKS_MOVE], mutationFn: run });
 }
 
-/** A task's move, as a place asking it holds it. */
 type TaskMoveMutation = ReturnType<typeof taskMoveMutation>;
 
-/** What the toast says when opening a task listed the workspace it is in. */
 function switchedNote(workspace: string): string {
   return `Switched to ${workspace}`;
 }
 
-/** The switch toast's action, which lists the workspace left again. */
 function backNote(workspace: string): string {
   return `Back to ${workspace}`;
 }
 
-/** The task an Inbox choice stands on; none for one named by its id alone. */
 function choiceTaskOf(choice: InboxChoice): string | undefined {
   return "taskId" in choice ? choice.taskId : undefined;
 }
 
-/** The agent that posted an item of a task an Inbox choice stands on; none for one named by its task alone, or by its id alone. */
 function choiceItemAgentOf(choice: InboxChoice): string | undefined {
   return "taskId" in choice ? choice.itemAgentId : undefined;
 }
 
-/** Where an item stands, as the service says for one the account may read; nothing for one it may not, one that does not exist, or where the read failed. */
 function readInboxItemHome(
   queryClient: QueryClient,
   itemId: string,
@@ -673,117 +441,70 @@ function readInboxItemHome(
   );
 }
 
-/**
- * The Tasks tab as the window holds it: the control handed to its parts,
- * steady while what they read holds, and what of New task moves, which the
- * window provides apart (`NewTaskShownContext`) so a read of the models draws
- * its readers alone.
- */
 export interface TasksTab {
   readonly control: TasksControl;
   readonly newTaskShown: NewTaskShown;
 }
 
 export function useTasksTab(input: {
-  /** What main holds of the account's tasks but the list itself, which the window reads from its collections (`task-list-collections.tsx`); a fixture run's own stand in for them. */
   tasks: TasksView;
   run: { readonly fixtureMode: boolean; readonly profile: string };
   signedIn: boolean;
-  /** The signed-in account's email, which the task last open is kept under; none while signed out. */
   account: string | undefined;
-  /** The signed-in account's id, whose own work the window names as theirs; none while signed out. */
   accountId?: string | undefined;
-  /** Whether the tab is on screen: the panel open, on this tab. */
   shown: boolean;
-  /** The agents main says ended while no one was looking, each until its tab is shown. */
   unseenAgents: readonly string[];
-  /** Opens Settings on its Integrations page, where an agent's MCP server is connected. */
   onOpenIntegrations: () => void;
-  /** Opens Settings on its Agents page at the provider's harness row, where the developer's key for it is. */
   onOpenApiKeys: TaskAgentsControl["onOpenApiKeys"];
-  /** Opens Settings at the place the link names. */
   onOpenSettings: (link: SettingsLink) => void;
-  /** The window's ask before leaving unsaved work, which every door here moves the window through first (`arrive`). */
   placeLeave: PlaceLeave;
-  /** The room the panel's stage gives, which holds the side panel only full screen while it is narrow (`shell-room.ts`). */
   room: ShellRoom;
-  /** An agent's own page as the router stands it (`agent-route.ts`). */
   agentView: AgentRoute;
-  /** A workspace's address naming none of the reader's as the router stands it, not found (`workspace-routes.ts`). */
   unknownWorkspaceView: UnknownWorkspaceRoute;
-  /** Home as the router stands it (`workspace-routes.ts`). */
   homeView: HomeRoute;
-  /** A task's own place as the router stands it (`task-route.ts`). */
   taskView: TaskRoute;
-  /** The routed place standing (`useWindowPlace`); none on an address the window's state draws. */
   place: RoutedPlace | undefined;
-  /** Reads how many times the developer arrived on another page of the window (`usePlaceArrivals`). */
   arrivals: () => number;
-  /** Begins a link's read of the service, answering whether it is still the window's to act on (`places/link-reads.ts`). */
   linkReads: LinkRead;
-  /** Writes the step a link opens on a task's own place before the window stands there, as one move (`places/window-history.ts`'s `onVisitTask`). */
   visitTask: (at: TaskAt, step: LinkStep) => boolean;
-  /** Writes the step any other door opens on a task's own place with its move, where it is a step of its own (`places/window-history.ts`'s `onOpenTask`). */
   openTask: (at: TaskAt, taskId: string) => boolean;
-  /** Takes the step the window stands on as a start's page, which the task it starts takes in place (`places/window-history.ts`'s `onStartStands`). */
   startStands: () => void;
-  /** Answers whether the window stands on a start's page, letting it go (`places/window-history.ts`'s `onLeaveStart`). */
   leaveStart: () => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
-  // Note that the reads below stay on `act` until they move to queries; every write is a mutation, and
-  // none invalidates a query, since what each changes comes back through app state.
   const queryClient = useQueryClient();
   const { mutateAsync: sendSelect } = useMutationCalls(actMutation(ACT_KIND.TASKS_SELECT));
   const { mutateAsync: sendClose } = useMutationCalls(actMutation(ACT_KIND.TASKS_CLOSE));
   const { mutateAsync: sendRestore } = useMutationCalls(actMutation(ACT_KIND.TASKS_RESTORE));
-  // Note that which agent is shown is told, quiet whatever comes back, since no person pressed for it.
   const { mutate: tellShown } = useMutationCalls(actMutation(ACT_KIND.AGENTS_SHOWN));
   const { mutate: refreshTasks } = useMutationCalls(pressMutation(ACT_KIND.TASKS_REFRESH));
   const copyWithToast = useCopyToast();
   const toast = useToast();
   const [chosen, setChosen] = useState<PinChoice | undefined>(undefined);
-  /** The save whose revision a version history opened from a section's "Edited by" seeks, on its task, until it is found, given up on, or the history is left. */
   const [historySeek, setHistorySeek] = useState<HistorySeek | undefined>(undefined);
-  // The routed places a door here opens, leaves, or reads, each as the router stands it (`places/routed-exits.ts`).
   const narrowRoom = input.room === SHELL_ROOM.NARROW;
   const historyRoute = useVersionHistoryRoute({ narrow: narrowRoom });
   const routedInbox = useInboxRoute();
-  // Each place's way back from a pane a narrow room stands over another, as its declaration says.
   const backs = useNarrowBacks(narrowRoom);
   const routedBoard = useBoardRoute();
   const routedPerson = usePersonRoute();
-  // The Board's and a person's page's doors as the window was last drawn, which a refusal landing later stands them by,
-  // since a door read at the press thinks its page still stands and moves nothing.
   const pagesNow = useRef({ board: routedBoard, person: routedPerson });
   pagesNow.current = { board: routedBoard, person: routedPerson };
   const routedAutomations = useAutomationsRoute({ narrow: narrowRoom });
 
-  // The routed places a door into a place of the window's state leaves, the Inbox, an agent's page, and a workspace not there, which stand in the task's place.
   const overPlan =
     routedInbox.open ||
     input.agentView.agentId !== undefined ||
     input.unknownWorkspaceView.workspace !== undefined;
 
-  // The window's Inbox is the router's, which stands it in the task's place as its address says (`inbox-route.ts`).
   const inboxView = routedInbox.open ? routedInbox : undefined;
 
-  // Note that the Inbox already open has no opening to time.
-  const timeInboxOpen = () => {
-    if (inboxView === undefined) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-  };
-
-  // Whether the window's Inbox shows one column, as it measures itself.
   const [inboxSingle, setInboxSingle] = useState(false);
   const agentView = input.agentView.agentId === undefined ? undefined : input.agentView;
-  // Every select, start, and workspace switch asked for, counted, so an answer that lands after a newer one was asked for
-  // changes nothing the newer one decided.
   const navigations = useRef(0);
-  // The window's router, which a link is matched on (`places/link-places.ts`).
   const router = useRouter();
   const { arrivals } = input;
 
-  // A link's read of the service stands until any later navigation: a select, start, or switch counted here, or any move of the window to another page.
   const linkRead = () => {
     const mine = navigations.current;
     const unmoved = input.linkReads();
@@ -791,16 +512,11 @@ export function useTasksTab(input: {
     return () => navigations.current === mine && unmoved();
   };
 
-  // What stood where a door was pressed, a workspace not there, an agent's page, the Inbox, the Board, a person's page,
-  // and, where `history` says, a version history, each by where its address stood, which a refusal of the move stands
-  // again where the developer went nowhere since the press, the press's own move, `moved`, aside; the place a refusal
-  // leaves standing otherwise is the binding's (`places/place-binding.ts`).
   const pressedOverNow = useRef<(history: boolean, moved: boolean) => () => void>(
     () => () => undefined,
   );
 
   pressedOverNow.current = (history, moved) => {
-    // Note that the press's own arrival is counted once the window is drawn where it went, after the press.
     const landed = arrivals() + (moved ? 1 : 0);
     const unknownBefore = input.unknownWorkspaceView.workspace;
 
@@ -861,10 +577,8 @@ export function useTasksTab(input: {
     };
   };
 
-  // The synthetic tasks, which only a fixture run draws: the window is drawn once they have landed (`App`).
   const tasksFixture = loadedTasksFixture();
 
-  /** A file an inbox item opens on a task not yet open, opened once the host has it open. */
   const [fileFor, setFileFor] = useState<
     | { readonly taskId: string; readonly ref: CodeRef; readonly commit: string | undefined }
     | undefined
@@ -875,32 +589,19 @@ export function useTasksTab(input: {
   const [commentReveal, setCommentReveal] = useState<TasksControl["commentReveal"]>(undefined);
   const messageAsks = useRef(0);
   const [threadReveal, setThreadReveal] = useState<ThreadReveal | undefined>(undefined);
-  /** The asks to show a section made so far, so each is its own even after the last was let go. */
   const sectionAsks = useRef(0);
-  /** The asks to open a comment thread made so far, so each is its own even after the last was let go. */
   const commentAsks = useRef(0);
 
-  /** The tabs closed in the window, the latest last, which ⇧⌘T opens again (`closed-tabs.ts`). */
   const [closedTabs, setClosedTabs, latestClosedTabs] =
     useStateWithRef<readonly ClosedTab[]>(NO_CLOSED_TABS);
 
-  /** The closed tabs opened again on a task not yet open, in the order asked, opened once the host has it open. */
   const [reopenFor, setReopenFor, latestReopenFor] =
     useStateWithRef<readonly ClosedTab[]>(NO_CLOSED_TABS);
 
-  // A fixture run draws its synthetic tasks in place of the account's,
-  // signed out as every fixture run is.
   const fixture = tasksFixture?.fixtureTasksView(input.run);
-  // Whether the window's task is the fixture's own for good, so a press opens nothing: every fixture run's but one that opens the task a select names (`open-tasks-fixture.ts`).
   const boundForGood = fixture !== undefined && tasksFixture?.fixtureOpensTasks(input.run) !== true;
   const viewed = fixture ?? input.tasks;
   const accountSignedIn = input.signedIn;
-  // A name, pin, status, priority, or assignee given here, a task's or an
-  // agent's pin, and a pin's new place, are drawn by main the moment they
-  // are asked (`@repo/host`'s `task-list-collections.ts`), so the view
-  // already carries them. A name being typed is drawn over the view, held
-  // here rather than read back from main, so every surface naming the task
-  // follows the typing at once.
   const [drafts, setDrafts] = useState<TaskNames>(new Map());
 
   const draftName = useCallback((taskId: string, name: string | undefined) => {
@@ -915,10 +616,6 @@ export function useTasksTab(input: {
     });
   }, []);
 
-  // Note that every list step below is memoized on what it reads, because
-  // this runs on every render of the window and each step walks every task
-  // of every workspace.
-  // A tab closed names a task of the account it was closed under, so a sign-out lets them go.
   useEffect(() => {
     if (!accountSignedIn) setClosedTabs(NO_CLOSED_TABS);
   }, [accountSignedIn, setClosedTabs]);
@@ -928,14 +625,9 @@ export function useTasksTab(input: {
     [viewed.pendingTasks],
   );
 
-  // The task list's rows by id, each name drawn as it is being typed, read wherever the tab looks a task up.
   const listedRows = useTaskListRows(drafts);
   const listCollections = useTaskListCollections();
-  // The sidebar lists the chosen workspace's tasks alone, and everything
-  // else that finds a task, the palette, the inbox, and the history, finds
-  // it among them all; with no workspace listed yet, every task is listed.
   const workspace = useChosenWorkspace(viewed.workspaces, fixture !== undefined);
-  // Every workspace listed by a choice is counted, so a move answered late can tell whether one was made since it was pressed.
   const workspaceChoices = useRef(0);
   const listWorkspace = workspace.choose;
 
@@ -949,19 +641,15 @@ export function useTasksTab(input: {
 
   const listedWorkspace = workspace.chosen;
 
-  // Admin opens under the listed workspace as it is pressed.
   const routedAdmin = useAdminRoute({
     listedSlug: () => (listedWorkspace === undefined ? undefined : stepOf(listedWorkspace)),
   });
 
-  // A person's page is theirs in the workspace it opened in, so another listed in its
-  // place, chosen or fallen back to as the account's workspaces change, closes it.
   const personWorkspace =
     routedPerson.workspace === undefined
       ? undefined
       : workspaceOfSlug(viewed.workspaces, routedPerson.workspace)?.id;
 
-  // Note that an address naming none of the reader's workspaces is its route's gate's to answer (`route-gates.ts`).
   const personElsewhere =
     routedPerson.userId !== undefined &&
     listedWorkspace !== undefined &&
@@ -973,7 +661,6 @@ export function useTasksTab(input: {
     if (personElsewhere) closePerson();
   }, [personElsewhere, closePerson]);
 
-  // The Board is the listed workspace's, so another listed in its place stands its Board in the step's place.
   const boardWorkspace =
     routedBoard.standingIn === undefined
       ? undefined
@@ -991,7 +678,6 @@ export function useTasksTab(input: {
     if (boardElsewhere && listedStep !== undefined) turnBoard(listedStep);
   }, [boardElsewhere, listedStep, turnBoard]);
 
-  // The Automations pages are the listed workspace's too, so another listed in its place stands the same page under it in the step's place.
   const automationsWorkspace =
     routedAutomations.standingIn === undefined
       ? undefined
@@ -1007,7 +693,6 @@ export function useTasksTab(input: {
     if (automationsElsewhere && listedStep !== undefined) turnAutomations(listedStep);
   }, [automationsElsewhere, listedStep, turnAutomations]);
 
-  // The Inbox lists the listed workspace's items alone, so another listed in its place stands that one's Inbox, on its list, in the step's place.
   const inboxWorkspace =
     routedInbox.standingIn === undefined
       ? undefined
@@ -1022,13 +707,10 @@ export function useTasksTab(input: {
   useEffect(() => {
     if (inboxElsewhere && listedStep !== undefined) turnInbox(listedStep);
   }, [inboxElsewhere, listedStep, turnInbox]);
-  // Every agent the list followed live carries, the archived ones among them; none until it says its lists are drawn.
   const agentsCarried = viewed.listed === true;
   const inboxWaiting = useInboxWaitingTasks();
   const signedIn = fixture !== undefined || input.signedIn;
   const page = tasksPage(viewed);
-  // The open task's description is held whenever a task is open, so a task held lately draws its description in
-  // its first frame, and one never held reads; a name being typed draws over it as over the list.
   const heldDescription = useHeld(heldTaskQuery(viewed.activeTaskId));
   const heldDescriptionRows = heldValue(heldDescription);
   const heldDescriptionFailed = heldDescription.standing === HELD_STANDING.NEVER_FAILED;
@@ -1046,12 +728,9 @@ export function useTasksTab(input: {
     [openedTaskId, heldDescriptionRows, heldDescriptionFailed, drafts],
   );
 
-  // A started agent's tab opens selected; the column's tabs are built after
-  // the agents they draw, so the opening reaches them through this late binding.
   const mainRef = useRef<MainTabsControl | undefined>(undefined);
   const openDocument = region.kind === TASK_REGION.READY ? region.task : undefined;
 
-  // The open task's own words, which a dictation into one of its agents' boxes listens for.
   const dictationWords = useMemo(
     () =>
       openDocument === undefined || openDocument.id !== viewed.activeTaskId
@@ -1064,8 +743,6 @@ export function useTasksTab(input: {
     [openDocument, viewed.activeTaskId],
   );
 
-  // A fixture's task lists its agents at the act door: none, but where an agent profile stages one (`tasks-fixture.ts`).
-  // The open task as the list carries it, looked up by its id alone; its agents are followed only where the list carries it.
   const openListed = useTaskListRow(listCollections.tasks, viewed.activeTaskId);
 
   const { control: agents, modelsRead } = useAgents({
@@ -1091,11 +768,6 @@ export function useTasksTab(input: {
 
   mainRef.current = mainTabs;
 
-  // A column left with no tab, its draft let go and no agent's tab standing, once its agents are read,
-  // opens a new agent's draft, its composer ready; an archived task, and any in a narrow room,
-  // shows its details instead. Note that the draft
-  // is not chosen but stands as the column's last tab, which it falls to, so it is not counted
-  // viewed: an agent coming back, as a refused archive brings it, is shown again over it.
   const columnEmpty =
     viewed.activeTaskId !== undefined &&
     agents.agentIds !== undefined &&
@@ -1108,26 +780,19 @@ export function useTasksTab(input: {
     else mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   });
 
-  // The open task's pages are held whenever a task is open, the Inbox's or an agent's page over it
-  // among them, so its page draws them from where they stand, and a page's tab is held to them.
   const taskPages = useQuery(
     pagesQuery(viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId }),
   ).data;
 
   const pages = useMemo(() => (taskPages ?? NO_PAGES).map((page) => page.id), [taskPages]);
 
-  // The Inbox lists the listed workspace's items alone, so a choice another workspace's list made gives way with it.
   const inboxChosen = listedInboxChoice(inboxView?.chosen, {
     workspace: listedWorkspace,
     task: listedRows.task,
   });
 
-  // While the Inbox stands, the panel beside it is the chosen item's task's: what the item opens
-  // there, its files, its task's pages, and its agents' pull requests, and none of the fixed kinds,
-  // which the task's page draws.
   const inboxTask = inboxChosen === undefined ? undefined : choiceTaskOf(inboxChosen);
 
-  // Note that the pages are held in the host while drawn and a while after, so choosing another item of the task, or the task again, reads none anew.
   const inboxPages = useQuery(
     pagesQuery(
       inboxView === undefined || inboxTask === undefined ? undefined : { taskId: inboxTask },
@@ -1138,10 +803,8 @@ export function useTasksTab(input: {
   const inboxTaskAgents = useInboxTaskAgents(inboxView === undefined ? undefined : inboxTask);
   const activeTaskId = viewed.activeTaskId;
 
-  // An agent on no task's page holds the panel at a stop of its own, standing for no task, as a thread on no task in the Inbox does.
   const ownAgentId = inboxView === undefined ? agentView?.agentId : undefined;
 
-  // The cloud Browser tabs, which the panel draws by its holder: a task's own panel its agents', never the Inbox's.
   const cloudPlace = useMemo(
     () =>
       inboxView !== undefined || ownAgentId !== undefined || activeTaskId === undefined
@@ -1151,10 +814,8 @@ export function useTasksTab(input: {
   );
 
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudPlace !== undefined);
-  // A draft of a tab in an agent's browser stands in the strip after the tabs the service lists.
   const cloudDrafts = useCloudBrowserDrafts(cloudPlace, cloudPlace !== undefined);
 
-  // Note that a panel off its holder lists none, rather than none read yet, so a cloud tab chosen there gives way.
   const cloudBrowsers = useMemo(
     () =>
       cloudPlace === undefined
@@ -1165,8 +826,6 @@ export function useTasksTab(input: {
     [cloudPlace, cloudListed, cloudDrafts],
   );
 
-  // Where the panel's file and page tabs opened here read, saved with each tab: the task the panel
-  // stands for and its repository.
   const panelTaskId =
     inboxView !== undefined ? inboxTask : ownAgentId !== undefined ? undefined : activeTaskId;
 
@@ -1186,7 +845,6 @@ export function useTasksTab(input: {
     [panelTaskId],
   );
 
-  // The agent the task's column shows, whose tabs alone its side panel draws (`ownerOf`).
   const columnAgent =
     mainTabs.tab !== undefined &&
     !isOverviewTab(mainTabs.tab) &&
@@ -1194,7 +852,6 @@ export function useTasksTab(input: {
       ? mainTabs.tab.agent
       : undefined;
 
-  // The agent whose cloud browser holds each Browser tab, so it stands in that agent's strip.
   const cloudBrowserAgents = useMemo(
     () =>
       new Map(
@@ -1204,13 +861,8 @@ export function useTasksTab(input: {
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
-  // A fixture run's staged Terminal tab is held under the account signed in, as a real open holds it, so it stands.
   useHeldTerminalTabs(stagedPanel?.terminals);
 
-  // Note that the Inbox drawn as one feed opens its cards' threads in the panel beside it (`desktop-inbox.tsx`).
-  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
-
-  // Note that the panel beside an agent on no task's page reads what its words open where each names it (`desktop-agent-page.tsx`).
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
@@ -1222,11 +874,9 @@ export function useTasksTab(input: {
             bare: true,
             files: panelFileReads,
             pages: panelPages,
-            // Each item is a stop of its own, two of one task among them.
             stop: inboxChosen?.itemId,
-            // An item of a task stands beside the strip of the agent that posted it, as that agent's column draws it.
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: inboxFeed ? true : undefined,
+            threads: true,
           }
         : {
             id: viewed.activeTaskId,
@@ -1238,7 +888,6 @@ export function useTasksTab(input: {
     inboxView !== undefined || ownAgentId !== undefined ? NO_IDS : mainTabs.openAgents,
     NO_IDS,
     ownAgentId !== undefined ? NO_IDS : inboxView !== undefined ? inboxPageIds : pages,
-    // Note that the task's agents in the Inbox are its own read's (`desktop-inbox.tsx`), which the panel draws a Pull request tab by (`use-inbox-task-agents.ts`).
     ownAgentId !== undefined
       ? NO_IDS
       : inboxView !== undefined
@@ -1246,7 +895,6 @@ export function useTasksTab(input: {
         : agents.agentIds,
     input.room,
     cloudBrowsers,
-    // Every agent of the task, an archived one among them, whose Pull request tab stands as a live agent's does.
     ownAgentId !== undefined
       ? NO_IDS
       : inboxView !== undefined
@@ -1255,14 +903,10 @@ export function useTasksTab(input: {
     cloudBrowserAgents,
   );
 
-  // A tab pinned on a task the list holds not reads its task into the list, so the sidebar draws its pin.
   usePinnedTabTasks(sidePanel.pins, listCollections.tasks);
 
   const { keys: tabKeys, onKeys, onKeysTaken } = useColumnKeys();
 
-  // An agent, or its Pull request, pinned to the sidebar is named there as
-  // its tab is named now, so a pin made before the agent had its title or its
-  // pull request was read, or before a rename, catches up while its task is open.
   const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
 
   const pinLabels = useMemo(
@@ -1283,15 +927,6 @@ export function useTasksTab(input: {
     if (viewed.activeTaskId !== undefined) onRenamePins(viewed.activeTaskId, pinLabels);
   }, [viewed.activeTaskId, pinLabels, onRenamePins]);
 
-  // A Plan tab an earlier version pinned to the sidebar on this Mac becomes
-  // the task's own pin on the account, since the Plan tab's Pin is the
-  // task's now (`task-actions.tsx`), once the list names the task, and
-  // leaves this Mac's pins only once the account's pin landed, so a refusal
-  // keeps it for the next launch to try again; one the list does not name
-  // yet waits there too, drawn nowhere (`desktop-sidebar.tsx`). A task
-  // already pinned only lets the tab's pin go. Note that each task is asked
-  // once a launch, and that the mark is read as the effect runs, so it is
-  // the newest, as a press's would be.
   const markTaskNow = useRef<(taskId: string, mark: TaskMark) => Promise<boolean>>(() =>
     Promise.resolve(false),
   );
@@ -1320,8 +955,6 @@ export function useTasksTab(input: {
     }
   }, [sidePanel.pins, listedRows, onUnpin]);
 
-  // Note that a routed place beside the sidebar, Admin, the Board, a person's page, or the Automations pages, stands over the window's state, which stays
-  // as it was under it (`admin-route.ts`, `workspace-routes.ts`), so none of it is on screen then.
   const routedOver =
     routedAdmin.open ||
     routedBoard.open ||
@@ -1329,20 +962,11 @@ export function useTasksTab(input: {
     routedAutomations.open;
 
   const stateShown = shown && !routedOver;
-  // Whether the column stands on screen, a fixture's among them.
   const columnInView = stateShown && !historyRoute.open && !overPlan && !sidePanel.fullScreen;
   const columnShown = columnInView && fixture === undefined;
-  // Note that the column is filled only while in view, because a blank draft out of view is let
-  // go at once (below), which would leave it empty to fill again.
   useEffect(() => {
     if (columnEmpty && columnInView) fillColumn();
   }, [columnEmpty, columnInView, fillColumn]);
-  // A new agent's draft opens only from the column's "+" (`main-tabs.tsx`), and one holding
-  // nothing (`holdsNothing`) stands only while its tab is in view: left for another tab, another
-  // task, or another place, Settings and the side panel filling the window among them, it closes,
-  // and one standing out of view, as a launch reads back a draft whose files it kept nowhere,
-  // closes once the column settles its tab. Note that the draft left is remembered as it last
-  // stood in view, because by the render that leaves it the open task's draft may be another's.
   const shownTab = mainTabs.tab;
 
   const draftInView =
@@ -1371,11 +995,9 @@ export function useTasksTab(input: {
       discardDraftNow.current(blankDraft);
     }
   }, [draftInView, blankDraft, columnSettled]);
-  // The agent whose card in the column shows its threads rather than its transcript, as the task's page says.
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
   const agentThreads = useAgentThreadViews();
 
-  // An agent's transcript beside the Inbox shows its agent as its tab would, while the panel stands open on it.
   const inboxTranscript =
     stateShown &&
     fixture === undefined &&
@@ -1387,11 +1009,6 @@ export function useTasksTab(input: {
       ? sidePanel.tab.transcript
       : undefined;
 
-  // Main hears which agent's tab, or which task's Inbox, is on screen, and
-  // neither while the tab is away, the version history stands in the task's
-  // place, the side panel fills the window over the column, or the column
-  // shows something else; a fixture's staged agents are no one's to announce.
-  // Note that an agent's card showing its threads keeps its transcript out of sight, so its end is still unseen.
   const shownAgent =
     stateShown && fixture === undefined && agentView?.agentId !== undefined
       ? agentView.agentId
@@ -1405,11 +1022,9 @@ export function useTasksTab(input: {
           ? mainTabs.tab.agent
           : null;
 
-  // The window's Inbox stands in the column's place, showing the task whose item is chosen there.
   const shownInbox =
     stateShown && fixture === undefined && inboxView !== undefined ? (inboxTask ?? null) : null;
 
-  // Main is told which agent's tab is on screen, whose end it marks unseen nowhere then.
   const reportedAgent = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (reportedAgent.current === shownAgent) return;
@@ -1417,32 +1032,18 @@ export function useTasksTab(input: {
     tellShown({ agentId: shownAgent });
   }, [shownAgent, tellShown]);
 
-  // The agent on screen, or the one that posted the Inbox item on screen, is kept warm for the next message while the page is visible.
-  // Note that it is looked up by its id alone, so a delivery that moves another agent walks no list here.
   const warmAgent =
     shownAgent ??
     (shownInbox === null || inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen));
 
-  // Note that only whether the agent may be held warm is read of its row, so a step of its turn draws nothing here.
   const warmListed = useTaskListRowAs(listCollections.agents, warmAgent, warmableAgent);
   const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
   useWarmAgent(warmListed || warmHeld ? warmAgent : undefined);
 
-  // The host answers a press a round trip later, so where the tab is bound
-  // is said at once, and a select that did not open the task takes its ask
-  // back (`places/place-binding.ts`). A fixture's tasks are opened nowhere, so nothing is asked of them.
   const openTaskId = viewed.activeTaskId;
   const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
-  // The description of the task a press asked for is held from the press, rather than once the host binds it a round
-  // trip later, so its read runs beside the select. Note that a fixture's tasks are read nowhere, so nothing is read
-  // ahead of them.
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
-  // The description of the task the pointer comes to rest on is held ahead of the press, by an observer of its own
-  // rather than state, because a pointer crossing the sidebar must not draw the tab again at every row. Note that it is
-  // held only once the pointer rests (`POINT_RESTS`), because a read started for every row crossed would push the
-  // descriptions the host keeps for the tasks open lately out of its keeping, and that a row crossed only re-aims the
-  // one rest (`useRest`), so a sweep down the sidebar forks no fiber and arms no timer at each row.
   const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
     undefined,
   );
@@ -1463,22 +1064,15 @@ export function useTasksTab(input: {
 
   useEffect(() => () => pointedHold.current?.release(), []);
 
-  // Home is the listed workspace's too, at `/app` while none is listed, so another listed, or the first one read, stands its
-  // Home in the step's place. Note that Home with a task still bound is left as it is, since the binding moves it next
-  // (`places/place-binding.ts`).
-  // Note that it is compared by the address step its link names, so a slug renamed, or a workspace addressed by its id, stands Home at the step Copy link names.
   const homeElsewhere =
     input.homeView.open &&
     boundFor === undefined &&
     listedStep !== undefined &&
     input.homeView.standingIn !== listedStep;
 
-  // Note that Home whose own workspace the reader is no longer in is found not there by its route without moving, and turns
-  // the same way, while an address naming a workspace never the reader's, as a link's, stays not found.
   const homeWasIn = useRef<string | undefined>(undefined);
   const unknownIn = input.unknownWorkspaceView.workspace;
 
-  // Note that it is kept only while the page saying so stands at Home's own workspace, so a not-found page Home was left for keeps none.
   if (input.homeView.open) homeWasIn.current = input.homeView.standingIn;
   else if (unknownIn !== homeWasIn.current) homeWasIn.current = undefined;
   const homeLost = unknownIn !== undefined && unknownIn === homeWasIn.current;
@@ -1487,8 +1081,6 @@ export function useTasksTab(input: {
     if ((homeElsewhere || homeLost) && listedStep !== undefined) turnHome(listedStep);
   }, [homeElsewhere, homeLost, listedStep, turnHome]);
 
-  // The version history is the router's (`version-history-route.ts`), of the task its address names by its number in the
-  // workspace it names, or by its id, found among the tasks the window holds, else asked of the service as a link's is.
   const routedStep = historyRoute.task;
 
   const routedNumber =
@@ -1501,7 +1093,6 @@ export function useTasksTab(input: {
       ? undefined
       : workspaceOfSlug(viewed.workspaces, historyRoute.workspace)?.id;
 
-  // Note that a step naming none of the reader's workspaces, once they are read, names none of their tasks by number either.
   const homeNamed =
     historyRoute.workspace === undefined ||
     viewed.workspaces.length === 0 ||
@@ -1535,7 +1126,6 @@ export function useTasksTab(input: {
   });
 
   const foundTask = found.data;
-  // A number the service finds no task for has no history to show, so its step gives way to the task, opened as its link opens it, whose Not found stands.
   const numberMissing = findsTask && !found.isPending && foundTask === undefined;
 
   const routedHistoryTask =
@@ -1543,13 +1133,11 @@ export function useTasksTab(input: {
       ? undefined
       : (heldTask?.id ?? (routedNumber === undefined ? routedStep : foundTask));
 
-  // The task a version history's address names opens under it as the history lands, whatever stood in the plan's place giving way, as opening it always had them.
   const landHistory = useRef<(taskId: string) => void>(() => undefined);
   useEffect(() => {
     if (routedHistoryTask === undefined) return;
     landHistory.current(routedHistoryTask);
 
-    // A save sought is the opening's alone, so the history left lets it go.
     return () => setHistorySeek(undefined);
   }, [routedHistoryTask]);
 
@@ -1558,7 +1146,6 @@ export function useTasksTab(input: {
     routedHistoryTask === boundFor &&
     region.kind !== TASK_REGION.MISSING;
 
-  // A plan the service would not hand the reader has no history to show, so its step gives way to the task, whose Not found stands, as a version's link may ask for one.
   const historyMissing =
     routedHistoryTask !== undefined &&
     routedHistoryTask === viewed.activeTaskId &&
@@ -1576,10 +1163,6 @@ export function useTasksTab(input: {
     showMissingTask.current(routedStep);
   }, [numberMissing, routedStep]);
 
-  // A pin stays chosen while its task stays open, whichever of its tabs is
-  // shown: once its task opens it is held there, and any other task opening
-  // lets it go. Note that this reads the task open rather than the one asked
-  // for, because an ask the host refuses leaves the pin chosen.
   if (chosen !== undefined && openTaskId !== chosen.over) {
     const pinTask = "task" in chosen.pin ? chosen.pin.task : undefined;
     setChosen(openTaskId === pinTask ? { pin: chosen.pin, over: openTaskId } : undefined);
@@ -1587,17 +1170,13 @@ export function useTasksTab(input: {
 
   const listedId = listedWorkspace?.id;
   const workspacesNow = viewed.workspaces;
-  // The task last open in each workspace, which a switch to it opens again.
   const lastOpenIn = useRef(new Map<string, string>());
 
   const openWorkspaceId =
     openTaskId === undefined ? undefined : listedRows.task(openTaskId)?.workspaceId;
 
-  // The agent whose page stands in the task's place, as the list carries it, which a Manager on no task is drawn on alone.
   const pageAgent = useTaskListRow(listCollections.agents, agentView?.agentId);
 
-  // The workspace of the agent on no task whose page stands, as a Manager's: its own where the list carries it, else the
-  // one its address names; none while no such page stands, or its agent is on a task, whose page opens that task.
   const agentPageIn =
     agentView === undefined || (pageAgent !== undefined && pageAgent.taskId !== null)
       ? undefined
@@ -1606,7 +1185,6 @@ export function useTasksTab(input: {
           ? undefined
           : workspaceOfSlug(viewed.workspaces, agentView.workspace)?.id));
 
-  // Whether `workspaceId` lists the task last open there, which a switch to it opens again.
   const reopensIn = (workspaceId: string, last: string | undefined): boolean =>
     last !== undefined && listedRows.task(last)?.workspaceId === workspaceId;
 
@@ -1616,8 +1194,6 @@ export function useTasksTab(input: {
     }
   }, [openTaskId, openWorkspaceId]);
 
-  // The task last asked to open, until its document is drawn ready: a later
-  // ask replaces it, and one refused, or left for another, ends untimed.
   const opening = useRef<{ readonly taskId: string; readonly startedAt: number } | undefined>(
     undefined,
   );
@@ -1637,8 +1213,6 @@ export function useTasksTab(input: {
     });
   }, [readyTask]);
 
-  // The tasks a task's own address may name: those listed its step names, and the one whose description is drawn, which
-  // a link may have opened though no list holds it.
   const addressStepped = useSteppedTasks(input.taskView.at?.task);
 
   const addressed = useMemo(
@@ -1649,31 +1223,19 @@ export function useTasksTab(input: {
     [addressStepped, readyTask],
   );
 
-  // The task the task's own place stands on, by its address (`task-route.ts`).
-  // Note that a step holding a task's step is that task's place whatever address its link gave it, as a narrow room's
-  // side panel names a Pull request tab by its agent alone.
   const taskRouted =
     input.taskView.saved ??
     (input.taskView.at === undefined
       ? undefined
       : taskOfAt(input.taskView.at, addressed, workspacesNow));
 
-  // Whether a door opening a task, or starting one, stands the task's own place: from Home, the task's own place, an
-  // address the window's state draws, and a place standing in the task's place (`PlaceDeclaration.inTaskPlace`); a place
-  // standing beside it, as the Board, keeps standing, the task opening under it.
   const opensTaskPlace =
     input.place === undefined ||
     input.place.binding !== PLACE_BINDING.KEPT ||
     input.place.inTaskPlace;
 
-  // What the link opening now opens on its task's own place, which the window's move there holds (`places/link-places.ts`).
   const linking = useRef<LinkStep | undefined>(undefined);
 
-  // Stands the own place of `taskId`, where a door opening it does, answering whether the window moved: not where it
-  // stands already, read as the router stands at the call. Note that a fixture run binds its task for good, so its task's
-  // place stands for any, and Home where it binds none. A door that leaves whatever place stands, `over` one standing
-  // beside the task's place too, stands it from there as well, as the sidebar's rows and ⌘K's do; one that `takesStepless`
-  // takes an entry holding no step in place (`TaskRoute.onOpen`), as the leave of a routed place does.
   const standTaskPlace = (
     taskId: string | undefined,
     over = false,
@@ -1689,7 +1251,6 @@ export function useTasksTab(input: {
       return moved;
     }
 
-    // Note that the task stood toward is named by its own row, read by id, beside those the address standing names.
     const listedToward = listedRows.task(toward);
     const named = listedToward === undefined ? addressed : [listedToward, ...addressed];
 
@@ -1702,8 +1263,6 @@ export function useTasksTab(input: {
     );
 
     if (at === undefined) return false;
-    // Note that a task stands where its address names it, by the window's tasks or as the same step, as a number they hold none for,
-    // and where the step standing holds it whatever its address, as a narrow room's at its side panel's worker or Pull request link.
     const now = input.taskView.atNow();
 
     const standing =
@@ -1713,17 +1272,11 @@ export function useTasksTab(input: {
           taskOfAt(now, named, workspacesNow) === toward));
 
     if (standing) return false;
-    // Note that a link's door names what it opens there, so its step is written at once, at its address, with it.
     const step = linking.current;
 
     if (step !== undefined && step.taskId === toward && input.visitTask(at, step)) return true;
-    // Note that a start's page and the task it lands on are one step, so a move off that page takes its step in place.
     const inPlace = input.leaveStart();
 
-    // Note that any other door's step names the task with its move too, so the window writing it once the task is drawn
-    // fills in what it shows rather than naming the task anew, which would draw the window again before the task lands.
-    // Only where nothing holds the move, because that step is written past the router's blocker (`places/place-leave.ts`);
-    // a move a page's leave ask holds is the router's own, which asks.
     const written = !inPlace && placeLeave.free() && input.openTask(at, toward);
 
     if (!written) input.taskView.onOpen(at, takesStepless, inPlace);
@@ -1733,22 +1286,12 @@ export function useTasksTab(input: {
 
   const standTask = useRef(standTaskPlace);
   standTask.current = standTaskPlace;
-  // The task whose own place stood as the window was last drawn, which a press reads as where it was pressed.
   const routedTask = useRef({ taskId: taskRouted, opens: opensTaskPlace });
   routedTask.current = { taskId: taskRouted, opens: opensTaskPlace };
-  // Whether the move of the door landing now (`arriveAt`) moved the window, which its open reads as the press's own move,
-  // since a door `over` a place beside the task's place moves the window though that place opens no task's place.
   const arrivedMove = useRef<boolean | undefined>(undefined);
 
-  // Opening a task, or leaving one, is going to its own place, whatever stood there giving way, as only one place stands
-  // at a time (`places/routed-places.ts`), unless the door `stays`, as a version history opening over its task.
-  // Note that `onOpened` runs only once the task opened, because a task that
-  // would not open must not leave the sidebar on another workspace, this
-  // launch or the next.
   const openTask = useCallback(
     (taskId: string, onOpened: () => void, onRefused?: () => void, stays = false) => {
-      // Note that what stood at the press is read before the move, so a refusal stands it again; a version history is left by
-      // the doors that open it, which a refusal never brings back, as its task is what opens.
       const moved =
         !stays &&
         (arrivedMove.current ??
@@ -1756,12 +1299,9 @@ export function useTasksTab(input: {
             (boundForGood ? openTaskId : taskId) !== routedTask.current.taskId));
 
       const standBack = pressedOverNow.current(false, moved);
-      // Note that the task is asked for before the window moves, so its arrival finds it asked for already.
       const takeBack = boundForGood ? NO_TAKE_BACK : ask(taskId);
 
       if (!stays) standTask.current(taskId);
-      // Another task asked for is timed to its document drawn ready; the one
-      // open already has nothing to wait on.
       const timed = { taskId, startedAt: Date.now() };
       opening.current = taskId === openTaskId ? undefined : timed;
 
@@ -1770,8 +1310,6 @@ export function useTasksTab(input: {
 
         if (opening.current === timed) opening.current = undefined;
 
-        // A refusal with no way of its own stands again what stood where another task's open was pressed; the task already
-        // open, and a fixture run's, which binds nothing asked of it, stand as they are.
         if (onRefused !== undefined) onRefused();
         else if (!boundForGood && taskId !== openTaskId) standBack();
       };
@@ -1789,8 +1327,6 @@ export function useTasksTab(input: {
     [sendSelect, boundForGood, openTaskId, ask],
   );
 
-  // Binding no task is asked rather than told, so a refused one takes its ask back too. It is what arriving on Home asks of
-  // the host (`places/place-binding.ts`), never a door of its own.
   const unbindTask = useCallback(() => {
     opening.current = undefined;
 
@@ -1799,15 +1335,10 @@ export function useTasksTab(input: {
     sendClose().catch(takeBack);
   }, [boundForGood, ask, sendClose]);
 
-  // Home is the page of no task bound, so leaving the open task, or going Home from anywhere, is a navigation to Home, whose
-  // arrival asks the host to bind none; on Home already, it only lets go of a task still bound there. Note that it reads
-  // where the window stands as it is called, since a toast's Back calls it long after it was handed.
   const homeOpen = input.homeView.open;
   const homeNow = useRef({ home: input.homeView, boundFor });
   homeNow.current = { home: input.homeView, boundFor };
 
-  // Leaving the open task's move, answering whether the window moved: Home opened from anywhere else, or, since a fixture
-  // run binds its task for good, that task's own place stood, as it always has.
   const leaveMove = useCallback((): boolean => {
     const now = homeNow.current;
 
@@ -1825,10 +1356,6 @@ export function useTasksTab(input: {
     if (!leaveMove() && !boundForGood && bound !== undefined) unbindTask();
   }, [boundForGood, leaveMove, unbindTask]);
 
-  // The open task leaves the window for Home once it is marked done or canceled, or leaves the list read, as a delete
-  // takes it, since the sidebar draws it no longer. Note that only the move does, and only while the task's own place
-  // is on screen, because a settled task opened from the Tasks page or a link is read where it stands, and a routed
-  // page standing over the task, the Board's among them, keeps its place.
   const shownTaskId = viewed.activeTaskId;
   const openRow = shownTaskId === undefined ? undefined : listedRows.task(shownTaskId);
 
@@ -1841,7 +1368,6 @@ export function useTasksTab(input: {
   const openStood = useRef<{ taskId: string; settled: boolean } | undefined>(undefined);
   useEffect(() => {
     const was = openStood.current;
-    // Note that a task the list holds no row of yet stands nowhere, so the first row read of it is no move.
     openStood.current =
       shownTaskId === undefined || openSettled === undefined
         ? undefined
@@ -1853,21 +1379,12 @@ export function useTasksTab(input: {
     if (removed || (!was.settled && openSettled === true)) leaveTask();
   }, [shownTaskId, openSettled, listReady, stateShown, leaveTask]);
 
-  // A workspace chosen on purpose, from the switcher, a workspace made, or
-  // one left, is listed at once, and the task on screen follows: the task
-  // last open there opens again, where it is still that workspace's, or
-  // else the home page, so the task on screen is the listed
-  // workspace's. A remembered task that would not open gives way to the home
-  // page, unless the developer went somewhere else meanwhile. Note that a
-  // switch whose move `left` the open task already leaves it no second time.
   const switchWorkspace = useCallback(
     (workspaceId: string, left = false) => {
       navigations.current += 1;
       const mine = navigations.current;
       chooseListed(workspaceId);
 
-      // Note that a Manager's page, an agent's on no task, gives way to Home whatever was last open there, so nothing of
-      // the workspace left stands, its side panel's threads included, as that panel is the page's own.
       if (agentPageIn !== undefined && agentPageIn !== workspaceId) {
         if (!left) leaveTask();
 
@@ -1895,10 +1412,6 @@ export function useTasksTab(input: {
     [chooseListed, agentPageIn, openWorkspaceId, listedRows, openTask, leaveTask],
   );
 
-  // A switch's own move, as a page holding unsaved work holds it, answering whether it left the open task: off another
-  // workspace's Manager's page, to Home; off its open task, to the task last open in `workspaceId` or Home, as the switch
-  // goes; else, or where that moves
-  // nothing, the place standing turned under it, as listing it turns the Board, Automations, the Inbox, and Home.
   const switchMove = (workspaceId: string): boolean => {
     if (agentPageIn !== undefined && agentPageIn !== workspaceId) {
       if (leaveMove()) return true;
@@ -1924,9 +1437,6 @@ export function useTasksTab(input: {
     return false;
   };
 
-  // A workspace chosen on purpose moves first and lists it once the move lands, so a switch kept at a page's leave ask
-  // lists nothing (`places/place-leave.ts`'s `arrive`). Note that a switch nothing holds is the switch as it always was,
-  // listing first, whose arrival the place's own turn and the task's open follow.
   const chooseWorkspace = (workspaceId: string) => {
     let left = false;
     placeLeave.arrive(
@@ -1937,17 +1447,9 @@ export function useTasksTab(input: {
     );
   };
 
-  // What the window lists and shows now, which a switch toast's Back reads
-  // as it is pressed rather than as the toast was raised.
   const standingNow = useRef({ listed: listedId, open: openTaskId });
   standingNow.current = { listed: listedId, open: openTaskId };
 
-  // A task opened from another workspace, from the palette, the Inbox, a
-  // notice, or the history, lists its workspace once it opened, so the
-  // sidebar holds the task open, and says so in a toast whose Back lists the
-  // workspace left and returns to what stood open there. An open answered
-  // after the developer went somewhere else lists nothing, and Back does
-  // nothing once the window has moved on from the switch it reports.
   const select = useCallback(
     (taskId: string, stays = false) => {
       navigations.current += 1;
@@ -1998,23 +1500,17 @@ export function useTasksTab(input: {
     [listedRows, workspacesNow, listedId, openTaskId, openTask, chooseListed, toast, leaveTask],
   );
 
-  // Note that the version history stands over its task, so its task is asked for where the window already stands.
   landHistory.current = (taskId) => {
     if (taskId !== boundFor) select(taskId, true);
   };
 
-  // The names being typed as they stand at each call, which each row write's
-  // doors draw over the rows ⌘Z reads a press by (`task-row-doors.ts`).
   const typedNames = useRef(drafts);
   typedNames.current = drafts;
   const typedNamesNow = useCallback(() => typedNames.current, []);
 
-  // The open task as it stands when a move is answered, which may be
-  // another than the one open when it was pressed.
   const openNow = useRef(openTaskId);
   openNow.current = openTaskId;
 
-  // A task's pin the pin migration above asks (`use-pin-writes.ts`).
   markTaskNow.current = usePinWrites(typedNamesNow).onMarkTask;
 
   const { taskAgentPins = NO_TASK_AGENT_PINS } = viewed;
@@ -2024,15 +1520,8 @@ export function useTasksTab(input: {
     copyWithToast(descriptionMarkdown(region.task), TASK_COPIED_NOTE);
   };
 
-  // An agent that ended unseen marks its tab unread; main clears it once the
-  // tab is shown.
   const unreadTabs: readonly StripTab[] = input.unseenAgents.map((agent) => agentTab(agent));
 
-  // A fixture's tasks move nowhere, as they are read from nowhere. Note that
-  // the workspace moves with the task, because the sidebar lists one
-  // workspace's tasks and the open task must not drop out of it, but only
-  // while that task is still open and no workspace was chosen since, so a
-  // move answered late never undoes where the developer went meanwhile.
   const runTaskMove = useSteadyDoor(({ taskId, workspaceId, quiet }: TaskMoveAsk) => {
     if (fixture !== undefined) return Promise.resolve(false);
     const choicesThen = workspaceChoices.current;
@@ -2041,7 +1530,6 @@ export function useTasksTab(input: {
       .catch(taskUnreached)
       .then((answer) => {
         if (!("failure" in answer)) {
-          // A first workspace read landing meanwhile lists one too, but nobody chose it.
           if (openNow.current === taskId && workspaceChoices.current === choicesThen) {
             listWorkspace(answer.workspaceId);
           }
@@ -2066,7 +1554,6 @@ export function useTasksTab(input: {
       });
   });
 
-  // Note that the move's options stand across draws, calling the newest move, so a draw that moved nothing hands the same ones.
   const moveTaskOptions = useMemo(() => taskMoveMutation(runTaskMove), [runTaskMove]);
   const { mutateAsync: sendTaskMove } = useMutationCalls(moveTaskOptions);
 
@@ -2076,7 +1563,6 @@ export function useTasksTab(input: {
     told?: { readonly quiet: boolean },
   ): Promise<boolean> => sendTaskMove({ taskId, workspaceId, quiet: told?.quiet === true });
 
-  // A fixture's task reads its staged history through the same acts, and holds it on its staged document (`tasks-fixture.ts`).
   const historySource = useMemo(
     (): DescriptionHistorySource => ({
       readPage: (taskId, before) => askAct(ACT_KIND.TASKS_REVISIONS, { taskId, before }),
@@ -2087,7 +1573,6 @@ export function useTasksTab(input: {
 
   const historyTaskId = region.kind === TASK_REGION.READY ? region.task.id : undefined;
 
-  // The open task's history is held while its version history is shown, and main keeps it a while after, so one opened again lists its versions in its first frame.
   const historyRead = useQuery({
     ...historyQuery(historyTaskId),
     enabled: shown && historyOpen && historyTaskId !== undefined,
@@ -2115,18 +1600,14 @@ export function useTasksTab(input: {
     narrow: input.room === SHELL_ROOM.NARROW,
     onMove: historyRoute.onMove,
     onSought: () => setHistorySeek(undefined),
-    // The Undo puts back the version that stood before the restore, itself a restore.
     onRestored: (undo) => sayRestored(toast, undo),
   });
 
-  // A task opened from a list or a started task's toast, its pin no longer chosen.
   const openUnpinned = (taskId: string) => {
     setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
     select(taskId);
   };
 
-  // A door to `taskId` goes to its own place first, `over` a place standing beside it too, and does the rest of what it
-  // does once it lands there, so a move held at a page's leave ask and kept changes nothing (`places/place-leave.ts`).
   const arriveAt = (taskId: string, door: () => void, over = false) => {
     let moved = false;
     placeLeave.arrive(
@@ -2145,8 +1626,6 @@ export function useTasksTab(input: {
     );
   };
 
-  // What the window does once the move of the link opening now lands, beside what the link's door does (`app.tsx`), taken
-  // by the first move the link makes, which a read the link waits on makes later, once it lands.
   const linkLanded = useRef<(() => void) | undefined>(undefined);
 
   const takeLinkLanded = (): (() => void) => {
@@ -2156,7 +1635,6 @@ export function useTasksTab(input: {
     return landed;
   };
 
-  // Holds what the link opening now does once it lands for a read it waits on, to hand on to the door the read opens.
   const keepLinkLanded = () => {
     const landed = linkLanded.current;
 
@@ -2171,14 +1649,10 @@ export function useTasksTab(input: {
     };
   };
 
-  // A link's move to the own place of `taskId`, from whatever stands. Note that one the window holds no address for yet,
-  // from a place beside the task's place, moves nowhere and leaves that place standing once the task opens under it, so
-  // its Leave leaves no page and the page's ask stands on (`places/place-leave.ts`'s `stays`).
   const standLinkedTask = (taskId: string) => {
     if (!standTaskPlace(taskId, true) && !opensTaskPlace) placeLeave.stays();
   };
 
-  // A move as `placeLeave.arrive` makes it, which lands what the link opening now does as well.
   const linkArrive = (move: (free: boolean) => void, landed: () => void) => {
     const also = takeLinkLanded();
     placeLeave.arrive(move, () => {
@@ -2187,10 +1661,6 @@ export function useTasksTab(input: {
     });
   };
 
-  // A task pressed or named anywhere, a list's row, a sidebar row, ⌘K, Recent, a chip, a link, or an
-  // Inbox crumb, opens on its details, whose Agents list opens each of its agents, and whose agent's
-  // way back returns to them. A panel filling the window gives way, since the details draw no panel;
-  // one beside them stays open for the agent it was left on, and in a narrow room shuts over them.
   const openOnDetails = (taskId: string) => {
     openUnpinned(taskId);
 
@@ -2200,16 +1670,12 @@ export function useTasksTab(input: {
     mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
   };
 
-  // New task's reads: the workspaces, their repositories, and the models, which other starts read.
   const { newTask, shown: newTaskShown } = useNewTask({
     workspaceId: listedWorkspace?.id,
     agents,
     modelsRead,
   });
 
-  // A description's version history opens over the task, so another task opens first.
-  // Note that a task's versions are its description's, so while Descriptions is off whatever would open them, a link to a version among them, opens the task's Overview.
-  // It is opened at its address (`version-history-route.ts`), its task named as its links name it (`places/routed-doors.ts`).
   const openHistory = (
     taskId: string,
     opening: {
@@ -2225,7 +1691,6 @@ export function useTasksTab(input: {
     );
 
     if (address === undefined) return;
-    // Note that its task and the version sought follow the move, so a move kept at a page's leave ask changes neither.
     linkArrive(
       () => historyRoute.onOpen(address.workspace, address.task, opening.spot),
       () => {
@@ -2235,20 +1700,13 @@ export function useTasksTab(input: {
     );
   };
 
-  // A task's own place, whatever stands giving way as only one place stands at a time (`places/routed-places.ts`), its
-  // task asked of the host where it is another than the one open.
   const showTask = (taskId: string) => {
     if (taskId !== viewed.activeTaskId) select(taskId);
     else standTaskPlace(taskId);
   };
 
-  // The repository chip's and the add menu's asks, each opening its task first through these doors.
   const menus = useTaskMenus({ activeTaskId: viewed.activeTaskId, select, showTask });
 
-  // A task's own tab, its Inbox, and an agent's are in its column, so a
-  // version history over it gives way, and so does a side panel filling the
-  // window over it; the column takes the keys, as a press opening a tab
-  // hands them to its column (`tab-press.ts`), so ⌘W closes the tab shown.
   const showColumnTab = (taskId: string, tab: MainTab) => {
     showTask(taskId);
 
@@ -2257,8 +1715,6 @@ export function useTasksTab(input: {
     onKeys(COLUMN.MAIN);
   };
 
-  // A side panel tab shown on its task with the agent whose strip holds it shown in the task's
-  // column, read on that task rather than the one standing, since only that agent's strip draws it.
   const showOwnedTab = (taskId: string, tab: SidePanelTab) => {
     const owner = sidePanel.ownerOf(taskId, tab);
 
@@ -2266,20 +1722,14 @@ export function useTasksTab(input: {
     sidePanel.onShow(taskId, tab);
   };
 
-  // A tab of the side panel, on its plan, out from under a version history or whatever stands in the plan's place, the panel taking the keys.
   const showPanelTab = (taskId: string, tab: SidePanelTab) => {
     showTask(taskId);
     showOwnedTab(taskId, tab);
     onKeys(COLUMN.SIDE);
   };
 
-  // The task the Tasks tab shows with nothing standing over its plan, whose places a link opens in place (`places/link-places.ts`'s `onTasksTab`).
   const standingTask = () => (!overPlan && !historyRoute.open ? viewed.activeTaskId : undefined);
 
-  // The task's description shown at the place given: its column's Overview, which
-  // holds it, chosen in place on the task standing, and on another task as
-  // the window goes there (`places/link-places.ts`'s `onTasksTab`), a panel filling the window over the
-  // column giving way.
   const showOverview = (place: OverviewPlace) => {
     if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
     onKeys(COLUMN.MAIN);
@@ -2294,20 +1744,14 @@ export function useTasksTab(input: {
     mainTabs.onShow(place.taskId, MAIN_TAB.OVERVIEW);
   };
 
-  // A link to a tab of the task standing opens it in the panel, as any link
-  // pressed there does (`tab-press.ts`); one to another task's goes there and opens
-  // it as a tab of its own (`places/link-places.ts`'s `onTasksTab`).
   const linkPanelTab = (place: TaskTabPlace, tab: SidePanelTab) => {
     if (onTasksTab(place, standingTask()) === ON_STANDING_TASK.BESIDE) {
       pressTab({ sidePanel, mainTabs, onKeys }, { kind: TAB_PRESS.PANEL, tab });
     } else showPanelTab(place.taskId, tab);
   };
 
-  // An earlier link to an agent's Changes or one of its review threads opens the pull request the agent's line names.
   const agentPullRequestOf = useAgentPullRequestAddress();
 
-  // A link's workspace, by its id, its slug, or a slug it stood under before: the workspace listed after the link, and
-  // its listing, where the account is in it and another is listed, which the link's door does once its move lands.
   const linkedHome = (workspace: string) => {
     const home = workspaceOfSlug(viewed.workspaces, workspace);
 
@@ -2319,12 +1763,10 @@ export function useTasksTab(input: {
     };
   };
 
-  // A version's Open lands where its writer wrote it: an agent's tab.
   const showSource = (taskId: string, source: RevisionSource) => {
     showColumnTab(taskId, agentTab(source.agentId));
   };
 
-  // Each ask is its own, so the same section asked twice scrolls twice.
   const showMention = (mention: DescriptionMention) => {
     const anchor = mention.kind === MENTION_KIND.SECTION ? mention.anchor : undefined;
 
@@ -2341,8 +1783,6 @@ export function useTasksTab(input: {
 
   showMissingTask.current = (taskId) => showMention({ kind: MENTION_KIND.TASK, taskId });
 
-  // The page of `agentId`, under the workspace it stands under where it stands, else `home`, a link's where it names one, else the listed one, whatever stood in the plan's place giving way to it as the router stands one place at a time.
-  // Note that a link naming no workspace (`""`), as a notification's click hands one, names none here, as `routedLinkOf` reads it.
   const openAgentPage = (agentId: string, home?: string) => {
     const standing = input.agentView.agentId === agentId ? input.agentView.workspace : undefined;
     const listed = listedWorkspace === undefined ? undefined : stepOf(listedWorkspace);
@@ -2352,7 +1792,6 @@ export function useTasksTab(input: {
     input.agentView.onOpen(agentId, workspace);
   };
 
-  // The Inbox of the workspace `workspaceId`, the listed one where it names none of the reader's, narrowed to `narrowed`.
   const inboxIn = (
     workspaceId: string | undefined,
     narrowed: string | undefined,
@@ -2362,8 +1801,6 @@ export function useTasksTab(input: {
     return shown === undefined ? undefined : { workspace: stepOf(shown), narrowed };
   };
 
-  // The Inbox opened on `chosen`, or on its list where nothing is chosen, at `at`: a version history or an agent's page there giving way, as the Inbox is the router's.
-  // Note that where the item chosen stands is held once the move lands, so a move kept at a page's leave ask holds nothing.
   const standInbox = (
     at: InboxAt | undefined,
     chosen: InboxChoice | undefined,
@@ -2377,14 +1814,12 @@ export function useTasksTab(input: {
       },
       () => {
         landed();
-        timeInboxOpen();
 
         if (chosen !== undefined) routedInbox.onHold(chosen);
       },
     );
   };
 
-  // A review thread's ask, taken by its pull request's tab once drawn; each ask is its own.
   const revealThread = (pullRequest: NumberedAddress, thread: ThreadAsked) =>
     setThreadReveal((last) => ({
       pullRequest,
@@ -2393,7 +1828,6 @@ export function useTasksTab(input: {
       ask: (last?.ask ?? 0) + 1,
     }));
 
-  // A message's ask, which its agent's tab or page takes; each ask is its own, so the same message asked twice is brought into view twice.
   const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread = false) => {
     messageAsks.current += 1;
     setMessageReveal({
@@ -2404,7 +1838,6 @@ export function useTasksTab(input: {
     });
   };
 
-  // The pull request an agent's line names, at once where the task list stands, else once it first answers, unless the window moved on before then.
   const onAgentPullRequest = (
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
@@ -2422,16 +1855,8 @@ export function useTasksTab(input: {
     });
   };
 
-  /**
-   * An agent's place on its task: the agent's tab, an archived agent's among
-   * them, and the tab of the side panel that shows what the place names. Note
-   * that an agent's worker is drawn only while its agent's tab is open, so
-   * the agent's tab opens with it, and that its tab is opened with no task
-   * words, since a link carries none; its own rows name its task once they land.
-   */
   const openOnTask = (taskId: string, place: AgentPlace) => {
     const column = agentTab(place.agentId);
-    // A tab of the side panel a link opens, and the link a narrow room's step on it stands at (`places/task-step.ts`).
     const sideOf = (tab: SidePanelTab) => ({ tab, link: stripTabLink(tab, { taskId: taskId }) });
 
     switch (place.kind) {
@@ -2445,7 +1870,6 @@ export function useTasksTab(input: {
         return;
       }
 
-      // An agent's Changes opens the pull request its line names, and the agent's own tab where its line names none.
       case LINK_DESTINATION.CHANGES:
         onAgentPullRequest(place.agentId, (pullRequest) => {
           if (pullRequest === undefined) {
@@ -2462,7 +1886,6 @@ export function useTasksTab(input: {
 
         return;
 
-      // A review thread opens the tab of the pull request its agent's line names on the view the link names, and the agent's own tab where its line names none.
       case LINK_DESTINATION.PULL_REQUEST_THREAD:
         onAgentPullRequest(place.agentId, (pullRequest) => {
           if (pullRequest === undefined) {
@@ -2495,13 +1918,6 @@ export function useTasksTab(input: {
     }
   };
 
-  /**
-   * An app link opened as its route reads it (`openLinked`) opens its place, once a task it names
-   * by its number in the link's workspace is found by its id on the
-   * service. One not found, or not answered, opens by the number as an id
-   * naming no task does, its read saying it is not there; nothing opens
-   * where the window moved on before the service answered.
-   */
   const openLink = (link: ReadLink, landed?: () => void) => {
     const number = taskNumberOf(link.place);
 
@@ -2511,8 +1927,6 @@ export function useTasksTab(input: {
       return;
     }
 
-    // Note that a number the account's list holds under the workspace named opens at once, so a link to the place
-    // already standing keeps it standing rather than leaving it while the service is asked (`RoutedExits.stay`).
     const home = workspaceOfSlug(viewed.workspaces, link.workspace);
 
     const listed = listCollections.tasks.toArray.find(
@@ -2542,8 +1956,6 @@ export function useTasksTab(input: {
     );
   };
 
-  // An agent's place opened by the agent as the list or the service has it: on its task, an archived agent's tab among its tabs,
-  // or through its own address where it stands on none.
   const openFoundAgent = (agent: AgentSummary, place: AgentPlace, home: string) => {
     if (agent.taskId !== null) {
       openOnTask(agent.taskId, place);
@@ -2551,7 +1963,6 @@ export function useTasksTab(input: {
       return;
     }
 
-    // Note that a message's page is asked to bring it into view once the agent's own page has arrived, as its tab is on a task.
     linkArrive(
       () => openAgentPage(agent.id, home),
       () => {
@@ -2560,15 +1971,16 @@ export function useTasksTab(input: {
     );
   };
 
-  // A page an older link names under the agent that showed it, opened on the agent's task as the list or the service has it;
-  // through the agent's own address, which says it is not found, where neither reads it.
   const openAgentsPage = (agentId: string, pageId: string, home: string) => {
     const onAgent = (agent: AgentSummary | undefined) => {
       const taskId = agent?.taskId ?? null;
 
-      // Note that a page stands on a task, so an agent on none opens its own address.
       if (taskId === null) {
-        linkArrive(() => openAgentPage(agentId, home), NOTHING);
+        const beside = { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } } as const;
+        linkArrive(
+          () => openAgentPage(agentId, home),
+          () => pressTab({ sidePanel, mainTabs, onKeys }, beside),
+        );
 
         return;
       }
@@ -2593,14 +2005,6 @@ export function useTasksTab(input: {
     });
   };
 
-  /**
-   * An agent's place opened on its task, or through its own address, which says it is not found, where it is not read.
-   * Note that a link names the task only where it was written under it, so
-   * one naming none finds the task by the agent: at once where the agent is
-   * the open task's or one the list followed live carries, else by reading
-   * the agent, which opens nothing where the window moved on before it
-   * answered.
-   */
   const openAgentPlace = (place: AgentPlace, home: string) => {
     const open = viewed.activeTaskId;
     const listed = listedAgentIn(listCollections, place.agentId);
@@ -2614,7 +2018,6 @@ export function useTasksTab(input: {
       const opening = keepLinkLanded();
       readAgentById(queryClient, place.agentId).then((agent) => {
         if (!current()) return;
-        // Note that an agent not read may yet be on a task, so its page stands alone, its own read saying whether it is there, and no tab of a panel it may not hold opens.
         opening(() => {
           if (agent === undefined) linkArrive(() => openAgentPage(place.agentId, home), NOTHING);
           else openFoundAgent(agent, place, home);
@@ -2623,24 +2026,15 @@ export function useTasksTab(input: {
     }
   };
 
-  /**
-   * An Inbox item opened in the window's Inbox as it stands, its search,
-   * view, and narrowing kept, where its task, found already, holds it. Note
-   * that only a task the Inbox is narrowed to other than the item's is left,
-   * so the list it opens in holds it; a link never narrows the Inbox to its
-   * task, which only the task's own "needs you" count does (`onShowInbox`).
-   */
   const openInboxItemOn = (
     workspace: string,
     place: InboxItemPlace,
     taskId: string | undefined,
   ) => {
-    // An item of a task the account lists is shown in the task's own workspace, whatever the slug says.
     const holder = taskId === undefined ? undefined : listedRows.task(taskId);
 
     const linked = linkedHome(holder?.workspaceId ?? workspace);
 
-    // Note that an item whose agent was not found is named by its id alone, which the Inbox says is missing where no read holds it.
     const chosen: InboxChoice =
       taskId === undefined
         ? { itemId: place.itemId, opened: true }
@@ -2651,25 +2045,11 @@ export function useTasksTab(input: {
             opened: true,
           };
 
-    // Note that only the narrowing of the Inbox standing is kept, so a link opened from elsewhere opens on every task's list.
     const narrowed = inboxView?.standingIn === undefined ? undefined : inboxView.narrowed;
     standInbox(inboxIn(linked.id, narrowed), chosen, linked.list);
   };
 
-  /**
-   * An Inbox item opened by its id alone, as a link written so names it, or a
-   * notification of a thread on no task: at once where the Inbox's kept rows
-   * hold it and the list carries its task, or its agent on no task, under
-   * that task, in its workspace; else the service says where it stands, its
-   * agent, task, and workspace, for an item the account may read, and it then opens as a link
-   * under its agent does; one it may not read, or that does not exist, opens
-   * on the Inbox saying it is missing. Note that the workspace is the task's,
-   * the agent's, or the service's, never the link's slug, which may name a
-   * workspace by a slug it has since given up.
-   */
   const openInboxItemById = (place: InboxItemPlace) => {
-    // Note that the item the Inbox already stands on, once asked after, stands again at once, so the door keeps it standing rather than waiting on the service while the window leaves it;
-    // one the service did not find is asked after again below, as a link to it always asks.
     const standing = inboxView?.chosen;
     const asked = standing !== undefined && ("taskId" in standing || standing.opened === true);
 
@@ -2682,7 +2062,6 @@ export function useTasksTab(input: {
 
     const kept = keptItemHome(appStateIn(queryClient), place.itemId);
 
-    // Note that a kept row names no workspace, so it opens at once only where the list carries its task, or its agent for a thread on no task; one that aged out of the list asks the service, as an Inbox of another workspace would drop it.
     const keptHome =
       kept === undefined
         ? undefined
@@ -2697,7 +2076,6 @@ export function useTasksTab(input: {
         itemId: place.itemId,
       };
 
-      // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
       openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
 
       return;
@@ -2723,19 +2101,11 @@ export function useTasksTab(input: {
           itemId: place.itemId,
         };
 
-        // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
         openInboxItemOn(home.workspaceId, found, home.taskId ?? undefined);
       });
     });
   };
 
-  /**
-   * An Inbox item opened by its task, which a link under its agent leaves
-   * the reader to find by the agent, as an agent's place is found
-   * (`openAgentPlace`): at once where the agent is the open task's or one
-   * the list followed live carries, else by reading the agent, which opens
-   * nothing where the window moved on before it answered.
-   */
   const openInboxItem = (workspace: string, place: InboxItemPlace) => {
     const open = viewed.activeTaskId;
     const listed = "agentId" in place ? listedAgentIn(listCollections, place.agentId) : undefined;
@@ -2755,7 +2125,6 @@ export function useTasksTab(input: {
     }
   };
 
-  // The Board of `home`, the listed workspace where none is named, opened past whatever stood in the plan's place, which gives way to it.
   const openBoard = (home: Pick<Workspace, "id" | "slug"> | undefined) => {
     const shown = home ?? listedWorkspace;
 
@@ -2763,13 +2132,6 @@ export function useTasksTab(input: {
     routedBoard.onOpen(stepOf(shown));
   };
 
-  /**
-   * A person's page in `home`, the listed workspace where none is named,
-   * listed first where another is, because the page reads the listed
-   * workspace's work, and only listed, as a link's place is: reopening its
-   * last plan behind the page would only hide it again. A link naming one
-   * of their machines opens it at that machine (`machineId`).
-   */
   const openPerson = (
     userId: string,
     name: string | undefined,
@@ -2779,9 +2141,6 @@ export function useTasksTab(input: {
     const shown = home ?? listedWorkspace;
 
     if (shown === undefined) return;
-    // Note that the page is a navigation of its own, so a plan's open or a workspace's reopen
-    // asked before it, answering late, lists nothing and leaves nothing over it; both follow the move, so a move kept at a
-    // page's leave ask lets that answer land and lists nothing.
     linkArrive(
       () => routedPerson.onOpen(userId, name, stepOf(shown), machineId),
       () => {
@@ -2792,19 +2151,12 @@ export function useTasksTab(input: {
     );
   };
 
-  /**
-   * An Automations page under the workspace whose address step is
-   * `workspace`, listed first where the account is in it, the listed one
-   * otherwise, opened past whatever stood in the plan's place, which gives
-   * way to it.
-   */
   const openAutomations = (to: AutomationsPlace, workspace: string) => {
     const linked = linkedHome(workspace);
     const shown = viewed.workspaces.find((each) => each.id === linked.id) ?? listedWorkspace;
 
     if (shown === undefined) return;
 
-    // Note that the page already standing, as the automation being edited, is no page left, so a link to it asks nothing.
     if (routedAutomations.standsAt(to, stepOf(shown))) {
       routedAutomations.onOpen(to, stepOf(shown));
       linked.list();
@@ -2818,7 +2170,6 @@ export function useTasksTab(input: {
 
   const goHome = () => leaveTask();
 
-  // Opens `open` as the door of a link naming `step` on its task's own place, which the window's move there holds.
   const linkingTo = (step: LinkStep, open: () => void) => {
     linking.current = step;
 
@@ -2829,10 +2180,6 @@ export function useTasksTab(input: {
     }
   };
 
-  // A link's door on its task goes to the task's own place first, over whatever stands, as the window standing a link
-  // leaves the place standing, and opens what the link names once it lands there. Note that its move writes the step
-  // naming what it opens only where nothing holds it, because the history writes a visit past the router's blocker
-  // (`places/place-leave.ts`); a move held at a page's leave ask is the router's own, its step filling in as it lands.
   const linkOnTask = (step: LinkStep, open: () => void) =>
     linkArrive(
       (free) => {
@@ -2842,22 +2189,9 @@ export function useTasksTab(input: {
       () => linkingTo(step, open),
     );
 
-  // A mention goes to its task's own place first and shows what it names once it lands there.
   const arriveOnMention = (mention: DescriptionMention) =>
     arriveAt(mention.taskId, () => showMention(mention));
 
-  /**
-   * A link place opened as its route reads it (`places/link-places.ts`): a
-   * comment thread or a section opens its task's Overview, asking its page
-   * to bring the thread or the section into view, and a page opens the side
-   * panel on its tab, on its task, or on its agent's task for an older link naming the agent.
-   * Each is the description's but a page, so while descriptions are off a
-   * link to one opens the task's agents. A routed place's own page opens
-   * through the door that place has: the task's tabs, its version history,
-   * or what stands in the plan's place. Note that nothing is checked here:
-   * a place the account cannot read is read all the same, and its read says
-   * it is not there.
-   */
   const openRouted = ({ declared, link }: RoutedLink) => {
     const { workspace, place } = link;
 
@@ -2889,8 +2223,6 @@ export function useTasksTab(input: {
         if (place.kind !== LINK_DESTINATION.PAGE) return;
         const tab = pageTab(place.pageId);
 
-        // A page an agent showed on itself while it stood on no task, as an older link names it, stands on
-        // the task that agent was given since, so it opens there, found by the agent.
         if ("agentId" in place) {
           openAgentsPage(place.agentId, place.pageId, workspace);
 
@@ -2903,7 +2235,6 @@ export function useTasksTab(input: {
         return;
       }
 
-      // An agent's place opens on its task, found by the agent where the link names none, else on its page.
       case LINK_ROUTED_PLACE.AGENT:
       case LINK_ROUTED_PLACE.MESSAGE:
       case LINK_ROUTED_PLACE.WORKER:
@@ -2912,15 +2243,12 @@ export function useTasksTab(input: {
         if (isAgentPlace(place)) openAgentPlace(place, workspace);
 
         return;
-      // A step naming no workspace of the reader's, by id, slug, or former slug, is not there for them, so it stands as not
-      // found rather than opening the listed workspace or where the window rests.
       case LINK_ROUTED_PLACE.HOME:
       case LINK_ROUTED_PLACE.BOARD:
         if (
           viewed.workspaces.length > 0 &&
           workspaceOfSlug(viewed.workspaces, workspace) === undefined
         ) {
-          // Note that it takes the step's place, as the router finds the workspace not found (`panel-router.tsx`).
           linkArrive(() => input.unknownWorkspaceView.onOpen(workspace), NOTHING);
 
           return;
@@ -2953,7 +2281,6 @@ export function useTasksTab(input: {
         return;
       case LINK_ROUTED_PLACE.PERSON: {
         if (place.kind !== LINK_DESTINATION.PERSON) return;
-        // A person's page is theirs in the workspace the link names, listed first; one the reader is not in names nobody they can see.
         openPerson(
           place.userId,
           undefined,
@@ -2964,7 +2291,6 @@ export function useTasksTab(input: {
         return;
       }
 
-      // Note that a link to the Inbox opens it as its sidebar row does, on nothing chosen, narrowed to the task it names or to none.
       case LINK_ROUTED_PLACE.INBOX: {
         if (place.kind !== LINK_DESTINATION.INBOX) return;
         const linked = linkedHome(workspace);
@@ -2997,8 +2323,6 @@ export function useTasksTab(input: {
         );
 
         return;
-      // Note that an Admin link's workspace is only the one it was copied in, since the place reads every
-      // workspace's accounts, so it lists nothing; one naming the place alone opens on its Overview.
       case LINK_ROUTED_PLACE.ADMIN:
         if (place.kind === LINK_DESTINATION.ADMIN) {
           const view = adminViewOfLink(place);
@@ -3009,14 +2333,7 @@ export function useTasksTab(input: {
     }
   };
 
-  /**
-   * A link opened by matching it on the route tree, as its place's
-   * declaration reads it (`places/link-places.ts`). Note that a link to
-   * Settings matches none, since Settings is the window's, not the Tasks
-   * tab's, and the window opens its link before it reaches here (`app.tsx`).
-   */
   const openLinked = (link: ReadLink, landed: (() => void) | undefined) => {
-    // Every link opened is a navigation of its own, so an agent's read asked for by an earlier one, answering late, opens nothing.
     navigations.current += 1;
     const listedStep = listedWorkspace === undefined ? undefined : stepOf(listedWorkspace);
     const routed = routedLinkOf(router, link, input.taskView.workspaceNow() ?? listedStep);
@@ -3031,8 +2348,6 @@ export function useTasksTab(input: {
     }
   };
 
-  // An inbox item's code opens in its task's File tab; on a task not yet
-  // open, once the host has it open, since the panel draws the open task's.
   const showFile = (taskId: string, ref: CodeRef, commit: string | undefined) => {
     if (taskId === viewed.activeTaskId) {
       standTaskPlace(taskId);
@@ -3045,8 +2360,6 @@ export function useTasksTab(input: {
     setFileFor({ taskId, ref, commit });
   };
 
-  // A file asked for is the task's it was asked on, so a select refused, or
-  // another task asked for since, lets it go.
   if (fileFor !== undefined && fileFor.taskId !== boundFor) setFileFor(undefined);
   const { onOpenFile } = sidePanel;
   useEffect(() => {
@@ -3055,14 +2368,11 @@ export function useTasksTab(input: {
     onOpenFile(fileFor.ref, fileFor.commit);
   }, [fileFor, viewed.activeTaskId, onOpenFile]);
 
-  // Every tab closed is kept as it stood for ⇧⌘T to open again, but a draft's,
-  // which lets its draft go.
   const openTabs = mainTabs.tabs;
   const { onClose: closeMainTab, onDoze: dozeMainTab } = mainTabs;
 
   const keepColumnClosed = useCallback(
     (tab: MainTab) => {
-      // Note that the place is counted among the tabs after Overview, as the column's moves are.
       const at = openTabs
         .filter((each) => !isOverviewTab(each))
         .findIndex((each) => sameTab(each, tab));
@@ -3085,7 +2395,6 @@ export function useTasksTab(input: {
     [keepColumnClosed, closeMainTab],
   );
 
-  // Note that an agent's tab closed for being idle opens again as the agent wakes (`use-idle-tabs.ts`).
   const dozeColumnTab = useCallback(
     (tab: MainTab) => {
       keepColumnClosed(tab);
@@ -3115,8 +2424,6 @@ export function useTasksTab(input: {
   const { strip: panelStrip, files: panelFiles, onClose: closePanelTab } = sidePanel;
   const endTerminal = useEndTerminalTab();
 
-  // Note that a terminal tab's shell ends as its tab closes, whichever way it closes, since the tab
-  // is the only place it stands, so the tab goes on no stack of closed tabs: nothing opens it again.
   const closeSidePanelTab = useCallback(
     (tab: SidePanelTab) => {
       if (stripTabEndsSession(tab)) endTerminal(tab);
@@ -3146,27 +2453,16 @@ export function useTasksTab(input: {
     ],
   );
 
-  // A fixed kind of the side panel draws on every task or on none, so whether it draws again is
-  // known before its task opens: the retired Inbox and Comments draw on none.
   const drawsOnAnyTask = (closed: ClosedTab): boolean =>
     closed.strip !== CLOSED_TAB_STRIP.SIDE_PANEL ||
     !Predicate.isString(closed.tab) ||
     DRAWN_KINDS.some((kind) => kind === closed.tab);
 
-  // A tab opened again another way since, from the "+", a link, a resume, or a
-  // wake, stands already, so it is passed over, since opening it would only
-  // move it. The side panel's strip is the task's only while nothing stands in
-  // the task's place.
   const standsOpen = (closed: ClosedTab): boolean =>
     closed.strip === CLOSED_TAB_STRIP.COLUMN
       ? mainTabs.tabs.some((each) => sameTab(each, closed.tab))
       : inboxView === undefined && sidePanel.strip.some((each) => sameTab(each, closed.tab));
 
-  // Whether the open task's strips draw a closed tab of it again: an agent's or
-  // a turn's changes while the agent is the task's, archived or not, a
-  // subagent's or a page's on the strip's own terms, and any other kind always
-  // (`strip-tab-kinds.ts`). Note that what the task has not read yet counts as
-  // drawn, as the strips stand a tab until the read says otherwise.
   const drawsAgain = (closed: ClosedTab): boolean =>
     !standsOpen(closed) &&
     stripTabDrawsAgain(closed.tab, {
@@ -3177,11 +2473,6 @@ export function useTasksTab(input: {
 
   const reopenable = withUndrawnPassed(closedTabs, viewed.activeTaskId, drawsAgain, drawsOnAnyTask);
 
-  // A tab not viewed for a day closes itself onto the same stack (`use-idle-tabs.ts`), unless it is
-  // pinned, its agent works, waits on the developer, or ended unseen, or nothing could open it again:
-  // a draft's, which lets the draft go, a Browser tab's, which takes its
-  // page with it, a cloud Browser tab's, which only the "+" opens again, and a terminal tab's,
-  // whose shell ends as it closes. The side panel's fixed kinds, the only tabs it names by a word, are its own and close only by hand.
   const workingAgents = agents.workingIds ?? NO_IDS;
 
   const waitingAgents = useMemo(
@@ -3194,7 +2485,6 @@ export function useTasksTab(input: {
     [workingAgents, waitingAgents],
   );
 
-  // A strip's tab is viewed only while the task's page is on screen, nothing standing over it.
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
 
   const pinnedHere = (tab: StripTab) => {
@@ -3245,10 +2535,6 @@ export function useTasksTab(input: {
     onWake: mainTabs.onWake,
   });
 
-  // A closed tab opens again where it stood, in its strip at its place and
-  // showing what it showed, so a version history or the window's Inbox over
-  // the task gives way, and a side panel filling the window over its column.
-  // One the task no longer draws, read only once a reopen opened its task, opens nothing.
   const reopenHere = (closed: ClosedTab) => {
     if (!drawsAgain(closed)) return;
     standTaskPlace(closed.task);
@@ -3264,10 +2550,6 @@ export function useTasksTab(input: {
     mainTabs.onMove(closed.tab, closed.at);
   };
 
-  // A tab closed on another task opens once the host has that task open.
-  // Note that a press while one waits on its task takes the next tab only
-  // where it is that same task's, because asking for another task would let
-  // the waiting one go; it waits its turn on the stack instead.
   const nextReopened = () => {
     const waiting = latestReopenFor();
     const open = waiting.length === 0 ? viewed.activeTaskId : undefined;
@@ -3296,15 +2578,12 @@ export function useTasksTab(input: {
     setReopenFor([...waiting, closed]);
   };
 
-  // Note that the move to the tab's task's place comes first, so a page's leave ask kept takes nothing off the stack.
   const reopenClosedTab = () => {
     const task = nextReopened()?.closed.task;
 
     if (task !== undefined) arriveAt(task, takeClosedTab);
   };
 
-  // A reopen is the task's it was asked on, so a select refused, or another
-  // task asked for since, puts the tabs waiting on it back, as they stood.
   useEffect(() => {
     const waiting = latestReopenFor();
 
@@ -3321,13 +2600,6 @@ export function useTasksTab(input: {
     for (const closed of reopenFor) reopenNow.current(closed);
   }, [reopenFor, viewed.activeTaskId, setReopenFor]);
 
-  // Showing the panel on a plan whose strip holds no tab opens one first, so
-  // the panel is never shown empty beside the summary that lists the same:
-  // the tab last closed on the plan this launch, where ⇧⌘T would open it,
-  // else the kind last closed on it, kept across launches, else none, the
-  // toggle dropping what the "+" offers (`useSidePanel`'s `onToggle`). An
-  // agent's page, and the Inbox beside an item, have no kind to fall back on,
-  // so their toggle drops the same.
   const toggleSidePanel = () => {
     const task = viewed.activeTaskId;
 
@@ -3358,16 +2630,12 @@ export function useTasksTab(input: {
       return;
     }
 
-    // Note that the description's and the Inbox's kinds of old stand nowhere in the panel now, nor a kind whose experiment is off, so they are passed over.
     const closedKind = sidePanel.closedTabs.findLast((tab) => DRAWN_KINDS.includes(tab));
 
     if (closedKind === undefined) sidePanel.onToggle();
     else sidePanel.onChoose(closedKind);
   };
 
-  // A side panel standing only full screen, a narrow room's, is a pane over the page it stands on, so each of its ways
-  // out takes the pane's way back (`places/narrow-backs.ts`): its toggle, which reads Close panel, leaving full screen,
-  // and closing the last tab its strip draws, which closes the tab as ever and then shuts the panel by the way back.
   const shutsWhole = sidePanel.fullScreenOnly;
   const paneOver = { routed: routedInbox.open, taskId: boundFor };
   const paneBack = () => backs.pane(paneOver, () => sidePanel.onSetOpen(false));
@@ -3383,12 +2651,10 @@ export function useTasksTab(input: {
     ? { onToggle: paneBack, onToggleFullScreen: paneBack, onClose: closePane }
     : { onToggle: toggleSidePanel, onClose: closeSidePanelTab };
 
-  // Note that the tab is handed back steady, so a part that holds while its share of the tab does (`memo`) holds for every draw that moved nothing it reads.
   const steady = useSteadyDoors<TasksControl>({
     page,
     shown,
     signedIn,
-    // Note that a fixture's invented tasks are nobody's, but those of a profile that signs in its own reader.
     me: fixture === undefined ? input.accountId : tasksFixture?.fixtureReader(input.run),
     typedNames: drafts,
     pendingTasks,
@@ -3398,11 +2664,6 @@ export function useTasksTab(input: {
     workspaces: viewed.workspaces,
     workspace: listedWorkspace,
     onChooseWorkspace: chooseWorkspace,
-    // A workspace left lands the window on the account's own workspace's
-    // Home, since nothing of the one left is the reader's to show any more.
-    // Note that it lists the workspace rather than switching to it, because a
-    // switch reopens the task last open there, and a leave goes Home; the
-    // navigation it counts passes over any open still on its way.
     onLeftWorkspace: (workspaceId) => {
       const others = viewed.workspaces.filter((each) => each.id !== workspaceId);
       const next = others.find((each) => each.personal === true) ?? others[0];
@@ -3428,40 +2689,24 @@ export function useTasksTab(input: {
     unreadTabs,
     pages: taskPages,
     agents,
-    // A narrow room's version is a step after the versions, which its way back steps back to (`places/narrow-backs.ts`).
     history: {
       ...history,
       open: historyOpen,
       onList: () =>
         backs.list(ROUTED_PLACE.VERSION_HISTORY, historyRoute.listAddress, history.onList),
     },
-    // The history takes the window from whatever stood, its move asking first while a page holds unsaved work.
     onOpenHistory: (taskId: string, save?: number) => openHistory(taskId, { save }),
-    // Note that the pin's own task opened by its row is the task the
-    // sidebar marks again rather than the pin; another task's lets the pin
-    // go only once it opens. A task opened from a list lands on its details
-    // rather than on whatever tab it last showed, a narrow room's side panel
-    // shut over it; a link names its own place
-    // (`openLink`), and a task arrived on by the history is asked for as it arrives (`onArriveTask`), the history standing
-    // the panes its step held.
-    // Each goes to the task's own place first and opens the task once it lands there. A task pressed on a page that lists
-    // it, the Board, a person's page, or the Tasks list, and one gone back to from the sidebar, ⌘K, or Home's Recent,
-    // leaves whatever place stands for it, since a press that opens a task under the page reads as no press at all.
     onSelect: (taskId) => arriveAt(taskId, () => openOnDetails(taskId), true),
     onRestoreTask: (taskId, over) => arriveAt(taskId, () => openUnpinned(taskId), over),
     onStandTask: () => {
       if (boundFor !== undefined) standTaskPlace(boundFor);
     },
     taskView: { taskId: taskRouted },
-    // Note that the move that arrived was let past the leave ask already, so the ask is not asked again.
     onArriveTask: (taskId: string) => {
       if (boundNow(taskId)) return;
       setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
       select(taskId);
     },
-    // Each tab door goes to its task's own place first, through the router's blocker, and shows the tab once it lands
-    // there. Note that the move is never a link's step written ahead (`linkingTo`), since the history writes that past
-    // the blocker.
     onShowAgent: (taskId, agentId) =>
       arriveAt(taskId, () =>
         openOnTask(taskId, { kind: LINK_DESTINATION.AGENT, taskId: taskId, agentId }),
@@ -3475,22 +2720,17 @@ export function useTasksTab(input: {
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,
-    // The window's Inbox is the router's (`places/routed-doors.ts`'s `useInboxDoor`); what stays here is the tab's own.
     inboxView: {
-      // Note that an item is a step after the list it was chosen in, which its way back steps back to (`places/narrow-backs.ts`).
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,
       onSingle: setInboxSingle,
       pages: inboxPages,
       onTaskAgents: inboxTaskAgents.onRead,
     },
-    // An agent's page stands over the task's place as the Inbox does, so a version history there gives way.
     agentView: {
       agentId: agentView?.agentId,
-      // An agent's page is only the router's move there, which asks as it goes while a page holds unsaved work.
       onOpen: (agentId: string, home?: string) => openAgentPage(agentId, home),
     },
-    // A person's page is the router's, which draws it in the plan's place (`workspace-routes.ts`); a version history there gives way.
     onOpenPerson: (userId: string, name?: string, workspaceId?: string) => {
       openPerson(
         userId,
@@ -3500,7 +2740,6 @@ export function useTasksTab(input: {
           : viewed.workspaces.find((each) => each.id === workspaceId),
       );
     },
-    // Note that a narrow room's runs alone are a step after the setup, which their way back steps back to (`places/narrow-backs.ts`).
     onAutomationRuns: (shown: boolean) => {
       if (shown) routedAutomations.onRuns(true);
       else {
@@ -3510,23 +2749,18 @@ export function useTasksTab(input: {
     },
     onShowFile: (taskId, ref, commit) => arriveAt(taskId, () => showFile(taskId, ref, commit)),
     onShowSource: (taskId, source) => arriveAt(taskId, () => showSource(taskId, source)),
-    // A task named by an Inbox item or a call's row opens on its details.
     onShowTask: (taskId) => arriveAt(taskId, () => openOnDetails(taskId)),
     onShowMention: arriveOnMention,
     onOpenLink: (link: ReadLink, landed?: () => void) => openLink(link, landed),
     messageReveal,
-    // Only the ask answered is let go; a newer one stands until its agent's tab answers it.
     onMessageRevealed: (ask) => setMessageReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealMessage: revealMessage,
     threadReveal,
-    // Only the ask taken is let go; a newer one stands until its tab takes it.
     onThreadRevealed: (ask) => setThreadReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealThread: revealThread,
     sectionReveal,
     commentReveal,
-    // Only the ask taken is let go; a newer one stands until its own task takes it.
     onCommentRevealed: (ask) => setCommentReveal((last) => (last?.ask === ask ? undefined : last)),
-    // Only the ask shown is let go; a newer one stands until its own task shows it.
     onSectionRevealed: (ask) =>
       setSectionReveal((last) => (last?.reveal.ask === ask ? undefined : last)),
     onShowInbox: ({
@@ -3538,7 +2772,6 @@ export function useTasksTab(input: {
       readonly itemId?: string;
       readonly itemAgentId?: string;
     }) => {
-      // Note that the agent that posted the item is named where the caller knows it, so it is kept warm as a row's choice keeps it.
       const chosen =
         itemId === undefined
           ? undefined
@@ -3549,9 +2782,6 @@ export function useTasksTab(input: {
       const home = listedRows.task(taskId)?.workspaceId;
       standInbox(inboxIn(home ?? listedWorkspace?.id, taskId), chosen);
     },
-    // A pinned tab is in one of the task's columns, so a version history over it gives way as well,
-    // and the column it opens in takes the keys, as a press opening a tab hands them (`tab-press.ts`).
-    // Note that its holder's place stands first, from wherever the window stands, as the sidebar leaves it, and the tab once it lands.
     onOpenPinnedTab: (pin: SidebarPin) =>
       placeLeave.arrive(
         () => standTaskPlace(pin.task, true),
@@ -3565,7 +2795,6 @@ export function useTasksTab(input: {
             return;
           }
 
-          // An agent's pin opens as its row's card does (`onShowAgent`).
           openOnTask(pin.task, {
             kind: LINK_DESTINATION.AGENT,
             taskId: pin.task,
@@ -3580,12 +2809,8 @@ export function useTasksTab(input: {
     moveTask: moveTaskOptions,
     onRetryList: () => refreshTasks(),
     newTask,
-    // Leaving the task is going Home, whose arrival lets go of the task (`places/place-binding.ts`).
     onLeaveTask: () => leaveTask(),
     onGoHome: goHome,
-    // Note that the task is read as the window stands at the call, so a door that asked for one in the same press leaves
-    // for it, and from any place, as the place standing is what is left; an entry holding no step, as the one a launch
-    // opens on Home with a task bound, is taken in place, as the history's own visit took it.
     onLeaveRouted: () => {
       standTaskPlace(boundForNow(), true, true);
     },

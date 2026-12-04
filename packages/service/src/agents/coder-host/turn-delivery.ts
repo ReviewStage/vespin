@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, QueuedTurnListener } from "@repo/database/models/writer";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
@@ -18,6 +19,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import {
   QUEUE_ACKNOWLEDGED,
   type QueueAnswer,
@@ -203,9 +205,13 @@ export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
 });
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
-  function* (now: number) {
+  function* (
+    now: number,
+    late?: LateCatches,
+    queuedFor: Duration.Duration = TURN_DELIVERY.REPUBLISH_AFTER,
+  ) {
     const queue = yield* TurnQueue;
-    const queuedBefore = new Date(now - Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER));
+    const queuedBefore = new Date(now - Duration.toMillis(queuedFor));
 
     const turns = yield* turnsAwaitingRunner(
       queuedBefore,
@@ -213,10 +219,25 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
       TURN_DELIVERY.REPUBLISH_LIMIT,
     );
 
-    yield* Effect.forEach(turns, (turn) => queue.publish(turn, TURN_PUBLISH.KEYED), {
-      concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY,
-      discard: true,
-    });
+    yield* Effect.forEach(
+      turns,
+      ({ userId, conversationId, turnId }) =>
+        queue.publish({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
+      { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
+    );
+
+    // Note that a turn's pickup deadline starts when it is queued, or when its limit's reset released it, so a republish is due a delay after that start.
+    const read = yield* Clock.currentTimeMillis;
+
+    late?.add(
+      lateAmong(
+        turns.map(
+          (turn) =>
+            turn.leaseUntil.getTime() - TURN_DEADLINE.PICKUP_MS + Duration.toMillis(queuedFor),
+        ),
+        read,
+      ),
+    );
 
     return turns.length;
   },

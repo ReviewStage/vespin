@@ -25,6 +25,7 @@ import {
   hasOpenTurn,
   type LapsedTurn,
   lapsedAgents,
+  lapsedSince,
   lapsedTurnsOf,
   pastCap,
   runningTurnSandboxes,
@@ -37,12 +38,13 @@ import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
-import { touchAgentSandbox } from "../sandbox-use.js";
+import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
@@ -59,6 +61,10 @@ const KEEP_UP_SWEEP = {
   CONCURRENCY: 10,
   TOUCH: Duration.seconds(10),
   SWEEP: Duration.seconds(40),
+  // Note that the sweep extends only a sandbox ending within 3 minutes, because events keep every
+  // held or running one further out; the next sweep comes within a minute plus at most a minute of
+  // the Schedule's jitter, so one found with more than 3 minutes left still has 1 when it comes.
+  ENDING_WITHIN: Duration.minutes(3),
 } as const;
 
 const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
@@ -418,6 +424,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
 const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
+  late?: LateCatches,
 ) {
   return yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -431,7 +438,11 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
       reapedHolding(agent, new Set(lapsed.map((turn) => turn.id))),
     );
 
-    return Option.getOrElse(reaped, (): readonly string[] => []);
+    const settled = Option.getOrElse(reaped, (): readonly string[] => []);
+
+    late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
+
+    return settled;
   }).pipe(Effect.annotateLogs(agentLogIds(agent)));
 });
 
@@ -447,7 +458,7 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
     ),
   );
 
-const reapLapsedBoots = (now: Date) =>
+const reapLapsedBoots = (now: Date, late?: LateCatches) =>
   Effect.gen(function* () {
     const boots = yield* lapsedAgentBoots(now, RECONCILE_SWEEP.AGENTS);
     let failed = 0;
@@ -455,6 +466,7 @@ const reapLapsedBoots = (now: Date) =>
     for (const boot of boots) {
       if (yield* failAgentBoot(boot.agentId, BOOT_FAILURE.NO_RESPONSE, now, boot.attempt)) {
         failed += 1;
+        late?.add(lateAmong([boot.deadlineAt.getTime()], yield* Clock.currentTimeMillis));
         yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
           Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
         );
@@ -466,8 +478,9 @@ const reapLapsedBoots = (now: Date) =>
 
 export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(function* (
   now: number,
+  late?: LateCatches,
 ) {
-  const boots = yield* reapLapsedBoots(new Date(now)).pipe(
+  const boots = yield* reapLapsedBoots(new Date(now), late).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logError(`lapsed first launches were not failed: ${causeKind(cause)}`), 0),
     ),
@@ -475,7 +488,7 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
 
   const agents = yield* lapsedAgents(new Date(now), RECONCILE_SWEEP.AGENTS);
 
-  const exits = yield* Effect.forEach(agents, (agent) => Effect.exit(reconcileAgent(agent)), {
+  const exits = yield* Effect.forEach(agents, (agent) => Effect.exit(reconcileAgent(agent, late)), {
     concurrency: RECONCILE_SWEEP.CONCURRENCY,
   });
 
@@ -501,22 +514,35 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
 });
 
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
-  function* (now: number) {
+  function* (now: number, late?: LateCatches) {
     const [running, held] = yield* Effect.all([
       runningTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
       heldAgentSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
     ]);
 
     const names = [...new Set([...running, ...held])];
+    let missedByEvents = 0;
+    let unconfirmed = 0;
 
     const touched = (name: string) =>
-      touchAgentSandbox(name).pipe(
+      keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN).pipe(
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
-        Effect.flatMap((done) =>
-          Option.isSome(done)
-            ? Effect.void
-            : Effect.logWarning("a running turn's or held sandbox was not touched in time"),
-        ),
+        Effect.flatMap((done) => {
+          if (Option.isNone(done)) {
+            unconfirmed += 1;
+
+            return Effect.logWarning("a running turn's or held sandbox was not touched in time");
+          }
+
+          if (done.value) missedByEvents += 1;
+
+          return Effect.void;
+        }),
+        Effect.catch((failure) => {
+          unconfirmed += 1;
+
+          return Effect.logWarning(`a sandbox was not touched: ${failure.message}`);
+        }),
       );
 
     const swept = yield* Effect.forEach(names, touched, {
@@ -529,6 +555,12 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
         "the running turns' and held sandboxes were not all touched in time",
       );
     }
+
+    late?.add(missedByEvents);
+
+    yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
+      Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
+    );
 
     return names.length;
   },

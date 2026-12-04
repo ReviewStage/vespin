@@ -62,6 +62,7 @@ const PLACEHOLDER_STANDING: AgentStanding = {
     replyButtonsOn: false,
     computerUseOn: false,
     inboxOn: true,
+    customMcpServersOn: false,
   },
 };
 

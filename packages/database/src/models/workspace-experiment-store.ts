@@ -14,31 +14,13 @@ import { member } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { InstantColumnSchema } from "./columns.js";
 
-/**
- * workspace-experiment-store.ts -- the experiments a workspace's admins turned on or off for everyone in it, read by each gate and written by the switch.
- *
- * A gate asks whether an experiment is on for the workspace the work is in
- * (`workspaceExperimentOn`), never for the member asking, so every member
- * and agent of one workspace reads the same answer. The one exception is
- * what a member owns rather than a workspace, such as a Gemini API key,
- * offered where any of the member's workspaces has the experiment on
- * (`experimentOnInAnyWorkspaceOf`). A workspace with no row
- * for an experiment has it off. Who may change a workspace's experiments is
- * the caller's to hold; this module keeps only the choice, who made it last,
- * and when. A row naming an experiment this build no longer lists, one that
- * graduated, is passed over by every read but `graduatedOnSince`.
- */
-
-/** One workspace experiment as it stands: on or off, who changed it last, and when. */
 export interface WorkspaceExperimentStanding {
   readonly experiment: WorkspaceExperiment;
   readonly on: boolean;
-  /** The account that changed it last; none where that account is gone. */
   readonly changedBy: string | undefined;
   readonly changedAt: Date;
 }
 
-/** A change to one workspace experiment, made by the account named. */
 export interface WorkspaceExperimentChange {
   readonly organizationId: string;
   readonly experiment: WorkspaceExperiment;
@@ -133,14 +115,12 @@ const upsertStanding = SqlSchema.findAll({
         .onConflictDoUpdate({
           target: [workspaceExperiment.organizationId, workspaceExperiment.experiment],
           set: { on: write.on, changedBy: write.by, changedAt: write.now },
-          // A write that leaves it as it stands, a retry or a second press, keeps who turned it so and when.
           setWhere: ne(workspaceExperiment.on, write.on),
         })
         .returning(TXID_RETURNING),
     ),
 });
 
-/** Every experiment the workspace has a choice for, as it stands; one it never chose is absent, and off. */
 export function workspaceExperimentsOf(
   organizationId: string,
 ): Effect.Effect<readonly WorkspaceExperimentStanding[], StoreFailure, DatabaseServices> {
@@ -153,10 +133,6 @@ export function workspaceExperimentsOf(
   );
 }
 
-/**
- * When the workspace last turned a graduated experiment on, where its stored
- * choice still stands on; none where it never did or turned it back off.
- */
 export function graduatedOnSince(
   organizationId: string,
   experiment: GraduatedWorkspaceExperiment,
@@ -168,10 +144,6 @@ export function graduatedOnSince(
   );
 }
 
-/**
- * Whether the workspace has the experiment on: what every gate of a
- * workspace experiment asks, for the workspace the work is in.
- */
 export function workspaceExperimentOn(
   organizationId: string,
   experiment: WorkspaceExperiment,
@@ -179,12 +151,6 @@ export function workspaceExperimentOn(
   return Effect.map(findOn({ organizationId, experiment }), (rows) => rows[0]?.on === true);
 }
 
-/**
- * Whether any workspace the account is a member of has the experiment on.
- * This gates what the member owns rather than a workspace, such as the API
- * key an experiment's harness runs on, which is offered wherever any of the
- * member's workspaces may run that harness.
- */
 export function experimentOnInAnyWorkspaceOf(
   userId: string,
   experiment: WorkspaceExperiment,
@@ -192,13 +158,6 @@ export function experimentOnInAnyWorkspaceOf(
   return Effect.map(findOnForMember({ userId, experiment }), (rows) => rows.length > 0);
 }
 
-/**
- * The experiment turned on or off for the workspace by the account named,
- * now, answered with the transaction it was written in so a follower can
- * wait for its live read to catch up. Asking for the state it already
- * stands in writes nothing, so who changed it and when stay the last real
- * change's, and no transaction is answered.
- */
 export function setWorkspaceExperiment(
   change: WorkspaceExperimentChange,
 ): Effect.Effect<{ readonly txid: string | undefined }, StoreFailure, DatabaseServices> {

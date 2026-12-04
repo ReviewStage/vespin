@@ -24,15 +24,6 @@ import { type InboxAgent, postInboxThread } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
-/**
- * The Inbox search read, asked of the live procedures as the web route asks
- * them, against a real dialect: an item is found by its title, its thread's words, or its
- * holder's name, every word somewhere, of any age, and never one the
- * account does not reach.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const openUser = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Database.use((db) =>
@@ -42,7 +33,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent the account starts on the task, or on no task in the workspace, as the inbox store's posts name it. */
 const openAgent = (
   userId: string,
   on: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
@@ -70,7 +60,6 @@ const openAgent = (
     return agent;
   });
 
-/** The agent's thread posted under the key, its title and first message as given, asking the developer to do something by hand, the item's id. */
 const post = (agent: InboxAgent, key: string, title: string, body: string) =>
   Effect.map(
     postInboxThread(agent, {
@@ -83,7 +72,6 @@ const post = (agent: InboxAgent, key: string, title: string, body: string) =>
     (posted) => Result.getOrThrow(posted).id,
   );
 
-/** The search asked of the live procedures as the web route asks them, as the account, by a build that names itself: the answer's status and its body. */
 const ask = (userId: string, query: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -114,7 +102,6 @@ const ask = (userId: string, query: string) =>
     return { status: response.status, text: yield* Effect.promise(() => response.text()) };
   });
 
-/** What a search delivers to the account, decoded as a client decodes it: the items it draws, the tasks, and the agents, each by id. */
 const searchedBy = (...asked: Parameters<typeof ask>) =>
   Effect.gen(function* () {
     const answered = yield* ask(...asked);
@@ -147,7 +134,6 @@ const searchedBy = (...asked: Parameters<typeof ask>) =>
     };
   });
 
-/** The items a search delivers to the account, by id. */
 const foundBy = (...asked: Parameters<typeof ask>) =>
   Effect.map(searchedBy(...asked), ({ items }) => items);
 
@@ -171,10 +157,8 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
 
         const poster = yield* openAgent(owner, { taskId: shared.id });
         const seen = yield* post(poster, "seen", "Cut the release?", "The branch is green.");
-        // An agent of the shared task on the owner's own token, which the teammate does not see beside the task.
         const tokened = yield* openAgent(owner, { taskId: shared.id }, GITHUB_ACCESS.TOKEN);
 
-        // On the owner's own token, which the teammate keeps none to read through.
         const hidden = yield* startTask(owner, {
           name: "Billing",
           repository: "acme/relay",

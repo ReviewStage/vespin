@@ -19,42 +19,19 @@ import {
   drawnAsDiagram,
 } from "./diagram-card.js";
 
-/**
- * code-block-view.ts -- a fenced block open in the editor in the drawn text's code card: the card's own header, drawn by the panel, over the block's lines.
- *
- * The block stands in the card's frame (`tasks.css`), headed by the header
- * the drawn text's card wears (`@repo/ui`'s `CodeCardHeader`): its
- * language's icon and name and the one Copy, so the block reads the same
- * open as drawn and opening the text moves no block. Its title is a press
- * there, as a Notion code block's language is, which sets the block's
- * language. The header is drawn by the panel into an element of its own
- * that the editor neither edits nor reads (`./contract.ts`'s
- * `drawCodeHeader`), and drawn again as the block changes rather than taken
- * down, so its menu stays open while the lines change under it. A language
- * set is the block's own attribute, written to its fence as TipTap writes
- * one, with the caret kept where it stood in the block, or put at the end
- * of its lines from anywhere else.
- */
-
-/** The node a fenced block is, as StarterKit names it. */
 const CODE_BLOCK = "codeBlock";
 
-/** The extension coloring the blocks' lines. */
 const CODE_COLORING = "codeColoring";
 
-/** The classes the block's frame and its header's element wear, which `tasks.css` styles, the frame with the drawn card's own beside them (`@repo/ui/code-face`). */
 const FRAME_CLASS = `description-code-block ${CODE_CARD_CLASS}`;
 const HEAD_CLASS = "description-code-head";
 
-/** The class TipTap's own block names its language on its code with, which the editor keeps. */
 const LANGUAGE_CLASS_PREFIX = "language-";
 
-/** A block's language as its node holds it, none as empty. */
 function languageOf(node: PmNode): string {
   return String(node.attrs.language ?? "");
 }
 
-/** The class naming a block's language on its code, as TipTap's own block names it; none for a block naming none. */
 function languageClass(node: PmNode): string {
   const language = languageOf(node);
 
@@ -63,7 +40,6 @@ function languageClass(node: PmNode): string {
 
 type Frame = { dom: HTMLElement; head: HTMLElement; code: HTMLElement };
 
-/** The block's frame, its header's element, and its lines' element, which ProseMirror edits. */
 function frameOf(node: PmNode): Frame {
   const dom = document.createElement("figure");
   dom.className = FRAME_CLASS;
@@ -80,28 +56,20 @@ function frameOf(node: PmNode): Frame {
   return { dom, head, code };
 }
 
-/** What the panel draws a fenced block's view with: its header, and a Mermaid block's diagram card where it draws diagrams. */
 interface CodeDrawers {
   readonly drawCodeHeader: CodeHeaderDrawer;
   readonly drawDiagram: DiagramDrawer | undefined;
 }
 
-/**
- * A fenced block's view, its header drawn by the panel; a Mermaid block's
- * standing in its diagram's card where the panel draws diagrams, its code
- * card handed to the card for its code's place (`./diagram-card.ts`).
- */
 function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRenderer {
   return ({ node, editor, getPos, decorations }) => {
     const { dom: frame, head, code } = frameOf(node);
     let current = node;
-    // A Mermaid block's diagram card, which the panel draws, and what opened its code, if anything did.
     let opened: CodeOpened | undefined = caretIn(decorations) ? CODE_OPENED.CARET : undefined;
 
     const card =
       drawDiagram !== undefined && drawnAsDiagram(node) ? document.createElement("div") : undefined;
 
-    // Note that the code card stands in the diagram's card from the start, until the panel's drawing lays it in its place, so a caret the editor opens on in it lands.
     card?.append(frame);
 
     const setLanguage = (language: string) => {
@@ -116,7 +84,6 @@ function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRe
             ...current.attrs,
             language: language === "" ? null : language,
           });
-          // Note that a caret outside the block goes to its lines' end, so typing after a pick types in it.
           const end = at + current.nodeSize - 1;
           const { from, to } = tr.selection;
 
@@ -133,8 +100,6 @@ function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRe
       setLanguage,
     });
 
-    // Note that the diagram shown again puts a caret standing in the hidden code after the block, so no key types there:
-    // before it where nothing follows it, and on the block itself where nothing stands either side.
     const showCode = (showing: boolean) => {
       opened = showing ? CODE_OPENED.PRESS : undefined;
       const at = getPos();
@@ -192,11 +157,9 @@ function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRe
 
         return true;
       },
-      // Note that the header's own presses, keys, and menu are its own and not the editor's, as are the card's around the code.
       stopEvent: (event) =>
         event.target instanceof Node &&
         (head.contains(event.target) || (card !== undefined && !frame.contains(event.target))),
-      // Note that the header's drawing, the card's around the code, and the language class set on the lines' element, are no edit of the text.
       ignoreMutation: (mutation) =>
         mutation.type !== "selection" &&
         (head.contains(mutation.target) ||
@@ -210,12 +173,6 @@ function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRe
   };
 }
 
-/**
- * StarterKit with its code block drawn in the code card where the panel
- * draws its header, its lines colored as the card colors them where the panel
- * colors them (`./code-coloring.ts`), and a Mermaid block in its diagram's
- * card where the panel draws diagrams; as TipTap draws it where it draws none.
- */
 export function withCodeHeaders(
   kit: AnyExtension,
   drawCodeHeader: CodeHeaderDrawer | undefined,

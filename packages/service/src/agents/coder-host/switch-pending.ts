@@ -11,7 +11,6 @@ export const PendingSwitchSchema = Schema.Struct({
   to: HarnessSchema,
   choice: modelChoiceSchema,
   account: Schema.String,
-  olderSteps: Schema.Number,
 });
 
 export type PendingSwitch = typeof PendingSwitchSchema.Type;

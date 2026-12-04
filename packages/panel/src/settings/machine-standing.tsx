@@ -68,11 +68,13 @@ export function MachineStandingLine({
   standing,
   platform,
   runsAgents = false,
+  agentsPaused = false,
   facts,
 }: {
   standing: HostStanding | undefined;
   platform: DevicePlatform | undefined;
   runsAgents?: boolean | undefined;
+  agentsPaused?: boolean | undefined;
   facts?: MachineAgentFacts | undefined;
 }): React.JSX.Element {
   const said = standing === DEVICE_STANDING.SETTING_UP || standing === DEVICE_STANDING.FAILED;
@@ -86,7 +88,9 @@ export function MachineStandingLine({
       ) : null}
       <span>{DEVICE_PLATFORM_NAME[devicePlatformOf({ platform })]}</span>
       {runsAgents ? (
-        <GlyphFact glyph={<RunAgentsIcon />}>{MACHINE_SETTINGS_WORDS.RUNS_AGENTS}</GlyphFact>
+        <GlyphFact glyph={<RunAgentsIcon />}>
+          {agentsPaused ? MACHINE_SETTINGS_WORDS.AGENTS_PAUSED : MACHINE_SETTINGS_WORDS.RUNS_AGENTS}
+        </GlyphFact>
       ) : null}
       {facts === undefined ? null : (
         <GlyphFact glyph={<TerminalIcon />}>{facts.commands}</GlyphFact>

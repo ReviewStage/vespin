@@ -1,4 +1,3 @@
-# VespinRichPasteboard.podspec -- the app's rich copy module (`RichPasteboardModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinRichPasteboard'
   s.version        = '0.1.0'

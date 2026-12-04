@@ -16,6 +16,7 @@ import { unreadShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
 import { AgentServersButton } from "./agent-servers.js";
+import { useCustomServers } from "./custom-servers.js";
 
 function UnreadServersRow({
   failed,
@@ -57,16 +58,19 @@ function ServersRowSkeleton(): React.JSX.Element {
 }
 
 export function OwnServersRow({
+  workspaceId,
   disabled,
   onSwitch,
   readFailure,
 }: {
+  workspaceId: string | undefined;
   disabled: readonly string[];
   onSwitch: (disabled: readonly string[]) => void;
   readFailure: FailureSurface;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const openSettings = useOpenSettings();
+  const custom = useCustomServers(workspaceId, disabled).switches;
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
   if (!read) {
@@ -86,12 +90,18 @@ export function OwnServersRow({
   });
 
   const words = serversChoiceWords({
-    on: connected
-      .filter((server) => !disabled.includes(server.connection))
-      .map((server) => server.name),
-    off: connected
-      .filter((server) => disabled.includes(server.connection))
-      .map((server) => server.name),
+    on: [
+      ...connected
+        .filter((server) => !disabled.includes(server.connection))
+        .map((server) => server.name),
+      ...custom.filter((server) => server.on).map((server) => server.name),
+    ],
+    off: [
+      ...connected
+        .filter((server) => disabled.includes(server.connection))
+        .map((server) => server.name),
+      ...custom.filter((server) => !server.on).map((server) => server.name),
+    ],
   });
 
   return (
@@ -102,6 +112,7 @@ export function OwnServersRow({
       {() => (
         <AgentServersButton
           servers={{
+            workspaceId,
             disabled,
             onSwitch,
             onOpenSettings: () => openSettings({ page: SETTINGS_VIEW.INTEGRATIONS }),

@@ -67,6 +67,8 @@ export const TURN_HANDOVER = {
 
 export type TurnHandover = (typeof TURN_HANDOVER)[keyof typeof TURN_HANDOVER];
 
+export const HALT_BEARER = { KEEP: "keep" } as const;
+
 export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
   extends AgentSessions<Turn> {
   readonly retune: (sessionId: string, conversationId: string) => Effect.Effect<RunnerChoice>;
@@ -75,7 +77,11 @@ export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
     conversationId: string,
     line: ApprovalLine,
   ) => Effect.Effect<RunnerAnswer>;
-  readonly halt: (sessionId: string, conversationId: string) => Effect.Effect<boolean>;
+  readonly halt: (
+    sessionId: string,
+    conversationId: string,
+    bearer?: typeof HALT_BEARER.KEEP,
+  ) => Effect.Effect<boolean>;
   readonly deliverTurn: (
     sessionId: string,
     conversationId: string,
@@ -406,6 +412,7 @@ export const runnerHalted = (
   agent: { readonly id: string; readonly userId: string; readonly conversationId: string },
   runtime: NativeRuntime,
   sessionId: string,
+  bearer?: typeof HALT_BEARER.KEEP,
 ): Effect.Effect<boolean> =>
   Effect.gen(function* () {
     const native = yield* Effect.serviceOption(NativeAgentSessions);
@@ -413,7 +420,7 @@ export const runnerHalted = (
 
     if (Option.isNone(reached)) return false;
 
-    return yield* (yield* reached.value).halt(sessionId, agent.conversationId);
+    return yield* (yield* reached.value).halt(sessionId, agent.conversationId, bearer);
   });
 
 export function failedCallRefusal(failed: {

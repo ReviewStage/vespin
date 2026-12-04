@@ -13,14 +13,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * bar-items.tsx -- a phone's bar of places: glyphs over names, the place
- * shown in the accent's ink, counts on their glyphs, short and long, what
- * waits on the reader in the needs-you fill and a tally in the muted one, and a last item that opens a drawer and says
- * whether it stands open; and the phone's floating bar, its places in one
- * pill beside a round action.
- */
-
 const PLACE = { INBOX: "inbox", TASKS: "tasks" } as const;
 
 type Place = (typeof PLACE)[keyof typeof PLACE];

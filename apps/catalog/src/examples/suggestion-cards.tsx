@@ -15,15 +15,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * suggestion-cards.tsx -- what the app suggests starting, as cards in a grid
- * that wraps under their heading: two that start on a press, one that
- * needs an integration connected first and says so at its foot, the same
- * for a reader who can only ask for it, faded, and one that cannot start
- * yet, faded. The line under them says which was pressed. Below, the
- * cards alone, three to a row, as New Manager offers its starter templates.
- */
-
 function SuggestionCardsExample(): React.JSX.Element {
   const [pressed, setPressed] = useState("Nothing yet");
 

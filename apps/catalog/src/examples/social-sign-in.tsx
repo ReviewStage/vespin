@@ -3,12 +3,6 @@ import { GAP, SocialSignInChoices, Stack } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * social-sign-in.tsx -- a button for every social provider, GitHub used
- * last, then one opening while the others stand unavailable, and one
- * provider's button on its own.
- */
-
 function SocialSignIn(): React.JSX.Element {
   return (
     <>

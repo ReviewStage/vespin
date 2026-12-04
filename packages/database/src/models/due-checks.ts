@@ -1,0 +1,72 @@
+import { Context, Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql/SqlError";
+import type { DatabaseServices } from "../core/query.js";
+
+export const DUE_CHECK_KIND = { WAITED_TURN: "waited-turn" } as const;
+
+export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];
+
+export interface DueCheck<Kind extends string = DueCheckKind> {
+  readonly kind: Kind;
+  readonly id: string;
+  readonly dueAt: number;
+}
+
+export class DueCheckListener extends Context.Service<
+  DueCheckListener,
+  { readonly heard: (check: DueCheck) => Effect.Effect<void, never, DatabaseServices> }
+>()("DueCheckListener") {}
+
+class ArmedInTransaction extends Context.Service<ArmedInTransaction, DueCheck[]>()(
+  "@repo/database/ArmedInTransaction",
+) {}
+
+const outsideBareTransaction = (caller: string) =>
+  Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+
+    if (Option.isSome(yield* Effect.serviceOption(client.transactionService))) {
+      return yield* Effect.die(
+        new Error(`${caller}: a transaction transactionArmingDueChecks did not open never arms.`),
+      );
+    }
+
+    return client;
+  });
+
+function told(checks: readonly DueCheck[]): Effect.Effect<void, never, DatabaseServices> {
+  if (checks.length === 0) return Effect.void;
+
+  return Effect.flatMap(Effect.serviceOption(DueCheckListener), (listener) =>
+    Option.isNone(listener)
+      ? Effect.void
+      : Effect.forEach(checks, listener.value.heard, { discard: true }),
+  );
+}
+
+export const armDueCheck = (check: DueCheck): Effect.Effect<void, never, DatabaseServices> =>
+  Effect.gen(function* () {
+    const armed = yield* Effect.serviceOption(ArmedInTransaction);
+
+    if (Option.isSome(armed)) return void armed.value.push(check);
+    yield* outsideBareTransaction("armDueCheck");
+    yield* told([check]);
+  });
+
+export const transactionArmingDueChecks = <A, E, R>(
+  write: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | DatabaseServices> =>
+  Effect.gen(function* () {
+    if (Option.isSome(yield* Effect.serviceOption(ArmedInTransaction))) return yield* write;
+    const client = yield* outsideBareTransaction("transactionArmingDueChecks");
+    const armed: DueCheck[] = [];
+
+    const written = yield* client.withTransaction(
+      Effect.provideService(write, ArmedInTransaction, armed),
+    );
+
+    yield* told(armed);
+
+    return written;
+  });

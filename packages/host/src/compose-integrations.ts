@@ -1,4 +1,9 @@
-import type { HostedIntegrationsClient, HostedMcpClientsClient } from "@repo/features";
+import type {
+  HostedCustomMcpClient,
+  HostedIntegrationsClient,
+  HostedMcpClientsClient,
+} from "@repo/features";
+import { CUSTOM_MCP_CALL_FAILURE } from "@repo/features/custom-mcp-view";
 import {
   INTEGRATION_STATUSES_READ,
   type IntegrationLiveRow,
@@ -53,12 +58,15 @@ type IntegrationsClient = Pick<
 
 type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
 
+type CustomMcpClient = Pick<HostedCustomMcpClient, "list" | "add" | "remove" | "signIn">;
+
 export interface IntegrationsDependencies {
   kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };
   account: Pick<AccountComposer, "capabilitiesActive">;
   accountId: () => string | undefined;
   client: IntegrationsClient;
   mcpClients: McpClientsClient;
+  customMcp: CustomMcpClient;
   openExternal: (url: string) => Effect.Effect<boolean>;
   focus: WindowFocus;
   pool: EntityPool;
@@ -73,6 +81,8 @@ export interface IntegrationsComposer extends Composer {
 }
 
 const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
+
+const CUSTOM_MCP_NOT_OPENED = { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED } as const;
 
 function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer> {
   return keptHeld(store, {
@@ -211,7 +221,7 @@ function composed(
   asked: Asked,
   { integrations, integrationsHold, tools, clients }: Held,
 ): IntegrationsComposer {
-  const { client, mcpClients, accountId, openExternal, pool } = dependencies;
+  const { client, mcpClients, customMcp, accountId, openExternal, pool } = dependencies;
 
   const confirmed = (
     connection: string,
@@ -322,6 +332,27 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
+    CUSTOM_MCP_SERVERS_READ: () => asked(customMcp.list()),
+    CUSTOM_MCP_SERVERS_ADD: (params) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(customMcp.add(params));
+
+        if ("failure" in answer || !answer.added) return answer;
+        const added = { added: answer.added, servers: answer.servers };
+
+        if (answer.signInUrl === undefined) return added;
+
+        return (yield* openExternal(answer.signInUrl)) ? added : CUSTOM_MCP_NOT_OPENED;
+      }),
+    CUSTOM_MCP_SERVERS_REMOVE: (params) => asked(customMcp.remove(params)),
+    CUSTOM_MCP_SERVERS_SIGN_IN: (params) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(customMcp.signIn(params));
+
+        if ("failure" in answer || !answer.started) return answer;
+
+        return (yield* openExternal(answer.signInUrl)) ? { started: true } : CUSTOM_MCP_NOT_OPENED;
+      }),
     MCP_CLIENTS_REVOKE: ({ clientId }) =>
       Effect.suspend(() => pool.write(revoked, { input: clientId, accountId: accountId() })),
     INTEGRATIONS_FOLLOW: {

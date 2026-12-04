@@ -1,23 +1,9 @@
-# inbox-feed-landing-focus.yaml -- a card's field keeps the reader's words and the keyboard while a thread lands above it, since the recycled slot its card stands in is never moved among its siblings or handed another card.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-#
-# Note that the words are typed twice, a landing between them, and read back
-# whole from the one field: a slot detached by a move lets the keyboard go,
-# so the second words land nowhere, and a slot handed another card puts them
-# in that card's field, so neither leaves the whole words standing.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture with the feed on and `-landThreads
-# true`, which lands an ask on the digest's task every eight seconds, six in
-# all (`compose-mobile.ts`'s `LANDED_THREAD_EVERY`), each above the card read
-# in Needs you; nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       landThreads: "true"
 - extendedWaitUntil:
     visible: "Needs you.*"
@@ -26,8 +12,6 @@ appId: dev.vespin.ios
     visible:
       id: "feed-card-composer-field"
     timeout: 10000
-# Note that the top card's field is the one typed in, whichever card it is, since a slow launch may already have landed threads over the cards it opened on and pushed their fields out of sight.
-# Note that a first tap on a card's field has, now and then, raised no keyboard on the Duo and on a rebooted iPhone, so the field is tapped again until the keyboard stands, at most three times; what the flow checks is that the focus outlives a landing, which the words typed twice still say.
 - repeat:
     while:
       notVisible: "space|[Dd]elete"
@@ -42,7 +26,6 @@ appId: dev.vespin.ios
           optional: true
 - assertVisible: "space|[Dd]elete"
 - inputText: "Holding my place"
-# Note that a thread lands every eight seconds until all six have, so nine hold one while the field holds the keyboard on any launch that reaches it within forty seconds; nothing on screen says when one lands, so the wait runs out its time.
 - extendedWaitUntil:
     visible: "Never on screen"
     timeout: 9000
