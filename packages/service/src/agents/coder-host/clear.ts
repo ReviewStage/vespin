@@ -16,18 +16,13 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerHalted } from "./runtime-sessions.js";
 
 export const clearedAgent = /* @__PURE__ */ Effect.fn("web/clearedAgent")(function* (
   writer: Effect.Effect<StoreWriter>,
-  account: string,
   agent: Agent,
 ): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
-  if (!controlsAgent(account, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* admitsPlanWriter(account, agent);
-
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));

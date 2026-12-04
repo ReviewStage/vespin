@@ -72,7 +72,6 @@ function DrawnComposerDock({
   closedRemedy: ReactNode;
   queue:
     | {
-        readonly controls: boolean;
         readonly working: boolean;
         readonly editing: QueueEditing;
         /** Whether a queued message may go now (`queuedMayGoNow`); absent where it always may. */
@@ -142,7 +141,6 @@ function DrawnComposerDock({
                 queue === undefined ||
                 queueEditing === undefined ||
                 agent.runtime === undefined ||
-                !queue.controls ||
                 composer.suggestion !== undefined
                   ? undefined
                   : {

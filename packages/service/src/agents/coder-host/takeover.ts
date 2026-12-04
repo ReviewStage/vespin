@@ -47,7 +47,6 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
-import { admitsPlanWriter, startsFromAgent } from "../agent-reach.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
@@ -128,7 +127,6 @@ interface MentionWords {
 export interface TakeoverRules {
   readonly kind: Takeover;
   readonly source: Agent | undefined;
-  readonly checksPlanWriter: boolean;
   readonly choice: ModelChoice | undefined;
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
@@ -248,7 +246,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
     return {
       kind: TAKEOVER.FRESH,
       source: undefined,
-      checksPlanWriter: false,
       choice: ask.choice,
       attachments: own,
       disabledServers: ask.disabledServers,
@@ -274,7 +271,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   return {
     kind,
     source,
-    checksPlanWriter: continued,
     choice: ask.choice ?? from.choice,
     attachments: [...from.attachments, ...own],
     disabledServers: ask.disabledServers ?? from.disabledServers,
@@ -417,7 +413,6 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent: source, published } = found;
 
-  if (!startsFromAgent(userId, source)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const repository = yield* placeRepository(userId, place);
 
   const { lineage, carried } = yield* hostedStoreOrUnavailable(
@@ -721,7 +716,6 @@ export const landedInheriting = <
   }
 
   return Effect.gen(function* () {
-    if (rules.checksPlanWriter) yield* admitsPlanWriter(userId, from.source);
     const read = yield* accepted;
     const session = yield* carriedSessionOf(userId, ask, from, runtimeOf(read.choice.model));
     const handedFrom = session === undefined ? from : carryingTranscript(from, session);

@@ -55,7 +55,6 @@ import {
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
-import { admitsPlanWriter, controlsAgent } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
@@ -459,11 +458,6 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
         if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-        if (!controlsAgent(context.userId, agent)) {
-          return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-        }
-
-        yield* admitsPlanWriter(context.userId, agent);
         const reaction = reactionNamed(input.body.kind);
 
         if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -495,8 +489,6 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         const { agent } = yield* reachedAgent(userId, input.params.id);
 
         if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
         const standing = Option.getOrUndefined(
           yield* hostedStoreOrUnavailable(
@@ -536,13 +528,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     recordVoiceLine: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))
       .recordVoiceLine.effect(function* ({ input, context }) {
-        const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
+        const { target } = yield* reachedAgent(context.userId, input.params.id);
 
-        if (!controlsAgent(context.userId, agent)) {
-          return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-        }
-
-        yield* admitsPlanWriter(context.userId, agent);
         const { id, callId, speaker, text } = input.body;
 
         const written = yield* hostedStoreOrUnavailable(

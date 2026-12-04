@@ -4,13 +4,11 @@ import {
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentFailure,
-  type AgentMachineKind,
   type AgentStatus,
   type AgentSummary,
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "./agent-wire.js";
-import { GITHUB_ACCESS, type GitHubAccess } from "./github-repositories-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
 import { countWords, TERM } from "./words.js";
 
@@ -152,18 +150,6 @@ export function taskAgentsStatus(
   return pullRequest === undefined
     ? NO_STATUS
     : { kind: TASK_AGENTS_STATUS.PULL_REQUEST, pullRequest };
-}
-
-export interface AgentQueueReach {
-  readonly starterId: string | undefined;
-  readonly machine?: AgentMachineKind | undefined;
-  readonly githubAccess?: GitHubAccess | undefined;
-}
-
-export function controlsQueue(agent: AgentQueueReach, readerId: string | undefined): boolean {
-  if (agent.starterId === undefined || agent.starterId === readerId) return true;
-
-  return agent.machine !== AGENT_MACHINE.DEVICE && agent.githubAccess !== GITHUB_ACCESS.TOKEN;
 }
 
 export function inAgentListOrder<Entry>(

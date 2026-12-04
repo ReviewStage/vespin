@@ -67,11 +67,10 @@ export function useAgentBox(input: {
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
   const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
-  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
   const permissionMode = agent?.permissionMode;
   const macProviders = agent?.mac === undefined ? undefined : (device?.providers ?? NO_PROVIDERS);
 
-  const switches = switchOn && own && goalRuns === false;
+  const switches = switchOn && goalRuns === false;
 
   const switchReach = useMemo(
     () => (switches ? { permissionMode, macProviders } : undefined),

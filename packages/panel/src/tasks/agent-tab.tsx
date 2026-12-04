@@ -85,7 +85,6 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
-import { controlsQueue } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
@@ -2934,13 +2933,6 @@ function AgentTabView({
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const startedByReader = starter === undefined;
-
-  const reachesQueue = controlsQueue(
-    { starterId: agent.startedBy?.userId, machine: agent.machine },
-    readerId,
-  );
-
   const boxOpen = boxTakesWords({
     archived: onUnarchive !== undefined,
     continued: continuedNote !== undefined,
@@ -2949,7 +2941,7 @@ function AgentTabView({
 
   const rewinds = boxOpen && transcript.calls.length === 0;
 
-  const pausesGoal = reachesQueue && boxOpen && goalReach === GOAL_REACH.PAUSES;
+  const pausesGoal = boxOpen && goalReach === GOAL_REACH.PAUSES;
   const onEdit = useSteady(rewinds ? composer.edit : undefined);
   const onCancelEdit = useSteady(composer.dropEdit);
   const onSendEdit = useSteady(rewinds ? composer.sendEdit : undefined);
@@ -3036,7 +3028,7 @@ function AgentTabView({
         line={bootLine}
         machine={agent.machine ?? AGENT_MACHINE.VERCEL}
         host={agent.mac}
-        retry={startedByReader ? agent.id : undefined}
+        retry={agent.id}
       />
     );
 
@@ -3140,8 +3132,8 @@ function AgentTabView({
   const mayGoNow = queuedMayGoNow(bootStanding);
 
   const dockQueue = useMemo(
-    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing, mayGoNow }),
-    [reachesQueue, standing.working, queueEditing, mayGoNow],
+    () => ({ working: standing.working, editing: queueEditing, mayGoNow }),
+    [standing.working, queueEditing, mayGoNow],
   );
 
   const dockPlace = useMemo(
@@ -3280,9 +3272,7 @@ function AgentTabView({
             older={transcript.hasOlder}
             working={standing.working}
             reach={goalReach}
-            onClear={
-              reachesQueue && boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined
-            }
+            onClear={boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined}
             onPause={pausesGoal ? () => composer.sendWords(GOAL_LINE.PAUSE) : undefined}
             onResume={pausesGoal ? () => composer.sendWords(GOAL_LINE.RESUME) : undefined}
           />
@@ -3298,7 +3288,6 @@ function AgentTabView({
           </CallPlaceProvider>
           <AgentQueueDock
             messages={queue.messages}
-            controls={reachesQueue}
             paused={queue.paused}
             editing={queueEditing.editing}
             onMove={queue.move}

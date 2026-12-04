@@ -34,7 +34,7 @@ const SHARED_FAILURE_NOTE = {
   [AGENT_CALL_FAILURE.GITHUB_UNANSWERED]: "GitHub didn't answer.",
   [AGENT_CALL_FAILURE.MESSAGE_TOO_LONG]: "That message is too long.",
   [AGENT_CALL_FAILURE.AGENT_NOT_READY]: "The agent is still starting. Try again in a moment.",
-  [AGENT_CALL_FAILURE.NOT_PERMITTED]: "Only the member who started this agent can do this.",
+  [AGENT_CALL_FAILURE.NOT_PERMITTED]: "You can't do this on this agent.",
   [AGENT_CALL_FAILURE.NATIVE_AGENT_NOT_HERE]: "This agent cannot be reached from here yet.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]:
     "The plan paying for this agent is signed out. Its starter connects it again in Settings.",

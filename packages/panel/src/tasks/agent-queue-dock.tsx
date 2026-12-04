@@ -74,7 +74,6 @@ const DELETE_QUESTION: DialogQuestion = {
 
 export function AgentQueueDock({
   messages,
-  controls,
   paused,
   editing,
   onMove,
@@ -85,7 +84,6 @@ export function AgentQueueDock({
   onResume,
 }: {
   messages: readonly QueuedMessage[];
-  controls: boolean;
   paused: QueuePaused | undefined;
   editing: string | undefined;
   onCancelEdit: (message: QueuedMessage) => void;
@@ -109,7 +107,7 @@ export function AgentQueueDock({
   );
 
   if (messages.length === 0) return null;
-  const movable = controls && messages.length > 1;
+  const movable = messages.length > 1;
 
   return (
     <div className={`agent-queue-dock ${COMPOSER_DOCK_CLASS}`}>
@@ -119,16 +117,14 @@ export function AgentQueueDock({
           tone={paused.because === QUEUE_PAUSE.REFUSED ? STATUS_TONE.DANGER : STATUS_TONE.NEUTRAL}
           glyph={<PauseIcon />}
           actions={
-            controls ? (
-              <Button
-                size={BUTTON_SIZE.COMPACT}
-                variant={BUTTON_VARIANT.QUIET}
-                icon={<PlayIcon />}
-                onClick={onResume}
-              >
-                {QUEUE_WORDS.RESUME}
-              </Button>
-            ) : undefined
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={BUTTON_VARIANT.QUIET}
+              icon={<PlayIcon />}
+              onClick={onResume}
+            >
+              {QUEUE_WORDS.RESUME}
+            </Button>
           }
         >
           {pausedWords(paused)}
@@ -171,7 +167,7 @@ export function AgentQueueDock({
                 muted={edited}
                 actionsAt={edited ? LIST_ROW_ACTIONS.ALWAYS : LIST_ROW_ACTIONS.HOVER}
                 actions={
-                  !controls ? undefined : edited ? (
+                  edited ? (
                     <Button
                       size={BUTTON_SIZE.COMPACT}
                       variant={BUTTON_VARIANT.QUIET}

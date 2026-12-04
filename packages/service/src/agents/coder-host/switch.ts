@@ -47,7 +47,6 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
-import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import {
   AgentCredentialMissing,
   agentRuntimeChoice,
@@ -305,12 +304,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
       ),
       Effect.fail(refusal),
     );
-
-  if (!controlsAgent(account, agent)) {
-    return yield* refused(SERVER_SWITCH_REFUSAL.NOT_PERMITTED, HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
-  yield* admitsPlanWriter(account, agent);
 
   if (!harnessTakesMode(to, permissionModeOf(agent))) {
     return yield* refused(SERVER_SWITCH_REFUSAL.MODE, HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);

@@ -18,7 +18,6 @@ import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
-import { STARTER_ONLY_WORDS } from "@repo/features/agent-queue-words";
 import { RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -822,8 +821,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
 
 const READ_AGENT_CHANGES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_AGENT_CHANGES,
-  description:
-    "Read what a coding agent the member can see published, by its id, " + READ_AGENT_CHANGES_WORDS,
+  description: `Read what a coding agent the member can see published, by its id, ${READ_AGENT_CHANGES_WORDS}`,
   input: READ_AGENT_CHANGES_INPUT,
   annotations: READ_ONLY,
   run: (asked) =>
@@ -1676,15 +1674,12 @@ const MessageAgentInputSchema = Schema.Struct({
 type MessageAgentInput = typeof MessageAgentInputSchema.Type;
 
 const QUEUE_MESSAGE_REFUSAL = {
-  NOT_STARTER: `Not queued: ${STARTER_ONLY_WORDS}.`,
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
   UNAVAILABLE: "Not queued: the service could not take the message just now.",
 } as const;
 
 function queueRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return QUEUE_MESSAGE_REFUSAL.NOT_STARTER;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return QUEUE_MESSAGE_REFUSAL.FULL;
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -1829,7 +1824,6 @@ const ChangeAgentQueueInputSchema = Schema.Struct({
 type ChangeAgentQueueInput = typeof ChangeAgentQueueInputSchema.Type;
 
 const CHANGE_QUEUE_REFUSAL = {
-  NOT_STARTER: `Not changed: ${STARTER_ONLY_WORDS}.`,
   NO_MESSAGE:
     "Not changed: that agent's queue holds no message of that id; it may have gone already. " +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists the queue.`,
@@ -1841,8 +1835,6 @@ const CHANGE_QUEUE_REFUSAL = {
 
 function changeQueueRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return CHANGE_QUEUE_REFUSAL.NOT_STARTER;
     case HOSTED_API_ERROR.NOT_FOUND:
       return CHANGE_QUEUE_REFUSAL.NO_MESSAGE;
     case HOSTED_API_ERROR.INVALID_REQUEST:
@@ -2364,9 +2356,6 @@ const AGENT_LIFECYCLE_REFUSAL = {
   INSIDE_TURN:
     "Not rewound: that line was sent while a turn was working, so the agent cannot be taken " +
     "back to just before it; name a line that opened a turn.",
-  STARTER_ONLY: (verb: string) =>
-    `Not ${verb}: only the member who started that agent may do that, since it runs on their ` +
-    "own GitHub token, subscription, or Mac.",
   AT_WORK: (verb: string) =>
     `Not ${verb}: the agent is starting or running, and this stops nothing. Stop it with ` +
     `${MEMBER_MCP_TOOL.STOP_AGENT}, then call this again.`,
@@ -2387,8 +2376,6 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
       return verb === LIFECYCLE_VERB.DELETED
         ? AGENT_LIFECYCLE_REFUSAL.CHIEF_OF_STAFF
         : AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return AGENT_LIFECYCLE_REFUSAL.STARTER_ONLY(verb);
     case HOSTED_API_ERROR.AGENT_NOT_READY:
       return AGENT_LIFECYCLE_REFUSAL.AT_WORK(verb);
     case HOSTED_API_ERROR.AGENT_RETIRED:
@@ -2476,8 +2463,7 @@ const WAKE_AGENT_TOOL = memberMcpTool({
     "own Resume would: a stopped sandbox is resumed from its snapshot with its files, and the " +
     "agent's runner is started where none runs, so its next message, shell, or shared port " +
     "answers at once. A sandbox already running is left as it is, and one never opened stays " +
-    "starting until the agent's first command. Only the member who started an agent wakes one " +
-    "on their own GitHub token or Mac, and an archived agent is not woken. Answers " +
+    "starting until the agent's first command. An archived agent is not woken. Answers " +
     "`accepted` with where the sandbox stands now (" +
     `${Object.values(SANDBOX_STATE).join(", ")}), or \`rejected\` and why.`,
   input: AgentIdInputSchema,

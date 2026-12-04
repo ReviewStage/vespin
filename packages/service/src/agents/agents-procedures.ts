@@ -80,7 +80,7 @@ import {
   rewoundAgentById,
   warmedAgent,
 } from "./agent-lifecycle.js";
-import { admitsPlanWriter, controlsAgent, reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById } from "./agent-reach.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
 import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
@@ -590,8 +590,6 @@ export function agentsProcedures(
           return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         }
 
-        if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
         const { instructions } = body;
 
         return yield* committedAgent(
@@ -602,8 +600,6 @@ export function agentsProcedures(
 
       if ("permissionMode" in body) {
         const { permissionMode } = body;
-
-        if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
         const route = Option.getOrUndefined(
           yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
@@ -656,7 +652,7 @@ export function agentsProcedures(
     }),
     boot: signedIn.boot.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-      yield* retryBoot(userId, agent);
+      yield* retryBoot(agent);
 
       return { agent: yield* summaryOf(userId, agent) };
     }),
@@ -722,8 +718,6 @@ export function agentsProcedures(
     setDefaultMachine: signedIn.setDefaultMachine.effect(function* ({ input, context }) {
       const { userId, agent, target } = yield* reachedAgentById(context.userId, input.params.id);
 
-      if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-      yield* admitsPlanWriter(userId, agent);
       const { machineId } = input.body;
       const choices = yield* hostedStoreOrUnavailable(defaultMachineChoices(target));
 

@@ -11,7 +11,6 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   type AssistantMessageMetadata,
@@ -80,7 +79,7 @@ const CALL_HELD: Said = [
   [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
 ];
 
-const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = CALL_HELD) =>
+const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const agentId = yield* openAgentOnOwnTask(ownerId, workspaceId);
@@ -110,13 +109,6 @@ const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = C
       .update(conversations)
       .set({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE })
       .where(eq(conversations.id, row.conversationId));
-
-    if (onMac) {
-      yield* db
-        .update(agentTable)
-        .set({ machine: AGENT_MACHINE.DEVICE })
-        .where(eq(agentTable.id, agentId));
-    }
 
     return agentId;
   });
@@ -187,7 +179,7 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 it.layer(getTestDB())("the voice routes", (it) => {
   it.effect(
-    "a caller with no OpenAI key of their own is refused as missing one, one outside the agent's workspace as not found, and a teammate on an agent that runs on its starter's Mac as not permitted, and OpenAI is never called",
+    "a caller with no OpenAI key of their own is refused as missing one, and one outside the agent's workspace as not found, and OpenAI is never called",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -196,9 +188,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const keyless = yield* openVoiceCaller({ key: false });
         yield* joinWorkspace(workspaceId, keyless);
         const stranger = yield* openVoiceCaller();
-        const teammate = yield* openVoiceCaller();
-        yield* joinWorkspace(workspaceId, teammate);
-        const onMac = yield* openAgent(ownerId, workspaceId, true);
         const router = openRouter();
 
         assert.deepEqual(
@@ -208,10 +197,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         assert.deepEqual(
           yield* router.open(stranger, agentId),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(
-          yield* router.open(teammate, onMac),
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.equal(router.calls.length, 0);
       }),

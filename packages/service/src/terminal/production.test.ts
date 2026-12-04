@@ -55,7 +55,7 @@ const SUITE = Layer.mergeAll(
 
 it.layer(SUITE)("the Terminal's reach", (it) => {
   it.effect(
-    "a teammate reaches an agent and an outsider does not, and an agent on its starter's own token is its starter's alone",
+    "a teammate reaches an agent and an outsider does not, an agent on its starter's own token included",
     () =>
       Effect.gen(function* () {
         const starter = yield* openGithubUser();
@@ -88,7 +88,7 @@ it.layer(SUITE)("the Terminal's reach", (it) => {
         assert.ok(Option.isNone(yield* reach(outsider, shared)));
         assert.ok(Option.isSome(yield* reach(starter, own)));
         assert.ok(Option.isSome(yield* readVisibleAgent(reader, own)));
-        assert.ok(Option.isNone(yield* reach(reader, own)));
+        assert.ok(Option.isSome(yield* reach(reader, own)));
       }),
   );
 });

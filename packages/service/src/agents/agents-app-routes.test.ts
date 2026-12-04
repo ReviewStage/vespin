@@ -539,7 +539,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a teammate writes a shared Manager's instructions, which its own read then answers and an empty write clears, but not once it runs on its starter's Mac, and a coder's are refused",
+    "a teammate writes a shared Manager's instructions, which its own read then answers and an empty write clears, and a coder's are refused",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -568,13 +568,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         yield* written("");
         const cleared = yield* read;
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ machine: AGENT_MACHINE.DEVICE })
-          .where(eq(agentTable.id, agent.id));
-
-        const onTheMac = yield* written("Push straight to main.");
-
         assert.deepEqual(
           refused,
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
@@ -582,10 +575,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
         assert.equal(instructed, "Triage billing bugs first.");
         assert.equal(cleared, undefined);
-        assert.deepEqual(
-          onTheMac,
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
       }),
   );
 });

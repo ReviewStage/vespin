@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -13,7 +13,6 @@ import {
 } from "@repo/database/testing";
 import {
   AGENT_ATTACHMENT_TYPE,
-  AGENT_PAYER,
   agentQueueAnswerSchema,
   MANAGER_ROLE,
   QUEUE_CHANGE,
@@ -22,7 +21,6 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -266,7 +264,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
   );
 
   it.effect(
-    "a teammate who may message the agent queues behind its turn and edits its starter's message, which stays the starter's, unless the agent runs on its starter's Google AI plan or own Mac",
+    "a teammate who may message the agent queues behind its turn and edits its starter's message, which stays the starter's",
     () =>
       Effect.gen(function* () {
         const opened = yield* messagedAgent(fakeAgentSessions(), { running: true });
@@ -311,26 +309,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
             ["Also the docs.", other],
           ],
         );
-        // On its starter's Google AI plan, the teammate's edit is refused, since the message would go as the starter's.
-        yield* recordAgentPayer(owner, agent.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
-
-        const planRefused = yield* teammateAsks({
-          change: QUEUE_CHANGE.EDIT,
-          messageId: starters.id,
-          text: "Merge it.",
-        });
-
-        assert.equal(planRefused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
-        yield* recordAgentPayer(owner, agent.id, AGENT_PAYER.CLAUDE_SUBSCRIPTION, null);
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`update agent set machine = 'device' where id = ${agent.id}`;
-
-        const refused = yield* teammateAsks({
-          change: QUEUE_CHANGE.DELETE,
-          messageId: starters.id,
-        });
-
-        assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
       }),
   );
 });
