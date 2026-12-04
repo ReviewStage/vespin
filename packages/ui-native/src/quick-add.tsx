@@ -2,23 +2,22 @@ import { HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/s
 import {
   accessibilityIdentifier,
   accessibilityLabel,
-  frame,
   onSubmit,
   submitLabel,
+  textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { useContext, useEffect, useRef, useState } from "react";
+import { type Key, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
 import { font } from "./font.js";
 import { useRowInset } from "./layout-margin.js";
-import { ROW_HEAD_LOOK, RowHead, rowPlacement } from "./list-row.js";
-import { TaskStatusMark } from "./marks.js";
+import { ROW_HEAD_LOOK, RowHead, rowPlacement, StatusRing } from "./list-row.js";
 import { ProblemLine } from "./problem-line.js";
 import { RowSystemLookContext } from "./row-open.js";
 import { LINK_ROW_LOOK, type LinkRowLook } from "./task-rows.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { LEAD_COLUMN } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const QUICK_ADD_WORDS = {
@@ -105,6 +104,7 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
       onFocusChange={onFocusChange}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+        textFieldStyle("plain"),
         submitLabel("return"),
         onSubmit(submit),
         accessibilityLabel(QUICK_ADD_WORDS.LABEL),
@@ -141,49 +141,74 @@ export function QuickAddRows({
   const inset = useRowInset();
   const head = HEAD_LOOK[look];
   const dot = look === LINK_ROW_LOOK.LIST;
-  const leadWidth = useScaledSize(head.column.width);
+  const lead = useScaledSize(head.column.width);
   const system = useContext(RowSystemLookContext);
+
+  const indent = dot
+    ? 0
+    : head.column.gutter + lead - (LEAD_COLUMN.ROW.gutter + LEAD_COLUMN.ROW.width);
 
   const placement = rowPlacement(colors, inset, {
     dot,
     column: head.column,
     vertical: head.vertical,
+    indent,
     system,
   });
 
-  const ring = <TaskStatusMark status={TASK_STATUS.TODO} size={head.mark} />;
+  const ring = (
+    <StatusRing
+      status={TASK_STATUS.TODO}
+      menu={undefined}
+      edge={inset.margin + head.column.gutter}
+      look={head}
+    />
+  );
+
+  const line = (key: Key, field: ReactNode, title = "") => (
+    <HStack key={key} modifiers={placement}>
+      <RowHead
+        look={head}
+        dot={dot}
+        unread={false}
+        faded={field === undefined}
+        lead={ring}
+        title={title}
+        field={field}
+        ink={colors.TEXT_MUTED}
+        end={null}
+      />
+    </HStack>
+  );
 
   return (
     <>
-      {drafting ? (
-        <HStack spacing={SPACE.ROW} alignment="center" modifiers={placement}>
-          <HStack modifiers={[frame({ width: leadWidth })]}>{ring}</HStack>
-          <TitleField
-            words={words}
-            onWords={onWords}
-            onAdd={onAdd}
-            onClose={onClose}
-            maxLength={maxLength}
-          />
-        </HStack>
-      ) : null}
-      {pending.map((each) => (
-        <HStack key={each.id} modifiers={placement}>
+      {drafting
+        ? line(
+            "draft",
+            <TitleField
+              words={words}
+              onWords={onWords}
+              onAdd={onAdd}
+              onClose={onClose}
+              maxLength={maxLength}
+            />,
+          )
+        : null}
+      {pending.map((each) => line(each.id, undefined, each.name))}
+      {note === undefined ? null : (
+        <HStack modifiers={placement}>
           <RowHead
             look={head}
             dot={dot}
             unread={false}
-            faded
-            lead={ring}
-            title={each.name}
+            faded={false}
+            lead={null}
+            title=""
+            field={<ProblemLine text={note} id={QUICK_ADD_TEST_ID.NOTE} />}
             ink={colors.TEXT_MUTED}
             end={null}
           />
-        </HStack>
-      ))}
-      {note === undefined ? null : (
-        <HStack modifiers={placement}>
-          <ProblemLine text={note} id={QUICK_ADD_TEST_ID.NOTE} />
         </HStack>
       )}
     </>

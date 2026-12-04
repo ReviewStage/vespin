@@ -774,6 +774,7 @@ export function RowHead({
   lead,
   beside,
   title,
+  field,
   after,
   ink,
   end,
@@ -789,6 +790,7 @@ export function RowHead({
   readonly lead: ReactNode;
   readonly beside?: ReactNode;
   readonly title: string;
+  readonly field?: ReactNode;
   readonly after?: ReactNode;
   readonly ink: string;
   readonly end: ReactNode;
@@ -801,7 +803,7 @@ export function RowHead({
   const leadWidth = useScaledSize((system ? LEAD_COLUMN.SIDEBAR : look.column).width);
   const weight = unread ? look.unread : "regular";
 
-  const titled = (
+  const titled = field ?? (
     <TitleWords
       title={title}
       modifiers={[
