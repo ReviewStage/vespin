@@ -151,11 +151,11 @@ export interface TurnStop {
 
 export const stoppedTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
+  account: string,
   agent: Agent,
   stop: TurnStop = {},
 ): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox> {
-  // Note that the harness is reached as the agent's starter, whose session it is, whoever asks.
-  return yield* canceledTurn(routedSessions(agent.userId), writer, agent, stop);
+  return yield* canceledTurn(routedSessions(account), writer, agent, stop);
 });
 
 export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -164,7 +164,7 @@ export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   stop: TurnStop = {},
 ): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox> {
-  const stopped = yield* stoppedTurn(writer, agent, stop);
+  const stopped = yield* stoppedTurn(writer, account, agent, stop);
 
   if (stopped) {
     yield* recordServerEvent(
@@ -238,9 +238,10 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
+  account: string,
   agent: Agent,
 ): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox> {
-  yield* stoppedTurn(writer, agent);
+  yield* stoppedTurn(writer, account, agent);
   yield* endedOrNotReady(agent);
 });
 
@@ -256,9 +257,10 @@ const AGENT_STOP_CONCURRENCY = 3;
 
 export const everyStoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
+  account: string,
   agents: readonly Agent[],
 ): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox> {
-  yield* everySettled(agents, (agent) => stoppedForGood(writer, agent));
+  yield* everySettled(agents, (agent) => stoppedForGood(writer, account, agent));
 });
 
 export const everyTurnStoppedByStarter = /* @__PURE__ */ Effect.fnUntraced(function* (

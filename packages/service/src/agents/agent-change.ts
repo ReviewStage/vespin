@@ -283,7 +283,7 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   if (archived && isChiefOfStaff(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (archived) yield* stoppedForGood(writer, agent);
+  if (archived) yield* stoppedForGood(writer, userId, agent);
 
   const written: Option.Option<AgentArchiveCommitted> = yield* hostedStoreOrUnavailable(
     archiveAgentCommitted(userId, agent.id, archived, archivedBy),

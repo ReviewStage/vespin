@@ -66,7 +66,7 @@ const everyAgentStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
   }
 
-  yield* everyStoppedForGood(STOPPER, agents);
+  yield* everyStoppedForGood(STOPPER, userId, agents);
 
   return new Set(agents.map((agent) => agent.id));
 });

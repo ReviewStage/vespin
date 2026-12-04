@@ -60,7 +60,7 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
-  yield* stoppedForGood(writer, agent);
+  yield* stoppedForGood(writer, userId, agent);
 
   return yield* deletedStopped(userId, agent, retiring);
 });

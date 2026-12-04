@@ -29,7 +29,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
     listAgents(userId, taskId, { includeArchived: true }),
   );
 
-  yield* everyStoppedForGood(writer, agents);
+  yield* everyStoppedForGood(writer, userId, agents);
   yield* hostedStoreOrUnavailable(
     retiredBeforeDelete(retiring)(agents.map(({ conversationId }) => conversationId)),
   );
