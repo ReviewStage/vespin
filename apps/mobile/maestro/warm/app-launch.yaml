@@ -7,4 +7,17 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 120000
+- tapOn: "New task"
+- extendedWaitUntil:
+    visible: "Describe the task"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Speed up your typing.*"
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: "Speed up your typing.*"
+    commands:
+      - tapOn: "Continue"
 - stopApp

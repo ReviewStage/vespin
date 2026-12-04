@@ -97,6 +97,7 @@ env:
     below: "Resolve"
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
+    above: "Reply"
     index: -1
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
@@ -111,6 +112,7 @@ env:
 - assertNotVisible: "Editing message"
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
+    above: "Reply"
     index: -1
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
