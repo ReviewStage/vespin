@@ -50,7 +50,7 @@ import { conversations, messages, standingLine } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
-import { isDefaultMachine } from "./device-store.js";
+import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -102,8 +102,9 @@ const upsertDeviceListener = SqlSchema.void({
     ),
 });
 
-const clearCommandsAway = SqlSchema.void({
+const clearCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, deviceId }) =>
     Database.use((db) =>
       db
@@ -111,7 +112,8 @@ const clearCommandsAway = SqlSchema.void({
         .set({ commandsAwayAt: null })
         .where(
           and(eq(device.id, deviceId), eq(device.userId, userId), isNotNull(device.commandsAwayAt)),
-        ),
+        )
+        .returning({ id: device.id }),
     ),
 });
 
@@ -625,7 +627,10 @@ export function markMachineListening(userId: string, deviceId?: string): TaskSto
         ? Effect.void
         : Effect.andThen(
             upsertDeviceListener({ userId, deviceId, now }),
-            clearCommandsAway({ userId, deviceId }),
+            // Note that only a listen that brings the listener back from away arms its timer.
+            Effect.flatMap(clearCommandsAway({ userId, deviceId }), (cleared) =>
+              cleared.length > 0 ? armCommandsAway(deviceId, now) : Effect.void,
+            ),
           ),
     ),
   );
