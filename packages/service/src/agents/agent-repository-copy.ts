@@ -38,7 +38,6 @@ export interface AgentCopy {
   readonly agentId: string;
   readonly userId: string;
   readonly sessionId: string;
-  readonly sandboxName: string;
   readonly running: string;
   readonly run: string;
   readonly copies: readonly AgentCopyRepository[];
@@ -47,11 +46,6 @@ export interface AgentCopy {
   readonly recorded: readonly string[];
   readonly done: boolean;
 }
-
-const placeOf = (copy: AgentCopy): SandboxRunning => ({
-  name: copy.sandboxName,
-  running: copy.running,
-});
 
 const runningSandbox = (sessionId: string) =>
   Effect.gen(function* () {
@@ -180,7 +174,6 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     agentId,
     userId,
     sessionId,
-    sandboxName: place.name,
     running: place.running,
     run,
     copies,
@@ -242,7 +235,16 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 
 export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
   const place = yield* runningSandbox(copy.sessionId);
-  yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
+  const recorded = yield* recordedSandboxName(copy.sessionId);
+
+  if (recorded !== undefined) {
+    yield* credentialsKept(
+      copy.agentId,
+      copy.userId,
+      { name: recorded, running: copy.running },
+      [],
+    );
+  }
 
   if (place !== undefined && place.running === copy.running) {
     yield* firewallWritten(copy.agentId, copy.userId, place);
