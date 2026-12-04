@@ -12,8 +12,6 @@ export const GATEWAY_METHOD = {
   AGENTS_MANAGER_THREADS_HOLD: "agents.managerThreadsHold",
   AGENTS_MANAGER_THREADS_UNHOLD: "agents.managerThreadsUnhold",
   TERMINALS_LIST: "terminals.list",
-  TERMINALS_CREATE: "terminals.create",
-  TERMINALS_RENAME: "terminals.rename",
   TERMINALS_KILL: "terminals.kill",
   TERMINALS_RESUME: "terminals.resume",
   TERMINALS_CONNECT: "terminals.connect",

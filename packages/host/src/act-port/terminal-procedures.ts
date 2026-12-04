@@ -27,8 +27,6 @@ export interface TerminalActsDependencies<Sender> {
   host: Pick<
     HostOperator,
     | "terminalList"
-    | "terminalCreate"
-    | "terminalRename"
     | "terminalKill"
     | "terminalResume"
     | "terminalConnect"
@@ -142,20 +140,6 @@ export function terminalProcedures<Sender>(
 
   return {
     ...shellReadProcedures<Sender>(host),
-    [TERMINAL_ACT_KIND.TERMINAL_CREATE]: terminalPort[TERMINAL_ACT_KIND.TERMINAL_CREATE].effect(
-      function* ({ input, context, errors }) {
-        yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-
-        return yield* answeredOr(host.terminalCreate(input), () => errors.REFUSED());
-      },
-    ),
-    [TERMINAL_ACT_KIND.TERMINAL_RENAME]: terminalPort[TERMINAL_ACT_KIND.TERMINAL_RENAME].effect(
-      function* ({ input, context, errors }) {
-        yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-
-        return yield* answeredOr(host.terminalRename(input), () => errors.REFUSED());
-      },
-    ),
     [TERMINAL_ACT_KIND.TERMINAL_KILL]: terminalPort[TERMINAL_ACT_KIND.TERMINAL_KILL].effect(
       function* ({ input, context, errors }) {
         yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());

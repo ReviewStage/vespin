@@ -126,7 +126,7 @@ export function AgentCrumbMenu({
   const actions = useAgentActions(agent, agents, {
     label,
     shown,
-    terminals: { onOpenTerminal: undefined },
+    terminals: {},
   });
 
   const { onCopy } = actions.doors;

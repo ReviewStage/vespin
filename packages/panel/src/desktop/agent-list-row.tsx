@@ -172,7 +172,7 @@ export function AgentListRow({
   const actions = useAgentActions(agent, agents, {
     label: name,
     shown,
-    terminals: { onOpenTerminal: undefined },
+    terminals: {},
     faceIn: FACE_IN.EDITOR,
   });
 

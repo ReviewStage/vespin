@@ -37,22 +37,6 @@ export class HostedTerminalClient {
     return hostedCall(this.#hosted.agents.terminals, { id: agentId }, { as: TERMINAL_RENAMES });
   }
 
-  create(agentId: string, title: string | undefined) {
-    return hostedCall(
-      this.#hosted.agents.openTerminal,
-      { params: { id: agentId }, body: title === undefined ? {} : { title } },
-      { as: TERMINAL_RENAMES },
-    );
-  }
-
-  rename(agentId: string, terminalId: string, title: string) {
-    return hostedCall(
-      this.#hosted.agents.renameTerminal,
-      { params: { id: agentId, terminal: terminalId }, body: { title } },
-      { as: TERMINAL_RENAMES },
-    );
-  }
-
   kill(agentId: string, terminalId: string) {
     return hostedCall(
       this.#hosted.agents.endTerminal,

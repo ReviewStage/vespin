@@ -69,7 +69,7 @@ function HistoryAgentRow({
   const actions = useAgentActions(agent, agents, {
     label: row.label,
     shown,
-    terminals: { onOpenTerminal: undefined },
+    terminals: {},
   });
 
   const archived = agent.archivedAt !== undefined;
