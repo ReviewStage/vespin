@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
@@ -36,7 +36,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -85,7 +85,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -154,7 +154,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -202,7 +202,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -232,7 +232,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -259,7 +259,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -283,7 +283,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Needs you [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
