@@ -13,11 +13,14 @@ import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { agentSandboxName } from "../agents/agent-sandbox-open.js";
-import { AgentBrowser, agentBrowserOver } from "../agents/browser/agent-browser.js";
+import {
+  AgentBrowser,
+  agentBrowserOver,
+  proxiedCdpDialer,
+} from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sandboxLetGo } from "../agents/coder-host/runner-sessions.js";
-import { sandboxPtyOf } from "../agents/sandbox-pty.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import type { BrowserLiveDependencies } from "./relay.js";
@@ -35,7 +38,7 @@ export const browserLiveDependencies: Effect.Effect<
     Effect.provideContext(effect, context);
 
   const sandbox = yield* Sandbox;
-  const browser = agentBrowserOver(sandbox, sandboxPtyOf(sandbox), yield* AgentImage);
+  const browser = agentBrowserOver(sandbox, proxiedCdpDialer, yield* AgentImage);
 
   return {
     readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
