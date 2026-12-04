@@ -51,6 +51,14 @@ const AGY_FILES = {
 
 const LOGIN_OUTPUT = `${AGY_HOME}/agy-login.out`;
 
+const LOGIN_INPUT = `${AGY_HOME}/agy-login.in`;
+
+const LOGIN_CODE_STAGING = "/tmp/gemini-login-code-";
+
+const LOGIN_CODE_MODE = 0o600;
+
+const CODE_HANDED_SECONDS = 10;
+
 const SIGN_IN_ADDRESS = /https:\/\/accounts\.google\.com\/[^\s"'<>]+/u;
 
 const MAX_FILE_BYTES = 65_536;
@@ -90,6 +98,21 @@ function readFilesScript(): string {
     .join("\n");
 }
 
+function loginScript(): string {
+  return [
+    `mkfifo -m 600 ${quoted(LOGIN_INPUT)}`,
+    `exec 3<>${quoted(LOGIN_INPUT)}`,
+    `exec ${quoted(agyPath())} acp --login <&3 3<&- > ${quoted(LOGIN_OUTPUT)} 2>&1`,
+  ].join(" && ");
+}
+
+function codeHandedScript(staged: string): string {
+  return [
+    `trap "rm -f ${quoted(staged)}" EXIT`,
+    `timeout ${CODE_HANDED_SECONDS} sh -c 'until [ -p "$2" ]; do sleep 0.2; done; cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
+  ].join("\n");
+}
+
 function fileOf(line: string | undefined): string | undefined {
   if (line === undefined || line === "") return undefined;
   const bytes = Buffer.from(line, "base64");
@@ -105,6 +128,16 @@ const asRoot = (sandboxName: string, script: string) =>
       ran.exitCode === 0 ? Effect.succeed(ran.stdout) : Effect.fail(new LoginSandboxFailed()),
     ),
   );
+
+const codeHanded = (sandboxName: string, typed: string) =>
+  Effect.gen(function* () {
+    const api = yield* Sandbox;
+    const staged = `${LOGIN_CODE_STAGING}${randomUUID()}`;
+    yield* api.writeFiles(sandboxName, [
+      { path: staged, contents: Buffer.from(`${typed}\n`), mode: LOGIN_CODE_MODE },
+    ]);
+    yield* asRoot(sandboxName, codeHandedScript(staged));
+  });
 
 const sandboxDeleted = (sandboxName: string) =>
   Effect.ignore(Effect.flatMap(Sandbox, (api) => api.delete(sandboxName)));
@@ -127,7 +160,7 @@ const loginStarted = (sandboxName: string, image: string) =>
     return yield* api.start(sandboxName, {
       user: AGENT_USER,
       command: "sh",
-      args: ["-c", `exec ${quoted(agyPath())} acp --login > ${quoted(LOGIN_OUTPUT)} 2>&1`],
+      args: ["-c", loginScript()],
       cwd: AGY_HOME,
       env: LOGIN_ENV,
     });
@@ -310,11 +343,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       const typed = Redacted.value(code).replace(/\s/gu, "");
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
-      const api = yield* Sandbox;
-
-      const sent = yield* Effect.option(
-        api.writeStdin(row.sandboxName, row.commandId, `${typed}\n`),
-      );
+      const sent = yield* Effect.option(codeHanded(row.sandboxName, typed));
 
       if (Option.isNone(sent)) {
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);

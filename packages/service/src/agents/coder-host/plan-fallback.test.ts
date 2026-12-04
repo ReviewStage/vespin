@@ -452,6 +452,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     );
 
     const claimed: Launched[] = [];
+    const readLaunches = new Map<string, Launched>();
     const writtenTo = new Map<string, number>();
 
     const launches = onMac
@@ -477,7 +478,15 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
             texts: [...launch.texts, ...(after[index] ?? [])],
           }));
         })
-      : Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+      : Effect.forEach(api.commands, (command) => {
+          const read = readLaunches.get(command.id);
+
+          return read === undefined
+            ? Effect.tap(sandboxLaunch(api, userId, command), (launched) =>
+                Effect.sync(() => readLaunches.set(command.id, launched)),
+              )
+            : Effect.succeed(read);
+        });
 
     const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
 
