@@ -2743,26 +2743,28 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     write: (context: WriterContext) => Effect.Effect<A, StoreFailure | E, DatabaseServices>,
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
-    const after: AfterCommit = { settled: [], queued: [], started: [] };
+    return Effect.suspend(() => {
+      const after: AfterCommit = { settled: [], queued: [], started: [] };
 
-    return transactionArmingDueChecks(
-      Effect.gen(function* () {
-        const row = yield* lockConversation(target);
+      return transactionArmingDueChecks(
+        Effect.gen(function* () {
+          const row = yield* lockConversation(target);
 
-        return yield* lockedWrite(target, row, after, write, absent);
-      }),
-    ).pipe(
-      Effect.tap(() =>
-        Effect.all(
-          [
-            startedAfterCommit(after.started),
-            settledAfterCommit(after.settled),
-            queuedAfterCommit(after.queued),
-          ],
-          { discard: true },
+          return yield* lockedWrite(target, row, after, write, absent);
+        }),
+      ).pipe(
+        Effect.tap(() =>
+          Effect.all(
+            [
+              startedAfterCommit(after.started),
+              settledAfterCommit(after.settled),
+              queuedAfterCommit(after.queued),
+            ],
+            { discard: true },
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   function dispatchedLine(
