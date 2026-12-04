@@ -30,7 +30,6 @@ import {
   launchConfig,
   pulledInputLines,
   readRunnerConfig,
-  type runnerSandboxApi,
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
@@ -95,11 +94,7 @@ const sandboxLines = (userId: string, command: FakeCommand) =>
     return pulledInputLines(read.map((row) => row.text));
   });
 
-export const sandboxLaunch = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  userId: string,
-  command: FakeCommand,
-) =>
+export const sandboxLaunch = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const config = yield* launchConfig(command, readRunnerConfig);
     const bearer = launchBearer(command);

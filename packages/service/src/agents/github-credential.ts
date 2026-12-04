@@ -60,11 +60,20 @@ function agentScope(credential: RepositoryCredential): HeaderScope {
 }
 
 function gitConfigEnv(scopes: readonly HeaderScope[]): Record<string, string> {
+  const entries = scopes.flatMap(({ url, header }) => {
+    const key = `http.${url}.extraheader`;
+
+    return [
+      [key, ""],
+      [key, header],
+    ] as const;
+  });
+
   return Object.fromEntries([
-    [GIT_CONFIG_ENV.COUNT, String(scopes.length)],
-    ...scopes.flatMap(({ url, header }, at) => [
-      [`${GIT_CONFIG_ENV.KEY}${at}`, `http.${url}.extraheader`],
-      [`${GIT_CONFIG_ENV.VALUE}${at}`, header],
+    [GIT_CONFIG_ENV.COUNT, String(entries.length)],
+    ...entries.flatMap(([key, value], at) => [
+      [`${GIT_CONFIG_ENV.KEY}${at}`, key],
+      [`${GIT_CONFIG_ENV.VALUE}${at}`, value],
     ]),
   ]);
 }

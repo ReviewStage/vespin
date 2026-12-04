@@ -152,16 +152,17 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
         );
         assert.deepEqual(standing(source), before);
 
-        const basic = Buffer.from("x-access-token:ghs_fixture_installation_token").toString(
-          "base64",
-        );
+        const token = Redacted.value(CREDENTIAL.APP.token);
+        const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
 
         assert.deepEqual(sandbox.envs, [
           {
-            GIT_CONFIG_COUNT: "1",
+            GIT_CONFIG_COUNT: "2",
             GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
-            GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
-            GH_TOKEN: "ghs_fixture_installation_token",
+            GIT_CONFIG_VALUE_0: "",
+            GIT_CONFIG_KEY_1: "http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_1: `Authorization: Basic ${basic}`,
+            GH_TOKEN: token,
           },
         ]);
         assert.deepEqual([sandbox.state.status, sandbox.stops], ["running", []]);

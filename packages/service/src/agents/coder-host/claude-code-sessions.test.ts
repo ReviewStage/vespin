@@ -1030,7 +1030,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const warm = api.commands[1];
         assert.ok(warm !== undefined);
         assert.equal((yield* launchConfig(warm, readClaudeCodeConfig)).permissionMode, undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, warm)).texts, []);
 
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[2];
@@ -1040,7 +1040,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Now the emails."]);
       }),
   );
 
@@ -1079,7 +1079,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(first !== undefined);
         const config = yield* launchConfig(first, readClaudeCodeConfig);
         assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, first)).texts, []);
         assert.equal(handover, TURN_HANDOVER.AWAITED);
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
@@ -1089,7 +1089,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, [
           "Fix the invitations.",
           "Now the emails.",
         ]);
@@ -1125,7 +1125,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
         const warm = api.commands[0];
         assert.ok(warm !== undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, warm)).texts, []);
         sequence.next = 2;
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
@@ -1135,7 +1135,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Now the emails."]);
       }),
   );
 
@@ -1167,7 +1167,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const first = api.commands[0];
         assert.ok(first !== undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, first)).texts, []);
         assert.deepEqual(
           published.map((turn) => turn.conversationId),
           [agent.conversationId],
@@ -1181,9 +1181,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
-          "Fix the invitations.",
-        ]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Fix the invitations."]);
       }),
   );
 });
