@@ -40,13 +40,11 @@ import {
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import { vi } from "vitest";
 import {
   CHATGPT_OAUTH,
   CODEX_DEVICE_OAUTH,
@@ -144,8 +142,8 @@ function services(
   api: ReturnType<typeof runnerSandboxApi>,
   openai: ReturnType<typeof openAi> = openAi(),
 ) {
-  const http = Layer.provideMerge(
-    vercelSandboxOver(api.respond),
+  const http = Layer.merge(
+    api.sandboxLayer,
     fakeHttpClientLayer((url, init) =>
       new URL(url).origin === CHATGPT_OAUTH.ISSUER
         ? openai.respond(url, init)
@@ -421,7 +419,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     "open launches the runner in its Codex mode on the account's plan, which it asks our token route for, with no token of the plan's in the sandbox and the bearer in its environment alone",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const openai = openAi();
         const { userId, agent } = yield* openAgent;
@@ -498,7 +495,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     "an agent its starter's OpenAI API key pays for launches with the key as OPENAI_API_KEY and nowhere else, an Ultrafast version on the ultrafast tier, never asks the plan, and is refused once the key is gone",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const apiKey = "sk-proj-fixture-account-key";
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>

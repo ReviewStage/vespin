@@ -8,7 +8,6 @@ import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
-import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import {
   getTestDB,
   migrationStatements,
@@ -23,8 +22,9 @@ import {
   recordSessionSnapshot,
   sessionSandboxOf,
   settledSessionSandbox,
-  UNKNOWN_SANDBOX_PROVIDER,
 } from "../agent-session-sandboxes.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 const MIGRATION = "20261211210200_agent_session_sandbox";
 
@@ -43,7 +43,7 @@ const minting = (made: string[]) =>
     yield* Effect.yieldNow;
     made.push(instanceId);
 
-    return { provider: SANDBOX_PROVIDER.VERCEL, instanceId };
+    return { provider: FIXTURE_PROVIDER, instanceId };
   });
 
 it.layer(getTestDB())("a session's sandbox instance", (it) => {
@@ -54,8 +54,8 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
       const settled = yield* Effect.all(
         [
-          settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made)),
-          settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made)),
+          settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made)),
+          settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made)),
         ],
         { concurrency: "unbounded" },
       );
@@ -69,7 +69,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* sessionSandboxOf(ask.sessionId),
         Option.some({
           agentId: ask.agentId,
-          provider: SANDBOX_PROVIDER.VERCEL,
+          provider: FIXTURE_PROVIDER,
           instanceId: made[0],
           snapshotId: null,
           snapshotAt: null,
@@ -93,7 +93,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           yield* sessionSandboxOf(ask.sessionId),
           Option.some({
             agentId: ask.agentId,
-            provider: UNKNOWN_SANDBOX_PROVIDER,
+            provider: "elsewhere",
             instanceId: "m_elsewhere",
             snapshotId: null,
             snapshotAt: null,
@@ -101,9 +101,9 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         const made: string[] = [];
-        const settled = yield* settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made));
+        const settled = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
 
-        assert.deepEqual(settled, { provider: SANDBOX_PROVIDER.VERCEL, instanceId: made[0] });
+        assert.deepEqual(settled, { provider: FIXTURE_PROVIDER, instanceId: made[0] });
       }),
   );
 
@@ -137,7 +137,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           yield* sessionSandboxOf(sessionId),
           Option.some({
             agentId,
-            provider: SANDBOX_PROVIDER.VERCEL,
+            provider: "vercel",
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
             snapshotId: null,
             snapshotAt: null,
@@ -151,11 +151,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       const { ask } = yield* openSession;
       const made: string[] = [];
 
-      const { instanceId } = yield* settledSessionSandbox(
-        ask,
-        SANDBOX_PROVIDER.VERCEL,
-        minting(made),
-      );
+      const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
 
       assert.equal(
         yield* recordSessionSnapshot(
@@ -202,11 +198,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           Effect.gen(function* () {
             const { userId, ask } = yield* openSession;
 
-            const { instanceId } = yield* settledSessionSandbox(
-              ask,
-              SANDBOX_PROVIDER.VERCEL,
-              minting([]),
-            );
+            const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting([]));
 
             yield* recordAgentSandboxOpen(ask.agentId, {
               sandboxName: instanceId,

@@ -33,7 +33,6 @@ import {
   type CloudSetupScript,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
-  type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
@@ -64,11 +63,10 @@ import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
+  type AgentSandbox,
   agentSandboxOf,
   agentSandboxTags,
-  agentTag,
   isRecordedSandbox,
-  legacySandboxOf,
   openAgentSandbox,
   putAwaySandbox,
   recordedSandboxName,
@@ -377,7 +375,7 @@ interface CreateAttempt {
 const FROM_IMAGE: CreateAttempt = { from: CREATED_FROM.IMAGE, snapshot: undefined };
 
 function heldSnapshot(snapshotId: string): AgentSnapshotSource {
-  return { snapshotId, holdsUser: true };
+  return { snapshotId };
 }
 
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
@@ -437,7 +435,7 @@ function recordedIn(
 
 function runnerInSession(
   session: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
   record: AgentRunnerRecord,
 ): RecordedRunner | undefined {
   const { sandboxSessionId, commandId } = record;
@@ -459,13 +457,13 @@ function runnerInSession(
 
 interface KeptPlace {
   readonly userId: string;
-  readonly sandbox: ListedSandbox;
+  readonly sandbox: AgentSandbox;
 }
 
 function foundOf(
   userId: string,
   session: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
   record: Option.Option<AgentRunnerRecord>,
 ): FoundPlace {
   const own = Option.getOrUndefined(
@@ -482,7 +480,7 @@ function foundOf(
   return {
     machine: AGENT_MACHINE.VERCEL,
     session,
-    agentId: agentTag(sandbox.tags),
+    agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
     runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
@@ -639,9 +637,6 @@ export function sandboxLifecycle(
 
     discard: (found) =>
       Effect.gen(function* () {
-        const legacy = yield* legacySandboxOf(api, found.session, found.name);
-
-        if (legacy !== undefined) yield* api.delete(legacy.name);
         yield* api.delete(found.name);
         yield* savedSnapshotDeleted(api, found.session);
         yield* recordedSandboxDiscarded(found.name);
