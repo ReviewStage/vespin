@@ -44,7 +44,7 @@ function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(page)}`;
 }
 
-const PAINT_FRAMES = 60;
+const PAINT_TIMEOUT_MS = 5_000;
 
 const ALPHA_CHANNEL = 3;
 
@@ -71,23 +71,30 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
     webPreferences: { offscreen: true, javascript: false, sandbox: true },
   });
 
+  const deadline = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+
   try {
-    const frames = on(window.webContents, "paint");
+    const frames = on(window.webContents, "paint", { signal: deadline.signal });
+
     await window.loadURL(page);
+    timer = setTimeout(() => deadline.abort(), PAINT_TIMEOUT_MS);
     window.webContents.invalidate();
-    let painted = 0;
 
     // SAFETY: Electron emits `paint` with the event, the dirty rectangle, and the frame's image.
     for await (const [, , image] of frames as AsyncIterable<[unknown, unknown, NativeImage]>) {
       if (!isBlank(image)) return image;
-      painted += 1;
-
-      if (painted >= PAINT_FRAMES) break;
-      window.webContents.invalidate();
     }
 
-    throw new Error(`no frame held the band after ${PAINT_FRAMES} paints`);
+    throw new Error("the paint events ended before a frame held the band");
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`no frame held the band within ${PAINT_TIMEOUT_MS} ms`);
+    }
+
+    throw error;
   } finally {
+    clearTimeout(timer);
     window.destroy();
   }
 }
