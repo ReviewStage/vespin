@@ -120,7 +120,7 @@ export function useChiefAsks(): void {
   const asked = owed;
 
   const open = useEffectEvent((chiefId: string, ask: ChiefAsk) => {
-    laid.set(chiefId, ask);
+    laid.set(chiefId, joined(laid.get(chiefId), ask));
     tell();
 
     if (iosRouteAgent(pathname) !== chiefId) router.push(onTab(iosAgentRoute(chiefId)));

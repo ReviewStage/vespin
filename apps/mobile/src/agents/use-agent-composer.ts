@@ -434,6 +434,8 @@ export function useAgentComposer(
       return false;
     }
 
+    if (pictures.reading) return false;
+
     const held = pictures.take();
 
     if (text === "" && held.length === 0) return false;
