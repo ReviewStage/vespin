@@ -33,20 +33,7 @@ import {
 } from "../testing/agents-app-support.js";
 import type { RepositoryScript } from "../testing/github-app-fake.js";
 
-/**
- * The coding-agent routes, answered by the group the way a function answers
- * them, over a real dialect: a Start is one agent whose harness session opens
- * with the description as its first message, a retry under the same key is that
- * agent and opens nothing again, the list reads each agent's status from its
- * newest turn, the transcript answers the conversation's rows past a cursor,
- * and a Stop is the harness's cancel of the turn under way and the row's stamp. The harness
- * is a fake at the client's boundary, GitHub a script, the catalog fixed,
- * and the store PGlite. Synthetic accounts, bearers, tasks, and words
- * throughout.
- */
-
 it.layer(getTestDB())("starting an agent from another", (it) => {
-  /** A source agent on the owner's plan, on a choice and servers of its own, with a transcript of two turns, a branch, and a pull request, its GitHub answering as given. */
   const sourceAgentOn = (
     github?: RepositoryScript,
     agentSessions?: ReturnType<typeof fakeAgentSessions>,
@@ -291,7 +278,6 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         );
         assert.equal(agentSessions.opened.length, before);
 
-        // A source on a task in no repository is continued on that task, in none.
         const bareTask = yield* createTask(owner, { organizationId: task.workspaceId });
 
         const bare = yield* createAgent(owner, {
@@ -322,7 +308,6 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
           [bareTask.id, task.workspaceId, null],
         );
 
-        // The same path from an agent on a task starts on that task, as the task's own Start would.
         const onTask = readAnswer(
           agentAnswerSchema,
           HOSTED_HTTP_STATUS.CREATED,
@@ -341,7 +326,6 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         assert.equal(fromTask.taskId, task.id);
         assert.equal(Option.getOrThrow(yield* readAgent(owner, fromTask.id)).taskId, task.id);
 
-        // A retry is answered with the agent its key made though the source is gone since.
         yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, source.id)));
 
         const retried = readAnswer(

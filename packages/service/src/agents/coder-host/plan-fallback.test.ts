@@ -85,29 +85,14 @@ import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 
-/**
- * A plan's usage limit met mid-turn, end to end through the service, on
- * each harness and each machine: the runner's limited turn posted to the
- * events route, which reads the limit's moments and hands the turn on
- * (`turnRetried`), or holds it for the reset its timer releases it at
- * (`WAITED_TURN_DUE_CHECK`); the relaunch's payer chosen afresh
- * (`turnPayerOf`); the turn's line handed to the new launch, read from the
- * line store in the cloud and on its stdin on a Mac; and that launch's turn
- * posted back to the route, which finishes it. Only the runner, Vercel, and
- * the Mac are faked. Synthetic accounts, tokens, and ids throughout.
- */
-
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const THREAD = "00000000-0000-4000-8000-000000000002";
 const CODEX_EXECUTABLE = "/Users/fixture/Library/Application Support/Vespin/codex/bin/codex";
 
-/** How long the limit a turn meets stands from the test's clock. */
 const LIMIT_FOR = Duration.hours(1);
 
-/** Who may pay once the first subscription meets its limit, or, with no subscription, once the first of two API keys runs out of quota. */
 const FALLBACK = {
   NEXT_PLAN: "next_plan",
   API_KEY: "api_key",
@@ -119,7 +104,6 @@ type Fallback = (typeof FALLBACK)[keyof typeof FALLBACK];
 
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: SESSION };
 
-/** A Gemini turn its key's quota cut short: `agy`'s session opened, and the launch ended on Google's 429. */
 const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
   { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
@@ -131,18 +115,15 @@ const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
   },
 ];
 
-/** One notification app-server sends on the session's thread, as the runner posts it. */
 const codexNotification = (method: string, params: WireRecord) => ({
   method,
   params: { threadId: THREAD, turnId: "turn-1", ...params },
 });
 
-/** What each harness's account keeps, and how its runner says a turn met the plan's limit or finished. */
 const HARNESS = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: {
     model: "anthropic/claude-opus-5.5",
     planPayer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-    /** A setup-token, sealed as Settings saves it, after the account's first where `add` asks. */
     savePlan: (userId: string, add: boolean) => {
       const owner = {
         userId,
@@ -189,7 +170,6 @@ const HARNESS = {
       { type: "result", subtype: "success", is_error: true, ...CLAUDE_TOP },
       { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
     ],
-    /** An API key's organization out of credit, as the CLI flags the answer Anthropic refused. */
     outOfQuota: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
       { type: "system", subtype: "init", ...CLAUDE_TOP },
@@ -222,7 +202,6 @@ const HARNESS = {
   [CONVERSATION_RUNTIME.CODEX]: {
     model: "openai/gpt-6.1-sol",
     planPayer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-    /** A ChatGPT sign-in, sealed as its device-code login saves it, whose token outlasts the case, after the account's first where `add` asks. */
     savePlan: (userId: string, add: boolean) =>
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -278,7 +257,6 @@ const HARNESS = {
       }),
       { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED },
     ],
-    /** An API key OpenAI refused for its quota, which Codex files as a usage limit. */
     outOfQuota: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
       codexNotification("turn/started", { turn: { id: "turn-1" } }),
@@ -305,7 +283,6 @@ const HARNESS = {
   [CONVERSATION_RUNTIME.GEMINI]: {
     model: "google/gemini-4-neon",
     planPayer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
-    /** A Google AI plan's sign-in, sealed as its login saves it; an account holds one, so `add` adds none. */
     savePlan: (userId: string, _add: boolean) =>
       saveProviderKey(
         userId,
@@ -323,7 +300,6 @@ const HARNESS = {
       ),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
     limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
-    /** Google's 429, on the plan or the key alike, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
     finished: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -341,7 +317,6 @@ const HARNESS = {
 
 type Harness = keyof typeof HARNESS;
 
-/** A Mac's launch as it claims its line: the bearer it is handed, and the lines on its stdin. */
 const macLaunch = (userId: string, deviceId: string, lineId: string) =>
   Effect.gen(function* () {
     const claimed = Option.getOrThrow(
@@ -372,7 +347,6 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
     return launched;
   });
 
-/** An account on the harness's plan, with the fallback the case names, and one agent on the machine given, in no repository: the agent, its sessions, and its launches so far. */
 const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
   Effect.gen(function* () {
     const spec = HARNESS[harness];
@@ -404,7 +378,6 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     if (fallback === FALLBACK.NEXT_KEY) {
       yield* saveKey();
 
-      // Note that a Gemini account keeping a ChatGPT plan between its keys still moves to its next key, since the plan is OpenAI's alone.
       if (harness === CONVERSATION_RUNTIME.GEMINI) {
         yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
       }
@@ -414,7 +387,6 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const deviceId = randomUUID();
 
-    // Note that a Mac past no fallback is one whose host takes no credential handed, as one from before the capability.
     if (onMac) {
       yield* registerDevice(userId, {
         id: deviceId,
@@ -488,8 +460,6 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       ),
     );
 
-    // Each launch so far, in order: a sandbox's commands, or the launch lines its Mac claimed, each
-    // with the messages written to its runner after it, which its Mac's lines keep until they are taken.
     const claimed: Launched[] = [];
     const writtenTo = new Map<string, number>();
 
@@ -518,7 +488,6 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
         })
       : Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
 
-    // A Mac beats on while it waits for the agent's next launch; a sandbox has nothing to beat.
     const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
 
     return { userId, agent, api, sessions, sequence, launches, beat };
@@ -526,14 +495,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
 type Sessions = Effect.Success<ReturnType<typeof accountWith>>["sessions"];
 
-/** The harnesses a limited turn is handed on to: the account's sessions given, and none of any other account's. */
 const reaching = (userId: string, sessions: Sessions) =>
   Layer.succeed(NativeAgentSessions, {
     sessions: (_runtime, account) =>
       account === userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
   });
 
-/** A case of the fallback: its harness, where it runs, the fallback it is past, and who its relaunch runs on. */
 interface FallbackCase {
   readonly name: string;
   readonly harness: keyof typeof HARNESS;
@@ -542,13 +509,6 @@ interface FallbackCase {
   readonly payer: AgentPayer;
 }
 
-/**
- * Each harness on each machine, past each fallback, and who its relaunch
- * must run on: in the cloud, past each fallback; on a Mac, which runs on
- * its own login first, past it onto the account's credentials its host
- * takes handed, the Claude plan ahead of the key and never a ChatGPT plan,
- * and on a host that takes none, only at the reset.
- */
 const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap(
   (harness): FallbackCase[] => [
     ...Object.values(FALLBACK).map((fallback) => ({
@@ -581,11 +541,6 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-/**
- * Gemini, in the cloud alone: past its Google AI plan's limit onto its key,
- * and past the first of two keys out of quota, with a ChatGPT plan saved
- * between them, which never pays for it.
- */
 const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
   (fallback) => ({
     name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
@@ -616,7 +571,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
 
         const reached = reaching(userId, sessions);
 
-        // Note that the timers are armed beside the route, so a turn held for its limit's reset resumes through its own.
         const timers = Layer.succeedContext(
           yield* Layer.build(dueCheckListener.pipe(Layer.provide(reached))),
         );
@@ -631,7 +585,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         assert.ok(first !== undefined);
         const limitedOn = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-        // The first launch's turn meets its subscription's limit, which the route writes and hands the turn on past.
         const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
 
         const limited = numbered(
@@ -644,14 +597,12 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         sequence.next = first.firstSequence + limited.length;
         assert.equal(yield* post(first, limited), 200);
 
-        // Where no payer has room, the turn waits for the reset, at which its timer hands it on.
         if (fallback === FALLBACK.NONE) {
           yield* TestClock.adjust(Duration.subtract(LIMIT_FOR, Duration.seconds(1)));
           assert.equal((yield* launches).length, 1);
           yield* beat;
           yield* TestClock.adjust(Duration.seconds(1));
 
-          // Note that the timer's fiber relaunches through the store, so the test yields until it has.
           for (let step = 0; step < 500 && (yield* launches).length < 2; step += 1) {
             yield* Effect.yieldNow;
           }
@@ -662,7 +613,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         const [, second] = all;
         assert.ok(second !== undefined);
         assert.deepEqual(second.texts, ["Fix the invitations."]);
-        // The line goes to a session that already holds it, which drops a prompt under an id it holds.
         assert.deepEqual(second.resent, [true]);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.deepEqual(
@@ -688,7 +638,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
 
-        // The turn the plan's 429 cuts short, and whether its line went on to a second launch.
         const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
           Effect.gen(function* () {
             const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
@@ -709,7 +658,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
         assert.equal(own.relaunched, true);
 
-        // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
         const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(
@@ -744,17 +692,8 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 });
 
-/** The test's clock as a Gemini key's model call is refused: 7:40 AM Pacific (PST) on Dec 3, 2026. */
 const REFUSED_AT = Date.UTC(2026, 11, 3, 15, 40);
 
-/**
- * Each error Google documents for a model call (aistudio.google.com/docs/api-errors.md,
- * rate-limits.md), its body as the page shapes it, and what the key is
- * stored as: "RPD quotas reset at midnight Pacific time", here midnight PST
- * on Dec 4; a spend cap or a rate limit agy did not wait out after a
- * rolling 10 minutes, or after the delay its `RetryInfo` names; a 402
- * "Don't retry"; a 403 refused.
- */
 const GOOGLE_REFUSALS = [
   {
     code: "quota_exceeded",
@@ -824,7 +763,6 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
         const now = yield* Clock.currentTimeMillis;
         const resetsAt = now + Duration.toMillis(Duration.hours(2));
 
-        // A turn wrote a limit naming no reset; a reading heard since says the plan has room.
         yield* Effect.flatMap(Database, (db) =>
           db
             .update(accountProviderKey)
@@ -846,7 +784,6 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
             ),
         );
 
-        // Anthropic answers the usage read with the 5-hour window used up.
         const anthropic = recordingHttpClient(
           () =>
             new Response("{}", {
@@ -958,13 +895,11 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
         const mine = yield* limitedAgent;
         const theirs = yield* limitedAgent;
 
-        // ChatGPT takes nothing the first time it is asked to spend, spends one the second, and then counts what is left.
         const spends = [
           jsonResponse({}, HTTP_STATUS.SERVER_ERROR),
           jsonResponse({ code: "reset" }),
         ];
 
-        // ChatGPT lists the plan's credits in no order, a spent one among them.
         const soonest = Date.UTC(2026, 10, 30);
         const later = Date.UTC(2026, 11, 14);
 
@@ -1001,7 +936,6 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
 
         const unanswered = yield* spendUnder(key);
         const retried = yield* spendUnder(key);
-        // The next press, once the plan's credits are listed, names the one that expires soonest.
         yield* spendUnder(next);
 
         const SpendSchema = Schema.fromJsonString(
@@ -1071,7 +1005,6 @@ it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
         );
         yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
 
-        // Read under the deployment's ring, which the plan's sign-in opens under.
         const onRing = Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT);
 
         const cursor = yield* onRing(Effect.result(agentRuntimeChoice(userId, "cursor/auto")));

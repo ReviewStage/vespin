@@ -4,15 +4,9 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect } from "effect";
 import { bearerCredential, listMcpTools, MCP_TOOLS_FAILURE } from "./mcp-tools.js";
 
-/**
- * What the tools read keeps of a provider's MCP server's refusal: never a
- * message that could carry the account's bearer.
- */
-
 const URL = "https://mcp.example.test/mcp";
 const TOKEN = "xoxp-account-bearer";
 
-/** A server that answers every request with `status` and a JSON-RPC error of `code` and `message`. */
 function refusingServer(status: number, code: number, message: string) {
   return fakeHttpClientLayer(
     () =>

@@ -105,7 +105,6 @@ const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
 
-/** The first hosted API version whose client reads Google as a provider. */
 const GEMINI_API_VERSION = 12;
 
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
@@ -429,7 +428,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Answers the Gemini SDK's requests, at the fetch it calls through, by the key each carries; every other request goes through. */
 function answerGemini(answers: ReadonlyMap<string, Response>) {
   const through = globalThis.fetch.bind(globalThis);
 
@@ -576,14 +574,12 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       Effect.gen(function* () {
         const googleKey = (tail: string) => `${"AIza"}${"0".repeat(31)}${tail}`;
 
-        // Each answer as https://aistudio.google.com/docs/api-errors.md shapes it, its words from Google's pages.
         const documented = (tail: string, status: number, code: string, message: string) => ({
           key: googleKey(tail),
           answer: jsonResponse({ error: { code, message } }, status),
         });
 
         const refusals = [
-          // https://aistudio.google.com/docs/models/gemini-4-neon.md: "not available on the Free tier", refused against a limit of 0.
           [
             documented(
               "free",
@@ -606,7 +602,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
             PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
           ],
-          // https://aistudio.google.com/docs/api-key.md
           [
             documented(
               "unrs",
@@ -616,7 +611,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
             PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
           ],
-          // A key Google does not know: the 400 the old models.list check read as invalid.
           [
             documented(
               "unkn",
@@ -626,7 +620,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
             PROVIDER_KEY_REJECTION.INVALID,
           ],
-          // https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
           [
             documented(
               "leak",
