@@ -97,13 +97,24 @@ const WRAPPER_SCRIPT = [
   `printf '%s' "$status" > "$dir/${FILE.EXIT}"`,
 ].join("\n");
 
+export const FOLLOWED_RUN_SCRIPT = [
+  `run=$1`,
+  `while [ ! -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ]; do sleep 0.2; done`,
+  `if [ -f "$run/${FILE.PID}" ]; then`,
+  `  tail -c +1 -F --pid="$(cat "$run/${FILE.PID}")" "$run/${FILE.LOG}" 2>/dev/null`,
+  `else cat "$run/${FILE.LOG}" 2>/dev/null`,
+  "fi",
+  `for _ in 1 2 3 4 5; do [ -f "$run/${FILE.EXIT}" ] && break; sleep 0.2; done`,
+  `exit "$(cat "$run/${FILE.EXIT}" 2>/dev/null || echo 0)"`,
+].join("\n");
+
 const readId = readEither(wireUuidSchema);
 
 function shell(text: string, args: readonly string[]): CommandAsk {
   return { command: "sh", args: ["-c", text, "sh", ...args] };
 }
 
-function runFolderOf(runId: string): string {
+export function runFolderOf(runId: string): string {
   return `${RUN_ACTION_LOG.ROOT}/${runId}`;
 }
 

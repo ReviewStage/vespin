@@ -595,10 +595,20 @@ function agentSandboxOver(
           };
         }
 
-        const logged = yield* api.run(running, holdsRun(terminalId));
+        const logged = (yield* api.run(running, holdsRun(terminalId))).exitCode === 0;
 
-        if (logged.exitCode !== RUN_LOG_EXIT.NO_RUN) {
-          return yield* Effect.fail(new SandboxUnavailable({}));
+        if (logged) {
+          if (sandboxName !== undefined) {
+            yield* Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
+          }
+
+          return {
+            state: SANDBOX_STATE.RUNNING,
+            sandboxName: sandbox.name,
+            sandboxSessionId,
+            shell: yield* api.openInteractive(running),
+            readOnly: true,
+          };
         }
 
         const standingShell = yield* api.run(running, holdsTerminal(terminalId));
