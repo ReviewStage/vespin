@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
-import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -39,7 +39,6 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_IMAGE_TYPE, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { transcriptNowAnswerSchema } from "@repo/features/live-wire";
-import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { taskStartAnswerSchema } from "@repo/features/task-wire";
 import { eq, sql } from "drizzle-orm";
@@ -211,17 +210,14 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start naming another member's device whose commands are Never is refused on the route, naming the device and its owner, and no agent is made for the teammate",
+    "a Start naming the device of someone who cannot see the task is refused on the route, naming the device and its owner, and no agent is made for the teammate",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, agentSessions, ask } = yield* openTask();
+        const { other, task, agentSessions, ask } = yield* openTask();
         yield* joinWorkspace(task.workspaceId, other);
         const studio = randomUUID();
-        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-        yield* saveCommandDeviceSettings(owner, studio, {
-          commandMode: MACHINE_COMMAND_MODE.NEVER,
-          alwaysAllowedApps: [],
-        });
+        const outsider = yield* openGithubUser();
+        yield* registerDevice(outsider, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
 
         const theirKey = randomUUID();
 

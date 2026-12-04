@@ -68,7 +68,7 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { MACHINE_COMMAND_MODE, type MachineCommandMode } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -1007,7 +1007,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 });
 
-test("start_agent naming another member's Mac starts the agent there as that Mac's owner's, keeping no pick of either member's and answering a retry with it, and is refused while the owner keeps its commands at Never or by the Mac of someone who cannot see the task", async () => {
+test("start_agent naming another member's Mac starts the agent there as that Mac's owner's, keeping no pick of either member's, whatever its terminal commands mode, and is refused by the Mac of someone who cannot see the task", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.teammates.userId;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1031,11 +1031,6 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
     }),
   );
 
-  const commandsAt = (commandMode: MachineCommandMode) =>
-    database.run(
-      saveCommandDeviceSettings(owner, deviceId, { commandMode, alwaysAllowedApps: [] }),
-    );
-
   const start = (callId: string) =>
     call(
       AGENT_TOOL.START_AGENT,
@@ -1049,15 +1044,13 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
       callId,
     );
 
-  await commandsAt(MACHINE_COMMAND_MODE.NEVER);
-  assert.deepEqual(await start("call-never"), {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason:
-      'Not started: it would run on Studio, which takes no agent here: Test User set its commands to Never in Settings › Machines, or cannot see where the agent would work. Ask them, or start it in the cloud with runsOn {"machine":"vercel"}.',
-  });
-
-  await commandsAt(MACHINE_COMMAND_MODE.ASK);
-  const onTheirMac = await storedStart(owner, await start("call-ask"));
+  await database.run(
+    saveCommandDeviceSettings(owner, deviceId, {
+      commandMode: MACHINE_COMMAND_MODE.NEVER,
+      alwaysAllowedApps: [],
+    }),
+  );
+  const onTheirMac = await storedStart(owner, await start("call-never"));
 
   assert.deepEqual(
     [onTheirMac.userId, onTheirMac.machine, onTheirMac.deviceId],
@@ -1065,9 +1058,6 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   );
   assert.ok(Option.isNone(await database.run(readRunsOnPick(owner))));
   assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
-
-  await commandsAt(MACHINE_COMMAND_MODE.NEVER);
-  assert.equal((await storedStart(owner, await start("call-ask"))).id, onTheirMac.id);
 
   const outsider = await database.createUser();
   const outsidersMac = randomUUID();
@@ -1078,10 +1068,6 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
         name: "Attic",
         ...DEVICE_LAYOUT,
         capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
-      });
-      yield* saveCommandDeviceSettings(outsider, outsidersMac, {
-        commandMode: MACHINE_COMMAND_MODE.ALWAYS,
-        alwaysAllowedApps: [],
       });
     }),
   );
@@ -1101,7 +1087,7 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   assert.equal(unseen.status, ACTION_RESULT_STATUS.REJECTED);
   assert.match(
     String(unseen.reason),
-    /^Not started: it would run on Attic, which takes no agent here/u,
+    /^Not started: it would run on Attic, and .* cannot see where the agent would work/u,
   );
 });
 
