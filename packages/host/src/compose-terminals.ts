@@ -1,11 +1,10 @@
-import { type HostedTerminalClient, terminalRelayAddress, webSocketOrigin } from "@repo/features";
-import { openedUnderCredential } from "@repo/features/relay-credential";
-import type { OpenTerminalSocket, TerminalSocket } from "@repo/features/relay-socket";
+import type { HostedTerminalClient } from "@repo/features";
+import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import {
   TERMINAL_CONNECTION,
-  TERMINAL_FLOW,
   TERMINAL_REFUSAL,
   type TerminalConnection,
+  type TerminalRefusal,
   terminalAckParamsSchema,
   terminalAgentParamsSchema,
   terminalConnectionParamsSchema,
@@ -14,27 +13,10 @@ import {
   terminalResizeParamsSchema,
   terminalShellParamsSchema,
 } from "@repo/features/terminal-view";
-import {
-  RELAY_SOCKET_END,
-  socketEnding,
-  TERMINAL_RELAY_FRAME,
-  TYPED_WHILE_AWAY_MAX_BYTES,
-  terminalRelayServiceFrameSchema,
-} from "@repo/features/terminal-wire";
+import type { RunActionOutputAnswer } from "@repo/features/terminal-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo/gateway";
-import { unparsedWire, type WireValue } from "@repo/wire";
-import { cappedExponential, readEither } from "@repo/wire/effect";
-import {
-  Data,
-  Duration,
-  Effect,
-  FiberMap,
-  Result,
-  Schedule,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import type { WireValue } from "@repo/wire";
+import { Duration, Effect, FiberMap, Result, type Scope } from "effect";
 import { Base64 } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
 import type { AccountComposer } from "./compose-account.js";
@@ -43,6 +25,11 @@ import type { Composer } from "./composer.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
+
+const RUN_LOG_POLL = {
+  RUNNING: Duration.seconds(1),
+  ENDED: Duration.seconds(3),
+} as const;
 
 const TERMINAL_RECONNECT = {
   FIRST: Duration.millis(500),
@@ -54,7 +41,11 @@ const TERMINAL_OPENING_RETRY = {
   LONGEST: Duration.seconds(30),
 } as const;
 
-type TerminalClient = Pick<HostedTerminalClient, "list" | "kill" | "resume">;
+const BYTE = { LINE_FEED: 0x0a, CARRIAGE_RETURN: 0x0d } as const;
+
+const SCREEN_RESET = new TextEncoder().encode("\u001bc");
+
+type TerminalClient = Pick<HostedTerminalClient, "list" | "kill" | "resume" | "output">;
 
 export interface TerminalsDependencies {
   kernel: Pick<HostKernel, "hostedServiceBaseUrl" | "emit"> & {
@@ -75,54 +66,65 @@ type ShellMethods = Omit<
   keyof BrowserLiveConcern["methods"]
 >;
 
-const SERVER_ERROR_STATUS = 500;
-
-const NOT_FOUND_STATUS = 404;
-
-const RECONNECT_BACKOFF = cappedExponential(TERMINAL_RECONNECT.FIRST, TERMINAL_RECONNECT.LONGEST);
-
-function openingWait(asked: number): Duration.Duration {
-  return Duration.min(
-    Duration.times(TERMINAL_OPENING_RETRY.FIRST, 2 ** asked),
-    TERMINAL_OPENING_RETRY.LONGEST,
-  );
-}
-
-const SOCKET_ENDING = {
-  ENDED: "ended",
-  DROPPED: "dropped",
+const REFUSAL_ENDING = {
+  WAIT: "wait",
+  RETRY: "retry",
+  END: "end",
 } as const;
 
-type SocketEnding = (typeof SOCKET_ENDING)[keyof typeof SOCKET_ENDING];
-
-class RelayDropped extends Data.TaggedError("RelayDropped") {}
-
-class SandboxStarting extends Data.TaggedError("SandboxStarting") {}
+type RefusalEnding =
+  | { readonly kind: typeof REFUSAL_ENDING.WAIT }
+  | { readonly kind: typeof REFUSAL_ENDING.RETRY }
+  | { readonly kind: typeof REFUSAL_ENDING.END; readonly state: TerminalConnection };
 
 interface Connection {
   readonly connectionId: string;
   readonly agentId: string;
   readonly terminalId: string;
-  cols: number;
-  rows: number;
-  socket: TerminalSocket | undefined;
-  unacked: number;
-  paused: boolean;
-  typedWhileAway: Uint8Array[];
+  run: string | undefined;
+  at: number | undefined;
+  afterReturn: boolean;
+  told: TerminalConnection | undefined;
+  toldCode: number | undefined;
 }
 
-const readServiceFrame = readEither(Schema.fromJsonString(terminalRelayServiceFrameSchema));
-
-function serviceFrame(text: string) {
-  return Result.getOrUndefined(readServiceFrame(unparsedWire(text)));
+function backoff(first: Duration.Duration, longest: Duration.Duration, asked: number) {
+  return Duration.min(Duration.times(first, 2 ** Math.min(asked, 16)), longest);
 }
 
-function resizeFrame(connection: Pick<Connection, "cols" | "rows">): string {
-  return JSON.stringify({
-    type: TERMINAL_RELAY_FRAME.RESIZE,
-    cols: connection.cols,
-    rows: connection.rows,
-  });
+function refusalEnding(refused: TerminalRefusal): RefusalEnding {
+  switch (refused) {
+    case TERMINAL_REFUSAL.AGENT_NOT_READY:
+      return { kind: REFUSAL_ENDING.WAIT };
+    case TERMINAL_REFUSAL.UNANSWERED:
+    case TERMINAL_REFUSAL.SANDBOX_UNANSWERED:
+      return { kind: REFUSAL_ENDING.RETRY };
+    case TERMINAL_REFUSAL.SANDBOX_STOPPED:
+      return { kind: REFUSAL_ENDING.END, state: TERMINAL_CONNECTION.STOPPED };
+    case TERMINAL_REFUSAL.SANDBOX_SNAPSHOT_GONE:
+      return { kind: REFUSAL_ENDING.END, state: TERMINAL_CONNECTION.UNAVAILABLE };
+    default:
+      return { kind: REFUSAL_ENDING.END, state: TERMINAL_CONNECTION.GONE };
+  }
+}
+
+function screenLines(bytes: Uint8Array, afterReturn: boolean): Uint8Array {
+  const out: number[] = [];
+  let returned = afterReturn;
+
+  for (const byte of bytes) {
+    if (byte === BYTE.LINE_FEED && !returned) out.push(BYTE.CARRIAGE_RETURN);
+    out.push(byte);
+    returned = byte === BYTE.CARRIAGE_RETURN;
+  }
+
+  return Uint8Array.from(out);
+}
+
+function exitCodeOf(answer: RunActionOutputAnswer): number | undefined {
+  if (answer.exited === undefined) return undefined;
+
+  return "code" in answer.exited ? answer.exited.code : undefined;
 }
 
 export function composeTerminals(
@@ -146,13 +148,13 @@ function composed(
   fibers: FiberMap.FiberMap<string>,
   http: HttpClient.HttpClient,
 ): Omit<TerminalsComposer, "methods"> & { readonly methods: ShellMethods } {
-  const { kernel, account, client, openSocket, sandboxOpened } = dependencies;
+  const { kernel, account, client, sandboxOpened } = dependencies;
   const connections = new Map<string, Connection>();
-  const socketOrigin = webSocketOrigin(kernel.hostedServiceBaseUrl);
   const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
 
   const tell = (connection: Connection, state: TerminalConnection, code?: number) =>
-    Effect.sync(() =>
+    Effect.sync(() => {
+      Object.assign(connection, { told: state, toldCode: code });
       kernel.emit(
         GATEWAY_EVENT.TERMINAL_STATE,
         carried({
@@ -160,160 +162,114 @@ function composed(
           state,
           ...(code === undefined ? undefined : { code }),
         }),
-      ),
-    );
+      );
+    });
 
-  const output = (connection: Connection, socket: TerminalSocket, bytes: Uint8Array) =>
-    Effect.gen(function* () {
+  const shown = (connection: Connection, bytes: Uint8Array) =>
+    Effect.sync(() => {
+      if (bytes.length === 0) return;
       kernel.emit(
         GATEWAY_EVENT.TERMINAL_OUTPUT,
         carried({ connectionId: connection.connectionId, data: Base64.encode(bytes) }),
       );
-      connection.unacked += bytes.length;
-
-      if (connection.paused || connection.unacked <= TERMINAL_FLOW.PAUSE_ABOVE_BYTES) return;
-      connection.paused = true;
-      yield* socket.pause;
     });
 
-  const opened = (address: string) =>
-    openedUnderCredential(account.credential, openSocket, address);
-
-  const attempt = (connection: Connection) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const drop = Effect.andThen(
-          tell(connection, TERMINAL_CONNECTION.RECONNECTING),
-          Effect.fail(new RelayDropped()),
-        );
-
-        if (socketOrigin === undefined) {
-          yield* tell(connection, TERMINAL_CONNECTION.GONE);
-
-          return SOCKET_ENDING.ENDED;
-        }
-
-        const openedAt = { cols: connection.cols, rows: connection.rows };
-        const address = terminalRelayAddress(socketOrigin, { ...connection, ...openedAt });
-        const opening = yield* opened(address);
-
-        if ("unreachable" in opening) return yield* drop;
-
-        if ("refused" in opening) {
-          if (opening.refused >= SERVER_ERROR_STATUS) return yield* drop;
-
-          const ended =
-            opening.refused === NOT_FOUND_STATUS
-              ? TERMINAL_CONNECTION.UNAVAILABLE
-              : TERMINAL_CONNECTION.GONE;
-
-          yield* tell(connection, ended);
-
-          return SOCKET_ENDING.ENDED;
-        }
-
-        const { socket } = opening;
-        Object.assign(connection, { socket, unacked: 0, paused: false });
-
-        if (connection.cols !== openedAt.cols || connection.rows !== openedAt.rows) {
-          yield* socket.send({ text: resizeFrame(connection) });
-        }
-
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            if (connection.socket === socket) {
-              Object.assign(connection, { socket: undefined, unacked: 0, paused: false });
-            }
-          }),
-        );
-        let attached = false;
-        let exitCode: number | undefined;
-        let closeCode: number | undefined;
-        yield* Stream.runForEach(socket.arrivals, (arrival) => {
-          if ("close" in arrival) {
-            closeCode = arrival.close;
-
-            return Effect.void;
-          }
-
-          if ("bytes" in arrival) return output(connection, socket, arrival.bytes);
-          const frame = serviceFrame(arrival.text);
-
-          if (frame?.type === TERMINAL_RELAY_FRAME.EXITED) exitCode = frame.code;
-
-          if (frame?.type !== TERMINAL_RELAY_FRAME.ATTACHED) return Effect.void;
-          attached = true;
-          const typed = connection.typedWhileAway.splice(0);
-
-          return Effect.andThen(
-            tell(connection, TERMINAL_CONNECTION.ATTACHED),
-            Effect.forEach(typed, (bytes) => socket.send({ bytes }), { discard: true }),
-          );
-        });
-        const end = socketEnding(closeCode, exitCode, attached);
-
-        switch (end.kind) {
-          case RELAY_SOCKET_END.EXITED:
-            yield* tell(connection, TERMINAL_CONNECTION.EXITED, end.code);
-
-            return SOCKET_ENDING.ENDED;
-          case RELAY_SOCKET_END.STOPPED:
-            yield* tell(connection, TERMINAL_CONNECTION.STOPPED);
-
-            return SOCKET_ENDING.ENDED;
-          case RELAY_SOCKET_END.GONE:
-            yield* tell(connection, TERMINAL_CONNECTION.GONE);
-
-            return SOCKET_ENDING.ENDED;
-          case RELAY_SOCKET_END.STARTING:
-            yield* tell(connection, TERMINAL_CONNECTION.STARTING);
-
-            return yield* Effect.fail(new SandboxStarting());
-          case RELAY_SOCKET_END.UNATTACHED:
-            return yield* drop;
-          case RELAY_SOCKET_END.DROPPED:
-            yield* tell(connection, TERMINAL_CONNECTION.RECONNECTING);
-
-            return SOCKET_ENDING.DROPPED;
-        }
-      }),
-    );
-
-  const opening = (connection: Connection) =>
+  const read = (connection: Connection, answer: RunActionOutputAnswer) =>
     Effect.gen(function* () {
-      let asked = 0;
+      if (connection.run !== undefined && answer.run !== connection.run) {
+        yield* shown(connection, SCREEN_RESET);
+        Object.assign(connection, {
+          run: answer.run,
+          at: undefined,
+          afterReturn: false,
+          told: undefined,
+          toldCode: undefined,
+        });
+
+        return Duration.zero;
+      }
+
+      const bytes = Base64.decode(answer.data);
+      const fresh = Result.isSuccess(bytes) ? bytes.success : new Uint8Array();
+      yield* shown(connection, screenLines(fresh, connection.afterReturn));
+      Object.assign(connection, {
+        run: answer.run,
+        at: answer.next,
+        afterReturn:
+          fresh.length === 0 ? connection.afterReturn : fresh.at(-1) === BYTE.CARRIAGE_RETURN,
+      });
+
+      if (answer.running && connection.told !== TERMINAL_CONNECTION.ATTACHED) {
+        yield* tell(connection, TERMINAL_CONNECTION.ATTACHED);
+      }
+
+      const code = exitCodeOf(answer);
+
+      if (
+        !answer.running &&
+        (connection.told !== TERMINAL_CONNECTION.EXITED || connection.toldCode !== code)
+      ) {
+        yield* tell(connection, TERMINAL_CONNECTION.EXITED, code);
+      }
+
+      if (answer.more) return Duration.zero;
+
+      return answer.running ? RUN_LOG_POLL.RUNNING : RUN_LOG_POLL.ENDED;
+    });
+
+  const following = (connection: Connection) =>
+    Effect.gen(function* () {
+      let waited = 0;
+      let failed = 0;
 
       for (;;) {
-        const ending = yield* attempt(connection).pipe(
-          Effect.catchTag("SandboxStarting", () => Effect.succeed(undefined)),
+        const answer = yield* Effect.provideService(
+          client.output(connection.agentId, connection.terminalId, connection.at),
+          HttpClient.HttpClient,
+          http,
         );
 
-        if (ending !== undefined) return ending;
-
-        if (yield* sandboxOpened(connection.agentId)) {
-          asked = 0;
+        if (!("failure" in answer)) {
+          waited = 0;
+          failed = 0;
+          yield* Effect.sleep(yield* read(connection, answer));
           continue;
         }
 
-        yield* Effect.sleep(openingWait(asked));
-        asked += 1;
+        const ending = refusalEnding(answer.failure);
+
+        if (ending.kind === REFUSAL_ENDING.END) return yield* tell(connection, ending.state);
+
+        if (ending.kind === REFUSAL_ENDING.RETRY) {
+          if (connection.told !== TERMINAL_CONNECTION.RECONNECTING) {
+            yield* tell(connection, TERMINAL_CONNECTION.RECONNECTING);
+          }
+
+          yield* Effect.sleep(
+            backoff(TERMINAL_RECONNECT.FIRST, TERMINAL_RECONNECT.LONGEST, failed),
+          );
+          failed += 1;
+          continue;
+        }
+
+        if (connection.told !== TERMINAL_CONNECTION.STARTING) {
+          yield* tell(connection, TERMINAL_CONNECTION.STARTING);
+        }
+
+        if (yield* sandboxOpened(connection.agentId)) {
+          waited = 0;
+          continue;
+        }
+
+        yield* Effect.sleep(
+          backoff(TERMINAL_OPENING_RETRY.FIRST, TERMINAL_OPENING_RETRY.LONGEST, waited),
+        );
+        waited += 1;
       }
     });
 
-  const reopening = (connection: Connection) =>
-    Effect.gen(function* () {
-      yield* opening(connection).pipe(
-        Effect.retry({ schedule: RECONNECT_BACKOFF }),
-        Effect.repeat({
-          schedule: Schedule.spaced(TERMINAL_RECONNECT.FIRST),
-          while: (ending: SocketEnding) => ending === SOCKET_ENDING.DROPPED,
-        }),
-        Effect.ignore,
-      );
-    });
-
   const session = (connection: Connection) =>
-    Effect.andThen(tell(connection, TERMINAL_CONNECTION.CONNECTING), reopening(connection));
+    Effect.andThen(tell(connection, TERMINAL_CONNECTION.CONNECTING), following(connection));
 
   const run = (connection: Connection) =>
     Effect.asVoid(FiberMap.run(fibers, connection.connectionId, session(connection)));
@@ -331,10 +287,6 @@ function composed(
 
       return carried(answer);
     });
-
-  const named = (connectionId: string) => connections.get(connectionId);
-
-  const encoder = new TextEncoder();
 
   const methods: ShellMethods = {
     [GATEWAY_METHOD.TERMINALS_LIST]: (params) =>
@@ -378,11 +330,14 @@ function composed(
         if (!gate()) return yield* Effect.fail(new RefusedRefusal({ message: "signed out" }));
 
         const connection: Connection = {
-          ...ask,
-          socket: undefined,
-          unacked: 0,
-          paused: false,
-          typedWhileAway: [],
+          connectionId: ask.connectionId,
+          agentId: ask.agentId,
+          terminalId: ask.terminalId,
+          run: undefined,
+          at: undefined,
+          afterReturn: false,
+          told: undefined,
+          toldCode: undefined,
         };
 
         connections.set(ask.connectionId, connection);
@@ -391,71 +346,32 @@ function composed(
         return {};
       }),
     [GATEWAY_METHOD.TERMINALS_INPUT]: (params) =>
-      Effect.gen(function* () {
-        const { connectionId, data } = yield* readParams(
+      Effect.as(
+        readParams(
           terminalInputParamsSchema,
           params,
           "typing names the connection and what was typed",
-        );
-
-        const connection = named(connectionId);
-
-        if (connection === undefined) return {};
-        const bytes = encoder.encode(data);
-
-        if (connection.socket !== undefined) {
-          yield* connection.socket.send({ bytes });
-
-          return {};
-        }
-
-        if (!(yield* FiberMap.has(fibers, connectionId))) return {};
-        const held = connection.typedWhileAway.reduce((sum, typed) => sum + typed.length, 0);
-
-        if (held + bytes.length <= TYPED_WHILE_AWAY_MAX_BYTES)
-          connection.typedWhileAway.push(bytes);
-
-        return {};
-      }),
+        ),
+        {},
+      ),
     [GATEWAY_METHOD.TERMINALS_RESIZE]: (params) =>
-      Effect.gen(function* () {
-        const { connectionId, cols, rows } = yield* readParams(
+      Effect.as(
+        readParams(
           terminalResizeParamsSchema,
           params,
           "a resize names the connection and the terminal's size",
-        );
-
-        const connection = named(connectionId);
-
-        if (connection === undefined) return {};
-        Object.assign(connection, { cols, rows });
-
-        if (connection.socket !== undefined) {
-          yield* connection.socket.send({ text: resizeFrame(connection) });
-        }
-
-        return {};
-      }),
+        ),
+        {},
+      ),
     [GATEWAY_METHOD.TERMINALS_ACK]: (params) =>
-      Effect.gen(function* () {
-        const { connectionId, bytes } = yield* readParams(
+      Effect.as(
+        readParams(
           terminalAckParamsSchema,
           params,
           "an ack names the connection and the bytes written",
-        );
-
-        const connection = named(connectionId);
-
-        if (connection === undefined) return {};
-        connection.unacked = Math.max(0, connection.unacked - bytes);
-
-        if (!connection.paused || connection.unacked >= TERMINAL_FLOW.RESUME_BELOW_BYTES) return {};
-        connection.paused = false;
-
-        if (connection.socket !== undefined) yield* connection.socket.resume;
-
-        return {};
-      }),
+        ),
+        {},
+      ),
     [GATEWAY_METHOD.TERMINALS_DISCONNECT]: (params) =>
       Effect.gen(function* () {
         const { connectionId } = yield* readParams(

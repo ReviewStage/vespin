@@ -1,325 +1,64 @@
-import { terminalRelayAddress, webSocketOrigin } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
-import { openTerminalSocketOverWs } from "@repo/features/node";
-import { openedUnderCredential } from "@repo/features/relay-credential";
-import type { TerminalSocket } from "@repo/features/relay-socket";
-import {
-  RELAY_SOCKET_END,
-  SANDBOX_STATE,
-  socketEnding,
-  TERMINAL_RELAY_FRAME,
-  TYPED_WHILE_AWAY_MAX_BYTES,
-  terminalRelayServiceFrameSchema,
-} from "@repo/features/terminal-wire";
-import {
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Option,
-  Predicate,
-  Queue,
-  Ref,
-  Schedule,
-  Schema,
-  type Scope,
-  Semaphore,
-  Stream,
-} from "effect";
+import { RUN_ACTION_OUTPUT, SANDBOX_STATE } from "@repo/features/terminal-wire";
+import { Duration, Effect } from "effect";
 import { Argument, Command } from "effect/cli";
 import { answer, CommandFailed, columns, note } from "../output.js";
-import { askService, SIGN_IN_HINT, session } from "../session.js";
+import { askService, session } from "../session.js";
 
-const DETACH_BYTE = 0x1d;
+const FOLLOW_EVERY = Duration.seconds(1);
 
-const SIZE_BOUNDS = { MIN: 1, MAX: 1_000 } as const;
+const EXIT_READS = 3;
 
-const FALLBACK_SIZE = { cols: 80, rows: 24 } as const;
-
-const REOPEN = {
-  FIRST: Duration.millis(500),
-  LONGEST: Duration.seconds(10),
-  TIMES: 5,
-} as const;
-
-const UNAUTHORIZED_STATUS = 401;
-
-const NOT_FOUND_STATUS = 404;
-
-const SERVER_ERROR_STATUS = 500;
-
-const SHELL_ENDING = {
-  DETACHED: "detached",
-  EXITED: "exited",
-} as const;
-
-const SOCKET_ENDING = {
-  EXITED: "exited",
-  DROPPED: "dropped",
-} as const;
-
-type SocketEnding =
-  | { readonly ending: typeof SOCKET_ENDING.EXITED; readonly code: number | undefined }
-  | { readonly ending: typeof SOCKET_ENDING.DROPPED };
-
-class RelayDropped extends Data.TaggedError("RelayDropped") {}
-
-const ENDED_WORDS = {
-  [RELAY_SOCKET_END.STOPPED]: "The agent's sandbox is stopped, and its shells with it.",
-  [RELAY_SOCKET_END.STARTING]: "The agent hasn't opened its sandbox yet.",
-  [RELAY_SOCKET_END.GONE]: "The shell is gone: the agent was archived, or the shell ended.",
-} as const;
-
-const readServiceFrame = Schema.decodeUnknownOption(
-  Schema.fromJsonString(terminalRelayServiceFrameSchema),
-);
-
-function bounded(value: number | undefined, fallback: number): number {
-  if (value === undefined || value < SIZE_BOUNDS.MIN) return fallback;
-
-  return Math.min(value, SIZE_BOUNDS.MAX);
-}
-
-function terminalSize() {
-  return {
-    cols: bounded(process.stdout.columns, FALLBACK_SIZE.cols),
-    rows: bounded(process.stdout.rows, FALLBACK_SIZE.rows),
-  };
-}
-
-function resizeFrame(size: { readonly cols: number; readonly rows: number }): string {
-  return JSON.stringify({ type: TERMINAL_RELAY_FRAME.RESIZE, ...size });
-}
-
-const rawMode: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
-  Effect.sync(() => {
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-  }),
-  () =>
-    Effect.sync(() => {
-      process.stdin.setRawMode(false);
-      process.stdin.pause();
-    }),
-);
-
-const typed = Stream.callback<Uint8Array>((queue) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const onData = (chunk: Buffer) => Queue.offerUnsafe(queue, new Uint8Array(chunk));
-      process.stdin.on("data", onData);
-
-      return onData;
-    }),
-    (onData) => Effect.sync(() => process.stdin.off("data", onData)),
-  ),
-);
-
-const resized = Stream.callback<void>((queue) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const onResize = () => Queue.offerUnsafe(queue, undefined);
-      process.stdout.on("resize", onResize);
-
-      return onResize;
-    }),
-    (onResize) => Effect.sync(() => process.stdout.off("resize", onResize)),
-  ),
-);
-
-function written(socket: TerminalSocket, bytes: Uint8Array) {
-  return Effect.gen(function* () {
-    if (process.stdout.write(bytes)) return;
-    yield* socket.pause;
-    yield* Effect.callback<void>((resume) => {
-      process.stdout.once("drain", () => resume(Effect.void));
-    });
-    yield* socket.resume;
+function written(bytes: Uint8Array) {
+  return Effect.callback<void>((resume) => {
+    if (process.stdout.write(bytes)) return resume(Effect.void);
+    process.stdout.once("drain", () => resume(Effect.void));
   });
 }
 
-function attached(agentId: string, terminalId: string) {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const { origin, credential } = yield* session;
-      const socketOrigin = webSocketOrigin(origin);
+function followed(agentId: string, actionId: string) {
+  return Effect.gen(function* () {
+    const { hosted } = yield* session;
+    let at: number | undefined;
+    let run: string | undefined;
+    let unrecorded = 0;
 
-      if (socketOrigin === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${origin} serves no terminal relay.`,
-        });
+    for (;;) {
+      const read = yield* askService(hosted.agents.runActionOutput, {
+        id: agentId,
+        action: actionId,
+        ...(at === undefined ? undefined : { at: String(at) }),
+      });
+
+      if (run !== undefined && read.run !== run) {
+        yield* note("\nThe run action started again.");
+        run = read.run;
+        at = undefined;
+        continue;
       }
 
-      const current = yield* Ref.make<TerminalSocket | undefined>(undefined);
-      const held = yield* Ref.make<readonly Uint8Array[]>([]);
-      const detached = yield* Deferred.make<void>();
-      const inOrder = (yield* Semaphore.make(1)).withPermits(1);
+      run = read.run;
+      at = read.next;
+      yield* written(Buffer.from(read.data, "base64"));
 
-      const send = (bytes: Uint8Array) =>
-        inOrder(
-          Effect.gen(function* () {
-            if (bytes.length === 0) return;
-            const socket = yield* Ref.get(current);
+      if (read.more) continue;
 
-            if (socket !== undefined) return yield* socket.send({ bytes });
-            yield* Ref.update(held, (before) => {
-              const size = before.reduce((sum, each) => sum + each.length, 0);
+      if (!read.running && (read.exited !== undefined || unrecorded >= EXIT_READS)) {
+        return read.exited;
+      }
 
-              return size + bytes.length <= TYPED_WHILE_AWAY_MAX_BYTES
-                ? [...before, bytes]
-                : before;
-            });
-          }),
-        );
+      if (!read.running) unrecorded += 1;
+      yield* Effect.sleep(FOLLOW_EVERY);
+    }
+  });
+}
 
-      const attempt = Effect.scoped(
-        Effect.gen(function* () {
-          const size = terminalSize();
-          const address = terminalRelayAddress(socketOrigin, { agentId, terminalId, ...size });
+function exitWords(exited: { readonly code: number } | { readonly signal: number } | undefined) {
+  if (exited === undefined) return "\nThe run action ended.";
 
-          const opening = yield* openedUnderCredential(
-            credential,
-            openTerminalSocketOverWs,
-            address,
-          );
-
-          if ("unreachable" in opening) return yield* new RelayDropped();
-
-          if ("refused" in opening) {
-            if (opening.refused >= SERVER_ERROR_STATUS) return yield* new RelayDropped();
-
-            if (opening.refused === UNAUTHORIZED_STATUS) {
-              return yield* new CommandFailed({
-                exit: CLI_EXIT.AUTH,
-                message: `Not signed in, or the sign-in lapsed. ${SIGN_IN_HINT}`,
-              });
-            }
-
-            if (opening.refused === NOT_FOUND_STATUS) {
-              return yield* new CommandFailed({
-                exit: CLI_EXIT.UNAVAILABLE,
-                message: `${origin} serves no terminal relay.`,
-              });
-            }
-
-            return yield* new CommandFailed({
-              exit: CLI_EXIT.REFUSED,
-              message: "No such shell, or the agent is not yours to reach.",
-            });
-          }
-
-          const { socket } = opening;
-          yield* Effect.addFinalizer(() => Ref.set(current, undefined));
-          let attachedOnce = false;
-          let exitCode: number | undefined;
-          let closeCode: number | undefined;
-          yield* Stream.runForEach(socket.arrivals, (arrival) => {
-            if ("close" in arrival) {
-              closeCode = arrival.close;
-
-              return Effect.void;
-            }
-
-            if ("bytes" in arrival) return written(socket, arrival.bytes);
-            const frame = Option.getOrUndefined(readServiceFrame(arrival.text));
-
-            if (frame?.type === TERMINAL_RELAY_FRAME.EXITED) exitCode = frame.code;
-
-            if (frame?.type !== TERMINAL_RELAY_FRAME.ATTACHED) return Effect.void;
-            attachedOnce = true;
-
-            return inOrder(
-              Effect.gen(function* () {
-                yield* Ref.set(current, socket);
-                const now = terminalSize();
-
-                if (now.cols !== size.cols || now.rows !== size.rows) {
-                  yield* socket.send({ text: resizeFrame(now) });
-                }
-
-                const typedWhileAway = yield* Ref.getAndSet(held, []);
-                yield* Effect.forEach(typedWhileAway, (bytes) => socket.send({ bytes }), {
-                  discard: true,
-                });
-              }),
-            );
-          });
-          const end = socketEnding(closeCode, exitCode, attachedOnce);
-
-          switch (end.kind) {
-            case RELAY_SOCKET_END.EXITED:
-              return { ending: SOCKET_ENDING.EXITED, code: end.code } satisfies SocketEnding;
-            case RELAY_SOCKET_END.STOPPED:
-            case RELAY_SOCKET_END.STARTING:
-            case RELAY_SOCKET_END.GONE:
-              return yield* new CommandFailed({
-                exit: CLI_EXIT.REFUSED,
-                message: ENDED_WORDS[end.kind],
-              });
-            case RELAY_SOCKET_END.UNATTACHED:
-              return yield* new RelayDropped();
-            case RELAY_SOCKET_END.DROPPED:
-              return { ending: SOCKET_ENDING.DROPPED } satisfies SocketEnding;
-          }
-        }),
-      );
-
-      const reopening = attempt.pipe(
-        Effect.retry({
-          while: (failure): boolean => Predicate.isTagged(failure, "RelayDropped"),
-          times: REOPEN.TIMES,
-          schedule: Schedule.exponential(REOPEN.FIRST).pipe(
-            Schedule.modifyDelay(({ duration }) =>
-              Effect.succeed(Duration.min(duration, REOPEN.LONGEST)),
-            ),
-          ),
-        }),
-        Effect.repeat({
-          schedule: Schedule.spaced(REOPEN.FIRST),
-          while: (socket) => socket.ending === SOCKET_ENDING.DROPPED,
-        }),
-        Effect.mapError((failure) =>
-          Predicate.isTagged(failure, "RelayDropped")
-            ? new CommandFailed({
-                exit: CLI_EXIT.UNAVAILABLE,
-                message: "Could not reach the agent's shell.",
-              })
-            : failure,
-        ),
-      );
-
-      yield* rawMode;
-      yield* Effect.forkScoped(
-        Stream.runForEach(typed, (bytes) =>
-          Effect.gen(function* () {
-            const detach = bytes.indexOf(DETACH_BYTE);
-
-            if (detach < 0) return yield* send(bytes);
-            yield* send(bytes.subarray(0, detach));
-            yield* Deferred.succeed(detached, undefined);
-          }),
-        ),
-      );
-      yield* Effect.forkScoped(
-        Stream.runForEach(resized, () =>
-          Effect.gen(function* () {
-            const socket = yield* Ref.get(current);
-
-            if (socket !== undefined) yield* socket.send({ text: resizeFrame(terminalSize()) });
-          }),
-        ),
-      );
-
-      return yield* Effect.raceFirst(
-        Effect.map(reopening, (socket) => ({
-          ending: SHELL_ENDING.EXITED,
-          code: socket.ending === SOCKET_ENDING.EXITED ? socket.code : undefined,
-        })),
-        Effect.as(Deferred.await(detached), { ending: SHELL_ENDING.DETACHED, code: undefined }),
-      );
-    }),
-  );
+  return "code" in exited
+    ? `\nThe run action exited (${exited.code}).`
+    : `\nThe run action was ended by signal ${exited.signal}.`;
 }
 
 const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
@@ -334,13 +73,6 @@ export const shellCommand = Command.make(
   },
   ({ agent: agentId, shell: terminalId }) =>
     Effect.gen(function* () {
-      if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "vespin agent shell is interactive: run it in a terminal, not piped.",
-        });
-      }
-
       const { terminals } = yield* askService((yield* session).hosted.agents.terminals, {
         id: agentId,
       });
@@ -352,29 +84,19 @@ export const shellCommand = Command.make(
         });
       }
 
-      yield* note(`Attaching to shell ${terminalId}. Ctrl-] detaches and leaves it running.`);
-      const ended = yield* attached(agentId, terminalId);
-
-      if (ended.ending === SHELL_ENDING.DETACHED) {
-        yield* note(
-          `\nDetached; the shell keeps running. Attach again: vespin agent shell ${agentId} ${terminalId}`,
-        );
-
-        return;
-      }
-
       yield* note(
-        ended.code === undefined ? "\nThe shell exited." : `\nThe shell exited (${ended.code}).`,
+        `Following run action ${terminalId}'s output from its last ${RUN_ACTION_OUTPUT.TAIL_BYTES / 1024} KB. Ctrl-C stops following and leaves it running.`,
       );
+      yield* note(exitWords(yield* followed(agentId, terminalId)));
     }),
 ).pipe(
   Command.withDescription(
-    "Attach to one of an agent's run action shells in its sandbox; Ctrl-] detaches",
+    "Follow the output of one of an agent's run actions in its sandbox until it ends; Ctrl-C stops following",
   ),
   Command.withExamples([
     {
       command: "vespin agent shell <id> <shell>",
-      description: "Attach to a run action's shell, from vespin agent shells",
+      description: "Follow a run action's output, from vespin agent shells",
     },
   ]),
 );
@@ -398,6 +120,6 @@ export const shellsCommand = Command.make("shells", { agent: agentArgument }, ({
 ).pipe(
   Command.withDescription("List an agent's run action shells, oldest first"),
   Command.withExamples([
-    { command: "vespin agent shells <id>", description: "The shells to attach to" },
+    { command: "vespin agent shells <id>", description: "The shells to follow" },
   ]),
 );
