@@ -314,6 +314,7 @@ export function AgentComposer({
     keywords,
     servers: {
       statuses,
+      workspaceId: servers?.workspaceId,
       place: {
         disabled: servers?.disabled ?? [],
         handed: steers ? SERVER_HANDED.STEERS : SERVER_HANDED.OPENS,

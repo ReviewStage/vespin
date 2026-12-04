@@ -368,12 +368,12 @@ export function AccountHead({ name, email, picture, detail }: Omit<AccountRowPro
 
 export function WorkspaceRow({
   workspace,
-  role,
+  line,
   onPress,
   testId,
 }: {
   readonly workspace: SwitcherWorkspace;
-  readonly role: string;
+  readonly line: string;
   readonly onPress?: (() => void) | undefined;
   readonly testId?: string | undefined;
 }) {
@@ -383,7 +383,7 @@ export function WorkspaceRow({
     <HeadRow
       face={<WorkspaceTile workspace={workspace} size={faceSize} />}
       name={workspace.name}
-      line={role}
+      line={line}
       onPress={onPress}
       testId={testId}
     />

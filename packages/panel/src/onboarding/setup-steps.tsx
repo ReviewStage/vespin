@@ -5,14 +5,18 @@ import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
+  joinedTeamOf,
   SETUP_AUDIENCE,
   SETUP_GATE,
   SETUP_STEP,
   type SetupAudience,
   type SetupGate,
   type SetupPlace,
+  setupAtOf,
   setupGate,
+  setupInvitedOf,
   setupPlaceFrom,
+  setupPlaceOf,
   setupPlaceStored,
   setupSteps,
 } from "@repo/settings";
@@ -27,13 +31,14 @@ import {
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
+import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
 import { workspaceMembersQuery } from "../live-reads.js";
@@ -65,16 +70,11 @@ const TEAM_DELETE_WORDS = {
 
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 
-const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
-const INVITED_START: SetupPlace = { audience: SETUP_AUDIENCE.INVITED, at: 0 };
-
-function invitedOf(tasks: TasksControl, workspacesFailed: boolean): boolean | undefined {
-  const { workspaces } = tasks.newTask;
-
-  if (workspaces.length === 0) return workspacesFailed ? false : undefined;
-
-  return workspaces.some((workspace) => workspace.personal !== true);
-}
+const JOINING_WORDS = {
+  TITLE: "You're joining ",
+  INVITED_BY: "Invited by ",
+  UNREAD: `Welcome to ${PRODUCT_NAME}`,
+} as const;
 
 export function useSetupGate(
   tasks: TasksControl,
@@ -122,7 +122,7 @@ export function useSetupGate(
     started:
       accountId !== undefined &&
       (startedHere === accountId || setupPlaceFrom(settings?.setupPlace) !== undefined),
-    invited: invitedOf(tasks, workspacesFailed),
+    invited: setupInvitedOf(tasks.newTask.workspaces, workspacesFailed),
     agent,
   });
 
@@ -177,14 +177,11 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       : undefined;
 
   const kept = asked ?? setupPlaceFrom(stored);
-
-  const workspacesFailed =
-    useQuery({ ...appStateQuery, select: selectWorkspacesFailed }).data === true;
-
-  const start = invitedOf(tasks, workspacesFailed) === true ? INVITED_START : SETUP_START;
-  const place = kept ?? start;
+  const { workspaces } = tasks.newTask;
+  const place = setupPlaceOf(kept, workspaces);
+  const joinedTeam = joinedTeamOf(workspaces);
   const { audience, team } = place;
-  const personal = tasks.newTask.workspaces.find((workspace) => workspace.personal === true)?.id;
+  const personal = workspaces.find((workspace) => workspace.personal === true)?.id;
   const written = useRef<SetupPlace | undefined>(undefined);
   const placeOut = asked !== undefined;
 
@@ -200,7 +197,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     [updateSetting],
   );
 
-  const move = (change: Partial<SetupPlace>) => keep({ ...(written.current ?? place), ...change });
+  const move = (change: Partial<SetupPlace>) =>
+    keep({ ...setupPlaceOf(written.current ?? place, workspaces), ...change });
 
   const setAudience = (chosen: SetupAudience) => {
     move({ audience: chosen });
@@ -216,7 +214,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const onReached = useCallback((now: boolean) => setReached(now), []);
   const survey = useSurvey();
   const steps = setupSteps(audience);
-  const at = Math.min(Math.max(place.at, 0), steps.length - 1);
+  const at = setupAtOf(place);
   const step = steps[at] ?? SETUP_STEP.TOOLS;
   const last = at === steps.length - 1;
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
@@ -263,6 +261,11 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   function finishNow(): void {
     updateSetting({ field: APP_SETTING_SCHEMA.setupFinished.field, value: true });
     keepFinished((finished) => [...finished, accountId]);
+
+    if (audience === SETUP_AUDIENCE.INVITED && joinedTeam !== undefined) {
+      tasks.onChooseWorkspace(joinedTeam.id);
+    }
+
     onFinish();
   }
 
@@ -294,7 +297,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     made:
       team === undefined
         ? undefined
-        : { id: team, name: tasks.newTask.workspaces.find((one) => one.id === team)?.name },
+        : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
       move({ team: made });
       tasks.onChooseWorkspace(made);
@@ -321,6 +324,44 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           }}
         />
       </AuthPage>
+    );
+  }
+
+  if (step === SETUP_STEP.JOINING) {
+    const inviter = joinedTeam?.invitedBy?.name;
+
+    return (
+      <AuthPage
+        mark={
+          joinedTeam === undefined ? (
+            <ProductMark />
+          ) : (
+            <ReplayMask>
+              <WorkspaceTile workspace={joinedTeam} size={TILE_SIZE.PAGE} />
+            </ReplayMask>
+          )
+        }
+        exit={exit}
+        title={
+          joinedTeam === undefined ? (
+            JOINING_WORDS.UNREAD
+          ) : (
+            <>
+              {JOINING_WORDS.TITLE}
+              <ReplayMask>{joinedTeam.name}</ReplayMask>
+            </>
+          )
+        }
+        description={
+          inviter === undefined ? undefined : (
+            <>
+              {JOINING_WORDS.INVITED_BY}
+              <ReplayMask>{inviter}</ReplayMask>
+            </>
+          )
+        }
+        foot={foot(true)}
+      />
     );
   }
 
@@ -416,7 +457,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  const leftName = tasks.newTask.workspaces.find((one) => one.id === leftTeam)?.name;
+  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
 
   return (

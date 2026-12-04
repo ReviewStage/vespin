@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { conversations } from "../schemas/storage.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 
 const deleteRows = SqlSchema.void({
   Request: Schema.Array(Schema.String),
@@ -17,5 +18,5 @@ export function deleteConversations(
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   if (conversationIds.length === 0) return Effect.void;
 
-  return deleteRows(conversationIds);
+  return deletingAttachments(deleteRows(conversationIds));
 }
