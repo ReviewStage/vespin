@@ -67,7 +67,6 @@ import {
   ATTACHMENT_FILE_MODE,
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
-  type DeliveredCredentials,
   type FoundPlace,
   LaunchRefused,
   type MachineKept,
@@ -79,7 +78,6 @@ import {
   type OpenedPlace,
   RESTORE_OUTCOME,
   RUNNER_RECORD,
-  type RunnerCredential,
   type RunnerHandle,
   type RunnerLaunch,
 } from "./agent-machine.js";
@@ -182,13 +180,6 @@ function filesLines(files: readonly SandboxFile[]): readonly (readonly SandboxFi
   }
 
   return lines;
-}
-
-function handedOnMac(credentials: readonly RunnerCredential[]): DeliveredCredentials {
-  return {
-    env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
-    swaps: new Map(),
-  };
 }
 
 function deviceMachineOver(
@@ -354,8 +345,6 @@ function deviceMachineOver(
 
     layout: (agent) => layoutOf(agent.userId, agent.id, agent.deviceId),
 
-    deliverCredentials: (_agent, credentials) => handedOnMac(credentials),
-
     open: (ask, use) =>
       Effect.gen(function* () {
         const [layout, beside] = yield* Effect.all(
@@ -427,10 +416,7 @@ function deviceMachineOver(
         yield* queued(pin, { kind: DEVICE_AGENT_LINE_KIND.STOP, payload: {} });
       }),
 
-    firewall: {
-      write: () => Effect.void,
-      keepLaunch: () => Effect.void,
-    },
+    writeGitHubCredential: () => Effect.void,
 
     resume: (found) =>
       found.running === undefined

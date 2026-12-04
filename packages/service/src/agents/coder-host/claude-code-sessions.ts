@@ -17,9 +17,7 @@ import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
-import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
 import {
   deploymentKeyRing,
   launchPayerOf,
@@ -38,11 +36,9 @@ import {
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
 
-const ANTHROPIC_API = "api.anthropic.com";
-
 const CLI_CREDENTIAL = {
-  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN, header: "authorization", scheme: BEARER_PREFIX },
-  API_KEY: { variable: RUNNER_ENV.API_KEY, header: "x-api-key", scheme: "" },
+  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN },
+  API_KEY: { variable: RUNNER_ENV.API_KEY },
 } as const;
 
 type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
@@ -53,16 +49,7 @@ function launchCredential(
 ): HarnessLaunch {
   return {
     env: {},
-    credentials: [
-      {
-        variable: sent.variable,
-        value: credential,
-        target: { domain: ANTHROPIC_API },
-        header: sent.header,
-        scheme: sent.scheme,
-        slot: LAUNCH_SWAP.CLAUDE,
-      },
-    ],
+    credentials: [{ variable: sent.variable, value: credential }],
   };
 }
 

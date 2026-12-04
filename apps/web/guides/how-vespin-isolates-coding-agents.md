@@ -27,10 +27,10 @@ We tell agents to push to an `agent/…` branch, open a pull request, and not me
 
 | Credential | In the sandbox |
 | --- | --- |
-| GitHub App token | No. The sandbox's firewall adds it to requests to GitHub. It's scoped to the agent's repositories, with write access to contents and pull requests and read access to checks, and it expires within an hour. |
-| GitHub personal access token | No. The firewall adds it to requests to GitHub, with whatever access the token has. |
+| GitHub App token | Yes. Vespin writes a fresh one into the agent's home when it starts and with each message, for `git` and `gh`. It's scoped to the agent's repositories, with write access to contents and pull requests and read access to checks, and it expires within an hour, so a turn that runs longer can't push until the next message. |
+| GitHub personal access token | Yes, written the same way. `git` sends it only to the task's repository, but `gh` holds the whole token. |
 | Your Vespin sign-in | No |
-| Claude plan token, Anthropic or OpenAI API key | No. The sandbox holds a placeholder, and the firewall swaps in the real value. |
+| Claude plan token, Anthropic, OpenAI, Cursor, or Gemini API key | Yes, in the agent's environment. |
 | ChatGPT plan token | Yes |
 | Workspace environment variables | Yes |
 | Integrations | No. The agent reaches them through Vespin, with whatever access you granted. |
@@ -39,7 +39,7 @@ The agent can read anything in the sandbox, so anything there can end up in what
 
 ## Network
 
-The sandbox can reach the internet. Its firewall adds credentials to requests, but it doesn't block any hosts.
+The sandbox can reach the internet. It has no firewall, and it doesn't block any hosts.
 
 An agent can also run a command on the Mac of its task's assignee with `run_on_mac`. Whether it can depends on that Mac's **Let agents run commands on this Mac** setting, which defaults to **Ask every time**.
 

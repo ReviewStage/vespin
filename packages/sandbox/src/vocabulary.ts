@@ -34,7 +34,6 @@ export const SANDBOX_CALL = {
   STOP: "stop",
   RUN: "run",
   TOUCH: "touch",
-  NETWORK_POLICY: "network-policy",
   INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
   PORTS: "ports",
@@ -193,18 +192,6 @@ export interface InteractiveShell {
   readonly url: string;
   readonly token: Redacted.Redacted;
 }
-
-export interface HeaderRule {
-  readonly path?: { readonly startsWith: string } | { readonly exact: string };
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly set: Readonly<Record<string, string>>;
-}
-
-export interface NetworkPolicy {
-  readonly hosts: Readonly<Record<string, readonly HeaderRule[]>>;
-}
-
-export const OPEN_INTERNET: NetworkPolicy = { hosts: {} };
 
 export interface CommandAsk {
   readonly command: string;

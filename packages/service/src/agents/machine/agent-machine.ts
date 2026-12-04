@@ -22,13 +22,7 @@ import type {
   CheckoutRefused,
   CheckoutServices,
 } from "../coder-host/checkout.js";
-import type {
-  FirewallLaunch,
-  FirewallSources,
-  LaunchSwapKind,
-  LaunchSwaps,
-  PlaceholderSwap,
-} from "../sandbox-firewall.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import type { KeyRefusal, PlanRefusal } from "../sessions/agent-sessions.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
@@ -101,31 +95,9 @@ interface ResumedPlace {
   readonly setUpDue?: boolean;
 }
 
-interface MachineFirewall {
-  readonly write: (
-    place: MachinePlace,
-    userId: string,
-    sources: FirewallSources,
-  ) => Effect.Effect<void, SandboxError, DatabaseServices>;
-  readonly keepLaunch: (
-    place: MachinePlace,
-    userId: string,
-    launch: FirewallLaunch,
-  ) => Effect.Effect<void, SandboxError, DatabaseServices>;
-}
-
 export interface RunnerCredential {
   readonly variable: string;
   readonly value: Redacted.Redacted<string>;
-  readonly target: Pick<PlaceholderSwap, "domain" | "path" | "alsoOn">;
-  readonly header: string;
-  readonly scheme: string;
-  readonly slot: LaunchSwapKind;
-}
-
-export interface DeliveredCredentials {
-  readonly env: Readonly<Record<string, string>>;
-  readonly swaps: LaunchSwaps;
 }
 
 export const RESTORE_OUTCOME = {
@@ -222,10 +194,6 @@ export interface AgentMachineService {
   readonly layout: (
     agent: Agent,
   ) => Effect.Effect<MachineLayout, LaunchRefused | { readonly _tag: string }>;
-  readonly deliverCredentials: (
-    agent: Agent,
-    credentials: readonly RunnerCredential[],
-  ) => DeliveredCredentials;
   readonly open: <A, E, R, B, EB, RB>(
     ask: MachineOpen<B, EB, RB>,
     use: (opened: OpenedPlace, beside: B) => Effect.Effect<A, E, R>,
@@ -248,7 +216,10 @@ export interface AgentMachineService {
     },
     record: RunnerRecord,
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
-  readonly firewall: MachineFirewall;
+  readonly writeGitHubCredential: <E, R>(
+    place: MachinePlace,
+    credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
+  ) => Effect.Effect<void, E | SandboxError | LaunchRefused, R>;
   readonly resume: (
     found: FoundPlace,
     agent: Agent,
@@ -351,7 +322,7 @@ export interface SelfUpload {
 
 export type MachineLifecycle = Omit<
   AgentMachineService,
-  "layout" | "open" | "resume" | "checkOutMissing" | "deliverCredentials" | "launchRunner"
+  "layout" | "open" | "resume" | "checkOutMissing" | "launchRunner"
 >;
 
 export class AgentMachine extends Context.Service<AgentMachine, AgentMachineService>()(
