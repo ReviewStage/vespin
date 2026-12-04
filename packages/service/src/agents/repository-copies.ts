@@ -1,6 +1,11 @@
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import type { SandboxService, SandboxTarget } from "@repo/sandbox";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
+import {
+  cloneConfigFile,
+  includedConfigEnv,
+  type RepositoryCredential,
+} from "./github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const REPOSITORY_COPY = {
@@ -39,7 +44,10 @@ const COPY_FILE = {
   OUTCOMES: "outcomes",
   LOCK: "lock",
   DONE: "done",
+  CREDENTIALS: "credentials.gitconfig",
 } as const;
+
+const CREDENTIALS_MODE = 0o600;
 
 const COPY_ENVIRONMENT = {
   GIT_TERMINAL_PROMPT: "0",
@@ -123,6 +131,10 @@ function runFolder(run: string): string {
   return `${REPOSITORY_COPY.RUNS}/${run}`;
 }
 
+function credentialsPath(run: string): string {
+  return `${runFolder(run)}/${COPY_FILE.CREDENTIALS}`;
+}
+
 function manifestOf(copies: readonly RepositoryCopy[]): string {
   return copies.map((copy) => `${copy.folder}\t${copy.url}\t${copy.branch}\n`).join("");
 }
@@ -159,11 +171,35 @@ function progressOf(printed: string): CopyProgress {
   };
 }
 
+export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(function* (
+  api: SandboxService,
+  target: SandboxTarget,
+  run: string,
+  credentials: readonly RepositoryCredential[],
+) {
+  const path = credentialsPath(run);
+
+  if (credentials.length === 0) {
+    yield* api.run(target, { command: "rm", args: ["-f", "--", path] });
+
+    return;
+  }
+
+  yield* api.writeFiles(target, [
+    {
+      path,
+      contents: new TextEncoder().encode(Redacted.value(cloneConfigFile(credentials))),
+      mode: CREDENTIALS_MODE,
+    },
+  ]);
+});
+
 export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   api: SandboxService,
   target: SandboxTarget,
   run: string,
   copies: readonly RepositoryCopy[],
+  credentials: readonly RepositoryCredential[],
 ) {
   const folder = runFolder(run);
 
@@ -175,11 +211,17 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
     },
   ]);
 
+  if (credentials.length > 0) yield* copyCredentialsWritten(api, target, run, credentials);
+
   return yield* api.start(target, {
     command: "bash",
     args: ["-c", COPY_SCRIPT, "copy", folder],
     cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-    env: { ...COPY_ENVIRONMENT, [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT },
+    env: {
+      ...COPY_ENVIRONMENT,
+      ...includedConfigEnv(credentialsPath(run)),
+      [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
+    },
     sudo: false,
   });
 });

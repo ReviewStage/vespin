@@ -14,6 +14,8 @@ const GIT_CONFIG_ENV = {
 
 const GH_TOKEN_ENV = "GH_TOKEN";
 
+const INCLUDE_PATH = "include.path";
+
 const GITHUB_HOME_FILE = {
   TOKEN: ".config/vespin/github-token",
   GIT_CONFIG: ".config/vespin/github.gitconfig",
@@ -82,6 +84,25 @@ export function cloneCommandEnv(
   credentials: readonly RepositoryCredential[],
 ): Record<string, string> {
   return gitConfigEnv(credentials.map(heldToRepository));
+}
+
+export function cloneConfigFile(
+  credentials: readonly RepositoryCredential[],
+): Redacted.Redacted<string> {
+  return Redacted.make(
+    credentials
+      .map(heldToRepository)
+      .map(({ url, header }) => `[http "${url}"]\n\textraheader =\n\textraheader = ${header}\n`)
+      .join(""),
+  );
+}
+
+export function includedConfigEnv(path: string) {
+  return {
+    [GIT_CONFIG_ENV.COUNT]: "1",
+    [`${GIT_CONFIG_ENV.KEY}0`]: INCLUDE_PATH,
+    [`${GIT_CONFIG_ENV.VALUE}0`]: path,
+  };
 }
 
 export function githubCommandEnv(credential: RepositoryCredential) {

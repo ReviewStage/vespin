@@ -3,7 +3,6 @@ import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
@@ -30,7 +29,7 @@ const recordedSandbox = (agentId: string) =>
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
   it.effect(
-    "copies only what its disk lacks, ends once the copy says it is done, and takes its credentials off its firewall as it ends",
+    "copies only what its disk lacks under a 0600 credential file of its own run, ends once the copy says it is done, and deletes that file as it ends",
     () =>
       Effect.gen(function* () {
         const id = randomInt(100_000, 1_000_000_000);
@@ -64,7 +63,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         });
 
         yield* recordedSandbox(manager.id);
-        const place = sandbox.stand({ name: SANDBOX_NAME });
+        sandbox.stand({ name: SANDBOX_NAME });
 
         const services = Layer.mergeAll(
           sandbox.layer,
@@ -72,7 +71,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           LOCAL_AGENT_ENVIRONMENT,
         );
 
-        const firewall = { userId: owner, sandboxSessionId: place.running };
+        const credentials = "/tmp/vespin-copies/run-1/credentials.gitconfig";
 
         const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
           Effect.provide(services),
@@ -83,13 +82,24 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           started.copies.map((copy) => copy.folder),
           ["acme/monolith"],
         );
-        assert.ok((yield* readFirewallClones(firewall)) !== undefined);
+        const written = sandbox.state.files.find(({ file }) => file.path === credentials)?.file;
+        assert.equal(written?.mode, 0o600);
+        assert.match(
+          new TextDecoder().decode(written?.contents),
+          /^\[http "https:\/\/github\.com\/Acme\/Monolith\.git"\]\n\textraheader =\n\textraheader = Authorization: Basic /u,
+        );
+        const detached = sandbox.state.commands.find((each) => each.detached);
+        assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
 
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
         assert.equal(polled.done, true);
-        assert.equal(yield* readFirewallClones(firewall), undefined);
+        assert.ok(
+          sandbox.state.commands.some(
+            (each) => each.ask.command === "rm" && each.ask.args.includes(credentials),
+          ),
+        );
       }),
   );
 

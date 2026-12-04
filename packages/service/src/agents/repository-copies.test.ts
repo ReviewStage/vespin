@@ -122,7 +122,7 @@ it.effect(
         { folder: "acme/kept", url: `file://${join(root, "remotes", "kept.git")}`, branch: "main" },
       ];
 
-      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies);
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, []);
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
 
