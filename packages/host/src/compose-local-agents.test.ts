@@ -146,7 +146,6 @@ const followingDevice = (
           return options.removeFails !== undefined && path.startsWith(LAYOUT.folder)
             ? Effect.fail(
                 systemError({
-                  // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- Effect's systemError takes its tag as data
                   _tag: options.removeFails,
                   module: "FileSystem",
                   method: "remove",
