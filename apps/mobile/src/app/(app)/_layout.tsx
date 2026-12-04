@@ -47,7 +47,6 @@ import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 const SHEET_ROUTE = {
   SETTINGS: "settings",
   SHARE: "share",
-  START_AGENT: "start-agent",
   AGENT_PORTS: "agent-ports",
   TASK_RELATION: "task-relation",
   MOVE_TASK: "move-task",
@@ -72,8 +71,6 @@ const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set([
   "fullScreenModal",
 ]);
 
-const START_PAGE: ReadonlySet<string> = new Set([SHEET_ROUTE.START_AGENT]);
-
 function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
   return <FailureNoticeLayer inFront={useIsFocused()}>{children}</FailureNoticeLayer>;
 }
@@ -96,10 +93,7 @@ function screenLayout({
     children
   );
 
-  const lifted =
-    LIFTED_SHEETS.has(route.name) &&
-    !START_PAGE.has(route.name) &&
-    options.sheetAllowedDetents === undefined;
+  const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
 }
@@ -187,10 +181,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.SHARE}
             options={{ presentation: sheetPresentation, title: "Send to" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.START_AGENT}
-            options={{ presentation: "fullScreenModal", title: "New agent" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AGENT_PORTS}

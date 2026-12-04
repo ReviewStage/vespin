@@ -97,7 +97,9 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertVisible: "Save Image"
+      - extendedWaitUntil:
+          visible: "Save Image"
+          timeout: 60000
       - assertVisible: "Copy"
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share

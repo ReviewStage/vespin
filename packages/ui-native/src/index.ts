@@ -7,6 +7,13 @@ export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
+  AGENTS_FOLD,
+  AgentTree,
+  type AgentTreeGroup,
+  type AgentTreeTop,
+} from "./agent-tree.js";
+
+export {
   ANSWER_FIELD,
   type AnswerField,
   type AnswerFieldKind,
@@ -598,6 +605,7 @@ export {
 export {
   type ChipMenu,
   type ChipMenuGroup,
+  ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
   START_LAYOUT,

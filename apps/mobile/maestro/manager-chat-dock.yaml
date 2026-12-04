@@ -11,8 +11,14 @@ onFlowComplete:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
-- tapOn: "Release manager"
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
@@ -40,10 +46,10 @@ onFlowComplete:
 
 - runFlow:
     file: subflows/back.yaml
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
-- tapOn: "Release manager"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Chat line 6 keeps.*"
     timeout: 15000

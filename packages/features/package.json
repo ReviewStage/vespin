@@ -147,7 +147,6 @@
     "./workspace-managers-model": "./src/workspace-managers-model.js",
     "./pending-managers-model": "./src/pending-managers-model.js",
     "./pending-skills-model": "./src/pending-skills-model.js",
-    "./dms-list-model": "./src/dms-list-model.js",
     "./workspace-tools-wire": "./src/workspace-tools-wire.js",
     "./agent-continue-model": "./src/agent-continue-model.js",
     "./agent-end-line": "./src/agent-end-line.js",

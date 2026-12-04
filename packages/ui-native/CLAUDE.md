@@ -50,7 +50,10 @@ builds a control of its own.
   so it never covers them, the + and the `MenuChip` capsule menus in their
   `DOCK` look, the system's glass capsule, each led by the panel's glyph
   but the model's, which is its words alone, then Dictate and Talk,
-  `DockedTools`),
+  `DockedTools`), `ConversationStartPage` for New agent, a draft page
+  pushed over its task as the desktop's New agent tab stands in its task, an
+  empty page over the agent page's own pill (`COMPOSER_LOOK.PILL`), Send
+  starting it,
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),

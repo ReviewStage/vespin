@@ -712,6 +712,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           payer: AGENT_PAYER.MAC_SIGN_IN,
           token: undefined,
         });
+        assert.deepEqual(yield* launchedOn([DEVICE_CAPABILITY.SCRUBBED_ACCOUNT_CREDENTIALS]), {
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          token: undefined,
+        });
         assert.deepEqual(onMac.policies, []);
       }),
   );

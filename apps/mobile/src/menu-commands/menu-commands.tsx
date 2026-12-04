@@ -3,6 +3,7 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
   MENU_OWN_PAGE,
@@ -66,6 +67,7 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
+import { useOnTab } from "../tab-route.js";
 import { useAgentRow, useAgentWindowRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -80,7 +82,6 @@ const SIGN_OUT_ASK = {
 
 const SHEET_ROUTE = {
   SETTINGS: "/settings",
-  NEW_AGENT: "/start-agent",
 } as const;
 
 const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
@@ -274,6 +275,7 @@ type Ask = (typeof ASK)[keyof typeof ASK];
 
 export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const router = useRouter();
+  const onTab = useOnTab();
   const pathname = usePathname();
   const acts = useHostActs();
   const write = useWrite();
@@ -393,8 +395,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.MESSAGE_CHIEF:
         return askChief();
       case MENU_COMMAND.NEW_AGENT:
-        if (task !== undefined && !standing(SHEET_ROUTE.NEW_AGENT))
-          router.push({ pathname: SHEET_ROUTE.NEW_AGENT, params: { task: task.id } });
+        if (task !== undefined && !standing(IOS_NEW_AGENT_ROUTE))
+          router.push({ pathname: onTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
 
         return;
       case MENU_COMMAND.INBOX:
