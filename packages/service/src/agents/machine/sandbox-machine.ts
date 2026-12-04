@@ -336,6 +336,8 @@ const CREATED_FROM = {
 
 type CreatedFrom = (typeof CREATED_FROM)[keyof typeof CREATED_FROM];
 
+const FALLS_BACK: ReadonlySet<CreatedFrom> = new Set([CREATED_FROM.SOURCE, CREATED_FROM.WORKSPACE]);
+
 const LAUNCH_PATH_OF = {
   [CREATED_FROM.SOURCE]: LAUNCH_PATH.SOURCE_SNAPSHOT,
   [CREATED_FROM.WORKSPACE]: LAUNCH_PATH.WORKSPACE_DRIVE,
@@ -925,7 +927,7 @@ export function sandboxMachine(
 
         const gone =
           Result.isFailure(opened) &&
-          attempt.from !== CREATED_FROM.IMAGE &&
+          FALLS_BACK.has(attempt.from) &&
           snapshotUnusable(opened.failure) &&
           (yield* recordedSandboxName(sessionId).pipe(
             Effect.flatMap((recorded) =>
