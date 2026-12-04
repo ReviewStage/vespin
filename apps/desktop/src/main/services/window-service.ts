@@ -44,6 +44,7 @@ import { pageResponse } from "../window/page-protocol";
 import { PanelManager } from "../window/panel-manager";
 import { reportRendererErrors } from "../window/renderer-errors";
 import { followResponsiveness } from "../window/renderer-health";
+import { trustedSenderOf } from "../window/trusted-sender";
 import { grantWindowPermissions } from "../window/window-permissions";
 import { windowPushes } from "../window/window-pushes";
 import { PanelWindows, zoomFactorOf, zoomSteer } from "../window/zoom";
@@ -317,11 +318,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
-    trustedSender: (event) => {
-      const url = event.senderFrame?.url ?? event.sender.getURL();
-
-      return url === rendererUrl || url === callUrl;
-    },
+    trustedSender: trustedSenderOf([rendererUrl, callUrl]),
     applyLoginItem,
     start: async () => {
       const badge = config.packaged
