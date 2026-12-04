@@ -10,6 +10,7 @@ import { Effect, Predicate, Redacted } from "effect";
 import type { TestContext } from "vitest";
 import { WebSocketServer } from "ws";
 import {
+  PORT_PROXY,
   PORT_PROXY_SOURCE,
   type PortProxy,
   proxyFetch,
@@ -40,7 +41,11 @@ const upstream = Effect.gen(function* () {
   const server = createServer((request, response) => {
     response.setHeader("content-type", "application/json");
     response.end(
-      JSON.stringify({ host: request.headers.host, bearer: request.headers.authorization }),
+      JSON.stringify({
+        host: request.headers.host,
+        authorization: request.headers.authorization,
+        proxyAuth: request.headers[PORT_PROXY.AUTH_HEADER],
+      }),
     );
   });
 
@@ -108,28 +113,45 @@ it.effect("the port proxy refuses a request and an upgrade without the sandbox's
   ),
 );
 
-it.effect("the port proxy forwards a request and an upgrade to the port its header names", (t) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const target = yield* upstream;
-      const proxy = (yield* runningProxy(t))(BEARER);
+it.effect(
+  "the port proxy forwards a request, its own Authorization, and an upgrade to the port its header names",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const proxy = (yield* runningProxy(t))(BEARER);
 
-      const answer = yield* proxyFetch(proxy, target, "/json/version");
-      const body = yield* Effect.promise(() => answer.json());
-      assert.deepEqual(body, { host: `127.0.0.1:${target}` });
+        const answer = yield* proxyFetch(proxy, target, "/json/version");
+        const body = yield* Effect.promise(() => answer.json());
+        assert.deepEqual(body, { host: `127.0.0.1:${target}` });
 
-      const socket = yield* proxySocket(proxy, target, "/devtools/browser/fixture");
-      socket.resume();
+        const appAnswer = yield* Effect.promise(() =>
+          fetch(`${proxy.url}/api/me`, {
+            headers: {
+              authorization: "Bearer app-session",
+              [PORT_PROXY.AUTH_HEADER]: BEARER,
+              [PORT_PROXY.TARGET_HEADER]: String(target),
+            },
+          }).then((answered) => answered.json()),
+        );
 
-      const echoed = yield* Effect.promise(
-        () =>
-          new Promise<string>((done) => {
-            socket.once("message", (data) => done(String(data)));
-            socket.send("Target.getTargets");
-          }),
-      );
+        assert.deepEqual(appAnswer, {
+          host: `127.0.0.1:${target}`,
+          authorization: "Bearer app-session",
+        });
 
-      assert.equal(echoed, "Target.getTargets");
-    }),
-  ),
+        const socket = yield* proxySocket(proxy, target, "/devtools/browser/fixture");
+        socket.resume();
+
+        const echoed = yield* Effect.promise(
+          () =>
+            new Promise<string>((done) => {
+              socket.once("message", (data) => done(String(data)));
+              socket.send("Target.getTargets");
+            }),
+        );
+
+        assert.equal(echoed, "Target.getTargets");
+      }),
+    ),
 );
