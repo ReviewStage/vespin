@@ -24,3 +24,30 @@ export function guidePosition(
 
   return { x: Math.round(x), y: Math.round(y) };
 }
+
+const SETTINGS_SIDEBAR = 190;
+const SETTINGS_TOOLBAR = 48;
+const SETTINGS_INSET = 6;
+const GUIDE_ICON = { top: 24, edge: 64 } as const;
+
+export function settingsListPane(settings: Rect): Rect {
+  return {
+    x: settings.x + SETTINGS_SIDEBAR,
+    y: settings.y + SETTINGS_TOOLBAR,
+    width: settings.width - SETTINGS_SIDEBAR - SETTINGS_INSET,
+    height: settings.height - SETTINGS_TOOLBAR - SETTINGS_INSET,
+  };
+}
+
+export function guideIconRect(guide: GuidePoint, guideWidth: number): Rect {
+  return {
+    x: guide.x + (guideWidth - GUIDE_ICON.edge) / 2,
+    y: guide.y + GUIDE_ICON.top,
+    width: GUIDE_ICON.edge,
+    height: GUIDE_ICON.edge,
+  };
+}
+
+export function rectWithin(rect: Rect, origin: GuidePoint): Rect {
+  return { ...rect, x: rect.x - origin.x, y: rect.y - origin.y };
+}

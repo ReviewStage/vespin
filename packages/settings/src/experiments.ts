@@ -6,7 +6,6 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   CURSOR: "cursor",
-  GEMINI: "gemini",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -14,6 +13,7 @@ export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
 export const GRADUATED_WORKSPACE_EXPERIMENT = {
   DESCRIPTIONS: "descriptions",
   HARNESS_SWITCH: "harness-switch",
+  GEMINI: "gemini",
 } as const;
 
 export type GraduatedWorkspaceExperiment =
@@ -37,6 +37,8 @@ export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
 export const HARNESS_SWITCH_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
 
+export const GEMINI_GRADUATED_AT = Date.parse("2026-12-05T00:00:00Z");
+
 export const EXPERIMENT_SCOPE = {
   WORKSPACE: "workspace",
   ACCOUNT: "account",
@@ -55,15 +57,6 @@ export interface ExperimentEntry {
 }
 
 export const EXPERIMENTS = [
-  {
-    key: EXPERIMENT.GEMINI,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Gemini",
-    detail: "Run agents on Google's Gemini models, with your own Gemini API key.",
-    owner: "Charles",
-    since: "2026-12-01",
-  },
   {
     key: EXPERIMENT.CURSOR,
     scope: EXPERIMENT_SCOPE.ACCOUNT,

@@ -173,6 +173,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
       permissionGuide: windows.permissionGuide,
+      notificationPrompt: windows.notificationPrompt,
       saveFile: async (sender, name, text) => {
         const window = BrowserWindow.fromWebContents(sender);
         const options = { defaultPath: name };

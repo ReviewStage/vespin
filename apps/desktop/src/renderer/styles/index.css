@@ -21,3 +21,9 @@ html.permission-guide-window body,
 html.permission-guide-window #root {
   background: transparent;
 }
+
+html.permission-coach-window,
+html.permission-coach-window body,
+html.permission-coach-window #root {
+  background: transparent;
+}

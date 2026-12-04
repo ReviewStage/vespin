@@ -81,6 +81,11 @@ export const windowSurfaceActsContract = {
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: actProcedure(
+    "Could not ask macOS for notifications.",
+  )
+    .input(exactInput(EffectSchema.Undefined))
+    .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: actProcedure(
     "Could not open System Settings for that permission.",
   )

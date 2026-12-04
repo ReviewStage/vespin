@@ -153,17 +153,6 @@ export function runtimeModels<
     });
 }
 
-export function modelsInWorkspace<M extends { readonly provider: string }>(
-  models: readonly M[],
-  geminiOn: boolean,
-): readonly M[] {
-  if (geminiOn || !models.some((model) => model.provider === MODEL_PROVIDER.GOOGLE)) {
-    return models;
-  }
-
-  return models.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
-}
-
 export interface SwitchReach {
   readonly permissionMode: AgentPermissionMode | undefined;
   readonly macProviders: readonly ModelProvider[] | undefined;

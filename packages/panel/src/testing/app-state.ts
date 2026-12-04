@@ -223,6 +223,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     portForwarding: null,
     mirrors: {},
     voiceCall: null,
+    permissionCoach: null,
     network: { online: true, reachable: true },
     window: { fullScreen: false },
   };

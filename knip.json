@@ -31,6 +31,7 @@
         "src/renderer/index.tsx",
         "src/renderer/call/index.tsx",
         "src/renderer/permission-guide/index.tsx",
+        "src/renderer/permission-coach/index.tsx",
         "src/renderer/styles/index.css",
         "src/renderer/session-recorder/index.ts",
         "scripts/*.mjs",

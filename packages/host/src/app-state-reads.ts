@@ -205,6 +205,7 @@ export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionRep
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
+export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
@@ -811,21 +812,6 @@ export function selectWorkspaceExperiment(
   experiment: WorkspaceExperiment,
 ): (state: AppStateSnapshot) => boolean {
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
-}
-
-function experimentInAnyWorkspace(
-  workspaces: readonly ChoosingWorkspace[],
-  experiment: WorkspaceExperiment,
-): boolean {
-  return workspaces.some((workspace) =>
-    experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
-  );
-}
-
-export function selectExperimentInAnyWorkspace(
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => experimentInAnyWorkspace(state.tasks.workspaces, experiment);
 }
 
 export type FollowedAgent = ListedAgent;

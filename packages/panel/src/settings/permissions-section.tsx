@@ -1,12 +1,9 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ACT_KIND } from "@repo/host/acts";
 import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { MICROPHONE_STATUS, type MicrophoneStatus } from "@repo/settings/microphone";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
-import {
-  type MicrophoneControl,
-  NOTIFICATIONS_STATUS,
-  type NotificationsControl,
-} from "@repo/settings/settings-controls";
+import { type MicrophoneControl, NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import {
   MicrophoneIcon,
   NotificationsIcon,
@@ -16,6 +13,9 @@ import {
   type PermissionStanding,
   SettingsSection,
 } from "@repo/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { pressMutation } from "../act-mutations.js";
+import { appStateQuery, selectNotifications } from "../use-app-state.js";
 import { ComputerUsePermissionRows } from "./computer-use-section.js";
 import { usePermissionArt } from "./permission-art.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -32,14 +32,14 @@ function microphoneStanding(status: MicrophoneStatus): PermissionStanding {
   }
 }
 
-function NotificationsRow({
-  notifications,
-}: {
-  notifications: NotificationsControl;
-}): React.JSX.Element | null {
+function NotificationsRow(): React.JSX.Element {
   const art = usePermissionArt();
+  const status = useQuery({ ...appStateQuery, select: selectNotifications }).data?.status;
+  const { mutate: askNotifications } = useMutation(pressMutation(ACT_KIND.NOTIFICATIONS_REQUEST));
 
-  if (notifications.status === NOTIFICATIONS_STATUS.UNKNOWN) return null;
+  const { mutate: openNotificationSettings } = useMutation(
+    pressMutation(ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS),
+  );
 
   return (
     <PermissionRow
@@ -51,12 +51,14 @@ function NotificationsRow({
       }
       label="Notifications"
       standing={
-        notifications.status === NOTIFICATIONS_STATUS.ON
-          ? PERMISSION_STANDING.ALLOWED
-          : PERMISSION_STANDING.ASK
+        status === NOTIFICATIONS_STATUS.ON ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK
       }
       purpose="To tell you when an agent finishes or a command waits on you."
-      onGrant={notifications.onOpenSettings}
+      onGrant={
+        status === NOTIFICATIONS_STATUS.OFF
+          ? () => openNotificationSettings()
+          : () => askNotifications()
+      }
     />
   );
 }
@@ -86,11 +88,18 @@ function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React
   );
 }
 
+export function SystemPermissionRows(): React.JSX.Element {
+  return (
+    <>
+      <NotificationsRow />
+      <ComputerUsePermissionRows />
+    </>
+  );
+}
+
 export function PermissionsSection({
-  notifications,
   microphone,
 }: {
-  notifications: NotificationsControl;
   microphone?: MicrophoneControl | undefined;
 }): React.JSX.Element {
   return (
@@ -98,8 +107,7 @@ export function PermissionsSection({
       {...settingsSectionHead(SECTION.PERMISSIONS)}
       caption={`What macOS lets ${PRODUCT_NAME} do on this Mac. Each is changed in System Settings › Privacy & Security.`}
     >
-      <NotificationsRow notifications={notifications} />
-      <ComputerUsePermissionRows />
+      <SystemPermissionRows />
       {microphone === undefined ? null : <MicrophoneRow microphone={microphone} />}
     </SettingsSection>
   );
