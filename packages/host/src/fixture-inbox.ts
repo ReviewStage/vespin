@@ -326,26 +326,27 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** The account signed in: the owner of the fixture's first workspace, which is named for it. */
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
 
 /** A teammate, the workspace's admin, who is assigned a task the account follows. */
-const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const GRACE = { userId: "user-grace", name: "Dana Moreno" } as const;
 
 /**
  * The sign-in pictures the fixture's people stand in with: organizations'
  * logos on GitHub's avatar host, which the apps may load pictures from,
- * rather than anyone's face; Alan Turing is left with none, so his letters
+ * rather than anyone's face; Priya Raman is left with none, so his letters
  * stand in, as anyone's do without one.
  */
 const PICTURE = {
-  ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
-  GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
+  ADA: "data:image/jpeg;base64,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",
+  GRACE:
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjZjJiODgwIi8+PHRleHQgeD0iNDgiIHk9IjY0IiBmb250LWZhbWlseT0iSGVsdmV0aWNhLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNDYiIGZvbnQtd2VpZ2h0PSI2MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxYjFkMjEiPkQ8L3RleHQ+PC9zdmc+",
 } as const;
 
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ADA.userId,
-  email: "ada@example.com",
+  email: "dean@example.com",
   name: ADA.name,
   pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
@@ -401,7 +402,7 @@ const MODEL = "anthropic/claude-opus-5.5";
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
 /** The fixture's workspace by the name its addresses spell it with, as the panel's tasks fixture names it. */
-const FIXTURE_WORKSPACE_SLUG = "personal";
+const FIXTURE_WORKSPACE_SLUG = "acme";
 
 /* ----- The items ----- */
 
@@ -755,7 +756,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           [
             // Note that the task's chip leads the message's first line, so `keep.yaml` holds it a little in from the line's start, and a hold on the message's other lines lands on no chip; the line is as long as it stood, so the thread opens as it did. It is still a view laid inline in the line's words inside a held message, so its menu is held as a chip mid-line is.
             // A chip mid-line has no element of its own until React Native's paragraph lists its inline views as accessibility elements, the follow-up to #10919, which moves it back mid-line and holds it by its element.
-            "[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
+            "[@Teammate invitations](https://vespin.dev/acme/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
             "",
             `![The invite page](${RECORDED_PICTURE_ADDRESS})`,
             "",
@@ -765,16 +766,16 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "The recording is under this. The expired page is still the placeholder.",
             "",
             // Note that each person's chip leads its own line, so `person.yaml` taps it near the line's start, since a chip mid-line has no element of its own.
-            "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
+            "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) reviewed the flow.",
             "",
             // Note that this names someone no member is, whose page says so.
-            "[@Nobody Known](https://vespin.dev/personal/person/user-nobody) was asked too.",
+            "[@Nobody Known](https://vespin.dev/acme/person/user-nobody) was asked too.",
             "",
             // Note that this names the account itself, whose page leads with the Manager it started.
-            "[@Ada Lovelace](https://vespin.dev/personal/person/user-ada) signed off on it.",
+            "[@Dean Stratakos](https://vespin.dev/acme/person/user-ada) signed off on it.",
             "",
             // Note that this links a settled thread, outside the Open list, so a flow can push it over this one and come back to step on from here.
-            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
+            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/acme/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
           ].join("\n"),
         ),
         files: [
@@ -988,7 +989,7 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
  * name, and one keyed by its chat message, which that message's thread holds
  * in its box; one on a reply of the thread the account wrote in, answered in
  * the Inbox, whose answer the thread lays among its messages as the
- * account's own; and one on that thread's root, waiting on Grace.
+ * account's own; and one on that thread's root, waiting on Dana.
  */
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
@@ -1030,7 +1031,7 @@ const AGENT_INBOXES = {
       "Who reviews #128?",
       [
         // Note that it is asked after the account answered the merge ask, since a newer ask in a thread replaces its open one.
-        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
+        agentSaid(630, 110 * MINUTE, "Dana, can you review #128 before it ships?", {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
           ...OPEN,
@@ -1067,12 +1068,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     70,
     AGENT.MANAGER,
     "approve-screenshots",
-    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pul…",
+    "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) Agents filter screenshots, [@#128](https://github.com/acme/relay/pul…",
     [
       agentSaid(
         700,
         5 * MINUTE,
-        "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pull/128): approve the screenshots, or ask for changes?",
+        "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) Agents filter screenshots, [@#128](https://github.com/acme/relay/pull/128): approve the screenshots, or ask for changes?",
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve" }, { label: "Request changes" }],
@@ -1426,7 +1427,7 @@ const STEERED_AGENT = fixtureSteeredAgent(
 );
 
 /** The agent whose transcript holds one of each quiet notice, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-notices-agent.ts`). */
-const NOTICES_AGENT_AGO = 2 * DAY;
+const NOTICES_AGENT_AGO = 12 * MINUTE;
 
 const NOTICES_AGENT = fixtureNoticesAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, NOTICES_AGENT_AGO),
@@ -1493,7 +1494,7 @@ const TODOS_AGENT = fixtureTodosAgent(
  * the invitations agent's pull request.
  */
 /** The repositories the Manager works in, its checkout first, so its Settings name more than one. */
-const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
+const MANAGER_REPOSITORIES = ["acme/relay", "acme/ledger"] as const;
 
 const MANAGER: AgentSummary = {
   ...agentOn(AGENT.MANAGER, "", "Release manager", AGENT_STATUS.COMPLETED, 2 * HOUR),
@@ -1576,7 +1577,7 @@ const DIGEST_TASK: TaskSummary = {
   name: "Weekly digest email",
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 25 * MINUTE,
-  repository: "ada/relay",
+  repository: "acme/relay",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.MEDIUM,
   number: 43,
@@ -1609,7 +1610,7 @@ const OWN_TASKS: readonly TaskSummary[] = [
     name: "Ledger rounding",
     createdAt: LANDED - 6 * DAY,
     updatedAt: LANDED - 4 * DAY,
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     status: TASK_STATUS.DONE,
     completedAt: LANDED - 4 * DAY,
     priority: TASK_PRIORITY.LOW,
@@ -1660,7 +1661,7 @@ function listedTask(
  */
 const LISTED_TASKS: readonly TaskSummary[] = [
   listedTask(LISTED.COPY, "Invite email copy", {
-    repository: "ada/relay",
+    repository: "acme/relay",
     status: TASK_STATUS.TODO,
     number: 44,
     updatedAt: LANDED - 3 * HOUR,
@@ -1669,7 +1670,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     priority: TASK_PRIORITY.NONE,
   }),
   listedTask(LISTED.LANDING, "Invite landing page", {
-    repository: "ada/relay",
+    repository: "acme/relay",
     status: TASK_STATUS.DONE,
     number: 50,
     updatedAt: LANDED - 1 * DAY,
@@ -1678,7 +1679,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     blocks: [TASK.INVITES],
   }),
   listedTask(LISTED.ALERTS, "Usage alerts", {
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     status: TASK_STATUS.TODO,
     number: 45,
     updatedAt: LANDED - 5 * HOUR,
@@ -1686,7 +1687,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     blocks: [TASK.INVITES],
   }),
   listedTask(LISTED.LAUNCH, "Launch checklist", {
-    repository: "ada/relay",
+    repository: "acme/relay",
     status: TASK_STATUS.IN_PROGRESS,
     number: 46,
     updatedAt: LANDED - 7 * HOUR,
@@ -1696,7 +1697,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
   }),
   // Note that the account follows a teammate's task, which the Tasks list draws under Following.
   listedTask(LISTED.BILLING, "Billing export", {
-    repository: "ada/relay",
+    repository: "acme/relay",
     status: TASK_STATUS.IN_PROGRESS,
     number: 47,
     updatedAt: LANDED - 9 * HOUR,
@@ -1709,14 +1710,14 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     ],
   }),
   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     status: TASK_STATUS.BACKLOG,
     number: 48,
     updatedAt: LANDED - 2 * DAY,
     priority: TASK_PRIORITY.LOW,
   }),
   listedTask(LISTED.DIGEST_V1, "Daily digest 日報 for Zoë 📬", {
-    repository: "ada/relay",
+    repository: "acme/relay",
     status: TASK_STATUS.CANCELED,
     number: 49,
     createdAt: LANDED - 8 * DAY,
@@ -1738,27 +1739,14 @@ const STAGED_TASK_IDS: ReadonlySet<string> = new Set(
 const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
   sections: [
     {
-      id: LISTED.SECTION,
-      workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Launch",
-      createdAt: LANDED - 8 * DAY,
-    },
-    {
       id: LISTED.SECTION_GLYPH,
       workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Experiments",
+      title: "On call",
       icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET },
       createdAt: LANDED - 7 * DAY,
     },
-    {
-      id: LISTED.SECTION_EMOJI,
-      workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Ideas",
-      icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "💡" },
-      createdAt: LANDED - 6 * DAY,
-    },
   ],
-  entries: [{ taskId: LISTED.LAUNCH, sectionId: LISTED.SECTION, addedAt: LANDED - 8 * DAY }],
+  entries: [],
   agentEntries: [
     { agentId: AGENT.TRIAGE_MANAGER, sectionId: LISTED.SECTION_GLYPH, addedAt: LANDED - DAY },
   ],
@@ -1768,7 +1756,7 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
 const INVITES_PULL_REQUEST = {
   number: 128,
   title: "Invite a teammate by email",
-  url: "https://github.com/ada/relay/pull/128",
+  url: "https://github.com/acme/relay/pull/128",
   state: PULL_REQUEST_STATE.OPEN,
   checks: CHECK_SUMMARY.PASSING,
   additions: 412,
@@ -1778,13 +1766,13 @@ const INVITES_PULL_REQUEST = {
 /** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
-  name: ADA.name,
+  name: "acme",
   slug: FIXTURE_WORKSPACE_SLUG,
   role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-  memberCount: 1,
-  pictureUrl: PICTURE.ADA,
+  github: { login: "acme", active: true },
+  memberCount: 5,
+  pictureUrl:
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMGY3NjZlIi8+PHBhdGggZD0iTTE0IDQ2IEwyOCAyMCBMNDIgNDYgWiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0zMCA0NiBMNDAgMjggTDUwIDQ2IFoiIGZpbGw9IiM5OWY2ZTQiLz48L3N2Zz4K",
   experiments: [],
 };
 
@@ -1794,20 +1782,20 @@ const MEMBERS: WorkspaceMembersAnswer = {
     {
       userId: ADA.userId,
       name: ADA.name,
-      email: "ada@example.com",
+      email: "dean@example.com",
       role: WORKSPACE_ROLE.OWNER,
       pictureUrl: PICTURE.ADA,
     },
     {
       userId: "user-grace",
-      name: "Grace Hopper",
-      email: "grace@example.com",
+      name: "Dana Moreno",
+      email: "dana@acme.dev",
       role: WORKSPACE_ROLE.ADMIN,
       pictureUrl: PICTURE.GRACE,
     },
     {
       userId: "user-alan",
-      name: "Alan Turing",
+      name: "Priya Raman",
       email: "alan@example.com",
       role: WORKSPACE_ROLE.MEMBER,
     },
@@ -1820,7 +1808,7 @@ export const MEMORY_SAVE_REFUSED = { failure: MEMORY_SAVE_FAILURE.MEMORY_FULL } 
 /** The id a memory the fixture is asked to keep anew is kept under. */
 export const NEW_MEMORY_ID = "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a64";
 
-/** A memory as the fixture keeps one: by Ada, a correction keeping its memory's id, its time and its recalls, and a new one under its own id. */
+/** A memory as the fixture keeps one: by Dean, a correction keeping its memory's id, its time and its recalls, and a new one under its own id. */
 function savedMemory(text: string, corrected: MemorySummary | undefined): MemorySummary {
   return {
     id: corrected?.id ?? NEW_MEMORY_ID,
@@ -1837,7 +1825,7 @@ function savedMemory(text: string, corrected: MemorySummary | undefined): Memory
 
 /**
  * The fixture workspace's memories, as Settings › Memory lists them: one an
- * agent of the account kept and agents recall often, one Grace kept this
+ * agent of the account kept and agents recall often, one Dana kept this
  * week, which reads as New and the account may delete as its owner, and one
  * no agent was handed in the recall window.
  */
@@ -1856,7 +1844,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
     text: "Release dates are written in Eastern time, never UTC.",
-    keptBy: { userId: "user-grace", name: "Grace Hopper" },
+    keptBy: { userId: "user-grace", name: "Dana Moreno" },
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
@@ -1867,7 +1855,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a63",
     text: "The staging database is reset every Sunday night.",
-    keptBy: { userId: "user-alan", name: "Alan Turing" },
+    keptBy: { userId: "user-alan", name: "Priya Raman" },
     forgettable: true,
     createdAt: LANDED - 60 * DAY,
     updatedAt: LANDED - 60 * DAY,
@@ -1877,11 +1865,11 @@ const MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
-/** The Manager's own memories, kept for it alone: one Ada added in its Settings, one it kept itself as it worked for her. */
+/** The Manager's own memories, kept for it alone: one Dean added in its Settings, one it kept itself as it worked for her. */
 const MANAGER_MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a71",
-    text: "Ada wants a coder's pull request left unarmed until she reads it.",
+    text: "Dean wants a coder's pull request left unarmed until she reads it.",
     keptBy: { userId: ADA.userId, name: ADA.name },
     forgettable: true,
     createdAt: LANDED - 3 * DAY,
@@ -1909,7 +1897,7 @@ const PENDING_PAIRING_CODE = "BCDFGHJK";
 
 /** The machine waiting on that code, as it named itself, and when its code lapses: ten minutes after the fixture landed. */
 const PENDING_PAIRING: HostPairingAnswer = {
-  name: "Ada's Mac mini",
+  name: "Dean's Mac mini",
   platform: DEVICE_PLATFORM.DARWIN,
   arch: DEVICE_ARCH.ARM64,
   ip: "203.0.113.7",
@@ -1925,7 +1913,7 @@ function pairingAnswer<Answer>(code: string, answer: Answer) {
 const HOSTS: readonly HostLine[] = [
   {
     id: "7a1c9e3b-2f4d-4c6a-8b0e-5d7f9a1c3e52",
-    name: "Ada's MacBook Pro",
+    name: "Dean's MacBook Pro",
     platform: DEVICE_PLATFORM.DARWIN,
     model: "MacBook Pro (M4 Pro, 2024)",
     calledIn: true,
@@ -1939,7 +1927,7 @@ const HOSTS: readonly HostLine[] = [
   },
 ];
 
-/** Ada's machines as the account's machines read names them, her MacBook first, which the ask below is held by. */
+/** Dean's machines as the account's machines read names them, her MacBook first, which the ask below is held by. */
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
   name: host.name,
@@ -1949,7 +1937,7 @@ const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   isDefault: index === 0,
 }));
 
-/** What the invitations agent's run on Ada's MacBook waits on her for: a command its Mac asks before it runs, about four minutes left in its window. */
+/** What the invitations agent's run on Dean's MacBook waits on her for: a command its Mac asks before it runs, about four minutes left in its window. */
 const MACHINE_ASKS: readonly MachineAskLine[] = [
   {
     id: "c41d7a2e-9b3f-4e15-8a6c-0d2f4b6e8a91",
@@ -2022,7 +2010,7 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
   };
 }
 
-/** A skill a fixture run's Add skill installed, as the service answers it: the account's own, by Ada. */
+/** A skill a fixture run's Add skill installed, as the service answers it: the account's own, by Dean. */
 function installedSkill(name: string, description: string): InstalledSkillSummary {
   return {
     id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e59",
@@ -2088,7 +2076,7 @@ const INSTALLED_SKILL_FILES: ReadonlyMap<
     "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
     {
       skillFile:
-        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
+        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/acme/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
       files: [
         { path: "SKILL.md", bytes: 214 },
         { path: "template.md", bytes: 1_204 },
@@ -2172,7 +2160,7 @@ const CLOUD_ENVIRONMENT = {
     },
     setups: [
       {
-        repository: "ada/relay",
+        repository: "acme/relay",
         script: "pnpm install\npnpm db:migrate",
         updatedAt: LANDED - 4 * DAY,
       },
@@ -2195,8 +2183,8 @@ const INVITATIONS: readonly WorkspaceInvitation[] = [
 
 /** Relay's photo, as the host holds a workspace's photo once fetched: a teal disc with a band across it on transparent pixels, so a drawn photo reads apart from a letter on its hue, and a tile that drew its letter under the photo would show it in the corners. */
 const TEAM_PHOTO = {
-  version: "relay-photo-2",
-  url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAiUlEQVR42u3ZyQ2AMBBD0RRBxZzpOXSAFGa3viXuficUz1qEENdcz72/vnGF24KsxUsh3uXTEFHFUyBZ5UMQ2eVdEVXl3RCjAdXlTYgu5X8jRgO6lT9GAABgAOzmAQAAAAAAsQD+xAAA8CLjXSy1TDBsjZ8WJcZdiXld4sAhc2KSOPLJnFkJGZ4XDifVZR4EdxUAAAAASUVORK5CYII=",
+  version: "harbor-photo-1",
+  url: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjOWZkOGI0Ii8+PHRleHQgeD0iNDgiIHk9IjY0IiBmb250LWZhbWlseT0iSGVsdmV0aWNhLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNDYiIGZvbnQtd2VpZ2h0PSI2MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxYjFkMjEiPkg8L3RleHQ+PC9zdmc+",
 } as const;
 
 /**
@@ -2206,10 +2194,10 @@ const TEAM_PHOTO = {
  */
 const TEAM_WORKSPACE: Workspace = {
   id: "workspace-relay",
-  name: "Relay",
-  slug: "relay",
+  name: "Harbor Labs",
+  slug: "harbor-labs",
   role: WORKSPACE_ROLE.MEMBER,
-  github: { login: "relay-dev", active: true },
+  github: { login: "harbor-labs", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
 };
@@ -2225,7 +2213,7 @@ const INVITES_TASK: TaskSummary = {
   name: FIXTURE_TASK_NAME,
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 4 * MINUTE,
-  repository: "ada/relay",
+  repository: "acme/relay",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
   number: 42,
@@ -2295,7 +2283,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   const failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
@@ -2386,13 +2374,13 @@ const INVITES_DESCRIPTION = [
   "",
   "## Links",
   "",
-  "- Task: [@Usage alerts](https://vespin.dev/personal/task/45)",
-  "- Pull request: [@#128 Invite a teammate by email](https://github.com/ada/relay/pull/128)",
-  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ada/relay/pull/131)",
-  "- File: [@invite.ts](https://github.com/ada/relay/blob/HEAD/src/members/invite.ts)",
+  "- Task: [@Usage alerts](https://vespin.dev/acme/task/45)",
+  "- Pull request: [@#128 Invite a teammate by email](https://github.com/acme/relay/pull/128)",
+  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/acme/relay/pull/131)",
+  "- File: [@invite.ts](https://github.com/acme/relay/blob/HEAD/src/members/invite.ts)",
   "- Date: [@Nov 16, 2026](mention://date/2026-11-16)",
   "",
-  `![Invite flow spec](https://vespin.dev/personal/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
+  `![Invite flow spec](https://vespin.dev/acme/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
   "",
   "## Checks",
   "",
@@ -2425,7 +2413,7 @@ function blankDocument(listed: TaskSummary): Task {
 /**
  * The reference journey's description history, newest first, as its
  * version history lists it: its agent's last revision, which is the
- * description as it stands, Ada's before it, and the description before
+ * description as it stands, Dean's before it, and the description before
  * its history began.
  */
 const INVITES_HISTORY: DescriptionRevisionsAnswer = {
@@ -2464,7 +2452,7 @@ const INVITES_HISTORY: DescriptionRevisionsAnswer = {
 };
 
 /**
- * Ada's draft of the reference journey's description, before its agent took
+ * Dean's draft of the reference journey's description, before its agent took
  * it on: a goal of one line, and a question the agent's version answered and
  * struck, so the newest version reads against it as sections written in,
  * changed and struck.
@@ -2484,7 +2472,7 @@ const INVITES_DRAFT = [
   "",
 ].join("\n");
 
-/** The reference journey's description as one of its versions left it: whole at the newest, Ada's draft before it, and the draft's opening first. */
+/** The reference journey's description as one of its versions left it: whole at the newest, Dean's draft before it, and the draft's opening first. */
 function invitesVersionBody(seq: number): string {
   const newest = INVITES_HISTORY.revisions[0]?.seq;
 
@@ -2560,13 +2548,13 @@ function stagedPages(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ
   return laid;
 }
 
-/** The files Ada's question on the description carries, by the ids the service keeps them under: a screenshot and a PDF, so a comment's pictures and its file chips both stand on its thread. */
+/** The files Dean's question on the description carries, by the ids the service keeps them under: a screenshot and a PDF, so a comment's pictures and its file chips both stand on its thread. */
 const COMMENT_FILES = {
   PICTURE: "c5169e82-a1d3-4efb-96b3-4d5e6f718293",
   PLAN: "d627af93-b2e4-4f0c-a7c4-5e6f718293a4",
 } as const;
 
-/** The threads on the reference journey's description: one open, Ada's question with its files and its agent's answer, and one resolved, which its page leaves out. */
+/** The threads on the reference journey's description: one open, Dean's question with its files and its agent's answer, and one resolved, which its page leaves out. */
 const INVITES_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: fixtureId(301),
@@ -2819,7 +2807,7 @@ const MANAGER_TURN = "fixture-manager-turn";
  * chat sums as "2 replies" under it. First
  * of all stands a picture the account sent with no words with its ask,
  * whose own long press opens its thread. The Manager gave the account's
- * ask its 👍, the account and Grace gave its first answer theirs, Grace
+ * ask its 👍, the account and Dana gave its first answer theirs, Dana
  * its 🎉 and the Manager its 👀, and the account gave its 👍 to the
  * answer in the thread. The account edited its ask a minute after sending
  * it, which it says after its words.
@@ -3364,7 +3352,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
     [INTEGRATION_PROVIDER.GITHUB]: INTEGRATION_STATUS.CONNECTED,
     [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.CONNECTED,
     [INTEGRATION_PROVIDER.NOTION]: INTEGRATION_STATUS.CONNECTED,
-    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.EXPIRED,
+    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.CONNECTED,
   } as IntegrationStatusesAnswer["integrations"],
   accounts: [
     {
@@ -3387,7 +3375,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
     {
       provider: INTEGRATION_PROVIDER.SENTRY,
       connection: "sentry",
-      status: INTEGRATION_STATUS.EXPIRED,
+      status: INTEGRATION_STATUS.CONNECTED,
     },
   ],
 };
@@ -3410,7 +3398,7 @@ const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = 
 /** The invitations task's repository at its default branch, as one recursive read lists it. */
 const INVITES_TREE = {
   path: "",
-  repository: "ada/relay",
+  repository: "acme/relay",
   branch: "main",
   entries: [
     { name: "README.md", kind: TASK_TREE_ENTRY.FILE },
@@ -3423,7 +3411,7 @@ const INVITES_TREE = {
 } as const;
 
 const SKILLS = {
-  repository: "ada/relay",
+  repository: "acme/relay",
   branch: "main",
   skills: [
     {
@@ -3462,7 +3450,10 @@ function listedRepository(fullName: string, name: string) {
 /** The repositories the fixture's workspace reaches, the two its tasks are about. */
 const REPOSITORIES: GitHubRepositoriesAnswer = {
   installed: true,
-  repositories: [listedRepository("ada/relay", "relay"), listedRepository("ada/ledger", "ledger")],
+  repositories: [
+    listedRepository("acme/relay", "relay"),
+    listedRepository("acme/ledger", "ledger"),
+  ],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
@@ -3891,7 +3882,7 @@ export function inboxReadMarksAppState(
 export type SavedMemoryWords = ReadonlyMap<string, string>;
 
 /**
- * The document with Ada's MacBook asking before the invitations agent's test
+ * The document with Dean's MacBook asking before the invitations agent's test
  * command runs, and her machines that name it, those of the asks a fixture
  * run answered taken off, as the service's read drops an ask once answered.
  * Only a run that asks for it lays this over (the mobile app's
@@ -4239,7 +4230,7 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
         {
           kind: AUTOMATION_FIRING.GITHUB,
           event: GITHUB_TRIGGER_EVENT.CHECK_FAILED,
-          repository: "ada/ledger",
+          repository: "acme/ledger",
           branch: "rounding",
         },
         { id: AGENT.ROUNDING, title: "Fix ledger rounding", status: AGENT_STATUS.COMPLETED },
@@ -4284,7 +4275,7 @@ const AUTOMATION_COMMON = {
   mine: true,
 } as const;
 
-/** The fixture workspace's automations, as its list reads them: two the workspace shares, the digest handing its runs to the Release manager, one of Ada's own, turned off, and a one-time fix that ran, under Finished. */
+/** The fixture workspace's automations, as its list reads them: two the workspace shares, the digest handing its runs to the Release manager, one of Dean's own, turned off, and a one-time fix that ran, under Finished. */
 const AUTOMATIONS: readonly AutomationSummary[] = [
   {
     ...AUTOMATION_COMMON,
@@ -4301,7 +4292,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.DEPLOY),
     createdAt: LANDED - 9 * DAY,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    repositories: ["ada/relay"],
+    repositories: ["acme/relay"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -4318,7 +4309,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.CHECKS),
     createdAt: LANDED - 16 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/relay", "ada/ledger"],
+    repositories: ["acme/relay", "acme/ledger"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -4337,7 +4328,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: AGENT.MANAGER },
     createdAt: LANDED - 30 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/relay"],
+    repositories: ["acme/relay"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -4354,7 +4345,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.ROUNDING),
     createdAt: LANDED - 6 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/ledger"],
+    repositories: ["acme/ledger"],
   },
 ];
 
@@ -4429,9 +4420,9 @@ export function automationSwitchOf(
 }
 
 /**
- * The Release manager's followers as a fixture run stages them: Ada, the
- * account, its owner, and Grace, who lets it use her machines, so People
- * lists both and Alan stands to be added. A write moves them for the run,
+ * The Release manager's followers as a fixture run stages them: Dean, the
+ * account, its owner, and Dana, who lets it use her machines, so People
+ * lists both and Priya stands to be added. A write moves them for the run,
  * as the service would, so a press is seen to land.
  */
 let managerFollowers: readonly AgentFollowerWire[] = [
@@ -4520,7 +4511,7 @@ const ANSWERS: StagedAnswers = {
 
     return { automation: { ...automation, enabled: change.enabled ?? automation.enabled } };
   },
-  // Note that a Run now is taken as the service takes one, a run queued by Ada, though nothing here starts it.
+  // Note that a Run now is taken as the service takes one, a run queued by Dean, though nothing here starts it.
   [ACT_KIND.AUTOMATIONS_RUN]: ({ automationId }) =>
     AUTOMATIONS.some((each) => each.id === automationId)
       ? {
@@ -4616,7 +4607,7 @@ const ANSWERS: StagedAnswers = {
 
     return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
   },
-  // Note that a file Ada's question carries, and the reference task's PDF, are read as the service reads a description's, and any other is not there.
+  // Note that a file Dean's question carries, and the reference task's PDF, are read as the service reads a description's, and any other is not there.
   [ACT_KIND.TASKS_PICTURE_READ]: ({ taskId, attachmentId }) => {
     if (taskId !== TASK.INVITES) return { failure: TASK_CALL_FAILURE.NOT_FOUND };
 
@@ -4642,7 +4633,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_RESTORE]: () => true,
   // Note that a note to the people who make the app is taken as the feedback service takes one, and goes nowhere, so a run that sends one mails no one.
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
-  // Note that a memory's words are kept as the service keeps them, by Ada, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).
+  // Note that a memory's words are kept as the service keeps them, by Dean, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);
 
@@ -4896,7 +4887,7 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  // The machines of the workspace's members an `@` offers: Ada's own, the one away offline.
+  // The machines of the workspace's members an `@` offers: Dean's own, the one away offline.
   [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({
     machines: HOSTS.flatMap((host) =>
       host.platform === undefined
@@ -4912,7 +4903,7 @@ const ANSWERS: StagedAnswers = {
           ],
     ),
   }),
-  // Ada's machines always allow no app, so an `@` offers none of theirs.
+  // Dean's machines always allow no app, so an `@` offers none of theirs.
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
@@ -5007,7 +4998,7 @@ const ANSWERS: StagedAnswers = {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
     }
 
-    // Note that a resolve or a reopen answers the thread at the status asked, with its line by Ada at the end, as the service answers one, so the host never draws it back as it stood.
+    // Note that a resolve or a reopen answers the thread at the status asked, with its line by Dean at the end, as the service answers one, so the host never draws it back as it stood.
     if (
       action.action === DESCRIPTION_COMMENT_ACTION.RESOLVE ||
       action.action === DESCRIPTION_COMMENT_ACTION.REOPEN

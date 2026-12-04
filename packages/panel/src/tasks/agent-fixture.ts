@@ -122,7 +122,7 @@ import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
 /** The fixture task's repository (`tasks-fixture.ts`), which the agent works in. */
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 /** The agent's id, its turn's, and its shell's. */
 export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
@@ -159,8 +159,8 @@ const PULL_REQUEST = {
 } as const;
 
 /** The people on the pull request: the developer who started the agent, a teammate who approved it, and a review bot. */
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const ADA: GitHubPerson = { login: "dastratakos", bot: false };
+const GRACE: GitHubPerson = { login: "danamoreno", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "review-bot[bot]", bot: true };
 const STATUS_BOT: GitHubPerson = { login: "status-bot[bot]", bot: true };
 
@@ -192,7 +192,7 @@ const INVITE_TEST_LINES: readonly string[] = [
   'import { acceptInvite, inviteMember } from "./invite.js";',
   "",
   'it("accepts an invite once", async () => {',
-  '  const invite = await inviteMember("workspace-1", "grace@example.com");',
+  '  const invite = await inviteMember("workspace-1", "dana@acme.dev");',
   "  await acceptInvite(invite.token);",
   '  await expect(acceptInvite(invite.token)).rejects.toThrow("no-longer-valid");',
   "});",
@@ -431,7 +431,7 @@ const WORK: AgentTranscriptMessage = {
   },
 };
 
-/** Grace's review of the pull request, which the long transcript's second turn answers. */
+/** Dana's review of the pull request, which the long transcript's second turn answers. */
 const REVIEW_URL = `${PULL_REQUEST.url}#pullrequestreview-2001`;
 
 const REVIEW_WORDS =
@@ -566,7 +566,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         event: "message",
         item_id: THREAD_ITEM_ID,
       },
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Grace Hopper" },
+      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Dana Moreno" },
     },
     parts: [
       {
@@ -636,7 +636,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ada/relay.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:acme/relay.git", exitCode: 0 },
       ),
       {
         type: "text",
@@ -1223,7 +1223,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
         model: "anthropic/claude-sonnet-5.5",
         effort: "high",
       },
-      repository: "ada/relay",
+      repository: "acme/relay",
       sendTo: null,
       pressed: null,
     },
@@ -1239,7 +1239,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
         agentId: FIXTURE_BUTTON.DIGEST_AGENT,
         text: "Invitations now stand apart from members: count a pending invite as an invite, not a member.",
       },
-      repository: "ada/relay",
+      repository: "acme/relay",
       sendTo: {
         id: FIXTURE_BUTTON.DIGEST_AGENT,
         taskId: FIXTURE_IDS.TASK,
@@ -1262,7 +1262,7 @@ function pressedButton(button: ReplyButtonView): ReplyButtonView {
 
   return {
     ...button,
-    pressed: { at: Date.now(), by: "Ada Lovelace", byReader: true, agent: reached },
+    pressed: { at: Date.now(), by: "Dean Stratakos", byReader: true, agent: reached },
   };
 }
 
@@ -1471,43 +1471,43 @@ function stagedTranscripts(held: AppTranscripts, transcript: AppTranscript): App
 
 /** The followers whose machines the agent's default may be set to. */
 const MACHINE_OWNERS = {
-  ADA: { userId: "user-ada", name: "Ada Lovelace" },
-  MANUEL: { userId: "user-manuel", name: "Manuel Ruiz" },
+  ADA: { userId: "user-ada", name: "Dean Stratakos" },
+  MANUEL: { userId: "user-manuel", name: "Jordan Lee" },
 } as const;
 
-/** Where the agent's `run_on_mac` stands, as its place chip's Default machine reads it: Ada's Mac mini, listening, among the machines of the followers who let agents use theirs. */
+/** Where the agent's `run_on_mac` stands, as its place chip's Default machine reads it: Dean's Mac mini, listening, among the machines of the followers who let agents use theirs. */
 const RUN_ON_MAC_HELD = {
   rows: {
     runOnMac: {
       on: true,
       owner: MACHINE_OWNERS.ADA,
-      machine: { id: "device-ada-mini", name: "Ada's Mac mini" },
+      machine: { id: "device-ada-mini", name: "Dean's Mac mini" },
     },
     machines: [
       {
         id: "device-ada-mini",
-        name: "Ada's Mac mini",
+        name: "Dean's Mac mini",
         owner: MACHINE_OWNERS.ADA,
         platform: DEVICE_PLATFORM.DARWIN,
         online: true,
       },
       {
         id: "device-ada-laptop",
-        name: "Ada's MacBook Pro",
+        name: "Dean's MacBook Pro",
         owner: MACHINE_OWNERS.ADA,
         platform: DEVICE_PLATFORM.DARWIN,
         online: false,
       },
       {
         id: "device-manuel-laptop",
-        name: "Manuel's MacBook Pro",
+        name: "Jordan's MacBook Pro",
         owner: MACHINE_OWNERS.MANUEL,
         platform: DEVICE_PLATFORM.DARWIN,
         online: true,
       },
       {
         id: "device-manuel-studio",
-        name: "Manuel's Mac Studio",
+        name: "Jordan's Mac Studio",
         owner: MACHINE_OWNERS.MANUEL,
         platform: DEVICE_PLATFORM.DARWIN,
         online: false,

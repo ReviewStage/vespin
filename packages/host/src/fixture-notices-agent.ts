@@ -9,22 +9,14 @@
 
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
+  AGENT_RUNTIME,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
-import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
-import {
-  AGENT_MOVED_PART,
-  COMPACTED_PART,
-  CONNECTION_LOST_PART,
-  CONNECTION_LOST_PROVIDER,
-  GOAL_EVENT,
-  GOAL_PART,
-  type GoalNotice,
-  SESSION_CLEARED_PART,
-} from "@repo/wire/ui-messages";
+import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { GOAL_EVENT, GOAL_PART, type GoalNotice } from "@repo/wire/ui-messages";
 import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
@@ -33,10 +25,10 @@ const MINUTE = 60_000;
 export const FIXTURE_NOTICES_AGENT_ID = "7cce5db7-d11b-47b2-8dea-066b80cb21f8";
 
 /** The agent's title, as its page names it in the bar. */
-const TITLE = "Speed up the nightly reconciliation";
+const TITLE = "Speed up the members page";
 
 /** The goal the developer sets the agent, whose condition each of its notices names. */
-const CONDITION = "the nightly reconciliation finishes in under ten minutes";
+const CONDITION = "the members page loads in under 200 ms with 5,000 pending invites";
 
 /** One move of the goal, as its harness said it. */
 function goal(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): WireRecord {
@@ -55,12 +47,12 @@ function goal(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): WireR
 }
 
 /** A finished command the agent ran. */
-function ran(callId: string, command: string, stdout: string): WireRecord {
+function ran(callId: string, command: string, stdout: string, description = command): WireRecord {
   return {
     type: `tool-${AGENT_TOOL.BASH}`,
     toolCallId: callId,
     state: "output-available",
-    input: { command, description: command },
+    input: { command, description },
     output: { stdout, stderr: "", exitCode: 0 },
   };
 }
@@ -83,7 +75,22 @@ function said(
 
 /** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, still at work. */
 export function fixtureNoticesAgent(base: AgentSummary): AgentSummary {
-  return { ...base, id: FIXTURE_NOTICES_AGENT_ID, title: TITLE, status: AGENT_STATUS.RUNNING };
+  return {
+    ...base,
+    id: FIXTURE_NOTICES_AGENT_ID,
+    title: TITLE,
+    status: AGENT_STATUS.RUNNING,
+    model: "openai/gpt-6.1-sol",
+    runtime: AGENT_RUNTIME.CODEX,
+    taskId: null,
+    turnId: "5e1f7a2b-9c3d-4e8f-a1b2-c3d4e5f60718",
+    turn: {
+      id: "5e1f7a2b-9c3d-4e8f-a1b2-c3d4e5f60718",
+      queuedAt: Date.now() - 3 * MINUTE,
+      status: TURN_STATUS.RUNNING,
+    },
+    runStartedAt: Date.now() - 20_000,
+  };
 }
 
 /**
@@ -101,7 +108,7 @@ export function fixtureNoticesTranscript(
     said(
       "fixture-notices-ask",
       startedAt,
-      "The nightly reconciliation takes forty minutes. Find where the time goes.",
+      "The members page is slow on workspaces with a lot of pending invites. Find where the time goes.",
       starter,
     ),
     {
@@ -111,82 +118,61 @@ export function fixtureNoticesTranscript(
         { type: "step-start" },
         ran(
           "fixture-notices-profile-run",
-          "pnpm reconcile --profile",
-          "matching   31m 12s\nsumming     6m 40s\nwriting     2m 03s",
+          "pnpm bench src/members --invites 5000",
+          "members page   p50 1,840 ms\n  list memberships   1,310 ms\n  count active         412 ms",
+          "Benchmark the members page",
         ),
-        { type: COMPACTED_PART, data: { tokensBefore: 148_000 } },
-        {
-          type: CONNECTION_LOST_PART,
-          data: {
-            provider: CONNECTION_LOST_PROVIDER.ANTHROPIC,
-            restoredAt: startedAt + 6 * MINUTE,
-          },
-        },
         {
           type: "text",
-          text: "Matching takes most of the run: it compares every ledger row with every bank row.",
+          text: "Most of the time is the members list reading every membership row, pending invites included, then filtering them in JavaScript.",
         },
       ],
       startedAt: startedAt + MINUTE,
-      finishedAt: startedAt + 8 * MINUTE,
+      finishedAt: startedAt + 6 * MINUTE,
     },
-    said("fixture-notices-goal-ask", startedAt + 20 * MINUTE, `/goal ${CONDITION}`, starter),
+    said("fixture-notices-goal-ask", startedAt + 9 * MINUTE, `/goal ${CONDITION}`, starter),
     {
       id: "fixture-notices-goal",
       role: MESSAGE_ROLE.ASSISTANT,
       parts: [
-        goal(GOAL_EVENT.SET),
+        goal(GOAL_EVENT.SET, { tokens: 0, tokenBudget: 400_000 }),
         { type: "step-start" },
-        ran("fixture-notices-index-run", "pnpm reconcile --profile", "total      14m 51s"),
+        ran(
+          "fixture-notices-filter-run",
+          "pnpm bench src/members --invites 5000",
+          "members page   p50 420 ms\n  list memberships     236 ms\n  count active         171 ms",
+          "Benchmark again with invites filtered in SQL",
+        ),
         goal(GOAL_EVENT.NOT_MET, {
-          reason: "The run still takes 14m 51s. Matching by date first would cut it further.",
-          turns: 1,
+          reason: "420 ms: the count of active members still scans the table.",
+          tokens: 118_400,
+          tokenBudget: 400_000,
         }),
         {
-          type: AGENT_MOVED_PART,
-          data: {
-            at: startedAt + 30 * MINUTE,
-            from: {},
-            to: { deviceId: "fixture-device-studio", name: "Studio" },
-          },
-        },
-        goal(GOAL_EVENT.PAUSED),
-        goal(GOAL_EVENT.RESUMED),
-        ran("fixture-notices-date-run", "pnpm reconcile --profile", "total       8m 04s"),
-        goal(GOAL_EVENT.MET, { turns: 2 }),
-        {
           type: "text",
-          text: "Matching by date first brings the run to 8 minutes.",
+          text: "Filtering pending invites in SQL brought the page to 420 ms. Next, an index on `memberships (workspace_id, state)` for the count.",
         },
-      ],
-      startedAt: startedAt + 20 * MINUTE,
-      finishedAt: startedAt + 45 * MINUTE,
-    },
-    said(
-      "fixture-notices-weekly-ask",
-      startedAt + 60 * MINUTE,
-      "Do the same for the weekly run.",
-      starter,
-    ),
-    {
-      id: "fixture-notices-weekly",
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [
-        { type: SESSION_CLEARED_PART, data: { at: startedAt + 60 * MINUTE } },
         { type: "step-start" },
-        {
-          type: CONNECTION_LOST_PART,
-          data: { provider: CONNECTION_LOST_PROVIDER.ANTHROPIC, restoredAt: null },
-        },
+        ran(
+          "fixture-notices-index-run",
+          "pnpm drizzle-kit generate --name memberships_state_index",
+          "1 migration written: 0042_memberships_state_index.sql",
+          "Add the index on memberships",
+        ),
       ],
-      startedAt: startedAt + 60 * MINUTE,
+      startedAt: startedAt + 9 * MINUTE,
     },
   ];
 
   return {
     messages,
     cursor: `${messages.length}:0`,
-    word: { status: AGENT_STATUS.RUNNING, runStartedAt: startedAt, title: TITLE, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.RUNNING,
+      runStartedAt: Date.now() - 20_000,
+      title: TITLE,
+      caughtUp: true,
+    },
     pages: 1,
   };
 }

@@ -118,11 +118,11 @@ const LARGE_MOVE = {
 type LargeMove = (typeof LARGE_MOVE)[keyof typeof LARGE_MOVE];
 
 /** The account signed in, as the Inbox fixture signs it in. */
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 /** What each task is about, the first words of its name. */
 const SUBJECTS = [
@@ -201,9 +201,9 @@ function descriptionSection(index: number, section: number): string {
       "",
       "| Step | Owner | State |",
       "| --- | --- | --- |",
-      "| Schema | Ada | Done |",
-      "| Reads | Grace | In review |",
-      "| Window | Alan | To do |",
+      "| Schema | Dean | Done |",
+      "| Reads | Dana | In review |",
+      "| Window | Priya | To do |",
     );
   }
 

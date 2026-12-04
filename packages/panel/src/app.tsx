@@ -6,6 +6,7 @@ import {
   LINK_DESTINATION,
   type NumberedAddress,
   type ReadLink,
+  readLink,
 } from "@repo/features/link-grammar";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -767,6 +768,17 @@ function AppWindow(): React.JSX.Element {
       appBridge().onShowLink((link) => ("workspace" in link ? openLink(link) : openAccount(link))),
     [openLink, openAccount],
   );
+  // Throwaway: a changelog picture opens on the agent page its profile names.
+  useEffect(() => {
+    const target = (globalThis as { shotLink?: string }).shotLink;
+    if (target === undefined) return;
+    const timer = setTimeout(() => {
+      const link = readLink(target);
+      if (link !== undefined && "workspace" in link) openLink(link);
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, [openLink]);
   // A chime main heard news for plays here, in the one window it was pushed to (`agent-notices.ts`'s `heard`).
   useEffect(() => appBridge().onChime(playCompletionSound), []);
   // The account's own clip is held by the player wherever it plays, the web tab's notices included, as a sound it chose (`sound-clip.ts`).

@@ -37,7 +37,7 @@ export const FIXTURE_STEERED_AGENT_ID = "9d3b6f21-4c8a-4e7d-b1f5-3a6c9e2d8b40";
 const TITLE = "Sign the invite email";
 
 /** The teammate whose lines reach the agent, one of the fixture's workspace members. */
-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const TEAMMATE = { userId: "user-grace", name: "Dana Moreno" } as const;
 
 /** The Inbox fixture's threads its thread lines are on, by the ids, keys and titles `fixture-inbox.ts` gives them (`fixtureId(3)`, `fixtureId(5)`), which this file cannot import, since that one imports it. */
 const THREAD = {
