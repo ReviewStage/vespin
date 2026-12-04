@@ -1,6 +1,7 @@
 import { MENTION_SIGIL } from "@repo/features/link-grammar";
 import {
   isKindChoice,
+  MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionOffered,
   type MentionOfferFrom,
@@ -47,6 +48,7 @@ export interface MentionPlaceRows {
   readonly pages: readonly MentionCandidate[];
   readonly pullRequests: readonly MentionCandidate[];
   readonly files: MentionPaths;
+  readonly skills?: readonly MentionCandidate[] | undefined;
   readonly pending: ReadonlySet<MentionOfferFrom>;
 }
 
@@ -90,6 +92,7 @@ export function placeMentionSources(
     threads,
     automations: shared.automations,
     pullRequests: place.pullRequests,
+    skills: place.skills,
     machines: machineCandidates(
       shared.machines,
       { readerId: shared.readerId, followerIds: place.followerIds },
@@ -115,6 +118,9 @@ export function mentionPickOf(
 
   if (row.walk !== undefined)
     return { kind: MENTION_PICK.REWRITE, words: `${MENTION_SIGIL}${row.walk}` };
+
+  if (row.kind === MENTION_OFFER_KIND.SKILL)
+    return { kind: MENTION_PICK.REWRITE, words: `${row.target} ` };
 
   return { kind: MENTION_PICK.PILL, pill: mentionPill(row.written ?? row.name, row.target) };
 }

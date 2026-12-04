@@ -3,6 +3,7 @@ import {
   mentionAt,
   SKILLS_UNANSWERED,
   type SkillOffer,
+  type SkillOption,
   type SkillsRead,
   skillOffer,
   skillsReadOf,
@@ -11,11 +12,10 @@ import { skillWord } from "@repo/features/skill-word";
 import {
   type CommandReach,
   commandLine,
-  isSlashCommand,
   matchingCommands,
-  runsCommand,
   SLASH_COMMAND,
   type SlashCommand,
+  skillsBesideCommands,
   typedCommand,
 } from "@repo/features/slash-command";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
@@ -44,6 +44,8 @@ export interface SkillsState {
   readonly offered: SkillsOffered | undefined;
   readonly bare: SlashOffer | undefined;
   readonly typed: string | undefined;
+  readonly known: readonly SkillOption[] | undefined;
+  readonly reading: boolean;
 }
 
 export interface SkillCommands {
@@ -62,9 +64,7 @@ function skillsBeside(
 ): SkillOffer {
   if (commands === undefined || !leads) return offer;
 
-  const skills = offer.skills.filter(
-    (skill) => !(isSlashCommand(skill.name) && runsCommand(skill.name, commands.reach)),
-  );
+  const skills = skillsBesideCommands(offer.skills, commands.reach);
 
   return { ...offer, skills };
 }
@@ -100,6 +100,7 @@ export function useSkillOffer(
   place: TasksSkillsParams | undefined,
   focused: boolean,
   commands?: SkillCommands | undefined,
+  mentioning = false,
 ): SkillsState {
   const acts = useHostActs();
 
@@ -124,7 +125,7 @@ export function useSkillOffer(
 
   const { data: read } = useQuery({
     queryKey: [QUERY_ROOT, accountId, place],
-    enabled: readsSkills && (asks || ahead),
+    enabled: readsSkills && (asks || ahead || mentioning),
     staleTime: SKILLS_FRESH_MS,
     queryFn: (): Promise<SkillsRead> =>
       acts[ACT_KIND.TASKS_SKILLS](place ?? { taskId: "" }).then(skillsReadOf, (cause: unknown) => {
@@ -150,7 +151,17 @@ export function useSkillOffer(
     [ahead, skillsRead, commands],
   );
 
-  if (!asks) return { offered: undefined, bare, typed: undefined };
+  const known = useMemo(
+    () =>
+      read !== undefined && "skills" in read
+        ? skillsBesideCommands(read.skills, commands?.reach)
+        : undefined,
+    [read, commands],
+  );
+
+  const reading = readsSkills && read === undefined && (asks || ahead || mentioning);
+
+  if (!asks) return { offered: undefined, bare, typed: undefined, known, reading };
 
   const run = (name: SlashCommand) => {
     buzz(BUZZ.SELECTION);
@@ -176,5 +187,7 @@ export function useSkillOffer(
     },
     bare,
     typed: mention.query,
+    known,
+    reading,
   };
 }

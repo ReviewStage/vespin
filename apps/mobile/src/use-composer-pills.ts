@@ -1,4 +1,5 @@
 import type { ProductKeySurface } from "@repo/features/analytics";
+import { skillCandidate } from "@repo/features/mention-offer";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import {
   type ComposerPills,
@@ -72,7 +73,6 @@ export function useComposerPills(
   commands?: SkillCommands | undefined,
 ): ComposerPills {
   const pillField = usePillField(field.words, field.onWords, field.pictures);
-  const mentions = useComposerMentions(place, pillField.mentions);
 
   const offered = useSkillOffer(
     field.words,
@@ -80,7 +80,18 @@ export function useComposerPills(
     skills,
     pillField.mentions.focused === true,
     commands,
+    pillField.mentions.word !== undefined,
   );
+
+  const known = offered.known;
+  const skillRows = useMemo(() => (known ?? []).map(skillCandidate), [known]);
+
+  const mentionSkills = useMemo(
+    () => ({ rows: skillRows, reading: offered.reading }),
+    [skillRows, offered.reading],
+  );
+
+  const mentions = useComposerMentions(place, pillField.mentions, mentionSkills);
 
   return { ...useOfferPills(pillField.pills, mentions, offered), keySurface };
 }
