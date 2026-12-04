@@ -11,8 +11,10 @@ import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { EpochMillisColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -360,28 +362,26 @@ export function deleteVoiceCall(callerId: string, id: string): VoiceCallEffect<b
 }
 
 export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const ended = yield* endOfCaller({ callerId, id });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const ended = yield* endOfCaller({ callerId, id });
 
-        if (Option.isNone(ended)) return false;
-        const { agentId } = ended.value;
-        const blank = yield* lockBlank({ callerId, agentId });
+      if (Option.isNone(ended)) return false;
+      const { agentId } = ended.value;
+      const blank = yield* lockBlank({ callerId, agentId });
 
-        if (Option.isNone(blank)) return true;
-        const { conversationId, taskId } = blank.value;
-        const [said] = yield* findSpokenTo({ agentId, conversationId });
+      if (Option.isNone(blank)) return true;
+      const { conversationId, taskId } = blank.value;
+      const [said] = yield* findSpokenTo({ agentId, conversationId });
 
-        if (said?.spoken !== false) return true;
-        yield* deleteAgentById(agentId);
-        yield* deleteConversations([conversationId]);
-        const locked = yield* lockCallerTask({ callerId, taskId });
+      if (said?.spoken !== false) return true;
+      yield* deletingAttachments(deleteAgentById(agentId));
+      yield* deleteConversations([conversationId]);
+      const locked = yield* lockCallerTask({ callerId, taskId });
 
-        if (Option.isSome(locked)) yield* deleteEmptyTask({ callerId, taskId });
+      if (Option.isSome(locked)) yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
 
-        return true;
-      }),
-    ),
+      return true;
+    }),
   );
 }

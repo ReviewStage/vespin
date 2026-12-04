@@ -2028,6 +2028,7 @@ const TEAM_WORKSPACE: Workspace = {
   github: { login: "relay-dev", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
+  invitedBy: { name: "Grace Hopper" },
 };
 
 const INVITES_TASK: TaskSummary = {

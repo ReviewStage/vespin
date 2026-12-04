@@ -11,7 +11,7 @@ import {
   type AgentBootRow,
   agentBootOf,
   agentBootSettled,
-  failAgentBoot,
+  failLapsedAgentBoot,
   lapsedAgentBoot,
   lapsedAgentBoots,
 } from "@repo/database/models/agent-boot-store";
@@ -40,7 +40,6 @@ import {
   runningTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
@@ -488,7 +487,7 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
 
 const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
   Effect.gen(function* () {
-    if (!(yield* failAgentBoot(boot.agentId, BOOT_FAILURE.NO_RESPONSE, now, boot.attempt))) {
+    if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
     }
 

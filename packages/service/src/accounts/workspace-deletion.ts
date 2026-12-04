@@ -1,3 +1,4 @@
+import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
@@ -53,6 +54,7 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
         ),
       ),
     );
+    yield* attachmentBlobPurgeNudged;
     yield* deletedWithWorkspace(deploymentSandboxDeletes, pending.sessionIds, pending.drives);
     yield* discardedWithWorkspace(pending.devices);
     yield* schedulesForgotten(pending.schedules);

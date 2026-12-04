@@ -406,31 +406,64 @@ export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<vo
   );
 }
 
+function failedInLock(
+  agentId: string,
+  failure: BootFailure,
+  at: Date,
+  attempt: number | undefined,
+): AgentBootEffect<{ readonly failed: boolean; readonly paused: boolean }> {
+  return Effect.gen(function* () {
+    const failed = yield* moved(agentId, {
+      attempt,
+      from: UNSETTLED_PHASES,
+      to: BOOT_PHASE.FAILED,
+      at,
+      failure,
+    });
+
+    if (Option.isNone(failed)) return { failed: false, paused: false };
+
+    return { failed: true, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
+  });
+}
+
 export function failAgentBoot(
   agentId: string,
   failure: BootFailure,
   at: Date,
   attempt?: number,
 ): AgentBootEffect<boolean> {
-  let paused = false;
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      failedInLock(agentId, failure, at, attempt),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
+  );
+}
 
-  return underAgentQueueLock(
-    agentId,
-    Effect.gen(function* () {
-      const failed = yield* moved(agentId, {
-        attempt,
-        from: UNSETTLED_PHASES,
-        to: BOOT_PHASE.FAILED,
-        at,
-        failure,
-      });
+/** Fails the attempt of a first launch for no response, only while it still stands lapsed at `at`, read again under the queue's lock. */
+export function failLapsedAgentBoot(
+  agentId: string,
+  at: Date,
+  attempt: number,
+): AgentBootEffect<boolean> {
+  return Effect.map(
+    underAgentQueueLock(
+      agentId,
+      Effect.gen(function* () {
+        const lapsed = yield* findLapsedOf({ agentId, now: at });
 
-      if (Option.isNone(failed)) return false;
-      paused = yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED);
+        if (Option.isNone(lapsed) || lapsed.value.attempt !== attempt) {
+          return { failed: false, paused: false };
+        }
 
-      return true;
-    }),
-    () => paused,
+        return yield* failedInLock(agentId, BOOT_FAILURE.NO_RESPONSE, at, attempt);
+      }),
+      (ended) => ended.paused,
+    ),
+    (ended) => ended.failed,
   );
 }
 

@@ -116,6 +116,7 @@ export const webServices = Layer.mergeAll(
         webSqlClient,
         FetchHttpClient.layer,
         Layer.effect(Sandbox, Effect.service(Sandbox)),
+        blobStoreFromEnvironment,
       ),
     ),
   ),

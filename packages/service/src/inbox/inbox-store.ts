@@ -7,6 +7,7 @@ import {
 } from "@repo/database/core/query";
 import { CURRENT_TXID } from "@repo/database/core/txid";
 import { AGENT_SHOWN_NAME, containing } from "@repo/database/models/agent-store";
+import { deletingAttachments } from "@repo/database/models/attachment-blob-tombstones";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -16,6 +17,7 @@ import {
   storedAttachmentColumns,
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
+import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
   agentReachableBy,
   agentSeenBy,
@@ -893,7 +895,10 @@ function deleteMessage(target: {
   readonly itemId: string;
   readonly clientKey: string;
 }): InboxStoreEffect<void> {
-  return Effect.andThen(deleteMessageRow(target), rereadLastWriter({ itemId: target.itemId }));
+  return Effect.andThen(
+    deletingAttachments(deleteMessageRow(target)),
+    rereadLastWriter({ itemId: target.itemId }),
+  );
 }
 
 const AttachmentAskSchema = Schema.Struct({
@@ -3358,29 +3363,24 @@ export function withdrawInboxAnswer(
   itemId: string,
   answerKey: string,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
-        const answering = yield* findAnsweringMessage({ itemId, clientKey: answerKey });
-        const openAsk = Option.isSome(answering) ? answering.value.answers.ask : null;
-        const withdrawn = yield* withdrawAnswer({ userId, itemId, answerKey, openAsk, now });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      const answering = yield* findAnsweringMessage({ itemId, clientKey: answerKey });
+      const openAsk = Option.isSome(answering) ? answering.value.answers.ask : null;
+      const withdrawn = yield* withdrawAnswer({ userId, itemId, answerKey, openAsk, now });
 
-        if (Option.isNone(withdrawn)) return Option.none();
+      if (Option.isNone(withdrawn)) return Option.none();
 
-        if (openAsk !== null) {
-          yield* reopenAskOrNone(itemId, openAsk);
-          yield* deleteMessage({ itemId, clientKey: answerKey });
-        }
+      if (openAsk !== null) {
+        yield* reopenAskOrNone(itemId, openAsk);
+        yield* deleteMessage({ itemId, clientKey: answerKey });
+      }
 
-        yield* upsertRead({ userId, itemId });
+      yield* upsertRead({ userId, itemId });
 
-        return Option.map(
-          yield* findItem({ userId, itemId }),
-          (row) => storedItem(row, userId).item,
-        );
-      }),
-    ),
+      return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
+    }),
   );
 }
 
@@ -3515,25 +3515,20 @@ export function withdrawInboxClose(
   itemId: string,
   closeKey: string,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
-        const openAsk = yield* askTheCloseWithdrew(itemId);
-        const withdrawn = yield* withdrawClose({ userId, itemId, closeKey, openAsk, now });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      const openAsk = yield* askTheCloseWithdrew(itemId);
+      const withdrawn = yield* withdrawClose({ userId, itemId, closeKey, openAsk, now });
 
-        if (Option.isNone(withdrawn)) return Option.none();
-        yield* deleteMessage({ itemId, clientKey: closeKey });
+      if (Option.isNone(withdrawn)) return Option.none();
+      yield* deleteMessage({ itemId, clientKey: closeKey });
 
-        if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
-        yield* upsertRead({ userId, itemId });
+      if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
+      yield* upsertRead({ userId, itemId });
 
-        return Option.map(
-          yield* findItem({ userId, itemId }),
-          (row) => storedItem(row, userId).item,
-        );
-      }),
-    ),
+      return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
+    }),
   );
 }
 
@@ -4259,7 +4254,9 @@ export function withdrawInboxThread(
   clientKey: string,
 ): InboxStoreEffect<void> {
   return Effect.flatMap(findItem({ userId, itemId }), (found) =>
-    Option.isNone(found) ? Effect.void : deleteStartedItem({ itemId, clientKey }),
+    Option.isNone(found)
+      ? Effect.void
+      : deletingAttachments(deleteStartedItem({ itemId, clientKey })),
   );
 }
 
@@ -4319,10 +4316,8 @@ export function withdrawInboxMessage(
     yield* deleteMessage({ itemId, clientKey });
   });
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.flatMap(findItem({ userId, itemId }), (found) =>
-      Option.isNone(found) ? Effect.void : client.withTransaction(withdrawn),
-    ),
+  return Effect.flatMap(findItem({ userId, itemId }), (found) =>
+    Option.isNone(found) ? Effect.void : transactionArmingDueChecks(withdrawn),
   );
 }
 
