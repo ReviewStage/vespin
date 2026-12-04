@@ -1,5 +1,5 @@
 /**
- * inbox-feed-asked.ts -- the reader pressing the Inbox while it already stands, which brings the Inbox feed up to date.
+ * inbox-feed-asked.ts -- the reader pressing the Inbox while it already stands, which lays the Inbox feed afresh.
  *
  * The Inbox's door (`useInboxDoor`) tells it here, and the feed standing
  * shown hears it, so neither reaches into the other: the door knows only
