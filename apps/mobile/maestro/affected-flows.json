@@ -476,8 +476,10 @@
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/start-agent/",
-        "packages/ui-native/src/model-choice-sheet.tsx"
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/new-agent.tsx",
+        "apps/mobile/src/screens/start-screens.tsx",
+        "packages/ui-native/src/model-choice-sheet.tsx",
+        "packages/ui-native/src/start-page.tsx"
       ],
       "flows": ["new-agent"]
     },

@@ -605,6 +605,7 @@ export {
 export {
   type ChipMenu,
   type ChipMenuGroup,
+  ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
   START_LAYOUT,

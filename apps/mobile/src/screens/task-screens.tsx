@@ -38,6 +38,7 @@ import {
   threadsWaitingWords,
 } from "@repo/features/inbox-list-model";
 import {
+  IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
@@ -1893,11 +1894,12 @@ function taskActs(
 
 function useNewAgent(): (task: TaskSummary) => void {
   const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const handTask = useHandTask();
 
   return (task) => {
     handTask(task);
-    router.push({ pathname: "/start-agent", params: { task: task.id } });
+    router.push({ pathname: onOwnTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
   };
 }
 

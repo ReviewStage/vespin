@@ -31,7 +31,10 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { COMPOSER_CALL } from "./call.js";
 import {
+  COMPOSER_LOOK,
+  Composer,
   type ComposerDictation,
   type ComposerMenu,
   ComposerPageField,
@@ -381,7 +384,7 @@ function StartSheetPage(props: StartPageProps) {
   );
 }
 
-function startOffer({ skills }: StartPageProps): ReactNode {
+function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
@@ -480,6 +483,97 @@ export function StartPage(props: StartPageProps & { readonly layout?: StartLayou
       }
     >
       <StartSheetPage {...page} />
+    </GlassDock>
+  );
+}
+
+type ConversationStartPageProps = Pick<
+  StartPageProps,
+  | "words"
+  | "skills"
+  | "onDropPictures"
+  | "notes"
+  | "add"
+  | "dictation"
+  | "onTalk"
+  | "testIds"
+  | "pills"
+  | "onStart"
+> & {
+  readonly title?: string | undefined;
+  readonly trailing?: ReactNode;
+  readonly ready: boolean;
+};
+
+function ConversationStartHead({
+  title,
+  onDropPictures,
+}: Pick<ConversationStartPageProps, "title" | "onDropPictures">) {
+  const colors = useColors();
+  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
+
+  return (
+    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Scroll
+        bar={SCROLL_BAR.APART}
+        modifiers={[
+          scrollDismissesKeyboard("immediately"),
+          ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+        ]}
+      >
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW }),
+          ]}
+        >
+          {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+        </VStack>
+      </Scroll>
+    </Host>
+  );
+}
+
+export function ConversationStartPage(props: ConversationStartPageProps) {
+  const { words, notes, add, ready, onStart, onTalk } = props;
+  const offer = startOffer(props);
+
+  const head =
+    offer === undefined && notes.length === 0 ? undefined : (
+      <>
+        {offer ?? null}
+        {notes.map((note) => (
+          <StartNote key={note} words={note} />
+        ))}
+      </>
+    );
+
+  return (
+    <GlassDock
+      bar={
+        <Composer
+          look={COMPOSER_LOOK.PILL}
+          placeholder={words.placeholder}
+          words={words.words}
+          onWords={words.onWords}
+          onLongPaste={words.onLongPaste}
+          sendable={ready}
+          onSend={ready ? onStart : undefined}
+          addMenu={add.menu}
+          onAdd={add.onAdd}
+          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
+          head={head}
+          trailing={props.trailing}
+          dictation={props.dictation}
+          autoFocus
+          onDropPictures={props.onDropPictures}
+          testIds={props.testIds}
+          pills={props.pills}
+        />
+      }
+    >
+      <ConversationStartHead title={props.title} onDropPictures={props.onDropPictures} />
     </GlassDock>
   );
 }

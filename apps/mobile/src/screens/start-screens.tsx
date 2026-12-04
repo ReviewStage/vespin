@@ -20,10 +20,9 @@ import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
-import { TASK_CREATE_RELATION_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
+import { TASK_CREATE_RELATION_WORDS } from "@repo/features/task-standing-words";
 import {
   TASK_CREATE_RELATION_KIND,
-  TASK_STATUS,
   type TaskCreateRelation,
   type TaskCreateRelationKind,
   type TaskSummary,
@@ -40,8 +39,8 @@ import {
   type ChipMenuGroup,
   type ComposerDictation,
   ConfirmAsk,
+  ConversationStartPage,
   DICTATION_PHASE,
-  FieldChip,
   GLYPH,
   type Glyph,
   glyphSymbol,
@@ -50,6 +49,7 @@ import {
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,
+  PATH_PART,
   type PickOption,
   runsOnGlyph,
   START_LAYOUT,
@@ -106,7 +106,6 @@ import { type NewAgentTalk, useNewAgentTalk } from "../voice-call.js";
 
 const WORDS = {
   NEW_AGENT: "New agent",
-  STARTS_ON: (task: string, status: string) => `Starts on ${task}, ${status}`,
   NEW_TASK: "New task",
   AGENT_PLACEHOLDER: "Ask to make changes",
   TASK_PLACEHOLDER: "Describe the task",
@@ -223,6 +222,39 @@ function SheetBar({
   );
 }
 
+function NewAgentBar({
+  task,
+  kept,
+  talk,
+}: {
+  readonly task: Pick<TaskSummary, "name"> | undefined;
+  readonly kept: KeptWords;
+  readonly talk?: NewAgentTalk | undefined;
+}) {
+  const colors = useColors();
+  const title = task === undefined ? WORDS.NEW_AGENT : [task.name, WORDS.NEW_AGENT].join(PATH_PART);
+
+  const options = useMemo(
+    () => ({ title, headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED } }),
+    [title, colors],
+  );
+
+  return (
+    <>
+      <Stack.Screen options={options} />
+      {talk === undefined ? null : <ConfirmAsk destructive {...talk.switching} />}
+      <ConfirmAsk
+        title={DISCARD_WORDS.QUESTION}
+        act={DISCARD_WORDS.DISCARD}
+        destructive
+        presented={kept.asking}
+        onAct={kept.discard}
+        onDismiss={kept.stay}
+      />
+    </>
+  );
+}
+
 function choicesOf(
   options: readonly PickOption[],
   picked: string | undefined,
@@ -245,7 +277,17 @@ function notesOf(...lines: readonly (string | undefined)[]): readonly string[] {
   return lines.filter((line) => line !== undefined);
 }
 
-function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen: () => void }) {
+type StartChipLook = typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
+
+function ModelChip({
+  pick,
+  look,
+  onOpen,
+}: {
+  readonly pick: ModelPick;
+  readonly look: StartChipLook;
+  readonly onOpen: () => void;
+}) {
   if (pick.models.length === 0) {
     return pick.failed === undefined ? null : (
       <Chip label={WORDS.TRY_AGAIN} symbol={GLYPH.RETRY} onPress={pick.retry} />
@@ -254,7 +296,7 @@ function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen
 
   const model = labelOf(pick.models, pick.model) ?? WORDS.MODEL;
 
-  return <MenuChip look={MENU_CHIP_LOOK.DOCK} label={model} onOpen={onOpen} />;
+  return <MenuChip look={look} label={model} onOpen={onOpen} />;
 }
 
 function useModelPopover(pick: ModelPick): boolean {
@@ -317,14 +359,16 @@ function useStartCommands(
 
 function StartModelChip({
   pick,
+  look,
   shown,
   onShown,
 }: {
   readonly pick: ModelPick;
+  readonly look: StartChipLook;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
 }) {
-  const chip = <ModelChip pick={pick} onOpen={() => onShown(true)} />;
+  const chip = <ModelChip pick={pick} look={look} onOpen={() => onShown(true)} />;
 
   if (!useModelPopover(pick)) return chip;
 
@@ -338,6 +382,37 @@ function StartModelChip({
   );
 }
 
+function runsOnGlyphOf(pick: ModelPick, place: string): Glyph {
+  return runsOnGlyph({
+    cloud: place === CLOUD,
+    platform: pick.devices.find((device) => device.deviceId === place)?.platform,
+  });
+}
+
+function runsOnChoices(pick: ModelPick, runsOn: string, onRunsOn: (place: string) => void) {
+  return runsOnOptions(pick.devices).map((option) => ({
+    label: option.label,
+    symbol: runsOnGlyphOf(pick, option.id),
+    on: option.id === runsOn,
+    onPress: () => onRunsOn(option.id),
+  }));
+}
+
+function runsOnMenu(
+  pick: ModelPick,
+  runsOn: string,
+  onRunsOn: (place: string) => void,
+): BarMenu | undefined {
+  if (pick.devices.length === 0) return undefined;
+
+  return {
+    label: WORDS.RUNS_ON,
+    symbol: runsOnGlyphOf(pick, runsOn),
+    choices: runsOnChoices(pick, runsOn, onRunsOn),
+    actions: [],
+  };
+}
+
 function RunsOnChip({
   pick,
   runsOn,
@@ -348,31 +423,14 @@ function RunsOnChip({
   readonly onRunsOn: (place: string) => void;
 }) {
   if (pick.devices.length === 0) return null;
-  const options = runsOnOptions(pick.devices);
-
-  const glyphOf = (place: string) =>
-    runsOnGlyph({
-      cloud: place === CLOUD,
-      platform: pick.devices.find((device) => device.deviceId === place)?.platform,
-    });
 
   return (
     <MenuChip
       look={MENU_CHIP_LOOK.DOCK}
-      label={labelOf(options, runsOn) ?? WORDS.RUNS_ON}
-      symbol={glyphOf(runsOn)}
+      label={labelOf(runsOnOptions(pick.devices), runsOn) ?? WORDS.RUNS_ON}
+      symbol={runsOnGlyphOf(pick, runsOn)}
       menu={{
-        groups: [
-          {
-            title: WORDS.RUNS_ON,
-            choices: options.map((option) => ({
-              label: option.label,
-              symbol: glyphOf(option.id),
-              on: option.id === runsOn,
-              onPress: () => onRunsOn(option.id),
-            })),
-          },
-        ],
+        groups: [{ title: WORDS.RUNS_ON, choices: runsOnChoices(pick, runsOn, onRunsOn) }],
       }}
     />
   );
@@ -648,7 +706,6 @@ export function NewAgentScreen({
   );
 
   const [modelsShown, setModelsShown] = useState(false);
-  const [startAsk, setStartAsk] = useState(0);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
   const sendSuggestion = useSuggestionSender();
@@ -744,20 +801,22 @@ export function NewAgentScreen({
     !pictures.reading &&
     dictationIdle(dictated.dictation);
 
+  const machine =
+    opened === undefined && fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
+
   return (
     <>
-      <SheetBar
-        title={WORDS.NEW_AGENT}
+      <NewAgentBar
+        task={startsOn}
         kept={kept}
         talk={opened === undefined && fork === undefined ? talk : undefined}
-        start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
       />
       <StartModelSheet
         pick={pick}
         presented={modelsShown}
         onDismiss={() => setModelsShown(false)}
       />
-      <StartPage
+      <ConversationStartPage
         title={
           fork !== undefined
             ? WORDS.FORK_OF(source === undefined ? undefined : agentName(source), fork)
@@ -768,7 +827,6 @@ export function NewAgentScreen({
                   opened.suggestion.label,
                 )
         }
-        head={startsOn === undefined ? undefined : <StartsOnChip task={startsOn} />}
         words={{
           placeholder: WORDS.AGENT_PLACEHOLDER,
           words: prompt,
@@ -778,7 +836,12 @@ export function NewAgentScreen({
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
-        add={{ onAdd: pictures.attach }}
+        add={{
+          menu: {
+            actions: [{ label: WORDS.PHOTOS, symbol: GLYPH.ATTACH, onPress: pictures.attach }],
+            submenus: machine === undefined ? [] : [machine],
+          },
+        }}
         onTalk={
           talk === undefined ||
           opened !== undefined ||
@@ -790,30 +853,18 @@ export function NewAgentScreen({
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pills}
+        ready={ready}
         onStart={start}
-        startAsk={startAsk}
-        chips={
-          <>
-            {opened === undefined && fork === undefined ? (
-              <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-            ) : null}
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
-          </>
+        trailing={
+          <StartModelChip
+            pick={pick}
+            look={MENU_CHIP_LOOK.COMPOSER}
+            shown={modelsShown}
+            onShown={setModelsShown}
+          />
         }
       />
     </>
-  );
-}
-
-function StartsOnChip({ task }: { readonly task: TaskSummary }) {
-  const status = task.status ?? TASK_STATUS.TODO;
-
-  return (
-    <FieldChip
-      label={task.name}
-      status={status}
-      heard={WORDS.STARTS_ON(task.name, TASK_STATUS_WORDS[status])}
-    />
   );
 }
 
@@ -1260,7 +1311,12 @@ export function NewTaskScreen({
               />
             ) : null}
             <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+            <StartModelChip
+              pick={pick}
+              look={MENU_CHIP_LOOK.DOCK}
+              shown={modelsShown}
+              onShown={setModelsShown}
+            />
           </>
         }
       />
