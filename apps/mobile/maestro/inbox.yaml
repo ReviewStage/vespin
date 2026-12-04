@@ -29,6 +29,7 @@ env:
           text: "Hide Sidebar"
           index: -1
       - waitForAnimationToEnd
+      - assertVisible: "Needs you.*"
 - tapOn: "More"
 - assertVisible: "Mark all as read"
 - takeScreenshot: inbox-more

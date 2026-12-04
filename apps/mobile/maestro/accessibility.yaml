@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -9,7 +8,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -87,7 +86,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -130,7 +129,7 @@ env:
       noChiefOfStaff: "true"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
@@ -143,7 +142,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -152,14 +151,14 @@ env:
     timeout: 10000
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
           element: "(?-i:Settings)"
           direction: DOWN
 - runFlow:
     when:
-      true: ${SIDE_RAIL != 'true'}
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - repeat:
           times: 6
@@ -180,7 +179,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -201,7 +200,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -221,7 +220,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Needs you.*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

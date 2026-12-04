@@ -20,11 +20,12 @@ env:
       ELEMENT: "Write the description"
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
+- assertVisible: "Write the description"
+- assertNotVisible: "Bold"
 - takeScreenshot: description-blank
 - tapOn: "Write the description"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - assertVisible: "Bold"
 - waitForAnimationToEnd
@@ -61,8 +62,8 @@ env:
     end: "75%, 95%"
     duration: 1000
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
+- assertVisible: "Spec"
 - waitForAnimationToEnd
 - takeScreenshot: description-blank-left

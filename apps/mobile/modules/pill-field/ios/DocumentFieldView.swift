@@ -275,6 +275,14 @@ struct DocumentLine {
     facts.drawsAs(other.facts) && runs == other.runs
   }
 
+  func writesAs(_ other: DocumentLine) -> Bool {
+    guard facts.drawsAs(other.facts), runs.count == other.runs.count else { return false }
+    return zip(runs, other.runs).allSatisfy { run, next in
+      if case .pill(let pill) = run, case .pill(let other) = next { return pill.markdown == other.markdown }
+      return run == next
+    }
+  }
+
   var told: [String: Any] {
     var line = facts.told
     line["runs"] = runs.map(\.told)
@@ -561,7 +569,7 @@ extension UIFont {
   }
 }
 
-final class DocumentFieldView: ExpoView, UITextViewDelegate {
+final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate {
   let onLines = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -571,11 +579,18 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   let onCaret = EventDispatcher()
   let onCommentOpen = EventDispatcher()
   let onBlockComment = EventDispatcher()
+  let onOpenMarked = EventDispatcher()
+
+  private var marked: [(range: NSRange, id: String)] = []
+  private var markedInk: UIColor = .systemOrange
   let onComment = EventDispatcher()
+  let onOpenLink = EventDispatcher()
+  let onOpenMedia = EventDispatcher()
 
   private let textView = UITextView(usingTextLayoutManager: true)
   private let media = MediaShelf()
   private let tables = NSHashTable<UIView>.weakObjects()
+  private let pills = NSHashTable<UIView>.weakObjects()
   private var pageScrolled: NSKeyValueObservation?
   private let comments = CommentMarks()
 
@@ -608,7 +623,146 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   var editable = true {
-    didSet { textView.isEditable = editable }
+    didSet { standEditable() }
+  }
+
+  var tapsToEdit = false {
+    didSet {
+      guard tapsToEdit != oldValue else { return }
+      restTap.isEnabled = tapsToEdit
+      if textView.textStorage.length > 0 { redraw(heldLines()) }
+      textView.accessibilityCustomActions = tapsToEdit
+        ? [UIAccessibilityCustomAction(name: "Edit") { [weak self] _ in self?.focusAtEnd(); return true }]
+        : nil
+      standEditable()
+    }
+  }
+
+  private lazy var restTap: UITapGestureRecognizer = {
+    let tap = UITapGestureRecognizer(target: self, action: #selector(pressedAtRest(_:)))
+    tap.cancelsTouchesInView = false
+    tap.delegate = self
+    tap.isEnabled = false
+    return tap
+  }()
+
+  private var typing: Bool {
+    textView.isFirstResponder && (!tapsToEdit || keyboardTaken)
+  }
+
+  private var keyboardTaken = false
+
+  private func standEditable() {
+    textView.isEditable = editable && (!tapsToEdit || typing)
+    standBar()
+  }
+
+  private func standBar() {
+    let shown: UIView? = !tapsToEdit || keyboardTaken ? bar : nil
+    guard textView.inputAccessoryView !== shown else { return }
+    textView.inputAccessoryView = shown
+    textView.reloadInputViews()
+  }
+
+  private func focusAtEnd() {
+    editAt(textView.textStorage.length)
+  }
+
+  private func editAt(_ location: Int) {
+    takeKeyboard(again: { [weak self] in self?.editAt(location) }) { [weak self] in
+      guard let self else { return }
+      self.textView.selectedRange = NSRange(location: min(location, self.textView.textStorage.length), length: 0)
+    }
+  }
+
+  @objc private func pressedAtRest(_ tap: UITapGestureRecognizer) {
+    guard tapsToEdit, tap.state == .ended, !typing else { return }
+    let point = tap.location(in: textView)
+    if openedViewAtRest(point) { return }
+    if let at = pressedCharacter(point), openedAtRest(at, point: point) { return }
+    guard editable else { return }
+    let landed = textView.closestPosition(to: point) ?? textView.endOfDocument
+    editAt(textView.offset(from: textView.beginningOfDocument, to: landed))
+  }
+
+  private func pressedCharacter(_ point: CGPoint) -> Int? {
+    let length = textView.textStorage.length
+    if let range = textView.characterRange(at: point) {
+      let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
+      if at < length { return at }
+    }
+    guard let near = textView.closestPosition(to: point) else { return nil }
+    let base = textView.offset(from: textView.beginningOfDocument, to: near)
+    for at in [base, base - 1] where at >= 0 && at < length {
+      guard let start = textView.position(from: textView.beginningOfDocument, offset: at),
+        let end = textView.position(from: start, offset: 1),
+        let range = textView.textRange(from: start, to: end)
+      else { continue }
+      if textView.firstRect(for: range).contains(point) { return at }
+    }
+    return nil
+  }
+
+  private func openedViewAtRest(_ point: CGPoint) -> Bool {
+    let shown: [UIView] = pills.allObjects + media.shownViews()
+    guard let pressed = shown.first(where: { $0.window != nil && !$0.isHidden && $0.convert($0.bounds, to: textView).contains(point) })
+    else { return false }
+
+    if let pill = pressed as? PillView { return pill.activates?() ?? false }
+
+    if let picture = pressed as? MediaView, media.opensAtRest(picture.run.address) {
+      onOpenMedia(["address": picture.run.address, "alt": picture.run.alt])
+      return true
+    }
+
+    return false
+  }
+
+  private func openedAtRest(_ at: Int, point: CGPoint) -> Bool {
+    let attributes = textView.textStorage.attributes(at: at, effectiveRange: nil)
+
+    if attributes[.attachment] == nil, let thread = marked.first(where: { NSLocationInRange(at, $0.range) })?.id {
+      onOpenMarked(["id": thread])
+      return true
+    }
+
+    if let table = attributes[.attachment] as? TableAttachment, let address = table.shown?.link(at: point, from: textView) {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let address = attributes[linkKey] as? String {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let pill = attributes[.attachment] as? PillAttachment, let address = pillAddress(pill.pill.markdown) {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let shown = attributes[.attachment] as? MediaAttachment, media.opensAtRest(shown.run.address) {
+      onOpenMedia(["address": shown.run.address, "alt": shown.run.alt])
+      return true
+    }
+
+    return false
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    var view = touch.view
+    while let current = view, current !== textView {
+      if current is UIControl { return false }
+      view = current.superview
+    }
+    return true
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool {
+    true
   }
 
   var comment: CommentActRecord? {
@@ -663,8 +817,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   private var retrying = false
 
-  private var openedNonce = 0
-
   private var laidWhole = false
 
   var formats: FormatsRecord? {
@@ -678,16 +830,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   private var typingMarks: (at: Int, marks: [String])?
 
-  func open(_ opening: OpeningRecord?) {
-    guard let opening, opening.nonce != openedNonce else { return }
-    openedNonce = opening.nonce
-
-    DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      if opening.start { self.focus() } else { self.focus(atLine: opening.line, x: CGFloat(opening.x), y: CGFloat(opening.y)) }
-    }
-  }
-
   private var linkRange: NSRange?
 
   private var keyboardTop: CGFloat?
@@ -699,6 +841,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     textView.delegate = self
+    textView.addGestureRecognizer(restTap)
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
     media.failed = { [weak self] address, generation in self?.onMediaFailed(["address": address, "generation": generation]) }
@@ -741,10 +884,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   override func layoutSubviews() {
     super.layoutSubviews()
     if textView.frame.width != bounds.width { laidWhole = false }
+    if textView.frame.size != bounds.size { forgetRestParagraphs() }
     textView.frame = bounds
     let resized = bounds.height != laidHeight
     laidHeight = bounds.height
-    if resized, fitsWords, textView.isFirstResponder {
+    if resized, fitsWords, typing {
       DispatchQueue.main.async { [weak self] in self?.keepCaretClear() }
     }
     tellHeight()
@@ -784,7 +928,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     let covered = fitsWords ? 0 : keyboardTop.map { max(0, min(mine.height, mine.maxY - $0)) } ?? 0
     textView.contentInset.bottom = covered
     textView.verticalScrollIndicatorInsets.bottom = covered
-    guard textView.isFirstResponder, let end = textView.selectedTextRange?.end else { return }
+    guard typing, let end = textView.selectedTextRange?.end else { return }
     textView.scrollRangeToVisible(textView.selectedRange)
     let caret = textView.convert(textView.caretRect(for: end), to: window)
     guard let page = holdingScrollView() else { return }
@@ -863,21 +1007,96 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       return
     }
 
-    if textView.markedTextRange != nil {
+    let looksOnly = held.count == lines.count && zip(held, lines).allSatisfy { $0.writesAs($1) }
+
+    if textView.markedTextRange != nil, !looksOnly {
       quiet = true
       textView.unmarkText()
       quiet = false
     }
 
-    redraw(lines)
+    redraw(lines, keepUndo: looksOnly)
   }
 
   override var accessibilityElements: [Any]? {
     get {
       let standing: [UIView] = standingViews().filter { $0.window != nil }
-      return [textView] + standing.sorted { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
+      let placed = standing.map { (view: $0 as Any, top: convert($0.bounds, from: $0).minY) }
+      guard tapsToEdit, !typing else {
+        return [textView] + placed.sorted { $0.top < $1.top }.map { $0.view }
+      }
+      let paragraphs = restParagraphs().map { (view: $0 as Any, top: $0.accessibilityFrameInContainerSpace.minY) }
+      let words = paragraphs.isEmpty ? [(view: textView as Any, top: CGFloat(0))] : paragraphs
+      return (words + placed).sorted { $0.top < $1.top }.map { $0.view }
     }
     set {}
+  }
+
+  private var restKept: [UIAccessibilityElement]?
+
+  private func restParagraphs() -> [UIAccessibilityElement] {
+    if let restKept { return restKept }
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return [] }
+    let string = textView.textStorage.string as NSString
+    var elements: [UIAccessibilityElement] = []
+    var location = 0
+
+    while location < string.length {
+      let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
+      location = NSMaxRange(paragraph)
+      let words = heardWords(in: paragraph)
+      guard !words.isEmpty,
+        let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
+        let fragment = layout.textLayoutFragment(for: start)
+      else { continue }
+      let laid = fragment.layoutFragmentFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
+      let element = RestParagraph(accessibilityContainer: self)
+      element.accessibilityLabel = words
+      element.accessibilityTraits = .staticText
+      element.accessibilityHint = editable ? "Double-tap to edit." : nil
+      let end = NSMaxRange(paragraph) - (string.substring(with: paragraph).hasSuffix("\n") ? 1 : 0)
+      element.activates = { [weak self] in
+        guard let self, self.editable else { return false }
+        self.editAt(end)
+        return true
+      }
+      element.accessibilityFrameInContainerSpace = textView.convert(laid, to: self)
+      var offered: Set<String> = []
+      element.accessibilityCustomActions = marked.compactMap { span in
+        let within = NSIntersectionRange(span.range, paragraph)
+        guard within.length > 0, offered.insert(span.id).inserted else { return nil }
+        let words = string.substring(with: within).replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return UIAccessibilityCustomAction(name: "Open comment on \(words)") { [weak self] _ in
+          self?.onOpenMarked(["id": span.id])
+          return true
+        }
+      }
+      elements.append(element)
+    }
+
+    restKept = elements
+    return elements
+  }
+
+  private func heardWords(in paragraph: NSRange) -> String {
+    let storage = textView.textStorage
+    var heard: [String] = []
+    storage.enumerateAttributes(in: paragraph) { attributes, range, _ in
+      switch attributes[.attachment] {
+      case is PillAttachment: break
+      case let box as TaskBoxAttachment: heard.append(box.accessibilityLabel ?? "")
+      case let block as BlockAttachment: if block.card != nil { heard.append(block.accessibilityLabel ?? "") }
+      case is NSTextAttachment: break
+      default: heard.append((storage.string as NSString).substring(with: range))
+      }
+    }
+    return heard.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private func forgetRestParagraphs() {
+    guard restKept != nil else { return }
+    restKept = nil
+    UIAccessibility.post(notification: .layoutChanged, argument: nil)
   }
 
   override var accessibilityIdentifier: String? {
@@ -885,7 +1104,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   private func standingViews() -> [UIView] {
-    media.shownViews() + tables.allObjects + comments.shown + (blockMenu.isHidden ? [] : [blockMenu])
+    media.shownViews() + tables.allObjects + comments.shown + (tapsToEdit && !typing ? pills.allObjects : []) + (blockMenu.isHidden ? [] : [blockMenu])
   }
 
   func takeMedia(_ records: [MediaRecord]) {
@@ -894,6 +1113,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   private func relayMedia(_ address: String) {
+    forgetRestParagraphs()
     guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
     let storage = textView.textStorage
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
@@ -918,6 +1138,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   private func restyle(_ blocks: Set<Int>) {
+    forgetRestParagraphs()
     let storage = textView.textStorage
     var touched: NSRange?
     quiet = true
@@ -948,7 +1169,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   private func followCaret() {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
-      let at = self.textView.isFirstResponder && self.blockComment != nil ? self.blockAtCaret() : nil
+      let at = self.typing && self.blockComment != nil ? self.blockAtCaret() : nil
       let next = at.flatMap { self.commentable.contains($0) ? $0 : nil }
       guard next != self.caretBlock, self.textView.markedTextRange == nil else {
         self.layBlockMenu()
@@ -1034,8 +1255,14 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   @discardableResult
   func takeKeyboard(again: @escaping () -> Void, then place: (() -> Void)? = nil) -> Bool {
+    if tapsToEdit, textView.isFirstResponder, !keyboardTaken { textView.resignFirstResponder() }
+    keyboardTaken = true
+    textView.isEditable = editable
+    standBar()
     let took = textView.becomeFirstResponder()
     guard took else {
+      keyboardTaken = false
+      standEditable()
       let first = !retrying
       NSLog("[Vespin] document field refused the keyboard%@: %@", first ? "" : " again, letting go", focusState())
       focusWhenShown = first ? again : nil
@@ -1101,36 +1328,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
-  func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
-    guard window != nil, bounds.width > 0 else {
-      focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
-      return
-    }
-
-    layoutIfNeeded()
-    let string = textView.textStorage.string as NSString
-    var location = 0
-
-    for _ in 0..<max(0, index) where location < string.length {
-      location = NSMaxRange(string.paragraphRange(for: NSRange(location: location, length: 0)))
-    }
-
-    let again: () -> Void = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
-
-    guard let start = textView.position(from: textView.beginningOfDocument, offset: min(location, string.length)) else {
-      takeKeyboard(again: again)
-      return
-    }
-
-    let top = textView.caretRect(for: start).minY
-    let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
-    let landed = textView.closestPosition(to: point) ?? start
-    takeKeyboard(again: again) { [weak self] in
-      guard let self else { return }
-      self.textView.selectedRange = NSRange(location: self.textView.offset(from: self.textView.beginningOfDocument, to: landed), length: 0)
-    }
-  }
-
   func blur() {
     focusWhenShown = nil
     retrying = false
@@ -1157,6 +1354,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidChange(_ textView: UITextView) {
     guard !quiet else { return }
+    forgetRestParagraphs()
     let edit = landed ?? typed
     if let piece = landed ?? typed {
       carryOn(to: piece)
@@ -1181,15 +1379,26 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
+    keyboardTaken = true
+    if tapsToEdit { UIAccessibility.post(notification: .layoutChanged, argument: textView) }
     focusWhenShown = nil
     retrying = false
     onFocusChange(["focused": true])
+    layMarks()
     followCaret()
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
+    keyboardTaken = false
+    if tapsToEdit {
+      textView.isEditable = false
+      standBar()
+      restKept = nil
+      UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
     onFocusChange(["focused": false])
     followCaret()
+    layMarks()
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -1215,7 +1424,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     editMenuForTextIn range: NSRange,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
-    let format: UIMenuElement? = editable ? formatMenu() : nil
+    let format: UIMenuElement? = editable && textView.isEditable ? formatMenu() : nil
     let leading: [UIMenuElement] = [commentAction(range)].compactMap { $0 }
     let trailing: [UIMenuElement] = [format].compactMap { $0 }
     guard !(leading.isEmpty && trailing.isEmpty) else { return nil }
@@ -1239,7 +1448,20 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  private func pillAttachment(_ pill: Pill) -> PillAttachment {
+    let attachment = PillAttachment(pill: pill, look: look)
+    guard tapsToEdit else { return attachment }
+    attachment.standing = pills
+    attachment.opens = { [weak self] pill in
+      guard let self, let address = pillAddress(pill.markdown) else { return false }
+      self.onOpenLink(["address": address])
+      return true
+    }
+    return attachment
+  }
+
   private func redraw(_ lines: [DocumentLine], keepUndo: Bool = false) {
+    forgetRestParagraphs()
     let selected = textView.selectedRange
     quiet = true
     pendingLine = nil
@@ -1275,7 +1497,54 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     forgetTypedFacts()
     quiet = false
     placeholderLabel.isHidden = length > 0
+    layMarks()
     setNeedsLayout()
+  }
+
+  func takeMarked(_ record: MarkedRecord?) {
+    marked = (record?.spans ?? []).map { (range: NSRange(location: $0.from, length: max(0, $0.to - $0.from)), id: $0.id) }
+    if let ink = record?.ink { markedInk = ink }
+    forgetRestParagraphs()
+    layMarks()
+  }
+
+  private func layMarks() {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
+    let whole = content.documentRange
+    layout.removeRenderingAttribute(.underlineStyle, for: whole)
+    layout.removeRenderingAttribute(.underlineColor, for: whole)
+    let shown = tapsToEdit && !typing ? marked : []
+    let length = textView.textStorage.length
+
+    for span in shown where NSMaxRange(span.range) <= length && span.range.length > 0 {
+      guard let start = content.location(whole.location, offsetBy: span.range.location),
+        let end = content.location(start, offsetBy: span.range.length),
+        let range = NSTextRange(location: start, end: end)
+      else { continue }
+      layout.addRenderingAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
+      layout.addRenderingAttribute(.underlineColor, value: markedInk, for: range)
+    }
+
+    redrawMarked(was: underlined, now: shown.map(\.range), in: layout, content: content)
+    underlined = shown.map(\.range)
+  }
+
+  private var underlined: [NSRange] = []
+
+  private func redrawMarked(was: [NSRange], now: [NSRange], in layout: NSTextLayoutManager, content: NSTextContentManager) {
+    let length = textView.textStorage.length
+    let touched = (was + now).filter { NSMaxRange($0) <= length && $0.length > 0 }
+    guard !touched.isEmpty else { return }
+
+    for range in touched {
+      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
+        let end = content.location(start, offsetBy: range.length),
+        let laid = NSTextRange(location: start, end: end)
+      else { continue }
+      layout.invalidateLayout(for: laid)
+    }
+
+    textView.setNeedsLayout()
   }
 
   private func relayFacts(_ lines: [DocumentLine]) {
@@ -1338,9 +1607,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
         case .words(let text, let marks, let link):
           piece.append(NSAttributedString(string: text, attributes: wordAttributes(kind, line.facts.level, marks, link)))
         case .pill(let pill):
-          let character = NSMutableAttributedString(
-            attributedString: NSAttributedString(attachment: PillAttachment(pill: pill, look: look))
-          )
+          let character = NSMutableAttributedString(attributedString: NSAttributedString(attachment: pillAttachment(pill)))
           character.addAttributes(wordAttributes(kind, line.facts.level, [], nil), range: NSRange(location: 0, length: 1))
           piece.append(character)
         case .card(let card):
@@ -1668,8 +1935,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
     bar = toolbar
     layBar(inList: caretInList())
-    textView.inputAccessoryView = toolbar
-    textView.reloadInputViews()
+    standBar()
     updateBar()
   }
 
@@ -2197,7 +2463,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   override var keyCommands: [UIKeyCommand]? {
-    guard textView.isFirstResponder, let formats else { return nil }
+    guard typing, let formats else { return nil }
     let chords: [String: (String, UIKeyModifierFlags)] = [
       MarkStyle.strong.rawValue: ("b", .command),
       MarkStyle.emphasis.rawValue: ("i", .command),
@@ -2301,7 +2567,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     storage.setAttributes(attributes, range: laid)
     for (index, pill) in pills.enumerated() {
       let character = NSRange(location: laid.location + index * 2, length: 1)
-      storage.addAttribute(.attachment, value: PillAttachment(pill: pill, look: look), range: character)
+      storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
     }
     storage.endEditing()
     quiet = false
@@ -2447,6 +2713,20 @@ extension DocumentFieldView: NSTextLayoutManagerDelegate {
     in textElement: NSTextElement
   ) -> NSTextLayoutFragment {
     ItemMarkFragment(textElement: textElement, range: textElement.elementRange)
+  }
+}
+
+func pillAddress(_ markdown: String) -> String? {
+  guard let open = markdown.range(of: "](", options: .backwards), markdown.hasSuffix(")") else { return nil }
+  let address = markdown[open.upperBound..<markdown.index(before: markdown.endIndex)]
+  return address.isEmpty ? nil : String(address)
+}
+
+final class RestParagraph: UIAccessibilityElement {
+  var activates: (() -> Bool)?
+
+  override func accessibilityActivate() -> Bool {
+    activates?() ?? false
   }
 }
 

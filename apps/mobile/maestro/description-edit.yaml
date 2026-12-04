@@ -40,9 +40,11 @@ env:
           duration: 1200
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
+- assertVisible:
+    id: "description-words"
+    text: "(?s).*Only an admin can add.*"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-inline
 - assertVisible: "Bold"
@@ -89,19 +91,9 @@ env:
 - inputText: "Ship"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-nested-out
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-done
@@ -127,10 +119,9 @@ env:
           duration: 1200
 - tapOn:
     text: ".*A withdrawn link grants nothing.*"
-    point: "97%,75%"
+    point: "100%,75%"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - inputText: " for "
 - tapOn: "Mention"
@@ -145,19 +136,9 @@ env:
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mentioned
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     when:
@@ -172,34 +153,23 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
-          file: subflows/scroll-in.yaml
+          file: subflows/scroll-to.yaml
           env:
             ELEMENT: "The teammate joins the workspace.*"
             DIRECTION: UP
             BESIDE: "true"
 - tapOn: "The teammate joins the workspace.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - inputText: "zq"
 - assertVisible: '(?s).*\nThe teammate[^\n]*zq[^\n]*\nA withdrawn.*'
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-second-item
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     when:
@@ -214,15 +184,14 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
-          file: subflows/scroll-in.yaml
+          file: subflows/scroll-to.yaml
           env:
             ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
@@ -267,17 +236,7 @@ env:
 - tapOn: "Italic"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-formatted
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000

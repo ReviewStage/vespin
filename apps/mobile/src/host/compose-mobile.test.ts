@@ -3,12 +3,17 @@ import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { ACT_KIND } from "@repo/host/acts";
-import type { RunProfile } from "@repo/host/app-state";
+import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Context, Effect, Layer } from "effect";
 import { expect, vi } from "vitest";
-import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
+import {
+  composeMobile,
+  type DeviceSeams,
+  type MobileHostOptions,
+  MobileHostTag,
+} from "./compose-mobile.js";
 import { STUB_ACCOUNT, stubAuthFetch, stubAuthSession } from "./stub-auth-server.js";
 
 const testDevice: DeviceSeams = {
@@ -33,6 +38,7 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
+  switches: Pick<MobileHostOptions, "fixtureEmptyTasks" | "fixtureNoChiefOfStaff"> = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -47,6 +53,7 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
+        ...switches,
       }),
     );
 
@@ -54,6 +61,44 @@ const standingHost = (
   });
 
 const ownFolder = Effect.provide(temporaryDirectoryScoped("mobile-host-"), NodeFileSystem.layer);
+
+const STAGE_TURNS = 8;
+
+const standsStillWithin = (turns: number, versionNow: Effect.Effect<number>) =>
+  Effect.gen(function* () {
+    let was = yield* versionNow;
+
+    for (let turn = 0; turn < turns; turn += 1) {
+      yield* Effect.yieldNow;
+      const now = yield* versionNow;
+
+      if (now === was) return true;
+      was = now;
+    }
+
+    return false;
+  });
+
+it.effect(
+  "stages the Inbox fixture's empty-tasks and no-Chief-of-Staff switches once, then stands still",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          fixtureEmptyTasks: true,
+          fixtureNoChiefOfStaff: true,
+        });
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      }),
+    ),
+);
 
 it.effect(
   "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, and signs out revoking its token and the share sheet's",

@@ -63,7 +63,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onMediaElsewhere", "onMediaFailed")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onOpenLink", "onOpenMedia", "onMediaElsewhere", "onMediaFailed", "onOpenMarked")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -93,8 +93,16 @@ public final class PillFieldModule: Module {
         view.formats = formats
       }
 
+      Prop("tapsToEdit") { (view: DocumentFieldView, taps: Bool?) in
+        view.tapsToEdit = taps ?? false
+      }
+
       Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
         view.comment = comment
+      }
+
+      Prop("marked") { (view: DocumentFieldView, marked: MarkedRecord?) in
+        view.takeMarked(marked)
       }
 
       Prop("blockComment") { (view: DocumentFieldView, comment: CommentActRecord?) in
@@ -111,10 +119,6 @@ public final class PillFieldModule: Module {
 
       Prop("keepClear") { (view: DocumentFieldView, clear: Double?) in
         view.keepClear = clear.map { CGFloat($0) }
-      }
-
-      Prop("opening") { (view: DocumentFieldView, opening: OpeningRecord?) in
-        view.open(opening)
       }
 
       AsyncFunction("setLink") { (view: DocumentFieldView, address: String) in
@@ -165,6 +169,7 @@ struct PillRecord: Record {
   @Field var emojiFill: UIColor? = nil
   @Field var emojiFillDark: UIColor? = nil
   @Field var emojiEdge: UIColor? = nil
+  @Field var tint: UIColor? = nil
 }
 
 struct RunRecord: Record {
@@ -192,12 +197,15 @@ struct ValueRecord: Record {
   @Field var seen: Int = 0
 }
 
-struct OpeningRecord: Record {
-  @Field var nonce: Int = 0
-  @Field var start: Bool = false
-  @Field var line: Int = 0
-  @Field var x: Double = 0
-  @Field var y: Double = 0
+struct MarkedSpanRecord: Record {
+  @Field var from: Int = 0
+  @Field var to: Int = 0
+  @Field var id: String = ""
+}
+
+struct MarkedRecord: Record {
+  @Field var ink: UIColor? = nil
+  @Field var spans: [MarkedSpanRecord] = []
 }
 
 struct LookRecord: Record {
@@ -217,6 +225,7 @@ struct Pill: Equatable {
   let glyph: String
   let heard: String
   let thumbnail: String?
+  let tint: UIColor?
   let emoji: EmojiFace?
 
   struct EmojiFace: Equatable {
@@ -226,13 +235,14 @@ struct Pill: Equatable {
     let edge: UIColor?
   }
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil) {
+  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil, tint: UIColor? = nil) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
     self.emoji = emoji
+    self.tint = tint
   }
 
   init(_ record: PillRecord) {
@@ -246,6 +256,7 @@ struct Pill: Equatable {
     } else {
       self.emoji = nil
     }
+    tint = record.tint
   }
 }
 
@@ -346,6 +357,8 @@ final class PillAttachment: NSTextAttachment {
   let pill: Pill
   let look: Look
   let onPress: ((Pill) -> Void)?
+  weak var standing: NSHashTable<UIView>?
+  var opens: ((Pill) -> Bool)?
 
   init(pill: Pill, look: Look, onPress: ((Pill) -> Void)? = nil) {
     self.pill = pill
@@ -379,7 +392,16 @@ final class PillAttachment: NSTextAttachment {
 final class PillViewProvider: NSTextAttachmentViewProvider {
   override func loadView() {
     guard let attachment = textAttachment as? PillAttachment else { return }
-    view = PillView(pill: attachment.pill, look: attachment.look, onPress: attachment.onPress)
+    let shown = PillView(pill: attachment.pill, look: attachment.look, onPress: attachment.onPress)
+    if let standing = attachment.standing {
+      shown.isAccessibilityElement = true
+      shown.accessibilityLabel = attachment.pill.heard
+      shown.accessibilityTraits = .link
+      let pill = attachment.pill
+      shown.activates = { [weak attachment] in attachment?.opens?(pill) ?? false }
+      standing.add(shown)
+    }
+    view = shown
   }
 
   override func attachmentBounds(
@@ -409,6 +431,11 @@ final class PillView: UIView {
   private let label = UILabel()
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
+  var activates: (() -> Bool)?
+
+  override func accessibilityActivate() -> Bool {
+    activates?() ?? false
+  }
 
   init(pill: Pill, look: Look, onPress: ((Pill) -> Void)? = nil) {
     self.pill = pill
@@ -420,7 +447,7 @@ final class PillView: UIView {
     isUserInteractionEnabled = pill.thumbnail != nil && onPress != nil
     isAccessibilityElement = false
     glyph.image = Self.image(named: pill.glyph)
-    glyph.tintColor = look.pillGlyph
+    glyph.tintColor = pill.tint ?? look.pillGlyph
     glyph.contentMode = glyph.image?.isSymbolImage == false ? .scaleAspectFit : .center
     label.text = pill.words
     label.font = pillFont()

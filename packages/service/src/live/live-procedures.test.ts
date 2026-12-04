@@ -426,12 +426,14 @@ const askTask = (options: {
   readonly after?: string;
   readonly sync?: string;
   readonly sql?: SqlClient.SqlClient;
+  readonly hub?: SyncService;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, options.sql ?? (yield* SqlClient.SqlClient)),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      options.hub === undefined ? Layer.empty : Layer.succeed(Sync, options.hub),
     );
 
     const procedures = liveProcedures({
@@ -493,6 +495,54 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         assert.deepEqual(yield* ask(eli), notFound);
         assert.deepEqual(yield* askTask({ bearer: dana, taskId: "not-a-task" }), notFound);
+      }),
+  );
+
+  it.effect(
+    "a held reader no notice wakes is answered the hold's last reading at its end, and a change made unannounced meanwhile by its next ask at once",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const waiting = yield* Queue.unbounded<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(Queue.offer(waiting, undefined), Effect.never),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const ask = (after?: string) =>
+          Effect.map(
+            askTask({
+              bearer: dana,
+              taskId: started.id,
+              poll: true,
+              hub,
+              ...(after === undefined ? undefined : { after }),
+            }),
+            ({ body }) => Schema.decodeUnknownSync(TASK_RECORD_READ.answer)(body).queries,
+          );
+
+        const first = yield* ask();
+        const after = liveDigestOf(first);
+        assert.ok(after !== undefined);
+        const held = yield* Effect.forkChild(ask(after));
+        yield* Queue.take(waiting);
+        const db = yield* Database;
+        const savedAt = new Date(Date.UTC(2026, 11, 4, 10, 30));
+        yield* db.update(task).set({ updatedAt: savedAt }).where(eq(task.id, started.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const ended = yield* Fiber.join(held);
+        assert.equal(liveDigestOf(ended), after, "the hold's last reading, unmoved");
+        assert.equal(ended.description.rows, undefined);
+
+        const next = yield* ask(after);
+        assert.deepEqual(next.description.rows, [
+          { taskId: started.id, savedAt: savedAt.getTime() },
+        ]);
       }),
   );
 
