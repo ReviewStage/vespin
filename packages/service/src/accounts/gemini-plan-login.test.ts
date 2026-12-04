@@ -61,6 +61,7 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
 
 const agySandbox = (writesLogin: boolean) => {
   const handed: string[] = [];
+  const input = { stands: true };
 
   const staged = () =>
     sandbox.state.files.findLast((each) => each.file.path.startsWith(AGY_PATH.CODE_STAGING))?.file;
@@ -71,6 +72,9 @@ const agySandbox = (writesLogin: boolean) => {
       const coded = handed.includes(`${CODE}\n`);
 
       const code = staged();
+
+      if (!input.stands && script.includes(`[ -p '${AGY_PATH.INPUT}' ] || exit`))
+        return { exitCode: 3, stdout: "", stderr: "" };
 
       if (code !== undefined && script.includes(`'${code.path}' '${AGY_PATH.INPUT}'`)) {
         handed.push(Buffer.from(code.contents).toString("utf8"));
@@ -99,7 +103,7 @@ const agySandbox = (writesLogin: boolean) => {
     },
   });
 
-  return Object.assign(sandbox, { handed });
+  return Object.assign(sandbox, { handed, input });
 };
 
 const openAccounts = (writesLogin = true) =>
@@ -213,6 +217,16 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           login !== undefined && "user" in login.ask ? login.ask.user : undefined,
           "agent",
         );
+
+        sandbox.input.stands = false;
+        const early = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        assert.equal(early.body.outcome, GEMINI_PLAN_LOGIN.STARTING);
+        assert.equal(
+          sandbox.state.deleted.length,
+          0,
+          "a code sent before agy reads stays retryable",
+        );
+        sandbox.input.stands = true;
 
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);

@@ -59,6 +59,10 @@ const LOGIN_CODE_MODE = 0o600;
 
 const CODE_HANDED_SECONDS = 10;
 
+const INPUT_ABSENT_EXIT = 3;
+
+const CODE_HANDOFF = { HANDED: "handed", INPUT_ABSENT: "input-absent" } as const;
+
 const SIGN_IN_ADDRESS = /https:\/\/accounts\.google\.com\/[^\s"'<>]+/u;
 
 const MAX_FILE_BYTES = 65_536;
@@ -109,7 +113,8 @@ function loginScript(): string {
 function codeHandedScript(staged: string): string {
   return [
     `trap "rm -f ${quoted(staged)}" EXIT`,
-    `timeout ${CODE_HANDED_SECONDS} sh -c 'until [ -p "$2" ]; do sleep 0.2; done; cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
+    `[ -p ${quoted(LOGIN_INPUT)} ] || exit ${INPUT_ABSENT_EXIT}`,
+    `timeout ${CODE_HANDED_SECONDS} sh -c 'cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
   ].join("\n");
 }
 
@@ -133,10 +138,28 @@ const codeHanded = (sandboxName: string, typed: string) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
     const staged = `${LOGIN_CODE_STAGING}${randomUUID()}`;
-    yield* api.writeFiles(sandboxName, [
-      { path: staged, contents: Buffer.from(`${typed}\n`), mode: LOGIN_CODE_MODE },
-    ]);
-    yield* asRoot(sandboxName, codeHandedScript(staged));
+
+    const handoff = Effect.gen(function* () {
+      yield* api.writeFiles(sandboxName, [
+        { path: staged, contents: Buffer.from(`${typed}\n`), mode: LOGIN_CODE_MODE },
+      ]);
+
+      const ran = yield* api.run(sandboxName, {
+        command: "sudo",
+        args: ["-n", "sh", "-c", codeHandedScript(staged)],
+      });
+
+      if (ran.exitCode === INPUT_ABSENT_EXIT) return CODE_HANDOFF.INPUT_ABSENT;
+
+      return ran.exitCode === 0
+        ? CODE_HANDOFF.HANDED
+        : yield* Effect.fail(new LoginSandboxFailed());
+    });
+
+    return yield* Effect.ensuring(
+      handoff,
+      Effect.ignore(api.run(sandboxName, { command: "rm", args: ["-f", staged] })),
+    );
   });
 
 const sandboxDeleted = (sandboxName: string) =>
@@ -344,6 +367,8 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
       const sent = yield* Effect.option(codeHanded(row.sandboxName, typed));
+
+      if (Option.contains(sent, CODE_HANDOFF.INPUT_ABSENT)) return GEMINI_PLAN_LOGIN.STARTING;
 
       if (Option.isNone(sent)) {
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
