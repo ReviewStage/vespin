@@ -27,9 +27,7 @@ export const CHAT_THREAD_WORDS = {
   BOX: "Reply…",
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
-  /** The mark on a thread's root that a Slack thread mirrors it. */
   SLACK: "Slack",
-  /** The line over the reply box of a thread a Slack thread mirrors. */
   SLACK_REPLIES: "Replies here are also posted to Slack.",
 } as const;
 
@@ -116,7 +114,6 @@ function sameSender(a: RunMark, b: RunMark): boolean {
   return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT || a.authorUserId === b.authorUserId;
 }
 
-// Note that a root a Slack thread mirrors opens a run of its own, so its head stands to carry the Slack mark.
 function continuesRun(before: RunMark, next: RunMark): boolean {
   if (next.slackMirrored === true) return false;
 
@@ -208,6 +205,16 @@ export function chatReactionEmoji({
 }
 
 const YOU = "You";
+
+export function chatReactionOthers({
+  count,
+  reacted,
+  by,
+}: ManagerChatReactionCount): string | undefined {
+  const rest = count - (reacted ? 1 : 0) - (by?.length ?? 0);
+
+  return rest > 0 ? countWords(rest, OTHER_NOUN) : undefined;
+}
 
 function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
   const named = [...(reacted ? [YOU] : []), ...(by ?? [])];

@@ -120,8 +120,10 @@ import {
 import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { provenanceText } from "@repo/features/time-format";
 import {
+  CHIEF_OF_STAFF_WORDS,
   countWords,
   NO_RESULTS_HINT,
+  noneYetWords,
   noResultsForWords,
   noSelectionWords,
   readFailedWords,
@@ -344,6 +346,7 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   COMPOSE_FLOATS,
   NewTaskFloats,
+  useChiefStartsWork,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -1547,6 +1550,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
+  const starts = useChiefStartsWork();
 
   const open = (id: string) => {
     if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
@@ -1600,6 +1604,17 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   if (unread !== undefined && APP_SIDEBAR) return unread;
 
+  const none = treeEmpty(tree) && read === TASKS_READ.READY;
+
+  const noneYet =
+    none && starts.chief !== undefined ? (
+      <EmptyState
+        title={noneYetWords(TERM.TASK)}
+        symbol={GLYPH.TASK}
+        description={CHIEF_OF_STAFF_WORDS.ASK_TO_START}
+      />
+    ) : undefined;
+
   return (
     <RowList
       look={look}
@@ -1607,7 +1622,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
-      empty={unread}
+      empty={unread ?? noneYet}
     >
       {unread === undefined ? (
         <TreeSections listing={listing} hold={hold} home={home} />
@@ -1619,9 +1634,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           )}
         </PartedSections>
       )}
-      {treeEmpty(tree) && read === TASKS_READ.READY ? (
-        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
-      ) : null}
+      {none && !starts.on ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }

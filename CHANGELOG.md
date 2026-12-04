@@ -86,6 +86,14 @@ It's no longer an experiment, and it lays itself afresh when you come back.
 [#12755](https://github.com/ReviewStage/vespin/pull/12755),
 [#12759](https://github.com/ReviewStage/vespin/pull/12759)
 
+### Screens work the same everywhere
+
+Screens and actions that Vespin had built twice now behave one way on the
+desktop, the web, and iOS: sounds rename in place, and an app too old to
+connect always shows its update screen. It's no longer an experiment.
+
+[#12681](https://github.com/ReviewStage/vespin/pull/12681)
+
 ### Improvements
 
 - Invited teammates now set up the team they joined, and see who invited
@@ -117,6 +125,14 @@ stopping.
 
 [#12586](https://github.com/ReviewStage/vespin/pull/12586),
 [#12590](https://github.com/ReviewStage/vespin/pull/12590)
+
+### Screens show what you had at once
+
+Every workspace now draws what your device already has the moment you open a
+screen, closes a confirm as soon as you press it, and loads older rows as you
+scroll. It's no longer an experiment.
+
+[#12588](https://github.com/ReviewStage/vespin/pull/12588)
 
 ### Improvements
 
@@ -1056,7 +1072,7 @@ on screen, each one is labeled with its agent's name.
 [#9530](https://github.com/ReviewStage/vespin/pull/9530),
 [#9533](https://github.com/ReviewStage/vespin/pull/9533)
 
-![Safari and Reminders side by side on a Mac, each with an agent's copper cursor: one labeled Test signup types a password into a Create your account form, the other labeled Launch prep checks off the first item of a Launch list](apps/web/public/changelog/0.37.0/a-cursor-for-each-agent.png)
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
 
 ### Improvements
 

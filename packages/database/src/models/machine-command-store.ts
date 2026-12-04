@@ -19,7 +19,6 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   gte,
@@ -100,7 +99,6 @@ const upsertDeviceListener = SqlSchema.findAll({
           target: machineCommandDeviceListener.deviceId,
           set: { seenAt: now },
         })
-        // Note that `xmax` is zero only on a row the statement inserted rather than updated.
         .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
     ),
 });
@@ -487,50 +485,6 @@ const findForeignLine = SqlSchema.findOneOption({
     ),
 });
 
-const findNewestWriter = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ foreign: Schema.Boolean }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          foreign: sql<boolean>`${or(
-            and(
-              eq(messages.sender, MESSAGE_SENDER.MEMBER),
-              or(isNull(messages.senderUserId), ne(messages.senderUserId, userId)),
-            ),
-            and(
-              eq(messages.sender, MESSAGE_SENDER.AGENT),
-              or(isNull(sendingAgent.userId), ne(sendingAgent.userId, userId)),
-            ),
-          )}`,
-        })
-        .from(conversations)
-        .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
-        .innerJoin(
-          messages,
-          eq(messages.conversationId, sql`coalesce(${parent.id}, ${conversations.id})`),
-        )
-        .leftJoin(sendingAgent, eq(sendingAgent.id, messages.senderAgentId))
-        .where(
-          and(
-            eq(conversations.id, conversationId),
-            eq(conversations.userId, userId),
-            inArray(messages.sender, [MESSAGE_SENDER.MEMBER, MESSAGE_SENDER.AGENT]),
-          ),
-        )
-        .orderBy(desc(messages.seq))
-        .limit(1),
-    ),
-});
-
-export function ledByAnotherAccount(target: ConversationTarget): TaskStoreEffect<boolean> {
-  return Effect.map(
-    findNewestWriter(target),
-    Option.match({ onNone: () => false, onSome: (newest) => newest.foreign }),
-  );
-}
-
 const ownAgent = alias(agentTable, "own_agent");
 
 const findMacOwner = SqlSchema.findOneOption({
@@ -632,7 +586,6 @@ export function markMachineListening(userId: string, deviceId?: string): TaskSto
             const [listener] = yield* upsertDeviceListener({ userId, deviceId, now });
             const cleared = yield* clearCommandsAway({ userId, deviceId });
 
-            // Note that only a first listen, or one that brings the listener back from away, arms its timer.
             if (listener?.inserted === true || cleared.length > 0) {
               yield* armCommandsAway(deviceId, now);
             }

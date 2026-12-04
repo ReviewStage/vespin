@@ -45,7 +45,6 @@ export const WORKSPACES_READ = liveRead({
         photoVersion: Schema.NullOr(Schema.String),
         ownerImage: Schema.NullOr(Schema.String),
         formerSlugs: Schema.optionalKey(Schema.String),
-        /** Who invited the reader into it, by the name they go by now, while they are still a member of it; null otherwise, and absent from a service before it. */
         inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }),
       key: "id",

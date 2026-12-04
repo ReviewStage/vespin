@@ -21,9 +21,10 @@ import {
   ReactionRow,
   Tooltip,
 } from "@repo/ui";
-import { ACTOR_KIND, actorName, githubActor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, actorName, githubActor, personActor } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { ActorRef } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
@@ -123,12 +124,28 @@ function ReactionPill({
     ...actors.map((actor, at) => actorName(actor, { sentence: lead.length + at > 0 })),
   ];
 
+  const reader =
+    lead.length > 0
+      ? [personActor({ userId: readerId ?? "", name: READER_WORDS }, members, readerId, former)]
+      : [];
+
+  const others = reaction.count - names.length;
+
+  const reactors = [
+    ...[...reader, ...actors].map((actor, at) => <ActorRef key={at} actor={actor} chip />),
+    ...(others > 0 ? [`${others} more`] : []),
+  ];
+
   return (
     <ReactionChip
       emoji={face.emoji}
       count={reaction.count}
       label={reactedWords(names, reaction.count, face.name)}
-      card={{ who: reactedWho(names, reaction.count), what: `reacted with ${face.name}` }}
+      card={{
+        who: reactedWho(names, reaction.count),
+        what: `reacted with ${face.name}`,
+        reactors,
+      }}
       reacted={mine}
       onPress={press?.onPress}
       busy={press?.busy}

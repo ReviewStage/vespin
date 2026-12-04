@@ -70,16 +70,6 @@ export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from $
 
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
 
-/**
- * The name of whoever invited the reading member into the workspace, read
- * beside a `member` row in a statement that selects from it: the inviter of
- * the latest invitation to that workspace accepted at the member's address,
- * under the name they go by now, and only while they are still a member of
- * it, as the accept page names one; null for a workspace the member made or
- * joined uninvited, and once that inviter has left, even where an earlier
- * one, from before the member left and rejoined, is still in it. Note that an address is
- * compared lowercased, as the plugin compares it on accept.
- */
 export const INVITED_BY_NAME = sql<
   string | null
 >`(select case when exists(select 1 from ${member} as "inviter_member" where "inviter_member"."organization_id" = ${member.organizationId} and "inviter_member"."user_id" = "accepted"."inviter_id") then "inviter"."name" end from ${invitation} as "accepted" inner join ${user} as "invitee" on "invitee"."id" = ${member.userId} inner join ${user} as "inviter" on "inviter"."id" = "accepted"."inviter_id" where "accepted"."organization_id" = ${member.organizationId} and "accepted"."status" = ${INVITATION_STATUS.ACCEPTED} and lower("accepted"."email") = lower("invitee"."email") order by "accepted"."created_at" desc limit 1)`;
@@ -103,7 +93,6 @@ const WorkspaceRowSchema = Schema.Struct({
   logo: Schema.NullOr(Schema.String),
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
-  /** Who invited the account into it, `INVITED_BY_NAME` names them, else null. */
   invitedByName: Schema.NullOr(Schema.String),
 });
 

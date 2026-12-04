@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -315,6 +315,21 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
+function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+  const { settings } = held;
+
+  if (settings === undefined || settings.stored.setupFinished === true) return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: { ...settings.stored, setupFinished: true },
+    },
+  };
+}
+
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -342,6 +357,10 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 }
 
 const SUGGESTION_ON = new WeakSet<object>();
+
+const EMPTY_TASKS = new WeakSet<object>();
+
+const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -728,10 +747,16 @@ export function stageFixture(
   descriptionDiagram = false,
   suggestion = false,
   pullRequestChips = false,
+  emptyTasks = false,
+  noChiefOfStaff = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (emptyTasks) EMPTY_TASKS.add(state);
+
+  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -831,9 +856,25 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
 
-  const lists = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+
+  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const emptied = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
+
+  const lists =
+    NO_CHIEF_OF_STAFF.has(state) && emptied.taskAgents !== undefined
+      ? {
+          ...emptied,
+          taskAgents: emptied.taskAgents.filter(
+            (agent) => agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF,
+          ),
+        }
+      : emptied;
+
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }

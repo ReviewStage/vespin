@@ -674,11 +674,6 @@ const EXPERIMENT_CLIENT_PARITY = {
       "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
     ),
   ),
-  [EXPERIMENT.COMPUTER_USE]: {
-    desktop: YES,
-    web: WEB.COMPUTER_USE,
-    ios: YES,
-  },
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {

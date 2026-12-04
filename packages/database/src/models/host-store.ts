@@ -349,7 +349,6 @@ const folded = (userId: string, id: string) =>
     );
   });
 
-// Note that a register under the lock arms its host's away timer, so the lock's transaction publishes it after commit.
 function underJoinLock<A>(userId: string, work: HostEffect<A>): HostEffect<A> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     transactionArmingDueChecks(

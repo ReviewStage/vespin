@@ -81,8 +81,6 @@ const KEEP_UP_SWEEP = {
 
 const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
 
-// Note that a lapsed first launch handing off a line its member is still editing is held, as the
-// sweep holds it, and looked at again a minute on, the sweep's own cadence.
 const HELD_BOOT_RECHECK = Duration.minutes(1);
 
 const LINE_UNTAKEN_DETAIL = "no runner took the turn's line before its pickup deadline";
@@ -591,14 +589,6 @@ const bootStanding = (agentId: string) =>
     return { lapsed: lapsed.value, now } satisfies DueStanding<AgentBootRow>;
   });
 
-/**
- * A turn's deadline timer: a turn still open past its deadline is reaped as
- * the sweep reaps it, through the same compare-and-set, and one whose
- * deadline moved later (a progress renew, a hold) is armed again for it. A
- * reap that settled nothing is read again, since a renew or an end may have
- * raced it, and fails, for the queue to deliver it again, only while the
- * turn still stands lapsed, as under a runner lease another holds.
- */
 export const turnDeadlineChecks: DueCheckHandler = {
   handle: (turnId) =>
     Effect.gen(function* () {
@@ -616,7 +606,6 @@ export const turnDeadlineChecks: DueCheckHandler = {
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-/** A first launch's deadline timer, failing it as the sweep does once it lapses, and read again as the turn's is where that failed nothing. */
 export const agentBootChecks: DueCheckHandler = {
   handle: (agentId) =>
     Effect.gen(function* () {

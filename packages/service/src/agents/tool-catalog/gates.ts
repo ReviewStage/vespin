@@ -25,7 +25,6 @@ export const TOOL_GATE = {
   REPOSITORY: "repository",
   SANDBOX: "sandbox",
   REPLY_BUTTONS: "reply-buttons",
-  COMPUTER_USE: "computer-use",
   INBOX: "inbox",
   MANAGER: "manager",
   UNMANAGED: "unmanaged",
@@ -68,10 +67,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   },
   [TOOL_GATE.REPLY_BUTTONS]: {
     opens: (_agent, { experiments }) => experiments.replyButtonsOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
-  },
-  [TOOL_GATE.COMPUTER_USE]: {
-    opens: (_agent, { experiments }) => experiments.computerUseOn,
     refusal: EXPERIMENT_OFF_REFUSAL,
   },
   [TOOL_GATE.INBOX]: {

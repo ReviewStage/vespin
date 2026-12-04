@@ -71,7 +71,6 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
@@ -968,41 +967,43 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
   return { ...target, sessionId: session };
 }
 
-test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
+test("a Manager on a turn a teammate opened acts as its own starter: the agent it starts, the memory it keeps, and the task it makes are the starter's, the task assigned to the teammate", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
-  const asker = agents.teammates.userId;
-  const keyless = await database.createUser();
-  await database.run(connectAgentApiKeys(keyless, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] }));
-  await database.run(joinWorkspace(workspaceId, keyless));
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
 
-  const start = (callId: string) =>
-    call(
-      AGENT_TOOL.START_AGENT,
-      {
-        ...CHOSEN,
-        runsOn: IN_THE_CLOUD,
-        taskId: tasks.invitations,
-        branch: DEFAULT_BRANCH,
-        prompt: "Write the migration that adds the invitation's expiry.",
-      },
-      callId,
-    );
-
-  await database.run(openRunningTurn(manager, [{ member: asker }]));
-  const askers = await storedStart(asker, await start("call-asked"));
-  assert.equal(askers.userId, asker);
-  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), asker);
-
-  await database.run(openRunningTurn(manager, [{ member: keyless }]));
-  assert.deepEqual(await start("call-keyless"), {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason:
-      "Not started: an agent you start is Test User's, who asked for this work, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
+  const started = await call(AGENT_TOOL.START_AGENT, {
+    ...CHOSEN,
+    runsOn: IN_THE_CLOUD,
+    taskId: tasks.invitations,
+    branch: DEFAULT_BRANCH,
+    prompt: "Write the migration that adds the invitation's expiry.",
   });
+
+  assert.equal((await storedStart(owner, started)).userId, owner);
+  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), owner);
+  const kept = await call(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." }, "keep");
+  assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(kept));
+  assert.deepEqual(
+    (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
+    [owner],
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+  const stored = Option.getOrThrow(await database.run(readTask(owner, made.task.id)));
+  assert.deepEqual(
+    [stored.ownerId, stored.task.assignee?.userId],
+    [owner, agents.teammates.userId],
+  );
 });
 
 test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {

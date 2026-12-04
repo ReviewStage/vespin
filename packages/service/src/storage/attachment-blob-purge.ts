@@ -37,7 +37,6 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
 
       if (!deleted) break;
       yield* dropAttachmentBlobTombstones(batch);
-      // Note that a tombstone's version is its due time in microseconds.
       late?.add(
         lateAmong(
           batch.map((tombstone) => Number(tombstone.version) / 1000),
@@ -51,7 +50,6 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
   },
 );
 
-// Note that a full page may leave tombstones behind it, so the drain moves on at once rather than waiting out the safety net.
 const purgedOnNudge = (dueAt: number) =>
   Effect.gen(function* () {
     const purged = yield* purgeAttachmentBlobs();
@@ -63,7 +61,6 @@ const purgedOnNudge = (dueAt: number) =>
     return purged === 0 ? DUE_CHECK_SETTLED : DUE_CHECK_ACTED;
   });
 
-/** The purge a delete nudges (`deletingAttachments`), and what the reconcile finds waiting: the oldest tombstone past grace, if any. */
 export const attachmentBlobPurgeDueCheck: DueCheckHandler = {
   handle: (_id, dueAt) => purgedOnNudge(dueAt),
   overdue: (now, graceMs) =>

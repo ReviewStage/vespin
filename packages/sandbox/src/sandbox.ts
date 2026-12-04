@@ -91,11 +91,6 @@ export interface SandboxService {
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
 
-/**
- * How far a touch keeps a running session up: `SANDBOX_IDLE` from now, or on to `until` where that
- * is later, and only where the session would end within `endingWithin` ms, where named. A touch
- * never pulls a session's end in, and answers whether it pushed it on.
- */
 export interface TouchBound {
   readonly until?: number;
   readonly endingWithin?: number;

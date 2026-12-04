@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("assets/fonts/geist-latin-wght-normal.woff2") format("woff2");
+        font-weight: 100 900;
+      }
+      :root {
+        --ink: #1b1d21;
+        --muted: #6b6f76;
+        --line: #e2e0da;
+        --bar: #ecebe7;
+        --canvas: #f3f1ec;
+        --teal: #0f766e;
+        --teal-soft: #ccfbf1;
+        --pointer: #a7611b;
+        --v-ground: #120f0d;
+        --v-overlay: #171412;
+        --v-edge: #2a2623;
+        --v-text: #f4f1ef;
+        --v-muted: #96918d;
+        --v-accent: #cf7b26;
+        --v-accent-text: #f19a4b;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { background: #000; }
+      #root {
+        position: relative; width: 2400px; height: 1591px; overflow: hidden;
+        background: url("assets/desktop.jpg") center / cover; font-family: "Geist", sans-serif; color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      #stage { position: absolute; left: 0; top: 0; width: 640px; height: 424.27px; zoom: 3.75; }
+      .scene { display: none; }
+      .scene.on { display: block; }
+
+      .win { position: absolute; background: #fff; border-radius: 12px; overflow: hidden;
+        box-shadow: 0 0 0 0.5px rgba(0,0,0,.16), 0 22px 54px rgba(0,0,0,.2), 0 5px 14px rgba(0,0,0,.08); }
+      .lights { position: absolute; left: 13px; top: 13px; display: flex; gap: 7px; z-index: 2; }
+      .lights i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.12); }
+      .lights i:nth-child(1) { background: #ff5f57; }
+      .lights i:nth-child(2) { background: #febc2e; }
+      .lights i:nth-child(3) { background: #28c840; }
+
+      .appicon { width: 15px; height: 15px; border-radius: 4px; flex: none; display: block; }
+
+      .relay .side { position: absolute; left: 0; top: 0; bottom: 0; width: 118px; background: var(--canvas); border-right: 0.5px solid var(--line); }
+      .relay .brand { position: absolute; left: 14px; top: 42px; display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 650; letter-spacing: -0.01em; }
+      .relay .nav { position: absolute; left: 7px; right: 7px; top: 70px; }
+      .relay .nav div { height: 24px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; font-size: 10.5px; font-weight: 500; color: #4a4d53; }
+      .relay .nav div.on { background: #e6e3dc; color: var(--ink); }
+      .relay .main { position: absolute; left: 118px; top: 0; right: 0; bottom: 0; }
+      .relay .h1 { position: absolute; left: 22px; top: 40px; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+      .relay .sub { position: absolute; left: 22px; top: 63px; font-size: 10px; color: var(--muted); }
+      .invite { position: absolute; left: 22px; right: 22px; top: 86px; height: 40px; display: flex; gap: 7px; align-items: center; }
+      .invite .field { position: relative; flex: 1; height: 28px; border-radius: 7px; border: 0.75px solid #d6d3cc; background: #fff;
+        font-size: 11px; display: flex; align-items: center; padding: 0 9px; }
+      .invite .field .caret { display: inline-block; width: 1px; height: 13px; background: var(--ink); margin-left: 1px; }
+      .invite .send { position: relative; height: 28px; padding: 0 24px 0 13px; border-radius: 7px; background: var(--teal); color: #fff;
+        font-size: 11px; font-weight: 600; display: flex; align-items: center; box-shadow: 0 0 0 3px rgba(15,118,110,.18); }
+      .people { position: absolute; left: 22px; right: 22px; top: 140px; }
+      .person { height: 34px; display: flex; align-items: center; gap: 9px; border-top: 0.5px solid #ecebe7; font-size: 11px; }
+      .person .av { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        font-size: 9.5px; font-weight: 650; color: #1b1d21; flex: none; }
+      .person .nm { font-weight: 550; }
+      .person .em { color: var(--muted); margin-left: 4px; font-size: 10px; }
+      .narrow .person .em, .narrow .person .role { display: none; }
+      .person .role { margin-left: auto; font-size: 9.5px; color: var(--muted); }
+      .person .pill { margin-left: auto; font-size: 9px; font-weight: 600; color: var(--teal); background: var(--teal-soft); padding: 2px 7px; border-radius: 9px; }
+
+      .ledger .bar { position: absolute; left: 0; right: 0; top: 0; height: 37px; border-bottom: 0.5px solid var(--line); background: #fbfaf8; }
+      .ledger .title { position: absolute; left: 0; right: 0; top: 12px; text-align: center; font-size: 11px; font-weight: 600; color: #3b3e44; }
+      .ledger .doc { position: absolute; left: 20px; right: 20px; top: 52px; }
+      .ledger .doc .row { display: flex; justify-content: space-between; align-items: center; height: 24px; font-size: 10.5px; border-bottom: 0.5px solid #efeee9; }
+      .ledger .doc .row span:last-child { font-variant-numeric: tabular-nums; }
+      .ledger .doc .head { font-size: 14px; font-weight: 650; letter-spacing: -0.015em; margin-bottom: 3px; }
+      .ledger .doc .meta { font-size: 9.5px; color: var(--muted); margin-bottom: 10px; }
+      .ledger .doc .total { border-bottom: none; font-weight: 650; font-size: 12px; height: 32px; }
+      .ledger .approve { position: absolute; left: 20px; bottom: 18px; height: 26px; padding: 0 12px; border-radius: 7px; background: var(--ink);
+        color: #fff; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; }
+      .ledger .hl { background: #fef3c7; border-radius: 4px; padding: 1px 4px; margin-right: -4px; }
+
+      .cursor { position: absolute; width: 0; height: 0; z-index: 20; }
+      .cursor .c-in { position: absolute; left: 0; top: 0; transform: scale(1.25); transform-origin: 0 0; }
+      .cursor svg.arrow { position: absolute; left: -4px; top: -4px; width: 22px; height: 22px; overflow: visible;
+        filter: drop-shadow(0 1px 1.2px rgba(0,0,0,.35)); }
+      .cursor .ripple { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--pointer); opacity: .55; }
+      .cursor .tag { position: absolute; left: 12px; top: 15px; height: 18px; border-radius: 9px; background: var(--pointer); color: #fff;
+        font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+
+      .vcard { position: absolute; background: var(--v-overlay); color: var(--v-text); border-radius: 12px;
+        box-shadow: 0 0 0 0.5px rgba(255,255,255,.08), 0 0 0 1px rgba(0,0,0,.5), 0 22px 54px rgba(0,0,0,.35), 0 5px 14px rgba(0,0,0,.15); }
+      .vcard .hd { display: flex; align-items: center; gap: 8px; padding: 11px 12px 9px; }
+      .vcard .hd .mark { width: 15px; height: 15px; }
+      .vcard .hd .t { font-size: 11.5px; font-weight: 600; letter-spacing: -0.01em; }
+      .vcard .hd .s { font-size: 9.5px; color: var(--v-muted); margin-top: 1px; }
+      .switch { margin-left: auto; width: 26px; height: 15px; border-radius: 8px; background: var(--v-accent); position: relative; flex: none; }
+      .switch::after { content: ""; position: absolute; right: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+      .vcard .sec { font-size: 9.5px; font-weight: 550; color: var(--v-muted); padding: 7px 12px 4px; border-top: 0.5px solid var(--v-edge); }
+      .vcard .app { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; font-size: 11px; font-weight: 500; }
+      .vcard .app .ck { margin-left: auto; width: 12px; height: 12px; }
+      .vcard .foot { height: 6px; }
+
+      .chip { position: absolute; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 9px; border-radius: 15px;
+        background: var(--v-overlay); color: var(--v-text); font-size: 11px; font-weight: 550; white-space: nowrap;
+        box-shadow: 0 0 0 0.5px rgba(255,255,255,.08), 0 0 0 1px rgba(0,0,0,.5), 0 14px 32px rgba(0,0,0,.3), 0 3px 8px rgba(0,0,0,.15); }
+      .chip .mark { width: 14px; height: 14px; }
+      .chip .sep { width: 0.5px; height: 14px; background: var(--v-edge); }
+      .chip .ck { width: 12px; height: 12px; }
+      .chip .apps { display: flex; gap: 4px; }
+      .chip .mutedw { color: var(--v-muted); font-weight: 500; }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <symbol id="arrow" viewBox="-4 -4 22 22" overflow="visible">
+          <path d="M0 0 L12.07 4.16 C13.49 4.65 13.65 5.12 12.56 5.58 L7.64 7.64 L5.58 12.56 C5.12 13.65 4.65 13.49 4.16 12.07 Z"
+            fill="#a7611b" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke" />
+        </symbol>
+        <symbol id="keel" viewBox="10 10 100 100">
+          <g transform="translate(10 10)"><path d="M0,50c0,-13.55 5.39,-25.84 14.14,-34.84c0.54,-0.56 1.30,-0.90 2.15,-0.90c1.22,0 2.28,0.73 2.74,1.79l26.14,56.07c0.81,1.84 2.65,3.13 4.80,3.13c2.14,0 3.99,-1.29 4.80,-3.13l26.14,-56.07c0.46,-1.05 1.51,-1.79 2.74,-1.79c0.84,0 1.60,0.34 2.15,0.90c8.75,9.00 14.14,21.29 14.14,34.84c0,27.61 -22.38,50 -50,50c-27.61,0 -50,-22.38 -50,-50zM28.66,4.76c6.46,-3.05 13.70,-4.76 21.33,-4.76c7.63,0 14.86,1.70 21.33,4.76l-0.00,0.01c1.01,0.48 1.72,1.51 1.72,2.71c0,0.47 -0.11,0.92 -0.30,1.32l-19.99,42.87c-0.46,1.05 -1.51,1.79 -2.74,1.79c-1.22,0 -2.28,-0.73 -2.74,-1.79l-19.99,-42.87c-0.19,-0.39 -0.30,-0.84 -0.30,-1.32c0,-1.19 0.70,-2.23 1.72,-2.71z" fill="#cf7b26"/></g>
+        </symbol>
+        <symbol id="relay" viewBox="0 0 64 64">
+          <rect width="64" height="64" fill="#0f766e" /><path d="M14 46 L28 20 L42 46 Z" fill="#fff" /><path d="M30 46 L40 28 L50 46 Z" fill="#99f6e4" />
+        </symbol>
+        <symbol id="ledger" viewBox="0 0 64 64">
+          <rect width="64" height="64" fill="#1e3a5f" /><rect x="19" y="14" width="26" height="36" rx="3" fill="#fff" />
+          <rect x="24" y="22" width="16" height="3" rx="1.5" fill="#93c5fd" /><rect x="24" y="29" width="12" height="3" rx="1.5" fill="#cbd5e1" /><rect x="24" y="36" width="16" height="3" rx="1.5" fill="#cbd5e1" />
+        </symbol>
+        <symbol id="canvas" viewBox="0 0 64 64">
+          <rect width="64" height="64" fill="#7c3aed" /><circle cx="25" cy="27" r="9" fill="#fde68a" /><path d="M14 48 L30 33 L40 41 L46 36 L52 48 Z" fill="#fff" />
+        </symbol>
+        <symbol id="check" viewBox="0 0 12 12">
+          <circle cx="6" cy="6" r="6" fill="#cf7b26" /><path d="M3.4 6.2 L5.2 8 L8.6 4.4" fill="none" stroke="#120f0d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div id="root"><div id="stage">
+
+      <template id="relay-window">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="side">
+          <div class="brand"><svg class="appicon"><use href="#relay" /></svg>acme</div>
+          <div class="nav"><div>Overview</div><div class="on">Members</div><div>Webhooks</div><div>Audit log</div><div>Settings</div></div>
+        </div>
+        <div class="main">
+          <div class="h1">Members</div>
+          <div class="sub">5 people in acme</div>
+          <div class="invite">
+            <div class="field">theo@acme.dev<span class="caret"></span></div>
+            <div class="send">Send invite</div>
+          </div>
+          <div class="people">
+            <div class="person"><div class="av" style="background:#fbd5b5">D</div><span class="nm">Dana Moreno</span><span class="em">dana@acme.dev</span><span class="role">Admin</span></div>
+            <div class="person"><div class="av" style="background:#c7e8d4">J</div><span class="nm">Jordan Lee</span><span class="em">jordan@acme.dev</span><span class="role">Member</span></div>
+            <div class="person"><div class="av" style="background:#e3d5f7">P</div><span class="nm">Priya Raman</span><span class="em">priya@acme.dev</span><span class="role">Member</span></div>
+            <div class="person"><div class="av" style="background:#f7e3a8">S</div><span class="nm">sam@acme.dev</span><span class="pill">Invited</span></div>
+          </div>
+        </div>
+      </template>
+
+      <template id="ledger-window">
+        <div class="bar"></div>
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="title">Invoice INV-0412</div>
+        <div class="doc">
+          <div class="head">acme · November</div>
+          <div class="meta">Usage-based plan · due Dec 15</div>
+          <div class="row"><span>Seats (5)</span><span>$250.00</span></div>
+          <div class="row"><span>API calls (1.2M)</span><span>$864.00</span></div>
+          <div class="row"><span>Webhook deliveries</span><span>$170.00</span></div>
+          <div class="row total"><span>Total</span><span class="hl">$1,284.00</span></div>
+        </div>
+        <div class="approve">Approve</div>
+      </template>
+
+      <template id="allowed-card">
+        <div class="hd">
+          <svg class="mark"><use href="#keel" /></svg>
+          <div><div class="t">Computer use</div><div class="s">Dean's MacBook Pro</div></div>
+          <div class="switch"></div>
+        </div>
+        <div class="sec">Always-allowed apps</div>
+        <div class="app"><svg class="appicon"><use href="#relay" /></svg>Relay<svg class="ck"><use href="#check" /></svg></div>
+        <div class="app"><svg class="appicon"><use href="#ledger" /></svg>Ledger<svg class="ck"><use href="#check" /></svg></div>
+        <div class="app"><svg class="appicon"><use href="#canvas" /></svg>Canvas<svg class="ck"><use href="#check" /></svg></div>
+        <div class="foot"></div>
+      </template>
+
+      <section class="scene" id="one">
+        <div class="win relay" data-fill="relay-window" style="left: 64px; top: 44px; width: 452px; height: 318px"></div>
+        <div class="cursor" style="left: 488px; top: 148px"><div class="c-in"><div class="ripple"></div><svg class="arrow"><use href="#arrow" /></svg><div class="tag">Test invites</div></div></div>
+        <div class="chip" style="left: 230px; top: 374px">
+          <svg class="mark"><use href="#keel" /></svg><span>Computer use</span><span class="sep"></span>
+          <span class="apps"><svg class="appicon"><use href="#relay" /></svg></span><span>Relay</span><span class="mutedw">always allowed</span><svg class="ck"><use href="#check" /></svg>
+        </div>
+      </section>
+
+      <section class="scene" id="two">
+        <div class="win relay narrow" data-fill="relay-window" style="left: 24px; top: 34px; width: 376px; height: 300px"></div>
+        <div class="win ledger" data-fill="ledger-window" style="left: 392px; top: 112px; width: 224px; height: 256px"></div>
+        <div class="cursor" style="left: 256px; top: 151px"><div class="c-in"><svg class="arrow"><use href="#arrow" /></svg><div class="tag">Test invites</div></div></div>
+        <div class="cursor" style="left: 466px; top: 344px"><div class="c-in"><div class="ripple"></div><svg class="arrow"><use href="#arrow" /></svg><div class="tag">Check invoice</div></div></div>
+        <div class="chip" style="left: 40px; top: 356px">
+          <svg class="mark"><use href="#keel" /></svg><span>Always-allowed apps</span><span class="sep"></span>
+          <span class="apps"><svg class="appicon"><use href="#relay" /></svg><svg class="appicon"><use href="#ledger" /></svg><svg class="appicon"><use href="#canvas" /></svg></span><svg class="ck"><use href="#check" /></svg>
+        </div>
+      </section>
+
+      <section class="scene" id="close">
+        <div class="win relay" data-fill="relay-window" style="left: 140px; top: 40px; width: 392px; height: 344px"></div>
+        <div class="cursor" style="left: 494px; top: 148px"><div class="c-in"><div class="ripple"></div><svg class="arrow"><use href="#arrow" /></svg><div class="tag">Test invites</div></div></div>
+        <div class="vcard" data-fill="allowed-card" style="left: 28px; top: 232px; width: 196px"></div>
+      </section>
+
+    </div></div>
+    <script>
+      const variant = new URLSearchParams(location.search).get("v") || "one";
+      document.getElementById(variant).classList.add("on");
+      for (const host of document.querySelectorAll("[data-fill]")) {
+        host.append(document.getElementById(host.dataset.fill).content.cloneNode(true));
+      }
+    </script>
+  </body>
+</html>
