@@ -150,7 +150,14 @@ const PROGRESS_SCRIPT = [
   `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
-const CLEARED_SCRIPT = `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`;
+const CLEARED_SCRIPT = [
+  `for owner in ${REPOSITORY_COPY.RUNS}/*/${COPY_FILE.LOCK}/pid; do`,
+  '  [ -f "$owner" ] && kill -KILL "$(cat "$owner")" 2>/dev/null',
+  "done",
+  "pkill -KILL -f '[c]opy-one' || true",
+  "pkill -KILL -f '[g]it clone' || true",
+  `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
+].join("\n");
 
 function runFolder(run: string): string {
   return `${REPOSITORY_COPY.RUNS}/${run}`;

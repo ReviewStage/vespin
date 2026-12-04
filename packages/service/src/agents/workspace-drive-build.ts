@@ -201,15 +201,19 @@ const builderOpened = (workspaceId: string, standing: SeedStanding) =>
         snapshotId: seed.snapshotId,
         holdsUser: true,
       }).pipe(
-        Effect.tapErrorTag("SnapshotGone", () => seedGoneForgotten(workspaceId, seed.snapshotId)),
+        Effect.catchTag("SnapshotGone", () =>
+          Effect.as(seedGoneForgotten(workspaceId, seed.snapshotId), undefined),
+        ),
       );
 
-      return {
-        name,
-        running: created.running,
-        baseSnapshotId: seed.baseSnapshotId,
-        openedFrom: seed.snapshotId,
-      };
+      if (created !== undefined) {
+        return {
+          name,
+          running: created.running,
+          baseSnapshotId: seed.baseSnapshotId,
+          openedFrom: seed.snapshotId,
+        };
+      }
     }
 
     const image = yield* AgentImage;
@@ -281,10 +285,12 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
   }
 
   const place = yield* builderOpened(workspaceId, standing);
-  yield* pruned(yield* Sandbox, place, prune);
+  const seeded = place.openedFrom !== undefined;
+  const pruning = seeded ? prune : [];
+  yield* pruned(yield* Sandbox, place, pruning);
 
   yield* Effect.logInfo(
-    `a workspace's seed build opened: ${due.length} repositories to copy or refresh, ${prune.length} pruned`,
+    `a workspace's seed build opened: ${seeded ? due.length : wantedFolders.size} repositories to copy or refresh, ${pruning.length} pruned`,
   );
 
   return {
@@ -295,8 +301,8 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     mark: randomUUID(),
     baseSnapshotId: place.baseSnapshotId,
     openedFrom: place.openedFrom,
-    held: held.filter((folder) => wantedFolders.has(folder)),
-    pruned: prune,
+    held: seeded ? held.filter((folder) => wantedFolders.has(folder)) : [],
+    pruned: pruning,
   } satisfies DriveBuilder;
 });
 
@@ -466,6 +472,15 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   } satisfies DriveRound;
 }, Effect.scoped);
 
+const unrecordedSeedDeleted = (api: SandboxService, snapshotId: string) =>
+  api
+    .deleteSnapshot(snapshotId)
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`a workspace's unrecorded seed was not deleted: ${failure.message}`),
+      ),
+    );
+
 const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly string[]) =>
   Effect.gen(function* () {
     const place = runningOf(builder);
@@ -484,13 +499,13 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
       builder.workspaceId,
       kept.filter((folder) => !held.includes(folder)),
     );
-    yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
     yield* recordWorkspaceSeed(builder.workspaceId, {
       provider: ACTIVE_SANDBOX_PROVIDER,
       baseSnapshotId: builder.baseSnapshotId,
       snapshotId,
       builtAt: now,
-    });
+    }).pipe(Effect.tapError(() => unrecordedSeedDeleted(api, snapshotId)));
+    yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
 
     if (Option.isSome(earlier) && earlier.value.snapshotId !== snapshotId) {
       yield* api
@@ -520,6 +535,13 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
   const standing = yield* api.get(name);
 
   if (standing === undefined) return;
+
+  const anothers =
+    built !== null &&
+    UP_STATUSES.has(standing.status) &&
+    standing.running !== built.builder.running;
+
+  if (anothers) return;
 
   const sealable =
     built !== null &&

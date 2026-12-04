@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "8af5ca02-6387-4b30-9891-1496272a6bf0",
+  "id": "7480bb62-d8dc-43e4-8f17-da6ab8909601",
   "prevIds": ["168b1b27-e2b2-4a86-a527-8543801c53ef"],
   "ddl": [
     {
@@ -18060,6 +18060,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "(\"started_from\"->>'snapshot')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "(\"started_from\"->>'snapshot') is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_started_from_snapshot",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "runner_token_hash",
           "isExpression": false,
           "asc": true,
@@ -18591,6 +18612,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_session_sandbox_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_session_sandbox"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "snapshot_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"snapshot_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_session_sandbox_snapshot",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_session_sandbox"

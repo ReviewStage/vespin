@@ -3,11 +3,14 @@ import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
+  agentStartSnapshotOf,
+  forgetAgentStartSnapshot,
   forgetSessionSnapshot,
   recordSessionSnapshot,
   sessionAgentOf,
   sessionSandboxOf,
   settledSessionSandbox,
+  snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import {
@@ -61,6 +64,8 @@ const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
 
 const SAVED_SANDBOX_KEPT_FOR = Duration.days(30);
 
+const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
+
 export const ACTIVE_SANDBOX_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 
 const AGENT_HOME_FOLDERS = [CODEX_PIN.HOME];
@@ -84,6 +89,7 @@ export interface RecordedSandbox {
   readonly name: string;
   readonly agentId: string;
   readonly savedAs: string | undefined;
+  readonly savedAt: Date | undefined;
 }
 
 export const recordedSandbox = (
@@ -96,6 +102,7 @@ export const recordedSandbox = (
             name: stored.value.instanceId,
             agentId: stored.value.agentId,
             savedAs: stored.value.snapshotId ?? undefined,
+            savedAt: stored.value.snapshotAt ?? undefined,
           }
         : undefined,
     ),
@@ -244,10 +251,25 @@ export const putAwaySnapshotOf = (
   Effect.gen(function* () {
     const recorded = yield* recordedSandbox(sessionId);
 
-    if (recorded?.savedAs === undefined) return undefined;
+    if (recorded?.savedAs === undefined || recorded.savedAt === undefined) return undefined;
+    const now = yield* DateTime.nowAsDate;
+
+    if (
+      now.getTime() - recorded.savedAt.getTime() >=
+      Duration.toMillis(SAVED_SANDBOX_FORKED_WITHIN)
+    ) {
+      return undefined;
+    }
+
     const standing = yield* (yield* Sandbox).get(recorded.name);
 
-    return UP_STATUSES.has(standing?.status) ? undefined : recorded.savedAs;
+    if (standing === undefined) return recorded.savedAs;
+
+    if (UP_STATUSES.has(standing.status)) return undefined;
+
+    return standing.snapshotId === undefined || standing.snapshotId === recorded.savedAs
+      ? recorded.savedAs
+      : undefined;
   });
 
 export const isPutAway = (
@@ -362,6 +384,29 @@ const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
       ),
     );
 
+const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
+  snapshotStillNeeded(snapshotId).pipe(
+    Effect.flatMap((needed) => (needed ? Effect.void : deletedSnapshotOrLogged(api, snapshotId))),
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's earlier saved sandbox was not released: ${failure._tag}`),
+    ),
+  );
+
+const startSnapshotReleased = (api: SandboxService, agentId: string) =>
+  agentStartSnapshotOf(agentId).pipe(
+    Effect.flatMap((started) =>
+      Option.isNone(started)
+        ? Effect.void
+        : Effect.andThen(
+            forgetAgentStartSnapshot(agentId, started.value),
+            releasedSnapshot(api, started.value),
+          ),
+    ),
+    Effect.catch((failure) =>
+      Effect.logWarning(`the snapshot an agent started from was not released: ${failure._tag}`),
+    ),
+  );
+
 const savedSnapshotRecorded = (sessionId: string, instanceId: string, snapshotId: string) =>
   Effect.gen(function* () {
     const at = yield* DateTime.nowAsDate;
@@ -390,7 +435,7 @@ const savedLatest = (of: AgentSandboxOf, savedAs: string) =>
     yield* api.delete(of.name, SNAPSHOTS_KEPT);
 
     if (unrecorded === undefined) return savedAs;
-    yield* deletedSnapshotOrLogged(api, savedAs);
+    yield* releasedSnapshot(api, savedAs);
 
     return unrecorded;
   });
@@ -500,8 +545,10 @@ export const putAwaySandbox = (
         }
 
         if (recorded.savedAs !== undefined && recorded.savedAs !== savedAs) {
-          yield* restore(deletedSnapshotOrLogged(api, recorded.savedAs));
+          yield* restore(releasedSnapshot(api, recorded.savedAs));
         }
+
+        yield* restore(startSnapshotReleased(api, recorded.agentId));
       }),
     );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));

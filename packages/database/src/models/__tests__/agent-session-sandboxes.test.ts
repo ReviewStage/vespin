@@ -72,6 +72,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           provider: SANDBOX_PROVIDER.VERCEL,
           instanceId: made[0],
           snapshotId: null,
+          snapshotAt: null,
         }),
       );
     }),
@@ -95,6 +96,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             provider: UNKNOWN_SANDBOX_PROVIDER,
             instanceId: "m_elsewhere",
             snapshotId: null,
+            snapshotAt: null,
           }),
         );
 
@@ -138,6 +140,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             provider: SANDBOX_PROVIDER.VERCEL,
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
             snapshotId: null,
+            snapshotAt: null,
           }),
         );
       }),
