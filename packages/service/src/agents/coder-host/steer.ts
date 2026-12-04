@@ -111,12 +111,14 @@ export interface SteerChat {
   readonly inboxMessageId?: string | undefined;
 }
 
-export function agentLineSender(agent: Agent): LineSender {
+// Note that `forUserId` is the member the sending agent acts for, its own turn's asker, which the line carries so the turn it opens acts for them as well: an agent acts as whoever is asking it, down a chain of agents.
+export function agentLineSender(agent: Agent, forUserId?: string | undefined): LineSender {
   return {
     kind: MESSAGE_SENDER.AGENT,
     agentId: agent.id,
     name: agentName(agent),
     model: agent.model,
+    ...(forUserId === undefined ? undefined : { forUserId }),
   };
 }
 
@@ -182,7 +184,9 @@ function headingOf(label: string | undefined, header: string | undefined): strin
 }
 
 const chatHeaderOfLine = (agent: Agent, line: LostLine) =>
-  agent.kind !== AGENT_KIND.MANAGER || line.senderUserId === null
+  agent.kind !== AGENT_KIND.MANAGER ||
+  line.sender !== MESSAGE_SENDER.MEMBER ||
+  line.senderUserId === null
     ? Effect.succeed(undefined)
     : Effect.map(
         readManagerChatMessageOfLine(line.senderUserId, agent.id, line.id),

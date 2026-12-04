@@ -108,7 +108,7 @@ const findAsker = SqlSchema.findOneOption({
               sql`case ${opener.sender}
                   when ${MESSAGE_SENDER.MEMBER} then ${opener.senderUserId}
                   when ${MESSAGE_SENDER.AUTOMATION} then ${automation.userId}
-                  when ${MESSAGE_SENDER.AGENT} then ${sendingAgent.userId}
+                  when ${MESSAGE_SENDER.AGENT} then coalesce(${opener.senderUserId}, ${sendingAgent.userId})
                 end`,
             ),
             eq(member.organizationId, agentTable.organizationId),

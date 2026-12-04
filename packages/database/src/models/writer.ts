@@ -306,7 +306,20 @@ export type LineSender =
       readonly agentId: string;
       readonly name: string;
       readonly model: string;
+      /** The member the sending agent acts for, its own turn's asker, kept as the line's `senderUserId`, so the turn the line opens acts for them too. */
+      readonly forUserId?: string | undefined;
     };
+
+function senderUserIdOf(sender: LineSender | undefined): string | null {
+  switch (sender?.kind) {
+    case MESSAGE_SENDER.MEMBER:
+      return sender.userId;
+    case MESSAGE_SENDER.AGENT:
+      return sender.forUserId ?? null;
+    default:
+      return null;
+  }
+}
 
 export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
@@ -1079,7 +1092,7 @@ const insertMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
     placedAt: createdAt,
     finishedAt: nullable(row.finishedAt),
     sender: nullable(row.sender?.kind),
-    senderUserId: row.sender?.kind === MESSAGE_SENDER.MEMBER ? row.sender.userId : null,
+    senderUserId: senderUserIdOf(row.sender),
     senderName: senderNameOf(row.sender),
     senderModel: row.sender?.kind === MESSAGE_SENDER.AGENT ? row.sender.model : null,
     senderAgentId: row.sender?.kind === MESSAGE_SENDER.AGENT ? row.sender.agentId : null,

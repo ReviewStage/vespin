@@ -2534,9 +2534,10 @@ function AgentTranscriptView({
             ? { actor: message === placing.first ? briefSender : undefined }
             : relayedAsker(
                 messageSender(message, readerId, members, former),
-                message.sentBy.agentId === undefined
-                  ? undefined
-                  : agentRows.get(message.sentBy.agentId)?.startedBy,
+                message.sentBy.relayedFor ??
+                  (message.sentBy.agentId === undefined
+                    ? undefined
+                    : agentRows.get(message.sentBy.agentId)?.startedBy),
                 { members, readerId, former },
               ),
       ),

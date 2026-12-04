@@ -100,19 +100,19 @@ export function askerFact(asker: RunAsker): RunFact {
   };
 }
 
-// Note that the service acts for an agent's line as that agent's starter (`turnAsker`), so a line an agent sent reads as its starter's ask, relayed by the agent.
+// Note that the service acts for an agent's line as the member the line carries, the sending agent's own turn's asker, else as that agent's starter (`turnAsker`), so a line an agent sent reads as that member's ask, relayed by the agent.
 export function relayedAsker(
   sender: Actor | undefined,
-  starter: { readonly userId: string; readonly name: string } | undefined,
+  actsFor: { readonly userId: string; readonly name: string } | undefined,
   directory: {
     readonly members: readonly WorkspaceMember[] | undefined;
     readonly readerId: string | undefined;
     readonly former: readonly FormerMember[] | undefined;
   },
 ): RunAsker {
-  if (sender?.kind !== ACTOR_KIND.AGENT || starter === undefined) return { actor: sender };
+  if (sender?.kind !== ACTOR_KIND.AGENT || actsFor === undefined) return { actor: sender };
 
-  const person = personActor(starter, directory.members, directory.readerId, directory.former);
+  const person = personActor(actsFor, directory.members, directory.readerId, directory.former);
   const you = person.kind === ACTOR_KIND.PERSON && person.you;
 
   return { actor: you ? undefined : person, via: sender };

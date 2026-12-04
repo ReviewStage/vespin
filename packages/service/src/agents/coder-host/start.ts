@@ -601,7 +601,7 @@ function openingOf(
   const sender: LineSender =
     startedBy === undefined
       ? { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId }
-      : agentLineSender(startedBy);
+      : agentLineSender(startedBy, agent.userId);
 
   const metadata: AwaitingLineMetadata =
     taken === undefined

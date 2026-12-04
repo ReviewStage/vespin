@@ -304,6 +304,7 @@ function senderOf(sent: LineSent): AgentSender {
         agent: true,
         ...(sent.model === undefined ? undefined : { model: sent.model }),
         ...(sent.agent === undefined ? undefined : { agentId: sent.agent.id }),
+        ...(sent.relayedFor === undefined ? undefined : { relayedFor: sent.relayedFor }),
       };
   }
 }

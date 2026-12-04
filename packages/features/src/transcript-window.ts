@@ -106,6 +106,9 @@ function senderOf(row: TranscriptWindowRow): AgentSender | undefined {
             agent: true,
             ...(row.senderModel === null ? undefined : { model: row.senderModel }),
             ...(row.agentId === null ? undefined : { agentId: row.agentId }),
+            ...(row.memberId === null || row.memberName === null
+              ? undefined
+              : { relayedFor: { userId: row.memberId, name: row.memberName } }),
           };
     default:
       return undefined;

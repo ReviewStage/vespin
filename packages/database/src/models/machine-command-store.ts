@@ -386,6 +386,11 @@ const LINE_CHANNEL = sql<string | null>`${messages.metadata} ->> 'channel'`;
 
 const APP_LOGINS = "%[bot]";
 
+// Note that a line an agent sent acts for the member it carries, the sending agent's own turn's asker, else for the sending agent's starter, as `turnAsker` reads it.
+const LINE_ACTS_FOR = sql<
+  string | null
+>`coalesce(${messages.senderUserId}, ${sendingAgent.userId})`;
+
 const GITHUB_LINE_HAS_PERSONS_WORDS = and(
   or(
     isNotNull(sql`${messages.metadata} ->> 'words'`),
@@ -433,7 +438,7 @@ const findForeignLine = SqlSchema.findOneOption({
               ),
               and(
                 eq(messages.sender, MESSAGE_SENDER.AGENT),
-                or(isNull(sendingAgent.userId), ne(sendingAgent.userId, userId)),
+                or(isNull(LINE_ACTS_FOR), ne(LINE_ACTS_FOR, userId)),
               ),
               and(
                 eq(messages.sender, MESSAGE_SENDER.AUTOMATION),
@@ -496,7 +501,7 @@ const findNewestWriter = SqlSchema.findOneOption({
             ),
             and(
               eq(messages.sender, MESSAGE_SENDER.AGENT),
-              or(isNull(sendingAgent.userId), ne(sendingAgent.userId, userId)),
+              or(isNull(LINE_ACTS_FOR), ne(LINE_ACTS_FOR, userId)),
             ),
           )}`,
         })

@@ -28,12 +28,13 @@ import {
   readTaskHeader,
   saveDescriptionText,
 } from "@repo/database/models/task-store";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import { agentPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
-import { messages } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -80,6 +81,7 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
+  TURN_STATUS,
   type UnparsedWireValue,
   unparsedWire,
   type WireBoundaryInput,
@@ -2131,6 +2133,50 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("message_agent from a Manager on a teammate's turn opens the other agent's turn as that teammate's ask", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const asker = agents.teammates.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(openRunningTurn(manager, [{ member: asker }]));
+
+  const sent = await call(AGENT_TOOL.MESSAGE_AGENT, { agentId: agents.caller.id, text: NOTE });
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+
+  const target = { userId: owner, conversationId: agents.caller.conversationId };
+
+  const asked = await database.run(
+    Effect.gen(function* () {
+      const db = yield* Database;
+
+      const [line] = yield* db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(eq(messages.conversationId, target.conversationId))
+        .orderBy(desc(messages.seq))
+        .limit(1);
+
+      assert.ok(line !== undefined, "the message is written to the other agent");
+      // Note that the fake sessions never take the line, so a started turn takes it here, as a runner's would.
+      const turnId = randomUUID();
+      yield* db.insert(turns).values({
+        id: turnId,
+        ...target,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.RUNNING,
+        startedAt: new Date(NOW),
+      });
+      yield* db.update(messages).set({ turnId }).where(eq(messages.id, line.id));
+
+      return yield* turnAsker(target);
+    }),
+  );
+
+  assert.equal(asked, asker);
 });
 
 test("an agent whose starter has left the workspace archives no agent of it", async () => {

@@ -3612,6 +3612,7 @@ export type LineSent =
       readonly name: string;
       readonly model: string | undefined;
       readonly agent: SendingAgent | undefined;
+      readonly relayedFor: { readonly userId: string; readonly name: string } | undefined;
     };
 
 interface SendingAgent {
@@ -3695,6 +3696,10 @@ function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined 
             name: row.senderName,
             model: row.senderModel ?? undefined,
             agent: row.agentId === null ? undefined : { id: row.agentId },
+            relayedFor:
+              row.memberId === null || row.memberName === null
+                ? undefined
+                : { userId: row.memberId, name: row.memberName },
           };
   }
 }

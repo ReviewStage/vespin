@@ -1700,6 +1700,7 @@ const agentSenderSchema = EffectSchema.Struct({
   model: EffectSchema.optionalKey(recordedChoice),
   agentId: EffectSchema.optionalKey(wireUuidSchema),
   automationId: EffectSchema.optionalKey(wireUuidSchema),
+  relayedFor: EffectSchema.optionalKey(memberRefSchema),
 });
 
 export type AgentSender = typeof agentSenderSchema.Type;

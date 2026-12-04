@@ -1,4 +1,5 @@
 import type { Agent } from "@repo/database/models/agent-store";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -204,6 +205,11 @@ const steerAgentMessage = (
     const userId = callerUserId(call.caller);
     const step = yield* workspaceStepOf(userId, workspaceId);
 
+    const asker = yield* turnAsker({
+      userId: sender.userId,
+      conversationId: sender.conversationId,
+    });
+
     const mention = writtenMention(
       { kind: MENTION_KIND.AGENT, agentId: sender.id },
       agentName(sender),
@@ -218,7 +224,7 @@ const steerAgentMessage = (
       {
         text: messageLine(sender, mention, text),
         clientKey: call.clientKey,
-        sender: agentLineSender(sender),
+        sender: agentLineSender(sender, asker),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
       },
