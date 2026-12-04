@@ -31,6 +31,7 @@ onFlowComplete:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
+      - assertNotVisible: "Hide Sidebar"
       - assertVisible: "Needs you.*"
       - runFlow:
           file: subflows/tab.yaml
