@@ -74,35 +74,6 @@ const START_SCRIPT = [
   `echo ${BROWSER_START_OUTPUT.STARTED}`,
 ].join("\n");
 
-export const BRIDGE_SOURCE = `"use strict";
-const port = process.argv[1];
-const say = (word) => process.stdout.write(JSON.stringify(word) + "\\n");
-const fail = (reason) => { say({ bridge: "error", reason }); process.exit(1); };
-if (process.stdin.isTTY) process.stdin.setRawMode(true);
-fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json()).then((version) => {
-  const socket = new WebSocket(version.webSocketDebuggerUrl);
-  socket.onopen = () => {
-    say({ bridge: "ready" });
-    let held = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      held += chunk;
-      for (let at = held.indexOf("\\n"); at >= 0; at = held.indexOf("\\n")) {
-        const line = held.slice(0, at).replace(/\\r$/, "");
-        held = held.slice(at + 1);
-        if (line !== "") socket.send(line);
-      }
-    });
-    process.stdin.on("end", () => process.exit(0));
-  };
-  socket.onmessage = (event) => process.stdout.write(String(event.data).replace(/[\\r\\n]/g, "") + "\\n");
-  socket.onclose = () => process.exit(0);
-  socket.onerror = () => fail("socket");
-}, () => fail("unreachable"));
-`;
-
-export const BRIDGE_WORD = { KEY: "bridge", READY: "ready", ERROR: "error" } as const;
-
 export function startBrowser(): CommandAsk {
   return {
     command: "bash",
@@ -117,13 +88,6 @@ export function startBrowser(): CommandAsk {
       SANDBOX_BROWSER.STATE_DIRECTORY,
       ...CHROMIUM_FLAGS,
     ],
-  };
-}
-
-export function browserBridge(): CommandAsk {
-  return {
-    command: "node",
-    args: ["--no-warnings", "-e", BRIDGE_SOURCE, String(SANDBOX_BROWSER.DEVTOOLS_PORT)],
   };
 }
 
