@@ -17,6 +17,7 @@ export const PORT_PROXY = {
   PORT: 9400,
   TARGET_HEADER: "x-vespin-port",
   MARK_HEADER: "x-vespin-port-proxy",
+  AUTH_HEADER: "x-vespin-proxy-auth",
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
   WAIT_TENTHS: 50,
   BEARER_BYTES: 32,
@@ -36,10 +37,9 @@ const [listen, bearerFile, mark] = process.argv.slice(-3).map(String);
 const own = Number(listen);
 const digest = (text) => crypto.createHash("sha256").update(text).digest();
 const held = digest(fs.readFileSync(bearerFile, "utf8").trim());
-const BEARER = /^Bearer ([^\\s]+)$/;
 const admitted = (headers) => {
-  const offered = BEARER.exec(headers.authorization || "");
-  return offered !== null && crypto.timingSafeEqual(digest(offered[1]), held);
+  const offered = headers["${PORT_PROXY.AUTH_HEADER}"];
+  return typeof offered === "string" && crypto.timingSafeEqual(digest(offered), held);
 };
 const targetOf = (headers) => {
   const port = Number(headers["${PORT_PROXY.TARGET_HEADER}"]);
@@ -47,7 +47,7 @@ const targetOf = (headers) => {
 };
 const forwarded = (headers, port) => {
   const out = { ...headers, host: "127.0.0.1:" + port };
-  delete out.authorization;
+  delete out["${PORT_PROXY.AUTH_HEADER}"];
   delete out["${PORT_PROXY.TARGET_HEADER}"];
   return out;
 };
@@ -215,7 +215,7 @@ export function openPortProxy(
 
 function proxyHeaders(proxy: PortProxy, port: number) {
   return {
-    authorization: `Bearer ${Redacted.value(proxy.bearer)}`,
+    [PORT_PROXY.AUTH_HEADER]: Redacted.value(proxy.bearer),
     [PORT_PROXY.TARGET_HEADER]: String(port),
   };
 }
