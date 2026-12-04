@@ -74,6 +74,39 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.51.0 — 2026-12-03
+
+### The Inbox is now a feed
+
+Every thread you're in now shows as one feed of cards in the Inbox, newest
+first, with what needs you on top. Read, answer, or reply right in the card.
+It's no longer an experiment, and it lays itself afresh when you come back.
+
+[#12722](https://github.com/ReviewStage/vespin/pull/12722),
+[#12755](https://github.com/ReviewStage/vespin/pull/12755),
+[#12759](https://github.com/ReviewStage/vespin/pull/12759)
+
+### Improvements
+
+- Invited teammates now set up the team they joined, and see who invited
+  them ([#12632](https://github.com/ReviewStage/vespin/pull/12632),
+  [#12636](https://github.com/ReviewStage/vespin/pull/12636))
+- Every setup step now names the workspace it sets up
+  ([#12643](https://github.com/ReviewStage/vespin/pull/12643))
+- An archived agent now says so above its message box, and Send unarchives it
+  ([#12767](https://github.com/ReviewStage/vespin/pull/12767),
+  [#12768](https://github.com/ReviewStage/vespin/pull/12768))
+- Settings › Machines now lets you pause any machine from taking new agents
+  ([#12714](https://github.com/ReviewStage/vespin/pull/12714),
+  [#12726](https://github.com/ReviewStage/vespin/pull/12726))
+
+### Fixes
+
+- Fixed the joined-invitation page leaving you with no way into Vespin
+  ([#12621](https://github.com/ReviewStage/vespin/pull/12621))
+- Fixed Connect GitHub waiting forever when another workspace holds that
+  account ([#12622](https://github.com/ReviewStage/vespin/pull/12622))
+
 ## 0.50.0 — 2026-12-03
 
 ### Agents on your Mac keep going at their usage limit
