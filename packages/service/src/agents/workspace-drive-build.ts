@@ -47,6 +47,11 @@ import {
   workspaceDriveName,
   workspaceFolderOf,
 } from "./workspace-drive.js";
+import {
+  DRIVE_BASE_MISSING,
+  type DriveBaseMissing,
+  type DriveWaitingForBase,
+} from "./workspace-drive-build-vocabulary.js";
 
 const DRIVE_BUILD = {
   RENEW_AFTER: Duration.minutes(45),
@@ -196,7 +201,15 @@ const pruned = (
     yield* forgetWorkspaceDriveRepositories(workspaceId, folders);
   });
 
-export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (workspaceId: string) {
+const baseReady = Effect.flatMap(AgentImage, (image) => image.base(SANDBOX_SIZE.VCPUS)).pipe(
+  Effect.as(true),
+  Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
+);
+
+export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
+  workspaceId: string,
+  whenBaseMissing: DriveBaseMissing,
+) {
   const owner = yield* workspaceDriveOwner(workspaceId);
 
   if (Option.isNone(owner)) return null;
@@ -206,6 +219,11 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (wor
   const missing = [...wantedFolders].filter((folder) => !held.includes(folder));
 
   if (prune.length === 0 && missing.length === 0) return null;
+
+  if (whenBaseMissing === DRIVE_BASE_MISSING.WAIT && !(yield* baseReady)) {
+    return { waitingForBase: true } satisfies DriveWaitingForBase;
+  }
+
   const place = yield* builderOpened(workspaceId);
   yield* pruned(yield* Sandbox, place, workspaceId, prune);
 
