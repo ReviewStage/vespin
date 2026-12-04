@@ -64,6 +64,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
@@ -544,10 +545,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const experiments = reviewers ? undefined : yield* experimentsOnIn(agent);
 
-  const mentioned =
-    experiments === undefined
-      ? undefined
-      : mentionedContext(pointed, task, reads, experiments.computerUseOn);
+  const mentioned = experiments === undefined ? undefined : mentionedContext(pointed, task, reads);
 
   const running = yield* Effect.fromResult(read.running);
   const label = yield* Effect.fromResult(read.label);
@@ -775,8 +773,15 @@ const WAITED_TURNS = { RESUME_LIMIT: 100 } as const;
 
 export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurns")(function* (
   now: number,
+  late?: LateCatches,
 ) {
   const released = yield* releaseWaitedTurns(new Date(now), WAITED_TURNS.RESUME_LIMIT);
+  late?.add(
+    lateAmong(
+      released.map((turn) => turn.waitedUntil.getTime()),
+      yield* Clock.currentTimeMillis,
+    ),
+  );
   yield* handWaitedTurnsOn(released);
 
   return released.length;

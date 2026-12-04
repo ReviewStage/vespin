@@ -59,7 +59,7 @@ import {
 } from "./app-state.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
-import { LocalDatabaseDriver } from "./local-database.js";
+import { LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { AGENT as AGENT_KIND } from "./task-list-collections.js";
@@ -84,7 +84,6 @@ import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
-/** The transcript's statements as they stand: `seq` its newest message, `turns` how many it has opened. */
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
   live.transcript.set({
     messages: [],
@@ -100,7 +99,6 @@ function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: numb
   });
 }
 
-/** A page the service answers read at once: its messages, its cursor, its status, and whether its held read would have held. */
 function pageNow(
   cursor: string,
   options: { holds: boolean; text?: string; status?: AgentStatus },
@@ -117,7 +115,6 @@ function pageNow(
   };
 }
 
-/** The newest page the service answers: one message, the cursor to follow on from, and where the older page is read below. */
 function newestPage(cursor: string, text: string, before?: string): AgentNewestAnswer {
   return {
     messages: [{ id: `m-${cursor}`, role: "assistant", parts: [{ type: "text", text }] }],
@@ -128,28 +125,23 @@ function newestPage(cursor: string, text: string, before?: string): AgentNewestA
   };
 }
 
-/** A queued message's id, as its window minted it. */
 const QUEUED_ID = "4e2d6c8a-1f3b-4a5c-9d7e-8b0a2c4e6f13";
 
-/** The agent's queue holding the one message, saying `text`, at `revision`. */
 function queueOf(text: string, revision: number) {
   return { messages: [{ id: QUEUED_ID, text, queuedBy: "user-dana" }], revision };
 }
 
-/** The words of the queued messages the held transcript last laid. */
 function queuedTexts(held: () => readonly (AppTranscript | undefined)[]) {
   return held()
     .at(-1)
     ?.word?.queue?.messages.map((message) => message.text);
 }
 
-/** An edit of the queued message, as the window asks it. */
 const EDITED = {
   agentId: AGENT_ID,
   change: { change: QUEUE_CHANGE.EDIT, messageId: QUEUED_ID, text: "Run the tests and fix them" },
 };
 
-/** A held transcript whose newest page and first page past it carry the queue holding "Run the tests" at its first revision. */
 function queueFollowed(accountId?: () => string | undefined, boot?: AgentBoot) {
   return Effect.gen(function* () {
     const harness = yield* subject(accountId === undefined ? {} : { accountId });
@@ -179,10 +171,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The key a message sent from a window goes under. */
 const SENT_KEY = "a3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-/** A message sent to the agent, as the window asks it. */
 const SENT = { agentId: AGENT_ID, text: "Deploy to staging", clientKey: SENT_KEY };
 
 const FOLLOWERS = { workspaceId: WORKSPACE_ID, agentId: AGENT_ID };
@@ -191,13 +181,11 @@ const OWNER = { userId: "user-owner", owner: true, machines: true };
 
 const READER = { userId: "user-dana", owner: false, machines: false };
 
-/** The Manager's followers as one telling of their slice holds them. */
 function followersIn(told: WireValue | undefined): AppAgentFollowers[string][string] | undefined {
   // SAFETY: the held followers are the host's own, told as built.
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
 
-/** The held item as the account's items last told it. */
 function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undefined {
   // SAFETY: the account's items are told as wire values.
   const account = accountItems().at(-1) as WireValue | undefined;
@@ -211,7 +199,6 @@ function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undef
   return Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
 }
 
-/** The ids of the thread the account's items last told of the held item, in the order told. */
 function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
   return heldItemTold(accountItems)?.thread?.map((message) => message.id);
 }
@@ -284,7 +271,6 @@ it.effect(
     }),
 );
 
-/** The Manager's followers told last, as its Settings draws them. */
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
   return followersIn(told.at(-1));
 }
@@ -425,7 +411,6 @@ it.effect(
     }),
 );
 
-/** Dana's local database over `stateRoot` opened as a sign-in opens it, laying back `harness`'s refused messages. */
 function signedInLocal(
   stateRoot: string,
   harness: Effect.Success<ReturnType<typeof queueFollowed>>,
@@ -440,7 +425,6 @@ function signedInLocal(
   });
 }
 
-/** The refused messages the agent's held transcript last drew. */
 function refusedDrawn(harness: Effect.Success<ReturnType<typeof queueFollowed>>) {
   return (harness.held().at(-1)?.sending ?? []).map(({ text, clientKey, refused }) => ({
     text,
@@ -449,7 +433,6 @@ function refusedDrawn(harness: Effect.Success<ReturnType<typeof queueFollowed>>)
   }));
 }
 
-/** `SENT` as it is drawn refused, under the key it went under. */
 const SENT_REFUSED = {
   text: SENT.text,
   clientKey: SENT.clientKey,
@@ -486,7 +469,6 @@ it.effect(
       let signedIn = "user-dana";
       const { acts, held, answerMessage, answerQueue } = yield* queueFollowed(() => signedIn);
 
-      // On its way: drawn for its sender, and for nobody else.
       const answered = yield* Deferred.make<void>();
       answerMessage({ agent: AGENT }, Deferred.await(answered));
 
@@ -498,7 +480,6 @@ it.effect(
       assert.equal(held().at(-1)?.sending?.length, 1);
       signedIn = "user-ravi";
       answerQueue({ queue: queueOf("Run the tests and fix them", 2) });
-      // Note that the change waits behind the send, but is drawn as it is asked, which draws the transcript again.
       const resumed = yield* Effect.forkChild(acts.AGENTS_QUEUE(EDITED));
       yield* settled;
       assert.equal(held().at(-1)?.sending, undefined);
@@ -507,7 +488,6 @@ it.effect(
       yield* Fiber.join(going);
       yield* Fiber.join(resumed);
 
-      // Refused: kept for its sender, and drawn for nobody else.
       answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
       yield* acts.AGENTS_MESSAGE(SENT);
       yield* settled;
@@ -567,10 +547,8 @@ it.effect(
     }),
 );
 
-/** That item as a reader who has read it reads it live. */
 const LIVE_ITEM: InboxItem = { ...ITEM, unread: false };
 
-/** That item as its row delivers it, what it leaves out held as null. */
 const ITEM_ROW = {
   ...LIVE_ITEM,
   startedBy: "user-dana",
@@ -586,11 +564,9 @@ const ITEM_ROW = {
 
 const PLAN_SCOPE = { kind: "task", id: TASK_ID } as const;
 
-/** Steps taken until the host has told `times` inboxes, since a row's digest is the platform's own promise. */
 const toldTimes = (told: () => readonly unknown[], times: number) =>
   Effect.repeat(Effect.yieldNow, { until: () => told().length >= times, times: 10_000 });
 
-/** One scope's read as the host last told the held inboxes, as a wire value; none where it holds none of the scope. */
 function heldOf(
   told: () => readonly WireValue[],
   scope: { readonly kind: string; readonly id: string },
@@ -601,7 +577,6 @@ function heldOf(
   return isRecord(ofKind) ? ofKind[scope.id] : undefined;
 }
 
-/** A transcript's newest page of the agent's lines `newest` back to `oldest`, oldest first, read below `before` where older ones stand. */
 function stepsPage(newest: number, oldest: number, before?: string): AgentNewestAnswer {
   return {
     ...newestPage(`${newest}:0`, "", before),
@@ -613,19 +588,16 @@ function stepsPage(newest: number, oldest: number, before?: string): AgentNewest
   };
 }
 
-/** The steps `from` up to `to`, oldest first. */
 function steps(from: number, to: number): readonly number[] {
   return Array.from({ length: to - from + 1 }, (_, at) => from + at);
 }
 
-/** The agent and its task as the task list holds them, the task in `planListRow`'s workspace. */
 const LISTED = {
   agentListed: () => AGENT,
   tasksListed: (taskIds: readonly string[]) =>
     taskIds.map((taskId) => taskSummaryOf(planListRow(taskId, "Invites"), undefined)),
 };
 
-/** The agent as a Manager the task list holds, with no task. */
 const MANAGER_LISTED = {
   agentListed: () => ({ ...AGENT, taskId: null, workspaceId: WORKSPACE_ID }),
 };
@@ -662,7 +634,6 @@ it.effect.each([
       before.sealTranscript(LIVE_ANSWERED);
       before.pageNewest({ ...stepsPage(100, 51, "50"), queue: queueOf("Run the tests", 1) });
       before.pageNow(pageNow("100:0", { holds: false }));
-      // The reader scrolls back a page, whose one message the fake service numbers 0 here.
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* before.acts.AGENTS_TRANSCRIPT.hold(transcript);
@@ -691,7 +662,6 @@ it.effect.each([
         ["Run the tests"],
       );
 
-      // Note that every kept message stands where it was drawn, and only the newer one after them.
       yield* Deferred.succeed(answered, undefined);
       yield* TestClock.adjust("30 seconds");
       yield* settled;
@@ -718,7 +688,6 @@ it.effect(
       yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
       yield* first.quit;
 
-      // The live read gets no answer past its bound, so the follow ends on a failure laid beside the kept window.
       const second = yield* localStore(stateRoot);
       const after = yield* subject({ ...LISTED, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
@@ -729,7 +698,6 @@ it.effect(
       assert.notEqual(opened(after)?.rows?.failure, undefined);
       assert.equal(opened(after)?.kept, true);
 
-      // Note that the newest page still gets no answer, so nothing the service says has replaced the kept window yet.
       after.sealTranscript(LIVE_ANSWERED);
       yield* after.acts.AGENTS_TRANSCRIPT.retry(FOLLOWED);
       yield* settled;
@@ -819,10 +787,8 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** The item as the account's items read sends it. */
 const HELD_ITEM: InboxItem = LIVE_ITEM;
 
-/** A second task of the account's, and an item on it changed a minute before the first. */
 const OTHER_TASK_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 
 const OTHER_ITEM: InboxItem = {
@@ -833,7 +799,6 @@ const OTHER_ITEM: InboxItem = {
   updatedAt: ITEM.updatedAt - 60_000,
 };
 
-/** Where an item on `taskId` stands as its stamp carries it, waiting on Dana with nothing on its thread, unless `moved` says otherwise. */
 function stampOf(item: InboxItem, taskId: string | null, moved: WireRecord = {}) {
   return {
     id: item.id,
@@ -850,7 +815,6 @@ function stampOf(item: InboxItem, taskId: string | null, moved: WireRecord = {})
   };
 }
 
-/** The account's items' read moved to the stamps given, the items given its rows, each as `row` writes it. */
 function deliverItems(
   live: { readonly items: ItemsLive },
   stamps: readonly unknown[],
@@ -864,7 +828,6 @@ function deliverItems(
   });
 }
 
-/** The database the kept messages' words stand in at `file`, on Node's own SQLite, each statement answered as the iPhone's async API answers it. */
 function nodeWordsDatabase(file: string) {
   const database = new DatabaseSync(file);
   // SAFETY: the words bind text and numbers alone, each of which `node:sqlite` takes.
@@ -883,7 +846,6 @@ function nodeWordsDatabase(file: string) {
   };
 }
 
-/** The platform a local database stands on with its collections kept on disk whole, as the iPhone's are: Node's SQLite under both. */
 const keptPlatform = Layer.mergeAll(
   NodeFileSystem.layer,
   NodePath.layer,
@@ -901,7 +863,6 @@ const keptPlatform = Layer.mergeAll(
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
 
-/** The ids of every item the Inbox kind's collection keeps now, as a live query loads them from the account's database. */
 function keptItemIds(pool: EntityPool) {
   return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
     Effect.promise(async () => {
@@ -920,7 +881,6 @@ function keptItemIds(pool: EntityPool) {
   );
 }
 
-/** One launch as the host makes it where the Inbox kind is kept on disk: the pool on the local copy, the agents on the pool, then `account`'s database opened. */
 function keptLaunch(root: string, account = "user-dana") {
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
@@ -947,14 +907,12 @@ function keptLaunch(root: string, account = "user-dana") {
   });
 }
 
-/** The threads whose kept messages a search for `tokens` finds, as a screen's search asks the account's kept words. */
 function searchedThreads(launch: { readonly local: LocalCopy }, tokens: readonly string[]) {
   return Effect.promise(async () =>
     [...(await launch.local.words.threadsSaying(tokens)).keys()].sort(),
   );
 }
 
-/** A message on `item`'s thread as its row carries it, the agent's, at `createdAt`. */
 function messageRowOf(item: InboxItem, id: string, createdAt: number) {
   return {
     id,
@@ -1024,7 +982,6 @@ it.effect(
       yield* toldTimes(harness.accountItems, 1);
       const retitled = { title: "Push to main instead?", updatedAt: ITEM.updatedAt + 1_000 };
 
-      // The plan's inbox takes the item as it moved, before the account's items hear of it.
       live.scope.set({ items: [{ ...ITEM_ROW, ...retitled }] });
       yield* nextPoll;
       const other = { ...OTHER_ITEM, revision: OTHER_ITEM.revision + 1 };
@@ -1038,7 +995,6 @@ it.effect(
     }),
 );
 
-/** A plan's inbox answered by sync id: its items' rows, where it stands, and the items gone. */
 function syncedScope(
   items: readonly unknown[],
   sync: { readonly past?: string; readonly next: string },
@@ -1152,7 +1108,60 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** Whether the last telling of a plan's inbox, and of the account's items, holds the item as `holds` reads it. */
+function inboxLaunch(stateRoot: string) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(stateRoot);
+
+    const pool = yield* entityPool({
+      mintKey: () => "key",
+      replayRefused: Effect.void,
+      store: store.local.store,
+    });
+
+    const launch = yield* subject({ ...LISTED, pool, held: store.local.held });
+    yield* store.local.open("user-dana", launch.refused);
+
+    return { ...launch, quit: store.quit };
+  });
+}
+
+it.effect(
+  "the Inbox kept before an update that let go of its cursor draws its items under their task at once, before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-inbox-");
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const before = yield* inboxLaunch(stateRoot);
+          before.sealItems(LIVE_ANSWERED);
+          yield* before.open;
+          yield* settled;
+          deliverItems(before.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+          yield* toldTimes(before.accountItems, 1);
+          yield* before.quit;
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.map(openLocalDatabase(stateRoot, "user-dana"), (database) =>
+          database.exec("UPDATE meta SET value = 'older shapes' WHERE key = 'schemaHash';"),
+        ),
+      );
+
+      const after = yield* inboxLaunch(stateRoot);
+      yield* after.open;
+      yield* settled;
+
+      const [first] = after.accountItems();
+      assert.deepEqual(
+        { kept: isRecord(first) ? first.kept : undefined, item: heldItemTold(() => [first])?.id },
+        { kept: true, item: HELD_ITEM.id },
+      );
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 function bothHold(
   harness: {
     readonly told: () => readonly WireValue[];
@@ -1187,7 +1196,6 @@ it.effect(
       const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
       const { asked, queueable } = yield* subject({ pool });
 
-      // Note that the names are spelled here, not read from the composer, because they are what a disk written before this build holds.
       const waiting = [
         {
           name: "agents.inboxAnswer",
@@ -1248,7 +1256,6 @@ it.effect(
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
 
-      // Note that the start waits for the service, its caller held, so a press again under its key joins it.
       yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
       yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
       yield* settled;
@@ -1330,7 +1337,6 @@ it.effect(
     }),
 );
 
-/** A comment of a pull request's conversation, known by `id`, as its pages carry it. */
 function conversationEntry(id: string, body = id): ConversationEntry {
   return {
     id,
@@ -1343,13 +1349,11 @@ function conversationEntry(id: string, body = id): ConversationEntry {
   };
 }
 
-/** Where a conversation's page is read past, and the entry it follows where it carries only those after it. */
 interface ConversationPageMarks {
   readonly cursor: string;
   readonly after?: string;
 }
 
-/** The pull request a Pull request tab names by its repository and number. */
 const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
 
 it.effect(
@@ -1364,7 +1368,6 @@ it.effect(
         more: ConversationPageMarks,
       ) => ({ pullRequest: { reviewers: [], conversation, earlier, ...more } });
 
-      // The first ask is read whole, the next past its cursor, as a comment below the page left, and the last whole again, as a comment on it was edited.
       const answers = new Map([
         [
           undefined,
@@ -1482,7 +1485,6 @@ it.effect(
             };
           }
 
-          // The newest page past the cursor stays out until the older page has landed, and counts the earlier entries from where its run began.
           yield* Deferred.await(newestOut);
 
           return {
@@ -1532,7 +1534,6 @@ it.effect(
     }),
 );
 
-/** The newest page of the conversation the older-page cases start from: two comments, two earlier on GitHub. */
 const NEWEST_PAGE = {
   pullRequest: {
     reviewers: [],
@@ -1542,7 +1543,6 @@ const NEWEST_PAGE = {
   },
 };
 
-/** The conversation `harness` holds of the relay pull request, where it answered. */
 function relayConversation(harness: Effect.Success<ReturnType<typeof subject>>) {
   const held = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).at(-1)?.[
     WORKSPACE_ID
@@ -1576,7 +1576,6 @@ it.effect(
 
               newestAsks += 1;
 
-              // Note that the read again the refusal asks stays out, so the entries read before it stand while the older page lands.
               return newestAsks === 1 ? NEWEST_PAGE : yield* Effect.never;
             }),
           overviewChecks: () =>
@@ -1659,7 +1658,6 @@ it.effect(
       const comments = (from: number, to: number) =>
         Array.from({ length: to - from }, (_, index) => conversationEntry(`IC_${from + index}`));
 
-      // The first launch reads the newest hundred whole, then a hundred-and-first past its cursor; a launch after reads the newest hundred whole again.
       const launch = (
         answers: (cursor: string | undefined) => RepositoryOverviewConversationAnswerView,
       ) =>
@@ -1725,7 +1723,6 @@ it.effect(
 
       const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
 
-      // One launch holds the marks and lets them go; the next holds them while the service never answers, and reads what is drawn.
       const relaunched = () =>
         Effect.gen(function* () {
           const store = memoryKept();
@@ -1887,10 +1884,8 @@ it.effect(
     }),
 );
 
-/** A task of the account's settled long ago, whose items only a page of older items answers. */
 const OLDER_TASK_ID = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70";
 
-/** An item of that task closed `days` back, past the account's items' window, under the id and key given. */
 function olderItem(id: string, key: string, days: number): InboxItem {
   return {
     ...LIVE_ITEM,
@@ -1908,7 +1903,6 @@ const STANDUP_ITEM = olderItem("8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f", "standup"
 const DEMO_ITEM = olderItem("9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "demo", 42);
 const RETRO_ITEM = olderItem("0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b", "retro", 43);
 
-/** A page of older items on the settled task, which stands beside them with its agent, and the page after it, none after the last. */
 function olderPage(items: readonly InboxItem[], next?: string) {
   return {
     stamps: items.map((item) => stampOf(item, OLDER_TASK_ID)),
@@ -1919,7 +1913,6 @@ function olderPage(items: readonly InboxItem[], next?: string) {
   };
 }
 
-/** The ids of the older items on the settled task as `told` laid them, and whether it marked them kept. */
 function olderTold(told: WireValue | undefined) {
   const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
   const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
@@ -1931,7 +1924,6 @@ function olderTold(told: WireValue | undefined) {
   };
 }
 
-/** A launch on `stateRoot`'s account folder that reads All's older pages. */
 function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
@@ -1943,7 +1935,6 @@ function olderLaunch(stateRoot: string) {
   });
 }
 
-/** A first launch that reads All's older items two pages deep, the second holding the standup and the demo items, and quits. */
 function olderReadTwoPages(stateRoot: string) {
   return Effect.gen(function* () {
     const before = yield* olderLaunch(stateRoot);
@@ -1962,7 +1953,6 @@ it.effect(
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
       yield* olderReadTwoPages(stateRoot);
 
-      // Note that the standup item was deleted since, so the second page no longer answers it.
       const after = yield* olderLaunch(stateRoot);
       after.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
       after.answerOlder("page-2", olderPage([DEMO_ITEM], "page-3"));
@@ -1985,7 +1975,6 @@ it.effect(
         kept: false,
       });
 
-      // Note that the next page is read below where the pages read again end, never through them.
       assert.deepEqual(yield* after.acts.AGENTS_INBOX_OLDER_PAGE({ before: "page-3" }), {});
       assert.deepEqual(olderTold(after.olderItems().at(-1)).ids, [
         RENAME_ITEM.id,
@@ -2000,7 +1989,6 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** A thread of the Manager's chat as the threads read answers it: rooted at `root`, last active at the message `latestSeq` names. */
 function threadRow(root: string, latestSeq: number) {
   return {
     agentId: AGENT_ID,
@@ -2019,7 +2007,6 @@ function threadRow(root: string, latestSeq: number) {
   };
 }
 
-/** A thread's root message as the threads read answers it. */
 function rootRow(root: string, seq: number) {
   return {
     agentId: AGENT_ID,
@@ -2040,7 +2027,6 @@ function rootRow(root: string, seq: number) {
   };
 }
 
-/** The threads read's parts for threads each rooted at `root-<seq>` and last active at the `seq` beside it, newest first, as the service answers one past a page. */
 function threadsRows(threads: readonly (readonly [root: number, latestSeq: number])[]) {
   return {
     threads: threads.map(([root, latestSeq]) => threadRow(`root-${root}`, latestSeq)),
@@ -2048,12 +2034,10 @@ function threadsRows(threads: readonly (readonly [root: number, latestSeq: numbe
   };
 }
 
-/** The threads from `from` down to `to`, each last active at its own root. */
 function threadsDown(from: number, to: number): readonly (readonly [number, number])[] {
   return Array.from({ length: from - to + 1 }, (_, at) => [from - at, from - at] as const);
 }
 
-/** The threads the account's held page last told, by root, newest first, and where older than them is read. */
 function toldThreads(harness: { readonly managerThreads: () => readonly AppManagerThreads[] }) {
   const page = harness.managerThreads().at(-1)?.["user-dana"]?.rows;
 
@@ -2073,7 +2057,6 @@ it.effect(
       harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
       const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
 
-      // The thread rooted at 60, on the older page, takes a reply, so the service moves it to the top.
       harness.live.managerThreads.set(threadsRows([[60, 160], ...threadsDown(151, 102)]));
       yield* nextPoll;
 
@@ -2086,7 +2069,6 @@ it.effect(
     }),
 );
 
-/** A launch on `stateRoot`'s local database, which keeps the account's Manager threads. */
 function threadsLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
@@ -2098,17 +2080,10 @@ function threadsLaunch(stateRoot: string) {
   });
 }
 
-/** The roots of the threads from `from` down to `to`, newest first. */
 function threadRoots(from: number, to: number): readonly string[] {
   return threadsDown(from, to).map(([root]) => `root-${root}`);
 }
 
-/**
- * A launch that reads two pages of Manager threads and quits, then a
- * relaunch whose newest page more than a page of other threads moved past
- * since, so it meets none of those kept: the relaunch, and the threads it
- * drew kept and then joined.
- */
 function relaunchedPastKept() {
   return Effect.gen(function* () {
     const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
@@ -2139,7 +2114,6 @@ function relaunchedPastKept() {
   });
 }
 
-/** The threads read's parts for the gap under the newest page of 260 down to 211: the threads from 210 down to 200, then those kept from 151 down to 110, each as `edit` leaves it, none where it answers none. */
 function gapRows(
   edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
 ) {
@@ -2150,7 +2124,6 @@ function gapRows(
   return { threads, messages: rows.messages.filter((message) => roots.has(message.id)) };
 }
 
-/** The account's held thread rooted at `root`, as last told. */
 function toldThread(
   harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
   root: string,
@@ -2167,7 +2140,6 @@ it.effect(
     Effect.gen(function* () {
       const { after, keptRoots, joined } = yield* relaunchedPastKept();
 
-      // Note that since the launch before, the thread rooted at 140 was read on another device and the one rooted at 120 was deleted, so the gap's page reads the first anew and skips the second.
       after.live.managerThreadsOlder.set(
         gapRows((thread) => {
           if (thread.rootId === "root-120") return undefined;
@@ -2214,7 +2186,6 @@ it.effect(
       );
       const liveRead = after.client.liveRead;
 
-      // The thread rooted at 130 takes a reply as the gap is read, and more than a page of threads after it, so the newest page next read carries none of them it held.
       vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
         params.before === undefined
           ? liveRead(read, params, poll)
@@ -2240,7 +2211,6 @@ it.effect(
       );
       const liveRead = after.client.liveRead;
 
-      // More than a page of threads moves as the gap is read, so the newest page next read opens a gap over the kept ones.
       vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
         params.before === undefined
           ? liveRead(read, params, poll)
@@ -2273,7 +2243,6 @@ it.effect(
       const opened = yield* Deferred.make<void>();
       const liveRead = after.client.liveRead;
 
-      // The gap's page is read before the mark, and answers after it.
       vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
         params.before === undefined
           ? liveRead(read, params, poll)
@@ -2294,7 +2263,6 @@ it.effect(
 
       yield* Deferred.succeed(opened, undefined);
       yield* Fiber.join(reading);
-      // A newest page that carries none of the kept threads lets the mark's own draw go.
       after.live.managerThreads.set(threadsRows(threadsDown(261, 211)));
       yield* nextPoll;
 
@@ -2302,19 +2270,16 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** A message of the Manager's own chat as its read answers it, at `seq`. */
 function chatRow(seq: number) {
   const { agentId: _agentId, ...row } = rootRow(`message-${seq}`, seq);
 
   return row;
 }
 
-/** The chat read's parts for the messages from `from` down to `to`, newest first. */
 function chatRows(from: number, to: number) {
   return { messages: steps(to, from).toReversed().map(chatRow) };
 }
 
-/** A launch on `stateRoot`'s local database, which keeps the Manager's chat. */
 function chatLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
@@ -2382,7 +2347,6 @@ it.effect(
         }),
       );
 
-      // The message lands at 180, but the chat's newest page next read starts past it, so it stands in a gap.
       harness.live.managerChat.set(chatRows(260, 210));
       yield* nextPoll;
       const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
@@ -2422,7 +2386,6 @@ it.effect(
 
       const drawn = unread();
 
-      // A page the service read before it took the mark lands while the write stands.
       harness.live.managerThreads.set(threadsRows([[101, 101]]));
       yield* nextPoll;
 
@@ -2455,7 +2418,6 @@ it.effect(
         thread: "root-60",
       });
 
-      // The service's next newest page carries none of the older page, so it never says the thread was read.
       harness.live.managerThreads.set(threadsRows(threadsDown(152, 102)));
       yield* nextPoll;
 
@@ -2475,7 +2437,6 @@ it.effect(
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
       yield* olderReadTwoPages(stateRoot);
 
-      // Note that the demo item, the oldest kept, was answered again since, so it now stands on the newest page.
       const answered = { ...DEMO_ITEM, updatedAt: ITEM.updatedAt - 39 * 86_400_000 };
       const after = yield* olderLaunch(stateRoot);
       after.answerOlder(undefined, olderPage([answered, RENAME_ITEM], "page-2"));
@@ -2506,7 +2467,6 @@ it.effect(
 
       yield* rows.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
 
-      // The service takes the choice but answers past the deadline, so the call reads as unanswered.
       const choice = {
         model: "openai/gpt-5.5",
         effort: "low",

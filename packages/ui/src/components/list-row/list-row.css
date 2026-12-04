@@ -228,9 +228,6 @@
     padding-inline-end: 0;
   }
 
-  /* An end pressed apart holds the gap before it (`list-row.tsx`'s
-     `END_APART_CLASS`), so the press before it ends on the words' track and
-     a cut title fades one icon gap short of the metadata. */
   .ui-list-row[data-end-apart="true"] > .ui-list-row-main {
     padding-inline-end: 0;
   }

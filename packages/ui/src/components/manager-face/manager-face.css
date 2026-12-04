@@ -67,8 +67,13 @@
   }
 
   .ui-manager-face-typing > span:nth-child(2) {
-    opacity: 0.62;
-    translate: 0 calc(var(--ui-manager-face-side) * -0.03);
+    opacity: 0.78;
+    translate: 0 calc(var(--ui-manager-face-side) * -0.05);
+  }
+
+  .ui-manager-face-typing > span:nth-child(3) {
+    opacity: 0.57;
+    translate: 0 calc(var(--ui-manager-face-side) * -0.025);
   }
 
   @container style(--ui-loop-motion: running) {
@@ -85,7 +90,6 @@
       block-size: calc(var(--ui-manager-face-side) * 0.195);
       background-color: currentColor;
       mask: var(--ui-typing-dots-frames) 0 0 / 100% 100% no-repeat;
-      /* Note that the dots play on a layer of their own, as the working mark laps, because each frame redraws every copy's box in the layer it is painted into. */
       will-change: transform;
       contain: paint;
     }

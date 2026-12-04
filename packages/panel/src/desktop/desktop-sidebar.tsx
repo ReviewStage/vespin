@@ -5,6 +5,7 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { OTHER_AGENTS_FOLD } from "@repo/features/sidebar-agents-model";
 import {
   type DrawnSection,
   placeMemberWrites,
@@ -110,7 +111,6 @@ import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
   MANAGERS_DROP_ZONE,
-  OTHER_AGENTS_FOLD,
   OtherAgents,
   SidebarManagers,
   useManagerTops,
@@ -613,7 +613,6 @@ function SidebarColumn({
 
   const phone = room === SHELL_ROOM.NARROW;
 
-  // Note that a phone heads no list with the Chief of Staff, its bar opening it instead, so there its agents stand under Other agents.
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
@@ -655,7 +654,6 @@ function SidebarColumn({
     () =>
       walkedAgents(
         { chief, pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
         managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),
@@ -750,7 +748,7 @@ function SidebarColumn({
       <SidebarPlaces>
         {inboxOn ? (
           <HeldInboxRow
-            count={inboxCount}
+            unread={inboxCount.value > 0}
             current={inInbox}
             disabled={!tasks.signedIn}
             onOpen={placeDoors.onInbox}

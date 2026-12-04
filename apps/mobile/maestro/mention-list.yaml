@@ -42,9 +42,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-- tapOn: "Recorded the invite flow"
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - extendedWaitUntil:
     visible:
       id: "composer-field"
@@ -62,6 +65,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

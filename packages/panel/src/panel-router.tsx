@@ -241,9 +241,7 @@ const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/
 const inboxTaskRoute = createRoute({ getParentRoute: () => inboxRoute, path: "task/$taskId" });
 
 const inboxItemSearchSchema = Schema.toStandardSchemaV1(
-  Schema.StructWithRest(Schema.Struct({ task: Schema.optionalKey(Schema.String) }), [
-    Schema.Record(Schema.String, Schema.String),
-  ]),
+  Schema.Record(Schema.String, Schema.String),
 );
 
 const inboxItemRoute = createRoute({

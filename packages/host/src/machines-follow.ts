@@ -46,6 +46,7 @@ const keptMachineSchema = Schema.Struct({
   host: Schema.Boolean,
   listening: Schema.Boolean,
   isDefault: Schema.Boolean,
+  agentsPaused: Schema.optionalKey(Schema.Literal(true)),
   settings: Schema.optionalKey(
     Schema.Struct({
       commandMode: machineCommandModeSchema,
@@ -112,6 +113,7 @@ export function machineChange(
     change: (change) => (row) => ({
       ...(change.commandMode === undefined ? undefined : { commandMode: change.commandMode }),
       ...(change.computerUse === undefined ? undefined : { computerUse: change.computerUse }),
+      ...(change.runsAgents === undefined ? undefined : { agentsPaused: !change.runsAgents }),
       ...(change.removeApp === undefined || row.alwaysAllowedApps === null
         ? undefined
         : { alwaysAllowedApps: row.alwaysAllowedApps.filter((app) => app !== change.removeApp) }),

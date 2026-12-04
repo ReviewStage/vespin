@@ -20,46 +20,21 @@ import { functionBundlePlan, profilerBinaryFiles } from "../server/function-bund
 import { functionPublicPath, webFunctions } from "../server/function-layout";
 import { apiRewrites } from "../server/function-rewrites";
 
-/**
- * The tree Vercel deploys is emitted here from the same plan the build step
- * uses, into a directory of its own, and read back as data. Two things are
- * asserted and they are different claims. Structure: every planned function
- * has a `.func`, every `/api/` rewrite names a `.func` that exists, so a
- * route cannot point at nothing while the build stays green, and a queue's
- * consumer names its topic in its trigger. Isolation: each
- * `.func` loads with nothing above it on disk, which is how a function is
- * mounted on the platform; a bundle that reached a module it did not carry
- * loads in this checkout and fails on production, which is the shape of the
- * one outage.
- */
-
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 
 const LOAD_MODULE = "await import(process.argv[1]);";
 
-/** Loads a function and answers one request through its default export, printing the status and the body. */
 const ANSWER_REQUEST =
   "const fn = await import(process.argv[1]); const answer = await fn.default.fetch(new Request(process.argv[2], { headers: JSON.parse(process.argv[3]) })); console.log(answer.status, await answer.text()); process.exit(0);";
 
-/** The headers the request names a current build by, since the hosted router refuses a procedure to one that names none. */
 const CLIENT = JSON.stringify(
   clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "0.0.0-test" }),
 );
 
-/** A database URL that connects to nothing, which the web runtime's layer names and no answer here dials. */
 const PLACEHOLDER_DATABASE_URL = "postgresql://isolation:load@127.0.0.1:5432/app";
 
-/**
- * What a load is given: a PATH to find node, and nothing else. Every bundle
- * reaches the auth module statically, and that module once built its pool as
- * it was constructed, so a load needed a `DATABASE_URL` to get through the
- * import at all; a load now reads no environment, and this environment is
- * what proves it. The guard is about what a bundle can resolve, not what a
- * deployment is configured with.
- */
 const LOAD_ENVIRONMENT = { PATH: process.env.PATH ?? "" } as const;
 
-/** How many `.func` loads run at once: each is a node process, and the file's time is its slowest part. */
 const LOAD_CONCURRENCY = 4;
 
 const execFileAsync = promisify(execFile);
@@ -69,11 +44,6 @@ interface EmittedTree {
   readonly paths: readonly string[];
 }
 
-/**
- * The tree is emitted once for the file, because the three tests only read
- * it and the esbuild run that makes it is the file's largest cost: built per
- * test, the file took 79 to 90 s on CI, which is the cap it is held to.
- */
 let emittedTree: Promise<EmittedTree> | undefined;
 
 function emitFromTask(): Promise<EmittedTree> {
@@ -137,7 +107,6 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
     );
   }
 
-  // A consumer deployed without its trigger is never invoked, and nothing else would say so.
   for (const consumer of functions.filter((definition) => definition.queueTopic !== undefined)) {
     const path = functionPublicPath(consumer);
 
@@ -161,7 +130,6 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
 
   const pending = [...paths];
 
-  // Note that a failed load is thrown from its worker, so the first one to fail names its path.
   const worker = async () => {
     for (let path = pending.shift(); path !== undefined; path = pending.shift()) {
       const loaded = await execFileAsync(

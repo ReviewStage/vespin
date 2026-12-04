@@ -24,6 +24,7 @@ import {
   machineColumns,
   registerDevice,
 } from "./device-store.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 
 type HostEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -350,7 +351,7 @@ const folded = (userId: string, id: string) =>
 
 function underJoinLock<A>(userId: string, work: HostEffect<A>): HostEffect<A> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
+    transactionArmingDueChecks(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${userId}, 3))`;
 

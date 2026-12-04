@@ -6,14 +6,14 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "All"
 - assertVisible: "Needs you.*"
-- assertVisible: "Unread.*"
+- assertVisible: "Mark all as read"
 - takeScreenshot: inbox-feed
 - runFlow:
     when:
@@ -43,11 +43,6 @@ env:
           duration: 600
       - waitForAnimationToEnd:
           timeout: 5000
-- tapOn: "More"
-- assertVisible: "Mark all as read"
-- takeScreenshot: inbox-feed-more
-- runFlow:
-    file: subflows/dismiss.yaml
 - runFlow:
     file: subflows/feed-list.yaml
     env:
@@ -63,11 +58,17 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - scrollUntilVisible:
-          element: "Hold for the audit log"
-          direction: DOWN
-          timeout: 15000
-          centerElement: true
+      - repeat:
+          times: 12
+          while:
+            notVisible: "Hold for the audit log"
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 55%"
+                duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -148,10 +149,9 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       landThreads: "true"
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Inbox \\d+"
     timeout: 30000
 - runFlow:
     file: subflows/feed-list.yaml

@@ -17,7 +17,6 @@ import { WorkingLine } from "./working-time.js";
 
 export const BOOT_LINE = {
   STARTING: "starting",
-  BUILDING: "building",
   HANDING_OFF: "handing-off",
   READY: "ready",
   FAILED: "failed",
@@ -25,7 +24,6 @@ export const BOOT_LINE = {
 
 export type BootLine =
   | { readonly kind: typeof BOOT_LINE.STARTING; readonly since: number }
-  | { readonly kind: typeof BOOT_LINE.BUILDING; readonly since: number }
   | { readonly kind: typeof BOOT_LINE.HANDING_OFF }
   | { readonly kind: typeof BOOT_LINE.READY; readonly byReader: boolean }
   | { readonly kind: typeof BOOT_LINE.FAILED; readonly failure: BootFailure | undefined };
@@ -42,10 +40,7 @@ export function bootLineOf(
 
   switch (boot.phase) {
     case BOOT_PHASE.STARTING:
-      return {
-        kind: boot.building === true ? BOOT_LINE.BUILDING : BOOT_LINE.STARTING,
-        since: boot.since,
-      };
+      return { kind: BOOT_LINE.STARTING, since: boot.since };
     case BOOT_PHASE.HANDING_OFF:
       return held === undefined
         ? { kind: BOOT_LINE.HANDING_OFF }
@@ -99,10 +94,7 @@ export function AgentBootLine({
   switch (line.kind) {
     case BOOT_LINE.STARTING:
       return <WorkingLine startedAt={line.since} {...startingSaid(machine, host)} />;
-    case BOOT_LINE.BUILDING:
-      return <WorkingLine startedAt={line.since} words={BOOT_WORDS.PREPARING} />;
     case BOOT_LINE.HANDING_OFF:
-      // Note that the hand-off says what the start said, "Preparing…" in the cloud and the Mac's own name on a Mac.
       return <WorkingLine startedAt={undefined} {...startingSaid(machine, host)} />;
     case BOOT_LINE.READY:
       return <ReadyLine byReader={line.byReader} />;

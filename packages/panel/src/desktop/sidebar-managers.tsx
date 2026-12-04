@@ -1,5 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import { NEW_SECTION } from "@repo/features/task-sections-model";
 import type { TaskAgentPin } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
@@ -36,8 +37,6 @@ import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
-
-const MANAGERS_HEAD = "Managers";
 
 const VIEW_OPTIONS = "View options";
 
@@ -204,7 +203,7 @@ export function SidebarManagers({
   return (
     <nav
       className="sidebar-group"
-      aria-label={MANAGERS_HEAD}
+      aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
     >
       <GroupHeader
@@ -218,7 +217,7 @@ export function SidebarManagers({
           phone,
         )}
         glyph={<GLYPH.MANAGER />}
-        label={MANAGERS_HEAD}
+        label={SIDEBAR_AGENT_HEAD.MANAGERS}
         standing={standing.length === 0 ? undefined : rows(standing, true)}
         actions={
           <>
@@ -252,15 +251,6 @@ export function SidebarManagers({
   );
 }
 
-const CHIEF_OF_STAFF_HEAD = "Chief of Staff";
-
-/**
- * The reader's own Chief of Staff, heading the list below the places as a
- * Manager's row with the agents under it nested beneath, as any Manager's
- * are; nothing while the live list carries none. It is never pinned or put
- * in a section, so an agent of its own carried out is dropped where it lands,
- * and it itself is dropped nowhere.
- */
 export function ChiefOfStaffGroup({
   chief,
   tasks,
@@ -280,7 +270,7 @@ export function ChiefOfStaffGroup({
   const dropOut = drops?.onDropOut;
 
   return (
-    <nav className="sidebar-group" aria-label={CHIEF_OF_STAFF_HEAD}>
+    <nav className="sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}>
       <ReplayMask>
         <AgentRun
           tops={tops}
@@ -302,10 +292,6 @@ export function ChiefOfStaffGroup({
     </nav>
   );
 }
-
-const OTHER_AGENTS_HEAD = "Other agents";
-
-export const OTHER_AGENTS_FOLD = "other-agents";
 
 export function OtherAgents({
   agents,
@@ -349,7 +335,7 @@ export function OtherAgents({
   return (
     <nav
       className="sidebar-group"
-      aria-label={OTHER_AGENTS_HEAD}
+      aria-label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
     >
       <GroupHeader
@@ -363,7 +349,7 @@ export function OtherAgents({
           phone,
         )}
         glyph={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
-        label={OTHER_AGENTS_HEAD}
+        label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}
         standing={standing.length === 0 ? undefined : rows(standing, true)}
       >
         {rows(agents, false)}

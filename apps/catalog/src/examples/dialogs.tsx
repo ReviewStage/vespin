@@ -22,27 +22,11 @@ import { useId, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * dialogs.tsx -- a form holding a field, a wide note that grows with its words and rings
- * while a file is dragged over the window, a tool at its foot's start, a
- * composer's card as New task's stands, which on a phone's screen gives its
- * words the room the desktop's margins would spend, the same asked on a
- * phone's sheet the window's whole height, and a picture shown edge
- * to edge under its own bar, each opened from its button and
- * put away by its answers, Escape, or a press on the dimmed window, fading
- * out as it goes; the
- * note and the composer, holding words, are nudged by the first of those
- * and put away by the next. A question that must be answered is a
- * `ConfirmDialog` (`confirm-dialogs.tsx`).
- */
-
-/** What each dialog here is told: whether it stands, and how it is put away. */
 interface DialogBody {
   open: boolean;
   onClose: () => void;
 }
 
-/** A form as the app asks one, naming a sound just added: its field taking focus as it opens, and Cancel and Save at its foot. */
 function NameDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [name, setName] = useState("Chime");
   const field = useRef<HTMLInputElement | null>(null);
@@ -75,7 +59,6 @@ function NameDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A note being written, on the wide card, which rings while a file is dragged over the window. */
 function NoteDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [note, setNote] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -128,7 +111,6 @@ function NoteDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A task's first words on the composer's card, its tool at the foot's start and its start at the end. */
 function ComposerDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [words, setWords] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -161,7 +143,6 @@ function ComposerDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A task's first words on a phone's sheet, the window's whole height, its close at its head's start and its field at its foot. */
 function PageSheetDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const [words, setWords] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -188,7 +169,6 @@ function PageSheetDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A picture opened over the window, the card fitted to it under a bar naming it. */
 function PictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const titleId = useId();
 
@@ -207,7 +187,6 @@ function PictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A picture opened bare over the dimmed window, below its top bar, in a card of its own under a bar naming it. */
 function WindowPictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const titleId = useId();
 
@@ -228,7 +207,6 @@ function WindowPictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
-/** A button that opens `Body`, which closes itself and fades out as it goes; each opening is drawn afresh. */
 function Opener({
   label,
   Body,

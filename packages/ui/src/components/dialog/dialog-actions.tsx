@@ -1,7 +1,9 @@
-import { type Ref, useContext } from "react";
+import { type ShortcutChord, shortcutAria } from "@repo/settings/shortcuts";
+import { type Ref, useContext, useLayoutEffect } from "react";
 import { ReplayUnmask, ReplayWords } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { DialogReplayUnmasked } from "./dialog-foot.js";
+import { Shortcut } from "../shortcut/shortcut.js";
+import { DialogChordContext, DialogReplayUnmasked } from "./dialog-foot.js";
 
 export const DIALOG_TONE = {
   DANGER: "danger",
@@ -29,6 +31,23 @@ export interface DialogAct {
   landed?: boolean | undefined;
   onShown?: (() => void) | undefined;
   ref?: Ref<HTMLButtonElement> | undefined;
+  chord?: ShortcutChord | undefined;
+}
+
+function useActChord(act: DialogAct | undefined, settling: boolean): void {
+  const held = useContext(DialogChordContext);
+  const chord = act?.chord;
+  const pressable = act !== undefined && !settling && act.disabled !== true;
+  const press = act?.onPress;
+  useLayoutEffect(() => {
+    if (held === undefined || chord === undefined || !pressable || press === undefined) return;
+    const standing = { chord, press };
+    held.current = standing;
+
+    return () => {
+      if (held.current === standing) held.current = undefined;
+    };
+  }, [held, chord, pressable, press]);
 }
 
 export type DialogOther = {
@@ -37,9 +56,7 @@ export type DialogOther = {
 } & (
   | { busy?: undefined; running?: undefined }
   | {
-      /** Whether its own answer is under way, which stills the foot. */
       busy: boolean;
-      /** What the button says while it is. */
       running: string;
     }
 );
@@ -71,6 +88,8 @@ export type DialogActionsProps =
 
 export function DialogActions(props: DialogActionsProps): React.JSX.Element {
   const unmasked = useContext(DialogReplayUnmasked);
+  const shown = props.act;
+  useActChord(shown, shown?.busy === true || shown?.landed === true || props.other?.busy === true);
 
   if (props.onDone !== undefined) {
     return (
@@ -125,6 +144,8 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         done={act.landed}
         onDone={act.onShown}
         onClick={act.onPress}
+        aria-keyshortcuts={act.chord === undefined ? undefined : shortcutAria(act.chord)}
+        trailing={act.chord === undefined ? undefined : <Shortcut chord={act.chord} />}
       >
         <ReplayWords unmasked={unmasked}>{act.verb}</ReplayWords>
       </Button>

@@ -12,6 +12,7 @@ import { entityChoiceThroughHelperRule } from "./rules/entity-choice-through-hel
 import { githubThroughModuleRule } from "./rules/github-through-module.ts";
 import { liveQueryThroughWindowRule } from "./rules/live-query-through-window.ts";
 import { noBrowserFormValidationRule } from "./rules/no-browser-form-validation.ts";
+import { noCommentsRule } from "./rules/no-comments.ts";
 import { noDirectViewStorageRule } from "./rules/no-direct-view-storage.ts";
 import { noDocumentPressListenerRule } from "./rules/no-document-press-listener.ts";
 import { noFocusedOrSkippedTestRule } from "./rules/no-focused-or-skipped-test.ts";
@@ -60,6 +61,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "github-through-module": githubThroughModuleRule,
     "live-query-through-window": liveQueryThroughWindowRule,
     "no-browser-form-validation": noBrowserFormValidationRule,
+    "no-comments": noCommentsRule,
     "no-direct-view-storage": noDirectViewStorageRule,
     "no-document-press-listener": noDocumentPressListenerRule,
     "no-focused-or-skipped-test": noFocusedOrSkippedTestRule,

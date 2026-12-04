@@ -200,7 +200,7 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
-    `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} or \`/task/<task-id>/page/<page-id>\`.`,
+    `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];
@@ -342,7 +342,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 

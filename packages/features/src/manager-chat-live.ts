@@ -52,6 +52,7 @@ export const managerChatReactionCountSchema = EffectSchema.Struct({
   reacted: EffectSchema.Boolean,
   emoji: EffectSchema.optionalKey(EffectSchema.String),
   by: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  byUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 });
 
 export type ManagerChatReactionCount = typeof managerChatReactionCountSchema.Type;
@@ -96,12 +97,15 @@ function reactionCount(
   reacted: boolean,
   emoji: string | undefined,
   by: readonly string[] | undefined,
+  byUserIds: readonly string[] | undefined,
 ): ManagerChatReactionCount {
   const counted: ReactionCountBuilt = { kind, count, reacted };
 
   if (emoji !== undefined && emoji !== "") counted.emoji = emoji;
 
   if (by !== undefined) counted.by = by;
+
+  if (byUserIds !== undefined) counted.byUserIds = byUserIds;
 
   return counted;
 }
@@ -119,9 +123,7 @@ function withReaction(
 
   if (count <= 0) return reactions.filter((reaction) => reaction.kind !== kind);
   const shown = held?.emoji ?? emoji;
-  const by = held?.by;
-
-  const next = reactionCount(kind, count, reacted, shown, by);
+  const next = reactionCount(kind, count, reacted, shown, held?.by, held?.byUserIds);
 
   if (held !== undefined) return reactions.map((reaction) => (reaction === held ? next : reaction));
 
@@ -145,15 +147,6 @@ export function reactionOfEmoji(index: SlackEmojiIndex, emoji: string): SlackEmo
 
 export const MANAGER_CHAT_PAGE = 50;
 
-/**
- * How a reader asks the chat paged (`MANAGER_CHAT_READ`'s `paging`): by the
- * chat's own messages (`TOP`), each page `MANAGER_CHAT_TOP_PAGE` of them and
- * none of the replies in their threads, each carrying its thread's summary
- * (`ManagerChatThreadSummary`), as a channel opens on its own messages and
- * reads a thread's replies as the thread opens (`MANAGER_CHAT_THREAD_READ`).
- * A reader that names none, as a released one, is answered
- * `MANAGER_CHAT_PAGE` messages a page, replies among them.
- */
 export const MANAGER_CHAT_PAGING = {
   QUERY: "paging",
   TOP: "top",
@@ -161,13 +154,10 @@ export const MANAGER_CHAT_PAGING = {
 
 export type ManagerChatPaging = typeof MANAGER_CHAT_PAGING.TOP;
 
-/** How many of the chat's own messages a page paged by them holds, enough to fill a tall window. */
 export const MANAGER_CHAT_TOP_PAGE = 30;
 
-/** How many messages of a thread a page of its read holds, newest first, its root among them on the oldest page. */
 export const MANAGER_CHAT_THREAD_PAGE = 100;
 
-/** How many of a thread's repliers its summary names, in the order they first replied. */
 export const MANAGER_CHAT_THREAD_REPLIERS = 8;
 
 export const managerChatAttachmentSchema = EffectSchema.Union([
@@ -230,14 +220,9 @@ export const managerChatMessageRowFields = {
   reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   reactorKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 };
 
-/**
- * A message's thread summary as the chat's own messages paged by them carry
- * it, its repliers as lists of one length, as the reactions come; null on
- * every other page, of the chat or of a thread, and left out by a service
- * before it.
- */
 const managerChatThreadSummaryFields = {
   replyCount: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   lastReplyAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -260,8 +245,14 @@ const managerChatThreadSummaryFields = {
   ),
 };
 
+export const slackMirroredField = { slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean) };
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct({ ...managerChatMessageRowFields, ...managerChatThreadSummaryFields }),
+  row: EffectSchema.Struct({
+    ...managerChatMessageRowFields,
+    ...managerChatThreadSummaryFields,
+    ...slackMirroredField,
+  }),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
@@ -283,26 +274,14 @@ export const MANAGER_CHAT_READ = liveRead({
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     messages: MESSAGES,
-    // Note that the Inbox items standing on the page's messages ride on the chat's own read, their threads and files with them, so a message and the ask on it arrive and are drawn together; a service before them answers none.
     askItems: { ...SCOPE_INBOX_PARTS.items, optional: true },
     askMessages: { ...SCOPE_INBOX_PARTS.messages, optional: true },
     askFiles: { ...SCOPE_INBOX_PARTS.files, optional: true },
   },
-  // Note that a reader from before the asks keeps the messages alone and sends their digest as `after`, so its poll is held as one keeping every part is.
   olderParts: ["messages"],
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-/**
- * One thread of a Manager's chat, read as it opens: its replies, newest
- * first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq` the read names,
- * and its root on every page apart from them (`root`), with the asks
- * standing on them, as the chat's own read carries its messages'
- * (`MANAGER_CHAT_READ`).
- * Note that `root` may name any message of the thread, a reply among them,
- * as a link to a reply names it alone, and the thread read is the one it
- * stands in, each reply naming its root.
- */
 export const MANAGER_CHAT_THREAD_READ = liveRead({
   name: "managerChatThread",
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_THREAD,
@@ -315,7 +294,6 @@ export const MANAGER_CHAT_THREAD_READ = liveRead({
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     messages: MESSAGES,
-    // Note that the root rides on every page apart from its replies, so a thread opens drawing its root over its newest replies, the replies between read as the reader reaches them.
     root: { ...MESSAGES, optional: true },
     askItems: SCOPE_INBOX_PARTS.items,
     askMessages: SCOPE_INBOX_PARTS.messages,
@@ -326,11 +304,9 @@ export const MANAGER_CHAT_THREAD_READ = liveRead({
 
 type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 
-/** A message's row as any read delivers it, its thread summary where the read carries one. */
 type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
   Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
 
-/** One who replied in a thread, as its summary names them: the Manager, or a person by their account and the name they last wrote under, and when they first replied. */
 type ManagerChatReplier = (
   | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
   | {
@@ -340,14 +316,6 @@ type ManagerChatReplier = (
     }
 ) & { readonly firstAt: number };
 
-/**
- * A message's thread as the chat's page paged by its own messages carries
- * it: how many replied in it in the chat, when last, and who, in the order
- * they first replied, the first `MANAGER_CHAT_THREAD_REPLIERS` of them; and
- * the replies an ask stands on (`asked`), whose asks ride on the page keyed
- * by the reply, so a reader finds their thread. Note that an answer given in
- * the Inbox is no chat row, so a reader adds those its asks carry.
- */
 export interface ManagerChatThreadSummary {
   readonly count: number;
   readonly lastAt: number | null;
@@ -363,7 +331,6 @@ export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists | Th
 export interface ManagerChatPageView {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number;
-  /** The Inbox items standing on the page's messages, each keyed by the message's id, read with them; none from a service before them. */
   readonly asks?: readonly InboxItem[];
 }
 
@@ -398,9 +365,11 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
     "reactionEmoji",
     "reactorKinds",
     "reactorNames",
+    "reactorUserIds",
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
+  ...slackMirroredField,
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -409,7 +378,6 @@ export const managerChatPageViewSchema = EffectSchema.Struct({
   asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
 });
 
-/** A page of a thread of a Manager's chat: its replies as a chat's page holds messages, and the message it stands on apart from them (`MANAGER_CHAT_THREAD_READ`). */
 export interface ManagerChatThreadView extends ManagerChatPageView {
   readonly root?: ManagerChatLiveMessage;
 }
@@ -419,7 +387,6 @@ export const managerChatThreadViewSchema = EffectSchema.Struct({
   root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
 });
 
-/** The page of a thread a delivery's rows stand for: its replies, one row past them naming where the next older page stands, and its root apart; none where the root is gone. */
 export function managerChatThreadPageOf(
   rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
 ): ManagerChatThreadView {
@@ -447,7 +414,6 @@ export function managerChatThreadPageOf(
   };
 }
 
-/** The fields a message's thread summary comes in, which `managerChatMessageOf` folds into `thread`. */
 type ThreadLists =
   | "replyCount"
   | "lastReplyAt"
@@ -463,26 +429,32 @@ type ReactionLists =
   | "reactionsReacted"
   | "reactionEmoji"
   | "reactorKinds"
-  | "reactorNames";
+  | "reactorNames"
+  | "reactorUserIds";
+
+interface Giver {
+  readonly name: string;
+  readonly userId: string;
+}
 
 function giversOf(
   kinds: readonly string[] | undefined,
   names: readonly string[] | undefined,
-): ReadonlyMap<string, readonly string[]> | undefined {
+  userIds: readonly string[] | undefined,
+): ReadonlyMap<string, readonly Giver[]> | undefined {
   if (kinds === undefined || names === undefined) return undefined;
-  const givers = new Map<string, string[]>();
+  const givers = new Map<string, Giver[]>();
 
   kinds.forEach((kind, index) => {
     const name = names[index];
 
     if (name === undefined || name === "") return;
-    givers.set(kind, [...(givers.get(kind) ?? []), name]);
+    givers.set(kind, [...(givers.get(kind) ?? []), { name, userId: userIds?.[index] ?? "" }]);
   });
 
   return givers;
 }
 
-/** The thread summary a row's lists say, each replier at its place in all three; none where the row carries no count, as only a page paged by the chat's own messages does. */
 function threadSummaryOf({
   replyCount,
   lastReplyAt,
@@ -508,9 +480,10 @@ function threadSummaryOf({
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists> & {
+): Omit<Row, ReactionLists | ThreadLists | "slackMirrored"> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
+  readonly slackMirrored?: true;
 } {
   const {
     reactionKinds,
@@ -519,6 +492,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     reactionEmoji,
     reactorKinds,
     reactorNames,
+    reactorUserIds,
     replyCount,
     lastReplyAt,
     replierKinds,
@@ -526,6 +500,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierNames,
     replierFirstAts,
     askedReplyIds,
+    slackMirrored,
     ...rest
   } = row;
 
@@ -539,18 +514,22 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const message = thread === undefined ? rest : { ...rest, thread };
+  const marked = slackMirrored === true ? { ...rest, slackMirrored: true as const } : rest;
+  const message = thread === undefined ? marked : { ...marked, thread };
 
   if (reactionKinds === undefined) return message;
-  const givers = giversOf(reactorKinds, reactorNames);
+  const givers = giversOf(reactorKinds, reactorNames, reactorUserIds);
 
   const reactions = reactionKinds.map((kind, index): ManagerChatReactionCount => {
+    const given = givers === undefined ? undefined : (givers.get(kind) ?? []);
+
     return reactionCount(
       kind,
       reactionCounts?.[index] ?? 0,
       reactionsReacted?.[index] === true,
       reactionEmoji?.[index],
-      givers === undefined ? undefined : (givers.get(kind) ?? []),
+      given?.map((giver) => giver.name),
+      reactorUserIds === undefined ? undefined : given?.map((giver) => giver.userId),
     );
   });
 
@@ -596,7 +575,6 @@ export function withEditPress<Message extends ManagerChatLiveMessage>(
   return messages.with(at, { ...message, text, editedAt });
 }
 
-/** The page a delivery's rows stand for, as it was asked paged (`paging`): `MANAGER_CHAT_TOP_PAGE` of the chat's own messages where it was paged by them, else `MANAGER_CHAT_PAGE` messages, one row past it naming where the next older page stands. */
 export function managerChatPageOf(
   rows: typeof MANAGER_CHAT_READ.rows.Type,
   paging?: ManagerChatPaging,

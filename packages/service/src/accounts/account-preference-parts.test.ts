@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
 import {
@@ -121,11 +122,17 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
     return { status: response.status, body } satisfies Answer;
   });
 
-function request(userId: string, body?: WireBoundaryInput) {
+function request(userId: string, body?: WireBoundaryInput, apiVersion?: number) {
   return new Request(new URL(PREFERENCES_PATH, ORIGIN), {
     method: body === undefined ? HTTP_METHOD.GET : HTTP_METHOD.PUT,
     headers: {
       authorization: `Bearer ${userId}`,
+      ...(apiVersion === undefined
+        ? undefined
+        : {
+            [CLIENT_HEADER.CLIENT]: `${CLIENT_PLATFORM.DESKTOP}/0.50.0`,
+            [CLIENT_HEADER.API_VERSION]: String(apiVersion),
+          }),
       ...(body === undefined ? undefined : { "content-type": "application/json" }),
     },
     ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
@@ -141,14 +148,34 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_SKILLS = { skills: true } as const;
+const RELEASED_GRADUATED = { "inbox-feed": true, skills: true } as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
       yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_SKILLS);
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
+  );
+});
+
+it.layer(getTestDB())("the new agents' servers off as a client writes them", (it) => {
+  it.effect(
+    "keeps a member's own server off where an API 13 client's list drops it, and takes an API 14 client's list as it stands",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+
+        const written = (servers: readonly string[], apiVersion: number) =>
+          Effect.map(
+            ask(request(owner, { newAgentServersOff: JSON.stringify(servers) }, apiVersion)),
+            (answered) => partOf(answered, "newAgentServersOff"),
+          );
+
+        yield* written(["linear", "tracker"], 14);
+        assert.equal(yield* written(["linear"], 13), '["linear","tracker"]');
+        assert.equal(yield* written(["linear"], 14), '["linear"]');
+      }),
   );
 });

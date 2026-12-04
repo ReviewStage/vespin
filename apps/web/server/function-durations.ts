@@ -6,7 +6,6 @@ import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
 import { AGENT_WAKEUP } from "@repo/service/agents/coder-host/agent-wakeup-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
-import { WORKSPACE_DRIVE_BUILD } from "@repo/service/agents/workspace-drive-build-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "@repo/service/billing/usage-queue-bounds";
@@ -14,8 +13,11 @@ import {
   PULL_REQUEST_CHAPTERS_FUNCTION,
   PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
 } from "@repo/service/chapters/chapters-function";
+import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
+  MAINTENANCE_RECONCILE,
+  MAINTENANCE_RECONCILE_PATH,
   MAINTENANCE_SWEEP,
   MAINTENANCE_SWEEP_PATH,
 } from "@repo/service/maintenance/maintenance-bounds";
@@ -24,6 +26,7 @@ import { MEMBER_MCP_PATH } from "@repo/service/member-mcp/resource";
 import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
+import { SLACK_INBOUND } from "@repo/service/slack/slack-inbound-bounds";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
@@ -38,6 +41,7 @@ const FUNCTION_GROUP = {
   WORKSPACE_MCP: "workspace-mcp",
   MEMBER_MCP: "member-mcp",
   MAINTENANCE_SWEEP: "maintenance-sweep",
+  MAINTENANCE_RECONCILE: "maintenance-reconcile",
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
@@ -65,6 +69,11 @@ const GROUPS: readonly GroupDefinition[] = [
     file: FUNCTION_GROUP.MAINTENANCE_SWEEP,
     maxDuration: MAINTENANCE_SWEEP.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(MAINTENANCE_SWEEP_PATH)],
+  },
+  {
+    file: FUNCTION_GROUP.MAINTENANCE_RECONCILE,
+    maxDuration: MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(MAINTENANCE_RECONCILE_PATH)],
   },
   {
     file: FUNCTION_GROUP.PULL_REQUEST_CHAPTERS,
@@ -119,6 +128,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     queueTopic: AGENT_WAKEUP.TOPIC,
   },
   {
+    file: routeKeyOf(DUE_CHECK.PATH),
+    maxDuration: DUE_CHECK.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(DUE_CHECK.PATH)],
+    dispatches: false,
+    queueTopic: DUE_CHECK.TOPIC,
+  },
+  {
     file: routeKeyOf(SANDBOX_RELEASE.PATH),
     maxDuration: SANDBOX_RELEASE.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(SANDBOX_RELEASE.PATH)],
@@ -133,11 +149,11 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     queueTopic: GITHUB_DELIVERY_READ.TOPIC,
   },
   {
-    file: routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH),
-    maxDuration: WORKSPACE_DRIVE_BUILD.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH)],
+    file: routeKeyOf(SLACK_INBOUND.PATH),
+    maxDuration: SLACK_INBOUND.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(SLACK_INBOUND.PATH)],
     dispatches: false,
-    queueTopic: WORKSPACE_DRIVE_BUILD.TOPIC,
+    queueTopic: SLACK_INBOUND.TOPIC,
   },
   {
     file: routeKeyOf(VOICE_CALL_LEASE.PATH),

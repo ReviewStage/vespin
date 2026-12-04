@@ -1,6 +1,11 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type ListedAgent,
+  MANAGER_ROLE,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -72,8 +77,11 @@ import {
   landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  managerChatThreadsAppState,
   managerGapAnswer,
   managerGapAppState,
+  managerThreadGapAnswer,
+  managerThreadGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
@@ -90,8 +98,12 @@ import {
   streamedTurnAppState,
   type ThreadReminders,
   type ThreadResolves,
+  type TopLanding,
   threadRemindersAppState,
   threadResolveOf,
+  topChiefOfStaffAppState,
+  topLandingFollowed,
+  topThreadGapLanding,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -148,6 +160,8 @@ const OLDER_ASKS = new WeakMap<object, number>();
 
 const GAPS_READ = new WeakSet<object>();
 
+const THREAD_GAPS_READ = new WeakMap<object, number>();
+
 const NO_MOVES: PullRequestMoves = new Map();
 
 const RESOLVES = new WeakMap<object, ThreadResolves>();
@@ -178,11 +192,8 @@ const SETUP_OWED = new WeakSet<object>();
 
 const INBOX_OFF = new WeakSet<object>();
 
-const INBOX_FEED_ON = new WeakSet<object>();
-
 const LONG_LISTS = new WeakSet<object>();
 
-/** The stores whose launch stages the pull requests' chips message and #128's standing (`-pullRequestChips true`). */
 const PULL_REQUEST_CHIPS = new WeakSet<object>();
 
 const LONG_LIST_AUTOMATIONS = [
@@ -318,6 +329,37 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
+function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+  const { settings } = held;
+
+  if (settings === undefined || settings.stored.setupFinished === true) return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: { ...settings.stored, setupFinished: true },
+    },
+  };
+}
+
+function withoutTasks(lists: TaskListParts): TaskListParts {
+  return lists.tasks.length === 0 ? lists : { ...lists, tasks: [] };
+}
+
+function servesAsChief(agent: ListedAgent): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (agents === undefined || !agents.some(servesAsChief)) return lists;
+
+  return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
+}
+
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -345,6 +387,10 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 }
 
 const SUGGESTION_ON = new WeakSet<object>();
+
+const EMPTY_TASKS = new WeakSet<object>();
+
+const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -466,21 +512,6 @@ function suggestionSent(
   return suggestionView(sentAt);
 }
 
-function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
-  const { settings } = held;
-
-  if (!inboxFeed || settings === undefined || settings.experiments[EXPERIMENT.INBOX_FEED] === true)
-    return held;
-
-  return {
-    ...held,
-    settings: {
-      ...settings,
-      experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
-    },
-  };
-}
-
 function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
   const tasks = held[LIVE_READ.HELD_TASK];
   const invites = tasks[FIXTURE_IDS.TASK]?.rows;
@@ -498,7 +529,6 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 
   DIAGRAMMED.set(tasks, diagrammed);
   DIAGRAMMED.set(diagrammed, diagrammed);
-  // Note that a slice laid before holds the diagram already, so its body is read from it rather than laid again.
   const laid = diagrammed[FIXTURE_IDS.TASK]?.rows;
   const anchoredIn = laid !== undefined && "task" in laid ? laid.task.description.body : body;
 
@@ -513,20 +543,17 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
   };
 }
 
-/** The follow-up pull request Teammate invitations' description links, which `-descriptionDiagram true` stands merged, so its chip draws and is heard by its state. */
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
   url: "https://github.com/ada/relay/pull/131",
 } as const;
 
-/** Each held standings slice with the follow-up laid on it, merged, one object for each. */
 const MERGED = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
   AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS]
 >();
 
-/** The standings the workspace reads its links through, the follow-up's answered merged as GitHub would answer it. */
 function withMergedFollowUp(
   standings: AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
 ): AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS] {
@@ -549,7 +576,6 @@ function withMergedFollowUp(
   return merged;
 }
 
-/** Teammate invitations' threads with the diagram's open thread after them, anchored in `body`. */
 function withDiagramThread(
   comments: AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
   body: string,
@@ -561,7 +587,6 @@ function withDiagramThread(
   const rows = description[FIXTURE_IDS.TASK]?.rows ?? [];
   const thread = diagramThread(body);
 
-  // Note that a slice a write laid anew, such as a reply's or a resolve's, already holds the thread as that write left it, so it is never laid again over it.
   if (rows.some((row) => row.id === thread.id)) return comments;
 
   const threaded = {
@@ -747,16 +772,21 @@ export function stageFixture(
   setupOwed = false,
   inboxOff = false,
   resetCredits = false,
-  inboxFeed = false,
   dueReminder = false,
   longLists = false,
   descriptionDiagram = false,
   suggestion = false,
   pullRequestChips = false,
+  emptyTasks = false,
+  noChiefOfStaff = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (emptyTasks) EMPTY_TASKS.add(state);
+
+  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -768,8 +798,6 @@ export function stageFixture(
   if (inboxOff) INBOX_OFF.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
-
-  if (inboxFeed) INBOX_FEED_ON.add(state);
 
   if (longLists) LONG_LISTS.add(state);
 
@@ -823,10 +851,17 @@ export function stageFixture(
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
+  const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
+
+  const threaded = managerThreadGapAppState(
+    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+    THREAD_GAPS_READ.get(state) ?? 0,
+  );
+
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
 
   const switched = landedRunsAppState(
-    inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
+    inboxAutomationsAppState(threaded, SWITCHES.get(state) ?? NO_SWITCHES),
     landedRows,
   );
 
@@ -848,10 +883,7 @@ export function stageFixture(
   const laid = {
     ...withDescriptionDiagram(
       withLongLists(
-        withInboxFeed(
-          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-          INBOX_FEED_ON.has(state),
-        ),
+        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
         LONG_LISTS.has(state),
       ),
       DESCRIPTION_DIAGRAM.has(state),
@@ -861,9 +893,16 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
 
-  const lists = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+
+  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
+  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
@@ -957,11 +996,6 @@ export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "u
   stageFixture(state);
 }
 
-/**
- * Home's first read of its tasks held (`holdTasksRead`): while `reading`, the
- * list the window is handed holds the Managers alone, its tasks kept here
- * (`lists`) until the read lands, and the view says it reads.
- */
 interface TasksReadHold {
   readonly reading: boolean;
   readonly lists?: TaskListParts;
@@ -969,14 +1003,12 @@ interface TasksReadHold {
 
 const TASKS_READ_HELD = new WeakMap<object, TasksReadHold>();
 
-/** How many unread Managers the held read stands in Unread, a screenful more than the list's top, so a reader scrolls them while the tasks read. */
 const HELD_READ_MANAGERS = 14;
 
 const HELD_READ_MANAGER = 3;
 
 const MINUTE = 60_000;
 
-/** The tasks view while the held read reads, with nothing answered yet, and once it lands. */
 function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksView {
   if (hold === undefined) return view;
 
@@ -986,7 +1018,6 @@ function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksV
   return { ...reading, listStatus: TASKS_READ.READING };
 }
 
-/** The list with `HELD_READ_MANAGERS` unread Managers beside the workspace's own, copied from its Release manager, wherever a read is held. */
 function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined): TaskListParts {
   const agents = lists.taskAgents;
 
@@ -1018,7 +1049,6 @@ function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined)
   return { ...lists, taskAgents: [...agents, ...added] };
 }
 
-/** The list the window is handed: its Managers alone while the read is held, its tasks kept for the landing. */
 function heldTasksList(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   lists: TaskListParts,
@@ -1036,14 +1066,12 @@ function heldTasksList(
   return { tasks: [], taskAgents: managers };
 }
 
-/** Holds Home's first read of its tasks from the launch on, until `landTasksRead`. */
 export function holdTasksRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
 ): void {
   TASKS_READ_HELD.set(state, { reading: true });
 }
 
-/** Lands the held read: the tasks kept while it read, and the view read. */
 export function landTasksRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
 ): void {
@@ -1332,6 +1360,70 @@ function gapRead(
   });
 }
 
+const THREAD_GAP_LANDS_AFTER = 20_000;
+
+const TOP_LANDS_AFTER = 25_000;
+
+const TOP_ASKED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const TOP_LANDED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const NO_TOP_LANDINGS: ReadonlySet<TopLanding> = new Set();
+
+function landTopRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): void {
+  const landing =
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW ||
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
+      ? topLandingFollowed(profile, act.payload)
+      : undefined;
+
+  const asked = TOP_ASKED.get(state) ?? NO_TOP_LANDINGS;
+
+  if (landing === undefined || asked.has(landing)) return;
+  TOP_ASKED.set(state, new Set(asked).add(landing));
+
+  setTimeout(() => {
+    TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(landing));
+    stageFixture(state);
+  }, TOP_LANDS_AFTER);
+}
+
+function threadGapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const top = topThreadGapLanding(profile, act.payload);
+
+  if (top !== undefined) {
+    return new Promise((landed) => {
+      setTimeout(() => {
+        TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
+        stageFixture(state);
+        landed({ landed: true });
+      }, THREAD_GAP_LANDS_AFTER);
+    });
+  }
+
+  const read = THREAD_GAPS_READ.get(state) ?? 0;
+  const answer = managerThreadGapAnswer(profile, act.payload, read);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      THREAD_GAPS_READ.set(state, read + 1);
+      stageFixture(state);
+      landed(answer);
+    }, THREAD_GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1442,12 +1534,16 @@ export function fixtureActs(
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
         streamTurn(state, act, streamEvery);
+        landTopRead(state, profile, act);
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
         const gap = gapRead(state, profile, act);
 
         if (gap !== undefined) return gap;
+        const threadGap = threadGapRead(state, profile, act);
+
+        if (threadGap !== undefined) return threadGap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 

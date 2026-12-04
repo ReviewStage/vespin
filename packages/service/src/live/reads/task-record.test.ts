@@ -18,24 +18,12 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { taskRecordRead } from "./task-record.js";
 
-/**
- * An open task's record as a live read answers it, over the real
- * migrations on PGlite: each part's statement run as raw SQL and its
- * rows decoded as the desktop decodes them, beside the held reads the desktop
- * reads that part with (`listPages`, `readTranscript`). A part
- * moves exactly when its held read would answer something new.
- *
- * Synthetic accounts, pages, and words throughout.
- */
-
 const PARTS = ["description", "pages", "code"] as const;
 
 type Part = (typeof PARTS)[number];
 
-/** The parts a held read answers: the description and the pages; no desktop reads the code again. */
 const HELD_PARTS = ["description", "pages"] as const;
 
-/** A new account, as the store holds one. */
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -44,11 +32,9 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** One part's statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** The task's record as a live read answers it to `reader`, decoded as the desktop decodes it. */
 const liveRecordOf = (reader: string, taskId: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(taskRecordRead.statements({ userId: reader, id: taskId }));
@@ -61,7 +47,6 @@ const liveRecordOf = (reader: string, taskId: string) =>
     });
   });
 
-/** The parts as the desktop reads them today, each as its held read answers it. */
 const heldRecordOf = (reader: string, taskId: string) =>
   Effect.gen(function* () {
     return {
@@ -70,20 +55,16 @@ const heldRecordOf = (reader: string, taskId: string) =>
     };
   });
 
-/** The record as its held reads answer it. */
 type HeldRecord = Effect.Success<ReturnType<typeof heldRecordOf>>;
 
-/** The parts whose value differs between two live readings, by their text, as the desktop compares deliveries. */
 function movedParts(before: TaskRecordLiveRows, after: TaskRecordLiveRows): readonly Part[] {
   return PARTS.filter((part) => JSON.stringify(before[part]) !== JSON.stringify(after[part]));
 }
 
-/** The parts whose value differs between two held readings: the moves a live delivery says, the code apart. */
 function movedHeld(before: HeldRecord, after: HeldRecord): readonly Part[] {
   return HELD_PARTS.filter((part) => JSON.stringify(before[part]) !== JSON.stringify(after[part]));
 }
 
-/** The moves a held reading makes for the live ones expected: the description's and the pages'. */
 function heldOf(expected: readonly Part[]): readonly Part[] {
   return expected.filter((part) => part !== "code");
 }
@@ -124,7 +105,6 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
           code: [],
         });
 
-        // The agents that show the pages, each on the task its page is on.
         const shower = {
           kind: PAGE_SHOWER.AGENT,
           agentId: yield* openTaskAgent(owner, task.workspaceId, task.id),
@@ -157,7 +137,6 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
           ),
         );
 
-        // Another task's record moving moves nothing of this one's.
         yield* step(
           [],
           writePage(

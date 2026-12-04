@@ -5,20 +5,16 @@ import {
   spotlightIndexKeeper,
   spotlightItems,
 } from "@repo/features/ios-system-activity";
-import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
-import { WINDOW_READ, windowRows } from "@repo/host/read-window";
-import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import type { Collection } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRowsSource } from "../host/host-provider.js";
+import { useTaskListCollections } from "../host/host-provider.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
-import { useTaskWindowRead } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { systemActivityModule } from "./system-activity-module.js";
 
@@ -30,7 +26,6 @@ interface SpotlightReads {
   readonly workspace: Workspace;
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
   readonly readerId: string | undefined;
-  readonly liveRows: readonly TaskSummary[];
 }
 
 function refused(cause: unknown): void {
@@ -58,15 +53,6 @@ function spotlightTasksOf(
   return listed;
 }
 
-function spotlightTasksOfRows(tasks: readonly TaskSummary[]): readonly SpotlightTask[] {
-  return tasks.map((task) => ({
-    id: task.id,
-    name: task.name,
-    status: task.status,
-    workspaceId: task.workspaceId,
-  }));
-}
-
 function spotlightItemsOf(
   read: SpotlightReads,
   tasks: readonly SpotlightTask[],
@@ -79,22 +65,15 @@ function spotlightItemsOf(
 
 function SpotlightBuilder({ workspace }: { readonly workspace: Workspace }) {
   const collections = useTaskListCollections();
-  const { stored } = useTaskListRowsSource();
   const inbox = useInboxGroupsRead(workspace.id);
-  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
-
-  const live = useTaskWindowRead(
-    stored ? { kind: TASK_WINDOW.LIVE, workspaceId: workspace.id, since } : undefined,
-  );
-
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const read = inbox.read && (!stored || live.status === WINDOW_READ.ROWS);
+  const read = inbox.read;
   const latest = useRef<SpotlightReads | undefined>(undefined);
   const built = useRef(false);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!read) return undefined;
-    latest.current = { workspace, groups: inbox.groups, readerId, liveRows: windowRows(live) };
+    latest.current = { workspace, groups: inbox.groups, readerId };
 
     const build = () => {
       settling.current = undefined;
@@ -102,9 +81,7 @@ function SpotlightBuilder({ workspace }: { readonly workspace: Workspace }) {
 
       if (lists === undefined) return;
 
-      const tasks = stored
-        ? spotlightTasksOfRows(lists.liveRows)
-        : spotlightTasksOf(collections.tasks, lists.workspace.id);
+      const tasks = spotlightTasksOf(collections.tasks, lists.workspace.id);
 
       spotlightIndex(true, spotlightItemsOf(lists, tasks));
     };
@@ -119,11 +96,10 @@ function SpotlightBuilder({ workspace }: { readonly workspace: Workspace }) {
       build();
     }
 
-    if (stored) return undefined;
     const moved = collections.tasks.subscribeChanges(arm, { includeInitialState: false });
 
     return () => moved.unsubscribe();
-  }, [read, workspace, inbox.groups, readerId, collections.tasks, stored, live]);
+  }, [read, workspace, inbox.groups, readerId, collections.tasks]);
   useEffect(() => () => clearTimeout(settling.current), []);
 
   return null;

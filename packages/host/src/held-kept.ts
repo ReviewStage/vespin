@@ -119,9 +119,9 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 
           connection
             .prepare(
-              "INSERT OR REPLACE INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)",
+              "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
             )
-            .run(read, key, version, at, json);
+            .run(read, key, version, at, json.length, json);
           connection
             .prepare(
               "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
@@ -129,9 +129,7 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
             .run(read, read, entries);
 
           const sized = decodeSizedRows(
-            connection
-              .prepare("SELECT read, key, length(json) AS size FROM held_read ORDER BY at DESC")
-              .all(),
+            connection.prepare("SELECT read, key, size FROM held_read ORDER BY at DESC").all(),
           );
 
           const dropped = connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?");

@@ -1,13 +1,3 @@
-/**
- * isolation-notes.test.ts -- a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes.
- *
- * Over a real dialect, a description's pictures and comments, a Manager's chat, and a workspace's memory reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -98,13 +88,11 @@ it.layer(getTestDB())(
   "a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes",
   (it) => {
     describe("a description's pictures", () => {
-      /** A picture's bytes: a PNG's signature and a few more, which is all the store reads of them. */
       const PICTURE: Picture = {
         contentType: PICTURE_TYPE.PNG,
         bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]),
       };
 
-      /** A plan in a workspace the owner made and the teammate joined, and an account in neither. */
       const openSharedTask = Effect.gen(function* () {
         const owner = yield* openAccount;
         const teammate = yield* openAccount;
@@ -120,7 +108,6 @@ it.layer(getTestDB())(
         return { owner, teammate, outsider, taskId };
       });
 
-      /** Keeps the file on the description as its writer is handed it: as though uploaded, counted at its bytes' length, with its copy for a phone where one is given. */
       function keepDescriptionAttachment(
         userId: string,
         taskId: string,
@@ -135,7 +122,6 @@ it.layer(getTestDB())(
         return keepStored(userId, taskId, toKeep);
       }
 
-      /** The id a keep answered, failing the test where it kept nothing. */
       function keptId(kept: { readonly status: string; readonly id?: string }): string {
         assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
         assert.ok(kept.id);
@@ -177,7 +163,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A plan with the text above, in a workspace the owner made and the teammate joined, and an account in neither. */
       const openSharedTask = Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
         const teammate = yield* openAccount("Charles Pan");
@@ -195,7 +180,6 @@ it.layer(getTestDB())(
         return { owner, teammate, outsider, taskId };
       });
 
-      /** A coding agent of the owner's, on the task. */
       const openAgent = (owner: string, taskId: string) =>
         Effect.map(
           createAgent(owner, {
@@ -216,7 +200,6 @@ it.layer(getTestDB())(
         userId,
       });
 
-      /** A thread started on the first place `words` stands in `text`. */
       function startOn(
         text: string,
         words: string,
@@ -235,7 +218,6 @@ it.layer(getTestDB())(
         };
       }
 
-      /** The thread an outcome answered, failing the test where it answered none. */
       function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
         assert.equal(outcome.status, DESCRIPTION_COMMENT_OUTCOME.DONE);
         assert.ok("thread" in outcome.answer, JSON.stringify(outcome.answer));
@@ -243,7 +225,6 @@ it.layer(getTestDB())(
         return outcome.answer.thread;
       }
 
-      /** An outcome without the transaction its write committed in, which no two runs share. */
       function withoutTxid(outcome: DescriptionCommentOutcome): DescriptionCommentOutcome {
         if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) return outcome;
         const { txid: _txid, ...said } = outcome;
@@ -251,7 +232,6 @@ it.layer(getTestDB())(
         return said;
       }
 
-      /** The words a thread's anchor stands over in the text, or nothing where it stands nowhere. */
       function anchoredIn(
         text: string,
         thread: DescriptionCommentThread | undefined,
@@ -480,7 +460,6 @@ it.layer(getTestDB())(
             assert.equal(kept.contentType, AGENT_ATTACHMENT_TYPE.TEXT);
             assert.equal(blobKeyOf(kept.body), `attachments/${fileId}`);
             assert.ok(Option.isNone(yield* readDescriptionCommentFile(outsider, taskId, fileId)));
-            // A comment's file is no picture of the description's.
             assert.ok(Option.isNone(yield* readDescriptionAttachment(owner, taskId, fileId)));
 
             assert.deepEqual(
@@ -502,7 +481,6 @@ it.layer(getTestDB())(
       const openManager = (userId: string) =>
         Effect.map(openManagerAgent(userId), (agent) => agent.id);
 
-      /** A message from the person to the Manager, under a key and an id of its own unless named. */
       const personSays = (
         agentId: string,
         userId: string,
@@ -525,7 +503,6 @@ it.layer(getTestDB())(
         ...rest,
       });
 
-      /** The message a write landed as; fails the test on any refusal. */
       function landed(outcome: ManagerChatOutcome) {
         assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
 
@@ -640,7 +617,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A Manager of the owner's with one message of theirs in its chat; the Manager's id and the message's. */
       const openChatWithMessage = (owner: string) =>
         Effect.gen(function* () {
           const agentId = (yield* openManagerAgent(owner)).id;
@@ -728,7 +704,6 @@ it.layer(getTestDB())(
         threadId,
       });
 
-      /** Each thread's instant and flag as the member reads them, in the order asked. */
       const readingOf = (
         userId: string,
         threads: ReadonlyArray<{ agentId: string; threadId: string }>,
@@ -754,7 +729,6 @@ it.layer(getTestDB())(
     });
 
     describe("the workspace's memory store", () => {
-      /** A workspace with its owner and one more member. */
       const openTeam = Effect.gen(function* () {
         const owner = yield* openAccount;
         const teammate = yield* openAccount;
@@ -768,14 +742,12 @@ it.layer(getTestDB())(
       const DEPLOYS = "Deployments go out from the main branch through Vercel.";
       const DEPLOYS_CORRECTED = "Deployments go out from the release branch through Vercel.";
 
-      /** The id of the memory a keep or a correction wrote. */
       function keptId(outcome: MemoryOutcome): string {
         assert.ok("memory" in outcome, `nothing was written: ${outcome.kind}`);
 
         return outcome.memory.id;
       }
 
-      /** A Manager of the member's in the workspace, on no task; its id. */
       const openManager = (userId: string, workspaceId: string) =>
         Effect.gen(function* () {
           const started = yield* createAgent(userId, {
@@ -828,7 +800,6 @@ it.layer(getTestDB())(
             );
 
             const shared = yield* readMemorySources(teammate, workspaceId, [agents, members]);
-            // The task moves onto its starter's own GitHub token, which the teammate has none of.
             yield* db
               .update(task)
               .set({ githubAccess: GITHUB_ACCESS.TOKEN })
@@ -854,7 +825,6 @@ it.layer(getTestDB())(
       it.effect("another workspace's memory is never listed, corrected, or forgotten", () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openTeam;
-          // The same account in a second workspace of its own still reaches none of the first's memories.
           const elsewhere = yield* openWorkspace(owner);
           const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
 
@@ -887,7 +857,6 @@ it.layer(getTestDB())(
               ),
             );
 
-            // The same words kept for the workspace are a memory of its own, since the Manager's is no workspace's.
             const shared = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
             assert.equal(shared.kind, MEMORY_OUTCOME.KEPT);
             assert.equal(
@@ -1017,14 +986,12 @@ it.layer(getTestDB())(
     });
 
     describe("a workspace's memory recalls", () => {
-      /** The id of the memory a keep wrote. */
       function keptId(outcome: MemoryOutcome): string {
         assert.ok("memory" in outcome, `nothing was written: ${outcome.kind}`);
 
         return outcome.memory.id;
       }
 
-      /** A workspace of its own for a new account, an agent of theirs in it, and two memories kept there. */
       const openRecalling = Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
@@ -1044,7 +1011,6 @@ it.layer(getTestDB())(
       it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
         Effect.gen(function* () {
           const { owner, workspaceId, source, deploys } = yield* openRecalling;
-          // The same account's second workspace still reaches none of the first's memories.
           const elsewhere = yield* openWorkspace(owner);
 
           yield* logMemoryRecalls(elsewhere, [deploys], source);

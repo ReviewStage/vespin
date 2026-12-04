@@ -6,6 +6,7 @@ import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-wr
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
 import { BUSY_GUARD_RULE } from "./shared/busy-guard.ts";
+import { COMMENT_GUARD_RULE, COMMENT_SOURCE, isCommentWatched } from "./shared/comment-guard.ts";
 import {
   CYCLE_BASELINE,
   CYCLE_GUARD_PLUGIN,
@@ -344,6 +345,12 @@ const GUARDS = [
       namesArchiveWrite(readFileSync(absolute, "utf8")),
     remedy:
       "Archive or bring back the agent through packages/service/src/agents/agent-change.ts, or name a file that must call the store itself in tools/oxlint/vespin/archive-writes.json with its reason",
+  },
+  {
+    rule: COMMENT_GUARD_RULE,
+    sources: COMMENT_SOURCE,
+    watches: (absolute: string) => isCommentWatched(path.relative(REPOSITORY_ROOT, absolute)),
+    remedy: "Say it in code instead: a name, a type, a test, or the pull request's description",
   },
   {
     rule: SKIPPED_TEST_GUARD_RULE,

@@ -5,6 +5,10 @@ import {
   type ManagerChatMessage,
   readManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import {
+  claimSlackThreadChatRoot,
+  type SlackThread,
+} from "@repo/database/models/slack-installation-store";
 import type { AwaitingLineMetadata } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -115,3 +119,19 @@ export function inboxReplyChat(
     Effect.orElseSucceed(() => undefined),
   );
 }
+
+export const slackThreadChat = /* @__PURE__ */ Effect.fnUntraced(function* (
+  thread: SlackThread & { readonly agentId: string },
+  words: string,
+) {
+  const id = mintedChatId();
+  const root = yield* claimSlackThreadChatRoot({ ...thread, root: id });
+
+  const chat: SteerChat = {
+    id,
+    threadRoot: Option.getOrNull(Option.filter(root, (standing) => standing !== id)),
+    text: words,
+  };
+
+  return chat;
+});

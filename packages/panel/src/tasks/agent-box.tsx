@@ -2,13 +2,11 @@ import { teammateStarter } from "@repo/features/agent-starter";
 import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { usePerson } from "../member-directory.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentModeControl, useAgentPermissionMode } from "./agent-approvals.js";
 import { ForwardChip } from "./agent-forward.js";
 import { modelsRunOn } from "./agent-model.js";
@@ -66,12 +64,11 @@ export function useAgentBox(input: {
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
-  const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
   const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
   const permissionMode = agent?.permissionMode;
   const macProviders = agent?.mac === undefined ? undefined : (device?.providers ?? NO_PROVIDERS);
 
-  const switches = switchOn && own && goalRuns === false;
+  const switches = own && goalRuns === false;
 
   const switchReach = useMemo(
     () => (switches ? { permissionMode, macProviders } : undefined),
@@ -88,18 +85,14 @@ export function useAgentBox(input: {
   const servers = useSteadyDoors(
     useAgentServers({
       agent: agent ?? { id: agentId },
+      workspaceId,
       write: agents.onSwitchServers,
       onOpenSettings: agents.onOpenIntegrations,
     }),
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
-  const models = useMemo(
-    () => modelsRunOn(agents.models, device, geminiOn),
-    [agents.models, device, geminiOn],
-  );
+  const models = useMemo(() => modelsRunOn(agents.models, device), [agents.models, device]);
 
   const tools = useCallback(
     (narrow: boolean) =>

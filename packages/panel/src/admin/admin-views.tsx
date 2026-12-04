@@ -1,14 +1,3 @@
-/**
- * admin-views.tsx -- the admin screens by view: the one switch the web's standalone page and the app's Admin place both draw.
- *
- * Each caller brings its own frame, sign-out, history, and window: the web
- * page frames every screen in its sidebar and keeps the view and the window
- * in the address bar (`apps/web/src/AdminDashboard.tsx`); the app stands the
- * screens bare in its work column and keeps them in the window's history
- * (`admin-place.tsx`). Whether admins are counted is the same on both, kept
- * across launches (`prefs.ts`), so it is held here.
- */
-
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
 import { useState } from "react";
 import type { ViewerAccount } from "./chrome/page-header.js";
@@ -30,18 +19,14 @@ import { WorkspacesScreen } from "./screens/workspaces.js";
 
 export interface AdminViewsProps {
   readonly view: AdminView;
-  /** Opens another view: a section, or an account's, a workspace's, or a day's page under one. */
   readonly onOpen: (view: AdminView) => void;
-  /** The window the windowed screens read, and the change of it, kept where the caller keeps it. */
   readonly windowDays: AdminMetricsWindow;
   readonly onWindowDaysChange: (windowDays: AdminMetricsWindow) => void;
   readonly account: ViewerAccount | undefined;
   readonly onSignOut: () => Promise<void>;
-  /** Applied around every answer but the gate's own cards, given the section the view stands under. */
   readonly frame: (tab: AdminTab, content: React.JSX.Element) => React.JSX.Element;
 }
 
-/** The screen the view names, under the caller's frame, sign-out, and window. */
 export function AdminViews({
   view,
   onOpen,
@@ -51,10 +36,6 @@ export function AdminViews({
   onSignOut,
   frame,
 }: AdminViewsProps): React.JSX.Element {
-  // Admin accounts are the maintainers' own; their traffic reads as noise in
-  // every count, so admins start hidden and the toggle is the explicit ask to
-  // include them, remembered across visits. The scope is the server's filter,
-  // since aggregates cannot be unpicked client-side, so flipping it refetches.
   const [hideAdmins, setHideAdmins] = useState(ADMINS_HIDDEN.read);
 
   const changeHideAdmins = (hide: boolean) => {

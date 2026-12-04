@@ -608,7 +608,6 @@ export function agentQueues(
 
                 if (queue !== undefined) yield* taken(queue);
                 yield* wentAfterAll(agentId, rows.messages);
-                // Note that what a launch keeps of the transcript is its queue as the service answered it, never a write drawn over it that the service may yet refuse.
                 answers.answered(
                   laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()),
                   () => laid(rows, outboxes.synced()[0], [], accountId()),

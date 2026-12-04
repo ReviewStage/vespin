@@ -43,7 +43,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { geminiInAnyWorkspace, withGeminiModels } from "../providers/gemini-models.js";
+import { withGeminiModels } from "../providers/gemini-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -130,7 +130,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const offered = withGeminiModels(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
-    yield* geminiInAnyWorkspace(userId),
+    true,
   );
 
   const validated = validateModelChoice(offered, read.success);
@@ -393,7 +393,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
 
-  // Note that setup finishing makes the member's Chief of Staff in each workspace they are in, because it waits for setup, which leaves them an agent to run it on.
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
   }

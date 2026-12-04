@@ -3,6 +3,7 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -51,6 +52,7 @@ function reactionListOf<Value>(
 const REACTOR_LIST = {
   KINDS: "kind",
   NAMES: "name",
+  USER_IDS: "user_id",
 } as const;
 
 function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof REACTOR_LIST]) {
@@ -60,6 +62,7 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
       select
         ${managerChatReaction.kind} as kind,
         coalesce(${user.name}, ${agentTable.title}, '') as name,
+        coalesce(${managerChatReaction.reactorUserId}, '') as user_id,
         row_number() over (
           partition by ${managerChatReaction.kind}
           order by ${managerChatReaction.createdAt}, ${managerChatReaction.reactorUserId} nulls first
@@ -76,6 +79,12 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
     order by giver.kind, giver.place
   )`;
 }
+
+export const SLACK_MIRRORED = sql<boolean>`exists (
+  select 1 from ${slackAgentThread}
+  where ${slackAgentThread.agentId} = ${managerChatMessage.agentId}
+    and ${slackAgentThread.chatRoot} = ${managerChatMessage.id}
+)`;
 
 export function managerChatMessageColumns(userId: string) {
   return {
@@ -99,6 +108,7 @@ export function managerChatMessageColumns(userId: string) {
       reactionEmoji: reactionListOf<string>(userId, REACTION_LIST.EMOJI),
       reactorKinds: reactorListOf(userId, REACTOR_LIST.KINDS),
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
+      reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
     },
     instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
   } as const;

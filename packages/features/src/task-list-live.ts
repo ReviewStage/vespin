@@ -40,7 +40,7 @@ import {
   pullRequestAuthorOf,
   turnStatusOfWord,
 } from "./agent-wire.js";
-import { integrationConnectionOf } from "./integration-wire.js";
+import { agentServerNamed } from "./integration-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -195,7 +195,6 @@ const agentLiveRowSchema = EffectSchema.Struct({
   bootPhase: EffectSchema.optionalKey(
     EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
   ),
-  building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
 
 export const TASK_LIVE_WINDOW_MILLIS = 30 * 24 * 60 * 60 * 1000;
@@ -424,7 +423,7 @@ function activityAt(row: AgentLiveRow): number {
   return Math.max(row.createdAt, row.lastSettledAt ?? row.settledAt ?? 0);
 }
 
-export function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
+function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
   if (row.pullRequests !== undefined) return row.pullRequests;
 
   return row.published === null ? [] : [row.published];
@@ -689,9 +688,7 @@ function agentSummaryOf(
   pastGrace: boolean,
   continuedBy: ContinuedBy | undefined,
 ): AgentSummary {
-  const servers = (row.disabledServers ?? []).filter(
-    (name) => integrationConnectionOf(name) !== undefined,
-  );
+  const servers = (row.disabledServers ?? []).filter(agentServerNamed);
 
   const archivedBy = archivedByOf(row);
   const started = runStartedAt(row);

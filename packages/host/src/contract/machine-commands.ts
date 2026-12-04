@@ -8,6 +8,7 @@ import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.
 const computerPermissionsSchema = EffectSchema.Struct({
   screenRecording: EffectSchema.Boolean,
   accessibility: EffectSchema.Boolean,
+  fullDiskAccess: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 const computerUseStatusSchema = EffectSchema.Struct({
@@ -57,16 +58,8 @@ export const MACHINE_COMMAND_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
-  COMPUTER_USE_ASK_PERMISSIONS: hostAct({
-    input: EffectSchema.Struct({}),
-    output: computerPermissionsSchema,
-    refusal: "Could not ask macOS for computer use's permissions.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-  }),
 });
 
-/** Computer use on this Mac as Settings holds it, by the account signed in, which its kept copy is filed under. */
 const computerUseFollowSchema = EffectSchema.Struct({ userId: EffectSchema.NonEmptyString });
 
 export const MACHINE_COMMAND_FOLLOWS = liveFollows({

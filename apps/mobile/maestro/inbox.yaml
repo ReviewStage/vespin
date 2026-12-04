@@ -7,20 +7,19 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher-shown.yaml
-- assertVisible: "Open"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertVisible: "Questions"
+      - assertVisible: "Inbox [1-9][0-9]*"
       - assertVisible: "All"
-      - assertVisible: "Reminders"
+      - assertVisible: "Needs you.*"
 - waitForAnimationToEnd
-- takeScreenshot: inbox-list
+- takeScreenshot: inbox-feed
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -30,14 +29,12 @@ env:
           text: "Hide Sidebar"
           index: -1
       - waitForAnimationToEnd
-- tapOn: "More"
+      - assertVisible: "Needs you.*"
 - assertVisible: "Mark all as read"
-- takeScreenshot: inbox-more
 - runFlow:
-    file: subflows/dismiss.yaml
-- assertNotVisible: "Mark all as read"
-- assertVisible: "Recorded the invite flow"
-- tapOn: "Recorded the invite flow"
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -96,135 +93,3 @@ env:
       POINT: "94%, 75%"
 - assertNotVisible: "Pick a date and time…"
 - assertVisible: "invite-test-plan.pdf, PDF.*"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - swipe:
-          start: "8%, 37%"
-          end: "38%, 37%"
-          duration: 900
-      - waitForAnimationToEnd
-      - takeScreenshot: inbox-swipe
-      - tapOn: "Mark as .*"
-      - waitForAnimationToEnd
-      - swipe:
-          start: "80%, 37%"
-          end: "48%, 37%"
-          duration: 900
-      - waitForAnimationToEnd
-      - assertVisible: "Resolve"
-      - takeScreenshot: inbox-swipe-trailing
-      - tapOn: "Recorded the invite flow"
-      - waitForAnimationToEnd
-      - assertNotVisible: "Resolve"
-      - assertVisible: "Recorded the invite flow"
-      - assertNotVisible:
-          id: "composer-field"
-- runFlow:
-    file: subflows/row-menu.yaml
-    env:
-      ROW: acceptInvite can add a member twice
-      ITEM: Open
-- assertVisible: "Mark as read"
-- takeScreenshot: inbox-preview
-- tapOn: "Mark as read"
-- runFlow:
-    when:
-      notVisible: "Recorded the invite flow"
-    commands:
-      - scrollUntilVisible:
-          element: "Who can withdraw an invite\\?"
-          direction: UP
-- repeat:
-    times: 20
-    while:
-      notVisible: "Open"
-    commands:
-      - swipe:
-          start: "15%, 40%"
-          end: "15%, 80%"
-          duration: 600
-      - waitForAnimationToEnd
-- runFlow:
-    file: subflows/row-menu.yaml
-    env:
-      ROW: Recorded the invite flow
-      ITEM: Remind me
-- runFlow:
-    when:
-      visible: "Search inbox"
-    commands:
-      - tapOn:
-          text: "Remind me"
-          below: "Search inbox"
-- runFlow:
-    when:
-      notVisible: "Search inbox"
-    commands:
-      - tapOn: "Remind me"
-- assertVisible: "Pick a date and time…"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-remind
-- tapOn: "In 1 hour.*"
-- waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertNotVisible: "Recorded the invite flow"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "Reminder .*"
-- runFlow:
-    file: subflows/inbox-scope.yaml
-    env:
-      SHOWN: "Open"
-      SCOPE: "Reminders"
-- assertVisible: "Recorded the invite flow"
-- assertVisible: "Reminder .*"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-reminders
-- runFlow:
-    file: subflows/inbox-scope.yaml
-    env:
-      SHOWN: "Reminders"
-      SCOPE: "Open"
-- runFlow:
-    file: subflows/inbox-scope.yaml
-    env:
-      SHOWN: "Open"
-      SCOPE: "All"
-- scrollUntilVisible:
-    element: "Which day the digest goes out"
-    direction: DOWN
-- waitForAnimationToEnd
-- takeScreenshot: inbox-all
-- runFlow:
-    file: subflows/to-row.yaml
-    env:
-      ROW: "Older thread 9.*"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-all-older
-- runFlow:
-    file: subflows/inbox-scope.yaml
-    env:
-      SHOWN: "All"
-      SCOPE: "Open"
-- runFlow:
-    when:
-      notVisible: "Search inbox"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search inbox"
-- inputText: "digest"
-- assertVisible: "Verify the digest's sender domain"
-- assertNotVisible: "Invite limits"
-- takeScreenshot: inbox-search

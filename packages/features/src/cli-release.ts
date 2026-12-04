@@ -8,7 +8,6 @@ const LINK_FOLDER = [".local", "bin"] as const;
 
 export const CLI_LINK_FOLDER = `~/${LINK_FOLDER.join("/")}`;
 
-/** Where the curl-installed CLI keeps its releases and its command link under an account's home, as path segments. */
 export const CLI_INSTALL_PATH = {
   RELEASES: [".local", "share", "vespin-cli", "versions"],
   LINK: [...LINK_FOLDER, "vespin"],

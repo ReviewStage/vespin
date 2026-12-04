@@ -38,7 +38,6 @@ import {
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
@@ -838,47 +837,6 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
     yield* Effect.promise(() => database.close());
   });
 
-const keepTaskListWhole = (
-  file: string,
-  plans: readonly PlanRow[],
-  agents: readonly AgentRow[],
-  cursor: { readonly at: string; readonly taskWorkspaces: readonly string[] },
-) =>
-  Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    const kinds = taskListKinds(TASK_LIST_KEEPING.STORED);
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const pool = yield* entityPool({
-          mintKey: () => "busy-account",
-          replayRefused: Effect.void,
-          store: { collections: () => ({ keep: database.keep, scope }) },
-        });
-
-        const read = {
-          owns: true,
-          redraw: () => Effect.void,
-          confirmation: () => undefined,
-        } as const;
-
-        const kept = yield* pool.stand(kinds.plan, { ...read, kept: KEPT_LIST.TASK_LIST_PLANS });
-
-        const keptAgents = yield* pool.stand(kinds.agent, {
-          ...read,
-          kept: KEPT_LIST.TASK_LIST_AGENTS,
-        });
-
-        yield* kept.answer(plans, { cursor });
-        yield* keptAgents.answer(agents, { cursor });
-      }),
-    );
-
-    yield* Scope.close(scope, Exit.void);
-    yield* Effect.promise(() => database.close());
-  });
-
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
 const seed = Effect.gen(function* () {
@@ -991,11 +949,6 @@ const seed = Effect.gen(function* () {
 
   yield* keepInboxWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, inbox);
   yield* keepWords(`${root}/accounts/${ARGS.account}/words.sqlite`, inbox);
-
-  yield* keepTaskListWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, plans, agents, {
-    at: String(BUSY_SYNC.TASKS_KEPT),
-    taskWorkspaces: [WORKSPACE_TEAM, WORKSPACE_OWN],
-  });
 
   const answers = `${root}/busy-account`;
   mkdirSync(`${answers}/task-rows`, { recursive: true });

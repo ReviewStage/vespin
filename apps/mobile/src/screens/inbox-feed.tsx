@@ -12,6 +12,7 @@ import {
   feedEntryRead,
   feedReminderMark,
   feedThreadPlace,
+  INBOX_FEED_WORDS,
   itemMessageReminder,
   type MessageReminder,
   threadMessageReminder,
@@ -67,8 +68,10 @@ import {
   FEED_REPLIES_SHOWN,
   FeedCard,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
   feedCardBody,
@@ -104,6 +107,7 @@ import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
+import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
@@ -128,8 +132,6 @@ const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 const UNNAMED_MANAGER = "Manager";
 
 const UNLISTED_AGENT = "Agent";
-
-const FAILED_WORDS = "failed";
 
 const MARK_REFUSED = "The thread wasn't marked.";
 
@@ -186,12 +188,14 @@ function ManagerAskCardBox({
   askItemId,
   agentId,
   root,
+  slack,
   managerName,
   press,
 }: {
   readonly askItemId: string;
   readonly agentId: string;
   readonly root: string;
+  readonly slack: boolean;
   readonly managerName: string;
   readonly press: ReactNode;
 }) {
@@ -207,7 +211,7 @@ function ManagerAskCardBox({
 
   if (listed === undefined) return press;
 
-  if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
+  if (!asks) return <ChatThreadBox agentId={agentId} root={root} slack={slack} />;
 
   return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
@@ -591,7 +595,9 @@ function TaskThreadCard({
             onScreen={onScreen}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
-            box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
+            box={(press) => (
+              <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
+            )}
           />
         )}
         drawing={drawing}
@@ -1050,12 +1056,19 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press) =>
               asking === undefined ? (
-                <ChatThreadBox agentId={agentId} root={rootId} />
+                <ChatThreadBox
+                  key={rootId}
+                  agentId={agentId}
+                  root={rootId}
+                  slack={thread.root.slackMirrored === true}
+                />
               ) : (
                 <ManagerAskCardBox
+                  key={asking.id}
                   askItemId={asking.id}
                   agentId={agentId}
                   root={rootId}
+                  slack={thread.root.slackMirrored === true}
                   managerName={name}
                   press={press}
                 />
@@ -1102,7 +1115,7 @@ function AgentFailedCard({
           ? openAgent()
           : router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })))
       }
-      words={`${name} ${FAILED_WORDS}`}
+      words={INBOX_FEED_WORDS.AGENT_FAILED}
       at={entry.failedAt}
       now={doors.drawing.now}
       onOpen={openAgent}
@@ -1230,7 +1243,7 @@ function FeedEntryCard({
 }
 
 export function InboxFeedList({
-  entries,
+  sections,
   readerId,
   workspaceId,
   onOpenItem,
@@ -1240,9 +1253,10 @@ export function InboxFeedList({
   scopes,
   messageMenu,
   removeDue,
+  failure,
   onAtEnd,
 }: {
-  readonly entries: readonly PhoneFeedEntry[];
+  readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly narrowing: boolean;
   readonly scopes: ListScopes;
   readonly readerId: string | undefined;
@@ -1252,6 +1266,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
@@ -1259,6 +1274,7 @@ export function InboxFeedList({
   const swipesOf = useFeedSwipes();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
+  const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
   const [newLines, setNewLines] = useState(newLineHolds);
@@ -1278,7 +1294,6 @@ export function InboxFeedList({
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
-        key={entry.key}
         entry={entry}
         doors={{
           readerId,
@@ -1312,9 +1327,11 @@ export function InboxFeedList({
     ],
   );
 
+  const asked = useNotificationAsked();
+
   return (
     <FeedList
-      entries={entries}
+      sections={sections}
       keyOf={entryKey}
       card={card}
       swipesOf={swipesOf}
@@ -1322,6 +1339,9 @@ export function InboxFeedList({
       empty={empty}
       narrowing={narrowing}
       scopes={scopes}
+      lead={<NotificationAskCard asked={asked} />}
+      leadShown={asked !== undefined}
+      failure={failure}
       onAtEnd={onAtEnd}
     />
   );

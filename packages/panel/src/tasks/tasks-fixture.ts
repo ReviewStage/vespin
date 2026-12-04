@@ -66,6 +66,7 @@ import {
   openTasksView,
 } from "./open-tasks-fixture.js";
 import {
+  customMcpActAnswer,
   FIXTURE_PERSON,
   settingsActAnswer,
   settingsAppState,
@@ -602,6 +603,7 @@ export function fixtureActAnswer(
     historyActAnswer(kind, payload) ??
     agentActAnswer(run.profile, kind, payload) ??
     settingsActAnswer(run.profile, kind, payload) ??
+    customMcpActAnswer(kind, payload) ??
     emptyTaskAnswer(kind)
   );
 }

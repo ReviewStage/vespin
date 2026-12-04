@@ -44,6 +44,8 @@ export * from "./automation.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./custom-mcp-server.js";
+
 export * from "./description-comment.js";
 
 export * from "./description-revision.js";
@@ -125,6 +127,8 @@ export * from "./repository-pin.js";
 export * from "./runner-line.js";
 
 export * from "./sandbox-firewall.js";
+
+export * from "./sandbox-firewall-clone.js";
 
 export * from "./sandbox-owner.js";
 

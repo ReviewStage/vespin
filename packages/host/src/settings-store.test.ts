@@ -54,7 +54,6 @@ import { testCipher } from "./testing/test-cipher.js";
 
 const SETTINGS_FILE_NAME = "settings.json";
 
-/** The account every test that needs one signs in, tokens and display identity together. */
 const TEST_ACCOUNT = {
   accessToken: "access-token-secret",
   refreshToken: "refresh-token-secret",
@@ -63,27 +62,14 @@ const TEST_ACCOUNT = {
   provider: "github",
 } as const satisfies StoredAccount;
 
-/** The file system every store this suite opens reads and writes through. */
 const FILE_SYSTEM: FileSystem.FileSystem = Effect.runSync(
   Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer),
 );
 
-/** The path service beside it, on the same terms. */
 const PATH: Path.Path = Effect.runSync(Effect.provide(Path.Path, NodePath.layer));
 
-/**
- * The services this suite's own promise face runs the store's effects under: the
- * store's own methods are effects, and this suite holds them as the promises
- * its assertions are written against, a shape kept for the suite alone,
- * where the run-outside-an-edge rule does not reach (tests are exempt by
- * extension).
- */
 const SERVICES: Context.Context<never> = Context.empty();
 
-/**
- * The store's own methods, as this suite's assertions are written against
- * them — every one this file calls, never the store's whole face.
- */
 interface PromisedSettingsStore {
   get<Field extends AppSettingField>(field: Field): Promise<AppSettingValue<Field>>;
   set<Field extends AppSettingField>(
@@ -170,7 +156,6 @@ function storeIn(
   return awaitedStoreOf(new SettingsStore(config), SERVICES);
 }
 
-/** A vault in memory, as the iPhone's Keychain keeps the tokens' text, and one that refuses every write where `refuses` says so. */
 function memoryVault(refuses = false): TokenVault & { readonly held: () => string | undefined } {
   let held: string | undefined;
 
@@ -193,55 +178,30 @@ async function readSettingsFile(directory: string): Promise<string> {
   return fs.readFile(path.join(directory, SETTINGS_FILE_NAME), "utf8");
 }
 
-/**
- * A value each setting can hold that is not the value it falls back to, so a
- * write can be told from the state it replaced. The table is total over
- * `APP_SETTING_FIELDS`, so a setting added without one fails to compile rather
- * than going quietly untested.
- */
 const SAMPLE_VALUE = {
-  // System is what an absent theme falls back to, so Dark is the explicit
-  // choice that has to survive a reopen as itself.
   theme: THEME.DARK,
   zoom: 150,
   openAtLogin: false,
   preferBuiltInMicrophone: false,
-  // Ask is the default, so Never is the choice that has to survive a reopen.
   macCommands: MACHINE_COMMAND_MODE.NEVER,
-  // While agents work is the default, so While plugged in is the choice that has to survive a reopen.
   keepAwake: KEEP_AWAKE.PLUGGED_IN,
-  // Steer is the default, so Queue is the choice that has to survive a reopen.
   agentEnter: AGENT_ENTER.QUEUE,
-  // On is the default, so agents kept off this Mac's apps is the choice that has to survive a reopen.
   computerUse: false,
-  // No app is the default, so an app answered Always allow for is the state that has to survive a reopen.
   computerUseApps: '["com.apple.iphonesimulator"]',
-  // You with our bot as co-author is the default, so the bot alone is the choice that has to survive a reopen.
   commitAuthor: COMMIT_AUTHOR.APP,
-  // Full access is the default, so Ask for approval is the choice that has to survive a reopen.
   agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
-  // Not yet is the default, so finished is the state that has to survive a reopen.
   setupFinished: true,
-  // Not yet started is the default, so a place midway through a team's setup is the state that has to survive a reopen.
   setupPlace: '{"audience":"team","at":2,"team":"workspace-ada"}',
-  // Off is the default, so playing in the background is the choice that has to survive a reopen.
   soundWhen: SOUND_WHEN.BACKGROUND,
-  // The chime is the default, so another sound is the choice that has to survive a reopen.
   completionSound: COMPLETION_SOUND.QUACK,
-  // The knock is the ask's default, so another sound is the choice that has to survive a reopen.
   askSound: COMPLETION_SOUND.QUESTION,
-  // Marin is the default, so another voice is the choice that has to survive a reopen.
   voice: LIVE_VOICE.CEDAR,
-  // Off is the default, so a notification turned on is the choice that has to survive a reopen.
   turnNotifications: true,
-  // Unanswered is the default, so answers given in setup's survey are the state that has to survive a reopen.
   onboardingSurvey: '{"referral":"other","referralOther":"A meetup","role":"founder"}',
   introsSeen: '["inbox"]',
   githubWakesOff: '["comment"]',
   newAgentServersOff: '["posthog"]',
-  // On is the default, so an Inbox turned off is the choice that has to survive a reopen.
   inbox: false,
-  // Each diff setting away from its default, the look a review tool's reader picked.
   lineNumbers: false,
   wordWrap: false,
   diffLayout: DIFF_LAYOUT.SPLIT,
@@ -256,10 +216,8 @@ const SAMPLE_VALUE = {
   diffLigatures: true,
   diffMinimizeComments: true,
   linkOpen: LINK_OPEN.MAC_APP,
-  // The tab is the default, so GitHub is the choice that has to survive a reopen.
   pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
   openNewTask: false,
-  // A packaged build shares usage data unless told not to, so Off is the choice.
   usageData: false,
 } satisfies { [Field in AppSettingField]: NonNullable<AppSettingValue<Field>> };
 
@@ -295,7 +253,6 @@ test("round-trips an encrypted account without exposing either token in snapshot
     provider: TEST_ACCOUNT.provider,
   });
   assert.deepEqual(await reopened.readAccount(), TEST_ACCOUNT);
-  // At rest the tokens are ciphertext, private to the owner, and never plain.
   assert.equal(stats.mode & 0o777, 0o600);
   assert.equal(contents.includes(TEST_ACCOUNT.accessToken), false);
   assert.equal(contents.includes(TEST_ACCOUNT.refreshToken), false);
@@ -334,7 +291,6 @@ test("tokens an older build sealed are moved into the vault on the first read, s
   assert.ok(isRecord(written) && isRecord(written.account), "the file holds an account");
   assert.equal(written.account.tokenCipher, TOKENS_IN_VAULT);
 
-  // Note that the next launch reads the tokens from the vault alone, under a cipher that opens nothing.
   const opensNothing: SecretCipher = {
     ...testCipher(),
     decrypt: () => {
@@ -348,7 +304,6 @@ test("tokens an older build sealed are moved into the vault on the first read, s
   );
 });
 
-/** The suite's file system, but with every write of a file failing while `failing.writes` is set, as a full disk does. */
 function failingWrites(failing: { writes: boolean }): FileSystem.FileSystem {
   return {
     ...FILE_SYSTEM,
@@ -370,7 +325,6 @@ function failingWrites(failing: { writes: boolean }): FileSystem.FileSystem {
   };
 }
 
-/** A store over `directory` whose writes fail while `failing.writes` is set. */
 function storeWithFailingWrites(
   directory: string,
   failing: { writes: boolean },
@@ -419,7 +373,6 @@ it.effect(
       const failing = { writes: false };
       const kept = memoryVault();
 
-      // Note that the Keychain refuses while the disk does, which is the write a lost renewal can't do without.
       const vault: TokenVault = {
         ...kept,
         write: (tokens) =>
@@ -429,7 +382,6 @@ it.effect(
       const store = storeWithFailingWrites(directory, failing, vault);
       yield* store.setAccount(TEST_ACCOUNT);
 
-      // Note that the renewal also renames the account, so a reopen that reads it proves the file was written, not only the vault.
       const renewed = {
         ...TEST_ACCOUNT,
         name: "Renewed Name",
@@ -438,7 +390,6 @@ it.effect(
       } as const satisfies StoredAccount;
 
       failing.writes = true;
-      // Note that a sign-in again for the same account isn't a renewal: its failed write fails, so its own cleanup runs.
       yield* Effect.flip(store.setAccount(renewed));
       yield* store.setAccount(renewed, { renewal: true });
       assert.deepEqual(yield* store.readAccount(), renewed);
@@ -486,7 +437,6 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
   Effect.gen(function* () {
     const directory = yield* temporaryDirectoryScoped("settings-tabs-");
 
-    // A browser tab's store: the cookie session hands it no cipher.
     const tab = () =>
       new SettingsStore({
         directory: () => directory,
@@ -497,7 +447,6 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
 
     const first = tab();
     const second = tab();
-    // Both tabs have read the file before either writes.
     yield* first.snapshot();
     yield* second.snapshot();
 

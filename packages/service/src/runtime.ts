@@ -5,12 +5,10 @@ import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
 import { onboardingEventsFromEnvironment } from "./accounts/onboarding-events.js";
 import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
 import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.js";
-import { managerDriveFillLayer } from "./agents/coder-host/boot.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
-import { workspaceDriveBuildsFromEnvironment } from "./agents/workspace-drive-builds.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
 import { automationCadenceFromEnvironment } from "./automations/automation-cadence.js";
@@ -20,6 +18,7 @@ import {
   usageQueuesFromEnvironment,
 } from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
+import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
 import { productAnalyticsFromEnvironment } from "./events/server-events.js";
 import { githubAppFromEnvironment } from "./github/github-app.js";
@@ -35,6 +34,7 @@ import { apnsSenderFromEnvironment } from "./push/apns.js";
 import { apnsHttp2Transport } from "./push/apns-http2.js";
 import { slackAppFromEnvironment } from "./slack/slack-app.js";
 import { slackBotFromEnvironment } from "./slack/slack-bot.js";
+import { slackInboundFromEnvironment } from "./slack/slack-events-app.js";
 import { blobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
@@ -107,9 +107,20 @@ export const webServices = Layer.mergeAll(
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,
   agentWakeupsFromEnvironment,
-  workspaceDriveBuildsFromEnvironment,
-  managerDriveFillLayer,
+  dueChecksFromEnvironment,
+  dueCheckListener.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        webSqlClient,
+        FetchHttpClient.layer,
+        Layer.effect(Sandbox, Effect.service(Sandbox)),
+        apnsSender,
+        blobStoreFromEnvironment,
+      ),
+    ),
+  ),
   githubDeliveryReadsFromEnvironment,
+  slackInboundFromEnvironment,
   voiceCallLeasesFromEnvironment,
   modelCatalogLayer.pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment))),
   cursorModelCatalogLayer.pipe(

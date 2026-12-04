@@ -42,36 +42,17 @@ import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 
-/**
- * A description's pictures through the routes a desktop calls, over a real
- * dialect: a member keeps a picture on a teammate's description and every member
- * of the workspace reads its bytes back under the type they were sniffed
- * to be, never cached on the way; an account outside the workspace keeps
- * and reads nothing, exactly as for a plan that does not exist; bytes that
- * are not the image their label names are refused; a recording is kept as
- * it was sent and served as a video, up to a sent video's bound and the
- * description's count of videos; and a description at its bound refuses in band. An upload is answered by the hosted oRPC router at the
- * plan's public path, and refuses exactly as the old route did. A file a
- * comment on the description carries is served at the same path, under the type
- * it traveled as, to the same members alone.
- *
- * Synthetic accounts, bearers, and pictures throughout.
- */
-
 const ORIGIN = "https://app.test";
 const ATTACHMENT = "/api/tasks/attachment";
 
-/** A PNG's signature and a few bytes more: all the service reads of a picture. */
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
 
-/** What a route answered: its status, type, cache rule, and body as bytes. */
 interface Answered {
   readonly status: number;
   readonly contentType: string | null;
   readonly cache: string | null;
   readonly policy: OpenedPagePolicy;
   readonly bytes: Uint8Array;
-  /** Where a redirect sends the reader; none for any other answer. */
   readonly location: string | null;
 }
 
@@ -83,10 +64,8 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** The Blob store the suite's requests keep files in and read them from, where a test names none of its own. */
 const SUITE_BLOBS = memoryBlobStore();
 
-/** The plan routes over the test's own database and the Blob store given, every bearer `Bearer <account>`, answering one request. */
 const ask = (request: Request, blobs: MemoryBlobStore = SUITE_BLOBS) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -133,7 +112,6 @@ const ask = (request: Request, blobs: MemoryBlobStore = SUITE_BLOBS) =>
     } satisfies Answered;
   });
 
-/** A read as a native client sends it, or as a browser does where it names its Fetch Metadata mode. */
 function read(taskId: string, attachmentId: string, userId: string, fetchMode?: string): Request {
   const url = new URL(ATTACHMENT, ORIGIN);
   url.searchParams.set("id", taskId);
@@ -147,7 +125,6 @@ function read(taskId: string, attachmentId: string, userId: string, fetchMode?: 
   });
 }
 
-/** A plan in a workspace the owner made and the teammate joined, and an account in neither. */
 const openSharedTask = Effect.gen(function* () {
   const owner = yield* openAccount;
   const teammate = yield* openAccount;

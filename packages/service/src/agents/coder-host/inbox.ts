@@ -330,7 +330,9 @@ export const INBOX_REFUSAL = {
   NONE_OFFERED: `Not posted: an option carrying media may not be labeled "${NONE_OF_THESE}", which the reader is offered beside your options already.`,
   TOO_MUCH_MEDIA: `Not posted: a decide's option media and the message's own pictures total at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} pieces.`,
   NO_PAGE:
-    "Not posted: an option names a page or a version you did not show on this task; name a page by the id and version show_page answered.",
+    "Not posted: an option names a page or a version your workspace has none of; name a page by the id and version show_page answered.",
+  TASKLESS_PAGE:
+    "Not posted: an option names a page shown on no task, which an option cannot carry yet; write the page's link in the body instead.",
   UNKNOWN_RECOMMENDATION: "Not posted: recommended names a label no option has.",
   SEVERAL_RECOMMENDED:
     "Not posted: recommended names each label once, and several only where multiple lets them pick several.",
@@ -794,7 +796,7 @@ interface KeptOptionMedia {
 }
 
 function keptOptionMedia(
-  agent: InboxAgent,
+  agent: ThreadPoster,
   posted: InboxPostOptionMedia,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
@@ -832,7 +834,7 @@ function keptOptionMedia(
 }
 
 function keptOptionPage(
-  agent: InboxAgent,
+  agent: ThreadPoster,
   pageId: string,
   version: number,
 ): Effect.Effect<
@@ -843,9 +845,11 @@ function keptOptionPage(
   return readPageById(agent.userId, pageId, version).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
-      const { taskId, page } = found.value;
+      const { workspaceId, taskId, page } = found.value;
 
-      if (taskId !== agent.taskId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      if (workspaceId !== agent.organizationId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+
+      if (taskId === null) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
 
       return Result.succeed({
         media: {
@@ -863,7 +867,7 @@ function keptOptionPage(
 }
 
 function optionMedia(
-  agent: InboxAgent,
+  agent: ThreadPoster,
   ask: InboxAskInput | undefined,
   bodyPictures: number,
   sandbox: InboxSandboxDoor,

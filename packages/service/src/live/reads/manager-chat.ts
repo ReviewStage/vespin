@@ -29,7 +29,11 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { chatAskLiveStatements } from "../../inbox/inbox-store.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
-import { managerChatMessageColumns, managerChatThreadColumns } from "../manager-chat-rows.js";
+import {
+  managerChatMessageColumns,
+  managerChatThreadColumns,
+  SLACK_MIRRORED,
+} from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -82,7 +86,7 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: { ...message.columns, ...thread.columns },
+      columns: { ...message.columns, ...thread.columns, slackMirrored: SLACK_MIRRORED },
       instants: { ...message.instants, ...thread.instants },
     },
     (selection) =>

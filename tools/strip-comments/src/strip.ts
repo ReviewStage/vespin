@@ -1,4 +1,4 @@
-import { isKeptComment, JSDOC_TYPE_TAG, KNIP_TAG } from "./rules.ts";
+import { CONTINUED_MARKER, isKeptComment, JSDOC_TYPE_TAG, KNIP_TAG } from "./rules.ts";
 
 export type Span = { readonly start: number; readonly end: number };
 
@@ -61,6 +61,7 @@ const removableUnits = (source: string, scan: Scan) => {
   const units: Unit[] = [];
   const replacements: Edit[] = [];
   const kept: Span[] = [];
+  let runHead = "";
 
   for (const comment of scan.comments) {
     const text = source.slice(comment.start, comment.end);
@@ -68,8 +69,17 @@ const removableUnits = (source: string, scan: Scan) => {
 
     if (
       isKeptComment(text) ||
-      (scan.typedByJsdoc && BLOCK_COMMENT.test(text) && JSDOC_TYPE_TAG.test(text)) ||
-      (previous !== undefined && continuesRun(source, previous, comment))
+      (scan.typedByJsdoc && BLOCK_COMMENT.test(text) && JSDOC_TYPE_TAG.test(text))
+    ) {
+      kept.push(comment);
+      runHead = text;
+      continue;
+    }
+
+    if (
+      previous !== undefined &&
+      CONTINUED_MARKER.test(runHead) &&
+      continuesRun(source, previous, comment)
     ) {
       kept.push(comment);
       continue;
@@ -235,6 +245,14 @@ const tidiedBlankLines = (text: string, gaps: readonly number[]): string => {
   }
 
   return lines.filter((_, index) => !dropped.has(index)).join("");
+};
+
+export const strayComments = (source: string, scan: Scan): Span[] => {
+  const { units, replacements } = removableUnits(source, scan);
+
+  return [...units, ...replacements]
+    .map(({ start, end }) => ({ start, end }))
+    .sort((a, b) => a.start - b.start);
 };
 
 export const stripComments = (source: string, scan: Scan): Stripped => {

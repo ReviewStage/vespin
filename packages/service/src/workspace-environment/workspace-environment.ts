@@ -73,14 +73,6 @@ export const listWorkspaceEnvironment = Effect.fn("web/listWorkspaceEnvironment"
   return yield* environmentAnswer(ring, workspace.id);
 });
 
-/**
- * Each config's value of the workspace, by its name, for the live read to
- * answer beside its rows: never a secret's, and none at all where no ring
- * is held. Note that the reader's membership stands in the very statement
- * that reads the values (`openWorkspaceConfigsFor`), since a held poll reads
- * them after its wait, so a member removed at any moment before is answered
- * none.
- */
 export const workspaceConfigValues = Effect.fn("web/workspaceConfigValues")(function* (
   ring: KeyRing | undefined,
   userId: string,

@@ -207,7 +207,6 @@ export const RUNS_SHOWN_WORDS = {
   [RUNS_SHOWN.FAILED]: "Failed",
 } as const satisfies Record<RunsShown, string>;
 
-/** What a place that lists an automation's runs says while it has none, the one declaration of it. */
 export const NO_RUNS_WORDS = noneYetWords(TERM.RUN);
 
 export const RUNS_SHOWN_NONE = {
@@ -222,13 +221,6 @@ const SHOWN_STANDING = {
   [RUNS_SHOWN.FAILED]: AUTOMATION_RUN_STANDING.FAILED,
 } as const satisfies Record<RunsShown, AutomationRunStanding | undefined>;
 
-/**
- * A workspace's runs, newest first, `shown` narrows them to. Note that a run
- * is shown running only among the newest page, which the live read keeps
- * fresh, since a run held below it, as one a newer run pushed off the page
- * or an older page read, stands as it was last read, and one that has since
- * finished would otherwise count as running for good.
- */
 export function shownRuns<Run extends AutomationRunSummary>(
   runs: readonly Run[],
   shown: RunsShown,
@@ -314,11 +306,6 @@ function onceText(at: string, schedule: ScheduleDraft, zone: string, now: Date):
   return `Once · ${monthName} ${day}${thisYear}, ${clockText(schedule.hour, schedule.minute)}${zone}`;
 }
 
-/**
- * A schedule's words, drawn from the editor's own reading of it
- * (`scheduleDraftOfTrigger`), so the list never names a kind the editor
- * would not open it as.
- */
 function scheduleTriggerText(trigger: ScheduleTrigger, reader: string): string {
   const schedule = scheduleDraftOfTrigger(trigger);
   const named = trigger.timezone === reader ? undefined : zoneWords(trigger.timezone);

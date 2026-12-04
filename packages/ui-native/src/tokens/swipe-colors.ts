@@ -1,9 +1,6 @@
-// swipe-colors.ts -- iOS's own system colors a row's swipe acts stand on, in each theme and under Increase Contrast.
-
 import { useColorScheme } from "react-native";
 import { useIncreaseContrast } from "../accessibility.js";
 
-/** The system colors a swipe is filled with, by Apple's names, less their `system` prefix. */
 export const SYSTEM_COLOR = {
   GRAY: "gray",
   RED: "red",
@@ -15,13 +12,6 @@ export const SYSTEM_COLOR = {
 
 export type SystemColor = (typeof SYSTEM_COLOR)[keyof typeof SYSTEM_COLOR];
 
-/**
- * Each system color's values from Apple's Human Interface Guidelines color
- * table: light and dark, and their accessible forms, which the system draws
- * in their place under Increase Contrast. Note that they are written out
- * rather than read from UIKit, because a SwiftUI modifier from React takes
- * a color's value, and these are the values UIKit's would resolve to.
- */
 const SYSTEM_COLOR_VALUE = {
   LIGHT: {
     [SYSTEM_COLOR.GRAY]: "#8E8E93",
@@ -57,7 +47,6 @@ const SYSTEM_COLOR_VALUE = {
   },
 } as const satisfies Record<string, Record<SystemColor, string>>;
 
-/** Each system color's value in the window's theme, in its accessible form under Increase Contrast. */
 export function useSystemColors(): Readonly<Record<SystemColor, string>> {
   const dark = useColorScheme() === "dark";
 

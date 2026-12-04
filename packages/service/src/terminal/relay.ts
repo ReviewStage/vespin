@@ -8,12 +8,11 @@ import {
   type InteractiveShell,
   ptyExitSchema,
   type SandboxError,
-  touchedWhileUsed,
+  touchedWhileOpen,
 } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   type Cause,
-  Clock,
   DateTime,
   Deferred,
   Duration,
@@ -218,12 +217,11 @@ function readDevice(
 function deviceToPty(
   fromDevice: Stream.Stream<RelayFrame>,
   pty: RelaySocket,
-  used: Effect.Effect<void>,
   readOnly: boolean,
 ): Effect.Effect<PipeEnd> {
   return Effect.gen(function* () {
     yield* Stream.runForEach(fromDevice, (frame) => {
-      if ("bytes" in frame) return readOnly ? Effect.void : Effect.andThen(used, pty.send(frame));
+      if ("bytes" in frame) return readOnly ? Effect.void : pty.send(frame);
       const resize = readResize(jsonOf(frame.text));
 
       if (Result.isFailure(resize)) return Effect.void;
@@ -236,21 +234,17 @@ function deviceToPty(
   });
 }
 
-function ptyToDevice(
-  device: RelaySocket,
-  pty: RelaySocket,
-  used: Effect.Effect<void>,
-): Effect.Effect<PipeEnd> {
+function ptyToDevice(device: RelaySocket, pty: RelaySocket): Effect.Effect<PipeEnd> {
   return Effect.gen(function* () {
     const exited = yield* Ref.make(false);
     yield* Stream.runForEachWhile(pty.frames, (frame) => {
-      if ("bytes" in frame) return Effect.as(Effect.andThen(used, device.send(frame)), true);
+      if ("bytes" in frame) return Effect.as(device.send(frame), true);
       const exit = readPtyExit(jsonOf(frame.text));
 
       if (Result.isFailure(exit)) {
         const output = device.send({ bytes: new TextEncoder().encode(frame.text) });
 
-        return Effect.as(Effect.andThen(used, output), true);
+        return Effect.as(output, true);
       }
 
       const { code } = exit.success;
@@ -307,9 +301,7 @@ export function relayTerminal(
       );
     }
 
-    const lastUsed = yield* Ref.make(yield* Clock.currentTimeMillis);
-    yield* touchedWhileUsed(deps.touch(agent.sessionId), Ref.get(lastUsed));
-    const used = Effect.flatMap(Clock.currentTimeMillis, (at) => Ref.set(lastUsed, at));
+    yield* touchedWhileOpen(deps.touch(agent.sessionId));
     const fromDevice = yield* Queue.make<RelayFrame, Cause.Done>();
     const held = yield* Ref.make<number | undefined>(0);
     const overheld = yield* Deferred.make<void>();
@@ -351,8 +343,8 @@ export function relayTerminal(
     yield* device.send({ text: JSON.stringify({ type: TERMINAL_RELAY_FRAME.ATTACHED }) });
 
     const end = yield* Effect.raceAll([
-      deviceToPty(Stream.fromQueue(fromDevice), pty.success, used, sandbox.readOnly),
-      ptyToDevice(device, pty.success, used),
+      deviceToPty(Stream.fromQueue(fromDevice), pty.success, sandbox.readOnly),
+      ptyToDevice(device, pty.success),
     ]);
 
     yield* pty.success.close(NORMAL_CLOSE);

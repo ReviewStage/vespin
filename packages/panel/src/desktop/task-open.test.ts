@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -11,7 +11,7 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { agentTab } from "@repo/ui/tab-strip-model";
+import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
@@ -39,15 +39,6 @@ import {
 import { windowRouter } from "../testing/window-router.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
-
-/**
- * task-open.test.ts -- a task opens on its agent's tab at once: the
- * transcript is followed from the agent's id before the task's list of
- * agents answers, the page draws from the task's listed row while its
- * description was never read, and a read that never answered and failed
- * offers Try again in its own place, never a page over the task; and one
- * opened from a list lands on its details. Synthetic throughout.
- */
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -79,14 +70,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A host that records each transcript the window holds and lays none of its pages. */
 function heldTranscript() {
   const telling = tellingTranscripts();
 
   return { followed: () => telling.asked.map((transcript) => transcript.agentId) };
 }
 
-/** The task's row as the sidebar lists it, naming its one agent. */
 const ROW = {
   id: TASK.id,
   workspaceId: TASK.workspaceId,
@@ -101,7 +90,6 @@ const ROW = {
   },
 };
 
-/** The task's page opened on its agent's tab: the task `read` or still being read, the agents listed or not yet. */
 function opened(input: { read: boolean; listed: boolean }): TasksControl {
   return tasksControl({
     tasks: [ROW],
@@ -111,7 +99,6 @@ function opened(input: { read: boolean; listed: boolean }): TasksControl {
     mainTabs: {
       ...tasksControl().mainTabs,
       tabs: input.listed ? [agentTab(AGENT.id)] : [],
-      // The tab the task's row chose before its agents were read (`use-main-tabs.ts`).
       tab: agentTab(AGENT.id),
       openAgents: input.listed ? [AGENT.id] : undefined,
     },
@@ -190,7 +177,6 @@ test("a task whose description was never read and could not be read draws from i
   );
 });
 
-/** Two workspaces the account is in, the second holding the task an Inbox item stands on. */
 const PERSONAL = {
   id: "workspace-personal",
   name: "Personal",
@@ -207,7 +193,6 @@ const ACME = {
   github: null,
 };
 
-/** The task list as it stands: one task of Acme's, and not the task a kept Inbox row names, which aged out of it. */
 const LISTED = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -215,7 +200,6 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
 function mountTab(tasks: typeof LISTED = LISTED) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
@@ -305,7 +289,6 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
   );
   await settle();
 
-  // Note that the list carries no row of the task, so only the service's answer names Acme.
   assert.deepEqual(tab.inbox().chosen, {
     taskId: "aged-out",
     itemAgentId: AGENT.id,
@@ -326,4 +309,37 @@ test("a task opened from a list in a wide room lands on its details, not on an a
   await settle();
 
   assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
+});
+
+test("a link to a Manager's page opened from elsewhere opens the page beside the Manager's chat", async () => {
+  const manager = { ...AGENT, id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32", taskId: null };
+  const pageId = "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a";
+  handState({}, { tasks: LISTED });
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_PAGE]: () =>
+      Promise.resolve({
+        agent: {
+          ...manager,
+          automationId: null,
+          workspaceId: PERSONAL.id,
+          repository: null,
+          kind: AGENT_KIND.MANAGER,
+        },
+      }),
+  });
+
+  const tab = mountTab();
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId },
+    }),
+  );
+  await settle();
+
+  assert.equal(tab.control().sidePanel.open, true);
+  assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });

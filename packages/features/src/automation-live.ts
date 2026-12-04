@@ -46,11 +46,9 @@ const runAgentFields = {
   agentId: EffectSchema.NullOr(EffectSchema.String),
   agentTitle: EffectSchema.NullOr(EffectSchema.String),
   agentCreatedAt: EffectSchema.NullOr(countedNumber),
-  /** What the agent was handed as its first message, which its status reads before its first turn; blank where the run started none, and absent from a statement before it was carried. */
   agentBrief: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
   ),
-  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`); null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
   agentBootPhase: EffectSchema.optionalKey(
     EffectSchema.NullOr(literalsReadingUnknown(Object.values(BOOT_PHASE), BOOT_PHASE.STARTING)),
   ),
@@ -179,7 +177,6 @@ function turnOf(row: RunAgentRow): StatusTurn | undefined {
     : { status: row.turnStatus, cancelRequested: row.cancelRequested === true };
 }
 
-/** The agent's Start as the status rule reads it: when, whether it was started blank, and where its boot stands. */
 function standingOf(row: RunAgentRow, createdAt: number, now: number): StatusStanding {
   return {
     createdAt,
@@ -224,10 +221,6 @@ function earliest(edges: readonly (number | undefined)[]): number | undefined {
   return standing.length === 0 ? undefined : Math.min(...standing);
 }
 
-/**
- * The runs whose agent a later run took up again, newest first in, which
- * read as completed: the agent's own status is the newest run's to say.
- */
 export function handedOnRuns(
   rows: readonly { readonly id: string; readonly agentId: string | null }[],
 ): ReadonlySet<string> {

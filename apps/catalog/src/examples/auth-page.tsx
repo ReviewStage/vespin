@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
 import { SETUP_AUDIENCE, type SetupAudience, setupSteps } from "@repo/settings";
 import {
+  AccessibilityIcon,
   AuthMark,
   AuthPage,
   AuthStepFoot,
@@ -18,9 +19,16 @@ import {
   type EmailChip,
   EmailChipsField,
   FormField,
+  FullDiskAccessIcon,
   MARK_PROVIDER,
+  NotificationsIcon,
+  PERMISSION_STANDING,
+  PermissionMark,
+  PermissionRow,
   ProductMark,
   ProviderButton,
+  ScreenRecordingIcon,
+  SettingsSection,
   SIGN_IN_UNFINISHED,
   SocialSignInCard,
   TEXT_FIELD_TYPE,
@@ -31,22 +39,10 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * auth-page.tsx -- the sign-in page with its provider choices, a landing's
- * ringed mark on its way, settled, and failed, with and
- * without its Open link, and a form with an error on a phone's width, each in a
- * frame the size of the screen it stands for, a step of several with its
- * foot, on setup's Welcome as the app draws it and on one it can skip, and an MCP client's
- * consent, asking, with Allow out, and failed. Every name and address is made up.
- */
-
-/** The Open link as a page offers it; the catalog goes nowhere. */
 const OPEN_APP = { label: `Open ${PRODUCT_NAME}`, href: "#" } as const;
 
-/** A press the catalog answers with nothing. */
 const IGNORE = () => undefined;
 
-/** Setup's Welcome choices, as its step offers them. */
 const AUDIENCES: readonly ChoiceOption<SetupAudience>[] = [
   { value: SETUP_AUDIENCE.ME, label: "Just me" },
   { value: SETUP_AUDIENCE.TEAM, label: "With my team" },
@@ -69,7 +65,6 @@ function ProviderChoices(): React.JSX.Element {
   );
 }
 
-/** Setup's Welcome step as it draws it: Just me chosen until another is, counted among the chosen way's steps. */
 function WelcomeStep(): React.JSX.Element {
   const [audience, setAudience] = useState<SetupAudience>(SETUP_AUDIENCE.ME);
 
@@ -98,7 +93,55 @@ function WelcomeStep(): React.JSX.Element {
   );
 }
 
-/** Setup's team fields as the step draws them, an address typed wrong among those to invite, left unsent. */
+function PermissionsStep(): React.JSX.Element {
+  return (
+    <AuthPage
+      mark={<Mark />}
+      title={`Allow ${PRODUCT_NAME} on this Mac`}
+      description="Each is optional. Change them anytime in Settings › This Mac."
+      foot={
+        <AuthStepFoot
+          at={6}
+          total={6}
+          onBack={IGNORE}
+          next={{ label: "Finish", onPress: IGNORE }}
+        />
+      }
+      exit={{ label: "Sign out", onPress: IGNORE }}
+    >
+      <SettingsSection>
+        <PermissionRow
+          mark={<PermissionMark glyph={<NotificationsIcon />} />}
+          label="Notifications"
+          purpose="To tell you when an agent finishes or a command waits on you."
+          standing={PERMISSION_STANDING.ALLOWED}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<FullDiskAccessIcon />} />}
+          label="Full Disk Access"
+          purpose="To let agents on this Mac open files in protected folders without asking each time."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<ScreenRecordingIcon />} />}
+          label="Screen Recording"
+          purpose="To let agents see the windows of the apps you allow."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<AccessibilityIcon />} />}
+          label="Accessibility"
+          purpose="To let agents click and type in the apps you allow."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+      </SettingsSection>
+    </AuthPage>
+  );
+}
+
 function TeamFields(): React.JSX.Element {
   const [name, setName] = useState("Acme");
   const [typed, setTyped] = useState("");
@@ -295,6 +338,9 @@ function AuthPages(): React.JSX.Element {
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
             <WelcomeStep />
+          </div>
+          <div className="catalog-screen">
+            <PermissionsStep />
           </div>
           <div className="catalog-screen">
             <AuthPage

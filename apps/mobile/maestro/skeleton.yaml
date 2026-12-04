@@ -6,6 +6,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -25,7 +26,10 @@ env:
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000
-- tapOn: "Who can withdraw an invite?"
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: inbox-ask
 - runFlow:
@@ -33,9 +37,9 @@ env:
     env:
       TAB: Inbox
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "acceptInvite can add a member twice"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - waitForAnimationToEnd
 - runFlow:
     when:

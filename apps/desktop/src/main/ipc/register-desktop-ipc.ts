@@ -172,6 +172,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellHandoff: services.handoff.tell,
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
+      permissionGuide: windows.permissionGuide,
+      notificationPrompt: windows.notificationPrompt,
       saveFile: async (sender, name, text) => {
         const window = BrowserWindow.fromWebContents(sender);
         const options = { defaultPath: name };
@@ -193,7 +195,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
     notifyReady: async (context) => {
-      // Note that only a panel's first frame is heard: the call window shows itself on its own terms.
       if (!panels.owns(context.sender)) return;
       panels.drawn(context.sender);
       endLaunchTrace();

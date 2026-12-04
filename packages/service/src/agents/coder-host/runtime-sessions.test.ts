@@ -9,7 +9,7 @@ import {
   readAgentRouting,
   recordAgentPayer,
 } from "@repo/database/models/agent-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
@@ -20,7 +20,6 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { type LineSender, storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -42,7 +41,6 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
@@ -75,7 +73,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { THIS_MAC } from "./agent-runtime-choice.js";
+import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -101,29 +99,6 @@ type Answers = {
   handover: TurnHandover;
 };
 
-/**
- * runtime-sessions.test.ts -- every way the service reaches a coding agent's session answers it by the runtime its conversation runs on.
- *
- * Two agents stand side by side in one workspace: one on the retired runtime,
- * as every agent ran before native harnesses, and one on Claude Code, paid for by its
- * starter's Claude plan. The retired runtime's sessions and the native harness are
- * each a fake that writes down every call, so a test reads which of the two each call
- * reached and what it was handed. The retired runtime's agent is refused as ended,
- * since that runtime runs no agent any more: a launch or a message reaches nothing, and a
- * Stop or a retire of its session is answered as nothing running; the
- * Claude Code agent's calls reach the harness,
- * acting for its starter, and the retired runtime hears nothing of them. That holds for the
- * router itself, for every composition a route, the deployment, the agent
- * doors, and the planner's tools wrap their sessions in, and for the paths that
- * run through them: a Start, a message from the composer or an Inbox answer,
- * and a Stop. A Codex agent, paid for by its starter's ChatGPT plan, is
- * answered by Codex alike, and neither the retired runtime nor Claude Code hears it. Where no
- * harness is provided, nor a relay to one, a native agent is refused by name
- * and nothing reaches the retired runtime. Synthetic accounts and words throughout; the
- * store is PGlite.
- */
-
-/** The sessions of one runtime, writing down every call it takes. */
 function recording(sessionPrefix: string) {
   const calls: string[] = [];
   const messages: SessionMessage[] = [];
@@ -157,8 +132,6 @@ function recording(sessionPrefix: string) {
         return answers.handover;
       }),
     warm: () => Effect.void,
-    // Note that a first launch's boot is the Start's open, written down as one, and its session's first
-    // message, which its queue hands on as a send, is the message that open carried.
     boot: (conversationId) =>
       Effect.sync(() => {
         calls.push(`open:${conversationId}`);
@@ -239,7 +212,6 @@ function recording(sessionPrefix: string) {
 
 type Recording = ReturnType<typeof recording>;
 
-/** The three runtimes: a fake for the retired runtime's sessions, and Claude Code and Codex behind `NativeAgentSessions`, which writes down whom it acts for. */
 function runtimes() {
   const agentSessions = recording("wrun_");
   const claudeCode = recording(`${NATIVE_SESSION_PREFIX.claude_code}000000000001-`);
@@ -270,10 +242,8 @@ const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 64 },
 
 let installationsConnected = 0;
 
-/** GitHub, reaching the repository through each workspace's installation. */
 const GITHUB = githubReaching(INSTALLATIONS).layer;
 
-/** GitHub as the installations reach it, and sandboxes kept in memory, with no wake of a stopped one, which no rewind here restores files in. */
 const REACHED = Layer.mergeAll(
   GITHUB,
   memorySandbox().layer,
@@ -283,7 +253,6 @@ const REACHED = Layer.mergeAll(
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 
-/** The deployment's environment: the key ring, and nothing else set. */
 function environment(): Layer.Layer<HostedEnvironment> {
   const values: HostedEnvironmentValues = {
     posthogPersonalApiKey: undefined,
@@ -301,11 +270,9 @@ function environment(): Layer.Layer<HostedEnvironment> {
   return Layer.succeed(HostedEnvironment, values);
 }
 
-/** A workspace with its owner and a teammate, and a task of the owner's on no repository. */
 const openTeam = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const teammate = yield* openGithubUser();
-  // The owner's agents run on its own keys where no plan pays, since ours pays for no coding agent.
   yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
   yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.OPENAI);
   const workspaceId = yield* openWorkspace(owner);
@@ -315,7 +282,6 @@ const openTeam = Effect.gen(function* () {
   return { owner, teammate, workspaceId, taskId: task.id };
 });
 
-/** An agent of the owner's on the task, on the runtime and payer given. */
 const agentOn = (owner: string, taskId: string, runtime: "eve" | "claude_code" | "codex") =>
   Effect.gen(function* () {
     const started = yield* createAgent(owner, {
@@ -339,15 +305,8 @@ const agentOn = (owner: string, taskId: string, runtime: "eve" | "claude_code" |
     return started.value.agent;
   });
 
-/** Which calls each runtime heard, by kind. */
 const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
 
-/**
- * Who sends a line to an agent its starter's Google AI plan pays for, by the
- * account it acts for, and whether a turn takes it: its starter from any
- * door, and what its starter started, acting for them; nothing another
- * member started, so no one else spends the plan.
- */
 const GEMINI_PLAN_SENDERS = [
   { name: "its starter", by: "owner", sender: MESSAGE_SENDER.MEMBER, taken: true },
   { name: "a teammate", by: "teammate", sender: MESSAGE_SENDER.MEMBER, taken: false },
@@ -365,12 +324,10 @@ const GEMINI_PLAN_SENDERS = [
   },
 ] as const;
 
-/** What a Gemini agent's last launch ran on other than its starter's Google AI plan, which its next launch may turn back to: their API key, as a fallback leaves it, or another provider's plan, as a switch from that provider leaves it. */
 const GEMINI_PLAN_LAST_PAYERS = [
   { name: "on its starter's key", payer: AGENT_PAYER.API_KEY },
 ] as const;
 
-/** The line's sender of the kind given, acting for the account. */
 function geminiPlanSender(
   kind: (typeof GEMINI_PLAN_SENDERS)[number]["sender"],
   account: string,
@@ -417,14 +374,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate } as const,
           };
 
-          // A teammate's words reach the harness, acting for the starter whose plan pays.
           assert.equal(
             yield* steerAgent(sessions, writer, teammate, onClaudeCode, line),
             STEER_OUTCOME.SENT,
           );
           assert.deepEqual(heard(claudeCode), ["send"]);
           assert.deepEqual(actingFor, [owner]);
-          // And a teammate's Stop is admitted: the agent runs no turn, so it stops nothing.
           yield* stoppedTurn(writer, teammate, onClaudeCode).pipe(Effect.provide(native));
 
           assert.equal(
@@ -436,7 +391,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             STEER_OUTCOME.SENT,
           );
 
-          // The model reads a teammate's line behind the label naming them by their link, and the starter's as it is.
           const texts = claudeCode.messages.map((sent) =>
             Array.isArray(sent.message)
               ? sent.message.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -453,7 +407,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(texts[0]?.slice(1), ["Also the emails."]);
           assert.equal(claudeCode.messages[1]?.message, "Also the emails.");
 
-          // The row keeps the teammate's words as they typed them, its sender in its own column.
           const [kept] = yield* (yield* Database)
             .select({ parts: messages.parts })
             .from(messages)
@@ -483,7 +436,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
           const onPlan = yield* agentOn(owner, taskId, "claude_code");
-          // Note that the rule reads the payer the agent's last launch recorded, whichever harness runs it.
           yield* recordAgentPayer(owner, onPlan.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
           const { native } = runtimes();
           yield* claimRuntimeSession(
@@ -547,13 +499,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       "a pick of another provider's model answers without ending the old harness's runner, and words sent at once go to the new harness, the runner ended after the answer",
       () =>
         Effect.gen(function* () {
-          const { owner, taskId, workspaceId } = yield* openTeam;
-          yield* setWorkspaceExperiment({
-            organizationId: workspaceId,
-            experiment: EXPERIMENT.HARNESS_SWITCH,
-            on: true,
-            by: owner,
-          });
+          const { owner, taskId } = yield* openTeam;
           const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
           const { claudeCode, codex, native } = runtimes();
           const kept = keptAfterResponse();
@@ -632,13 +578,10 @@ const CATALOG = modelCatalogOf([
   },
 ]);
 
-/** How the owner's ChatGPT sign-in stands: none, one Codex launches on, one OpenAI signed out, or one sealed under a key the ring no longer holds. */
 type SignIn = "none" | "signed_in" | "signed_out" | "rotated_out";
 
-/** A host as every host registers now: one that works in every repository on its own GitHub sign-in. */
 const HOST_LAYOUT = { ...DEVICE_LAYOUT, capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN] };
 
-/** A workspace connected to GitHub, its owner keeping a Claude setup-token and a ChatGPT sign-in where asked. */
 const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
@@ -714,14 +657,11 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
     return { owner, workspaceId };
   });
 
-/** The account's own Anthropic API key, saved as Settings saves one. */
-/** An API key of the provider's saved for the owner, which a harness runs the provider's models on where no plan pays. */
 const saveApiKey = (
   owner: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
 ) => saveCredential(owner, provider, PROVIDER_KEY_KIND.API_KEY);
 
-/** A credential of the kind given, sealed under the ring, kept for the account. */
 const saveCredential = (
   owner: string,
   provider: ProviderKeyProvider,
@@ -742,11 +682,9 @@ const saveCredential = (
     );
   });
 
-/** The provider of a case's model, by its catalog id's prefix. */
 const providerOfCase = (model: string): ModelProvider =>
   model.startsWith(`${MODEL_PROVIDER.OPENAI}/`) ? MODEL_PROVIDER.OPENAI : MODEL_PROVIDER.ANTHROPIC;
 
-/** A Start refused because no credential of the account's pays for the provider named, which the refusal carries. */
 function assertCredentialMissing(
   started: Result.Result<unknown, HostedRefusal | ModelChoiceRefused>,
   provider: ModelProvider,
@@ -756,7 +694,6 @@ function assertCredentialMissing(
   assert.deepEqual(started.failure, credentialMissing(provider), name);
 }
 
-/** A Start on the task, on the model given at high effort. */
 const startOn = (taskId: string, model: string, key = randomUUID()) => ({
   taskId,
   prompt: "Fix the flaky test.",
@@ -764,7 +701,6 @@ const startOn = (taskId: string, model: string, key = randomUUID()) => ({
   choice: { model, effort: "high" },
 });
 
-/** A Start, as `startOn`, on a task the owner makes in the workspace on the repository. */
 const startIn = (owner: string, workspaceId: string, model: string) =>
   Effect.map(
     createTask(owner, { organizationId: workspaceId, repository: `${RELAY.owner}/${RELAY.name}` }),
@@ -814,7 +750,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
               Option.map(agent, (each) => [each.machine, each.deviceId ?? null]),
             );
 
-          // Its owner's agent runs on the owner's device it names.
           const ownedAsk = { ...startOn(task.id, "anthropic/claude-opus-5.5"), runsOn: onDevice };
           const owned = yield* start(owner, ownedAsk);
           assert.ok(Result.isSuccess(owned));
@@ -823,7 +758,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             Option.some([AGENT_MACHINE.DEVICE, deviceId]),
           );
 
-          // A continue runs where its source runs, though its starter's pick is the cloud now.
           yield* keepRunsOnPick(owner, { machine: AGENT_MACHINE.VERCEL });
 
           const continued = yield* start(owner, {
@@ -840,7 +774,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             Option.some([AGENT_MACHINE.DEVICE, deviceId]),
           );
 
-          // A teammate's continue from the owner's agent on the device, naming no place, runs in the cloud, since a device runs its owner's agents alone.
           const theirContinue = {
             taskId: task.id,
             prompt: undefined,
@@ -856,7 +789,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             Option.some([AGENT_MACHINE.VERCEL, null]),
           );
 
-          // A device away is refused by name, and no agent is made.
           yield* TestClock.adjust(Duration.sum(THIS_MAC.FRESH, Duration.seconds(1)));
           const away = { ...startOn(task.id, "anthropic/claude-opus-5.5"), runsOn: onDevice };
           const refused = yield* start(owner, away);
@@ -864,12 +796,10 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(refused.failure, localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY));
           assert.ok(Option.isNone(yield* readAgentByKey(owner, away.idempotencyKey)));
 
-          // A retry of a Start already made is answered with its agent, though its device is away now.
           const retried = yield* start(owner, ownedAsk);
           assert.ok(Result.isSuccess(retried));
           assert.equal(retried.success.agent.id, owned.success.agent.id);
 
-          // A continue from an agent on a host its starter removed is refused by name, not as away, and no agent is made.
           yield* enrollOwnDevice(owner, {
             id: deviceId,
             version: "0.1.0",
@@ -940,22 +870,17 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           const model = "anthropic/claude-opus-5.5";
           const task = yield* taskIn();
 
-          // Named, it runs there, and the place is kept as the pick.
           const named = { ...startOn(task.id, model), runsOn: onStudio };
           assert.deepEqual(yield* runsAt(owner, named), [AGENT_MACHINE.DEVICE, studio]);
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(onStudio));
-          // A teammate's Start naming none is not decided by the owner's agent: with no pick of their own, it runs in the cloud.
           assert.deepEqual(yield* runsAt(teammate, startOn(task.id, model)), [
             AGENT_MACHINE.VERCEL,
             null,
           ]);
-          // The owner's runs where the owner's newest agent there runs, not the teammate's newer one.
           assert.deepEqual(yield* runsAt(owner, startOn(task.id, model)), [
             AGENT_MACHINE.DEVICE,
             studio,
           ]);
-          // An automation's run runs in the cloud over the owner's pick, and is no agent of the owner's
-          // there: on a task where only it stands, the pick decides.
           const other = yield* taskIn();
 
           const automated = {
@@ -973,7 +898,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             studio,
           ]);
 
-          // A continue naming the cloud moves its source's work there, and the pick follows.
           const moved = {
             taskId: task.id,
             prompt: undefined,
@@ -988,7 +912,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* runsAt(owner, moved), [AGENT_MACHINE.VERCEL, null]);
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
 
-          // A teammate's device named is refused with its name and owner, an unknown one as away; neither makes an agent or a pick.
           for (const [deviceId, refusal] of [
             [
               den,
@@ -1006,6 +929,73 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
+        }),
+    );
+
+    it.effect(
+      "a device paused from running agents is refused by name when named and offered to clients as paused, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openStarter(true);
+          const studio = randomUUID();
+          yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
+          const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
+          const model = "anthropic/claude-opus-5.5";
+
+          const task = yield* createTask(owner, {
+            organizationId: workspaceId,
+            name: "Invitations",
+            repository: `${RELAY.owner}/${RELAY.name}`,
+          });
+
+          const { native } = runtimes();
+
+          const layers = Layer.mergeAll(
+            githubReaching(INSTALLATIONS).layer,
+            CATALOG,
+            environment(),
+            native,
+          );
+
+          const start = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.result(
+              startAgent(routedSessions(owner), owner, ask).pipe(Effect.provide(layers)),
+            );
+
+          const runsAt = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.gen(function* () {
+              const started = yield* start(ask);
+              assert.ok(Result.isSuccess(started), JSON.stringify(started));
+              const { machine, deviceId } = started.success.agent;
+
+              return [machine, deviceId ?? null];
+            });
+
+          const offered = Effect.map(macOffers(owner), (offers) =>
+            offers.map((offer) => [offer.deviceId, offer.paused === true]),
+          );
+
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
+
+          assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
+          const named = { ...startOn(task.id, model), runsOn: onStudio };
+          assert.deepEqual(
+            yield* start(named),
+            Result.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.PAUSED)),
+          );
+          assert.ok(Option.isNone(yield* readAgentByKey(owner, named.idempotencyKey)));
+          assert.deepEqual(yield* offered, [[studio, true]]);
+          assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
+
+          yield* changeMachine(owner, studio, { runsAgents: true });
+          assert.deepEqual(yield* offered, [[studio, false]]);
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
         }),
     );
 

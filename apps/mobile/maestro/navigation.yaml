@@ -8,20 +8,14 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          point: "85%, 50%"
-      - waitForAnimationToEnd
-- runFlow:
-    when:
-      visible: "No item selected"
     commands:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
@@ -45,6 +39,15 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - takeScreenshot: ipad-tabs-task-portrait
+      - assertNotVisible: "Pinned"
+      - tapOn:
+          point: "4%, 4%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Created by .*"
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd
+      - assertVisible: "Created by .*"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
@@ -79,7 +82,6 @@ onFlowComplete:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-      notVisible: "No item selected"
     commands:
       - runFlow:
           file: subflows/switcher.yaml

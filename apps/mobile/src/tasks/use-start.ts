@@ -1,12 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { providerOf } from "@repo/features/model-label";
 import {
   modelSearchRows,
   pickedModelId,
@@ -16,9 +14,9 @@ import {
 import {
   type CatalogModel,
   type MacOffer,
-  MODEL_PROVIDER,
   type ModelChoice,
   type ModelsAnswer,
+  pickableMacs,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
@@ -39,10 +37,8 @@ import {
   selectModels,
   selectRepositoryList,
   selectRunsOnPick,
-  selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
   type ModelOption,
@@ -139,31 +135,14 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-export function useGeminiOn(workspaceId: string | undefined): boolean {
-  const select = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
-    [workspaceId],
-  );
-
-  return useQuery({ ...appStateQuery, select }).data === true;
-}
-
-export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
+export function useModelPick(seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
-  const geminiOn = useGeminiOn(workspaceId);
-
-  const picked =
-    kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
-      ? undefined
-      : kept;
-
-  const listed = read?.models ?? NO_MODELS;
-  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
+  const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
+  const catalog = read?.models ?? NO_MODELS;
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
@@ -193,7 +172,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
+    devices: pickableMacs(read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));

@@ -1,8 +1,7 @@
 import { forkChoice, startingWords } from "@repo/features/agent-fork-model";
 import { AGENT_STATUS, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { rejectedFailure } from "@repo/features/failure-remedy";
-import type { MacOffer } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { type MacOffer, pickableMacs } from "@repo/features/models-wire";
 import { useSecond } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
@@ -12,13 +11,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
 import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { agentName, modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { ArchivedComposerNote } from "./archived-note.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip, SuggestionChip } from "./fork-action.js";
@@ -98,10 +95,11 @@ export function DraftAgentTab({
   useEffect(() => {
     if (latest.current.macs === undefined) latest.current.readModels();
   }, []);
-  const devices = control.macs ?? NO_DEVICES;
+  const macs = control.macs;
+  const devices = useMemo(() => (macs === undefined ? NO_DEVICES : pickableMacs(macs)), [macs]);
 
-  const [device, choosePlace] = useStartRunsOn(
-    devices,
+  const [device, choosePlace, runsOn] = useStartRunsOn(
+    macs ?? NO_DEVICES,
     draft.runsOn,
     {
       source,
@@ -111,12 +109,7 @@ export function DraftAgentTab({
     (runsOn) => control.onDraftChange({ runsOn }),
   );
 
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
-  const models = useMemo(
-    () => modelsRunOn(control.models, device, geminiOn),
-    [control.models, device, geminiOn],
-  );
+  const models = useMemo(() => modelsRunOn(control.models, device), [control.models, device]);
 
   const unpaid =
     models === undefined || choice === undefined ? undefined : unrunnableChoice(models, choice);
@@ -137,7 +130,7 @@ export function DraftAgentTab({
           draft.choice,
           draft.attachments,
           draft.disabledServers,
-          draft.runsOn,
+          runsOn,
           draft.permissionMode,
         ),
       );
@@ -148,7 +141,6 @@ export function DraftAgentTab({
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
       const { id, choice, attachments, disabledServers, permissionMode } = draft;
-      const runsOn = draft.runsOn;
 
       const started =
         fork === undefined
@@ -183,7 +175,7 @@ export function DraftAgentTab({
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, disabledServers, runsOn, permissionMode } = draft;
+      const { id, choice, disabledServers, permissionMode } = draft;
 
       return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
     });
@@ -204,16 +196,6 @@ export function DraftAgentTab({
     retry: send,
     sent: [],
   };
-
-  if (control.onUnarchive !== undefined) {
-    return (
-      <AgentTabFrame label={TAB_WORDS.NEW_AGENT}>
-        <AgentTabFoot>
-          <ArchivedComposerNote onUnarchive={control.onUnarchive} />
-        </AgentTabFoot>
-      </AgentTabFrame>
-    );
-  }
 
   return (
     <AgentTabFrame label={TAB_WORDS.NEW_AGENT}>
@@ -263,6 +245,7 @@ export function DraftAgentTab({
           usage={undefined}
           mode={mode}
           servers={{
+            workspaceId,
             disabled: draft.disabledServers ?? unswitchedServers,
             onSwitch: (next) => control.onDraftChange({ disabledServers: next }),
             onOpenSettings: control.onOpenIntegrations,

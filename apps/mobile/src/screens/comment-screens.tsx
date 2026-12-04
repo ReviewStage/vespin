@@ -105,7 +105,6 @@ export function useOpenCommentThread(): (
 ) => void {
   const router = useRouter();
 
-  // Note that the opener stands while the router does, so a page holding it in a memo's dependencies reads nothing again on each render.
   return useCallback(
     (taskId: string, threadId: string, pageId?: string) =>
       router.push({
@@ -572,12 +571,6 @@ function CommentThread({
   );
 }
 
-/**
- * What a new comment is anchored to, as its route's parameters name it:
- * words of the task's description, by their span and quote, or a page an
- * agent showed, by its id and version, and the element picked in it where
- * the comment is on part of the page rather than the whole.
- */
 type NewCommentParams = {
   task: string;
   from?: string;
@@ -592,7 +585,6 @@ type NewCommentParams = {
   section?: string;
 };
 
-/** A new comment's field and what its send does, as either anchor's start hands them. */
 type NewCommentStart = {
   readonly words: string;
   readonly onWords: (words: string) => void;
@@ -602,11 +594,6 @@ type NewCommentStart = {
   readonly onSend: (typed: string) => boolean;
 };
 
-/**
- * The comment sheet a new thread is started in, whatever it is anchored to:
- * the sheet's bar, then what is quoted under the field's glass, or `empty`
- * in its place while there is nothing to quote yet.
- */
 function NewCommentSheet({
   overview,
   heading,
@@ -614,7 +601,6 @@ function NewCommentSheet({
   start,
 }: {
   readonly overview: TaskOverview | undefined;
-  /** What the new thread quotes; none while its anchor is not read. */
   readonly heading: string | undefined;
   readonly empty?: ReactNode;
   readonly start: NewCommentStart;
@@ -662,7 +648,6 @@ function NewCommentSheet({
   );
 }
 
-/** A new thread on a page an agent showed, on the element picked in it or the page whole. */
 function NewPageComment({
   params,
   page,
@@ -717,7 +702,6 @@ function NewPageComment({
   );
 }
 
-/** A new thread on words of the task's description, by their span and quote. */
 function NewDescriptionComment({ params }: { readonly params: NewCommentParams }) {
   const { task: taskId, from = "", to = "", quote = "", again, held: selected } = params;
   const router = useRouter();
@@ -805,11 +789,6 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
   );
 }
 
-/**
- * A new comment thread in the comment sheet, on what its route anchors it
- * to: a page an agent showed where the route names one, else words of the
- * task's description.
- */
 export function NewCommentScreen() {
   const params = useLocalSearchParams<NewCommentParams>();
   const anchored = { ...params, task: params.task ?? "" };

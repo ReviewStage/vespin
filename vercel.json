@@ -172,6 +172,14 @@
           "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/integrations/$1"
         },
         {
+          "src": "/api/account/custom-mcp-servers/begin",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
+        },
+        {
+          "src": "/api/account/custom-mcp-servers/connected",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/connected"
+        },
+        {
           "src": "/api/account/integrations/connected",
           "dest": "/api/default.js?route=account/integrations/connected"
         },
@@ -262,6 +270,10 @@
         {
           "src": "/api/triggers/sentry/installed",
           "dest": "/api/default.js?route=triggers/sentry/installed"
+        },
+        {
+          "src": "/api/maintenance/reconcile",
+          "dest": "/api/maintenance-reconcile.js?route=maintenance/reconcile"
         },
         {
           "src": "/api/maintenance/sweep",
@@ -551,7 +563,12 @@
       "path": "/api/maintenance/sweep",
       "requestMethod": "GET"
     },
-    "workspace-drive-cleanup": {
+    "maintenance-reconcile": {
+      "schedule": "*/10 * * * *",
+      "path": "/api/maintenance/reconcile",
+      "requestMethod": "GET"
+    },
+    "workspace-drive-reconcile": {
       "schedule": "0 8 * * *",
       "path": "/api/maintenance/workspace-drives",
       "requestMethod": "GET"

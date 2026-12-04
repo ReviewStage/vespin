@@ -19,7 +19,6 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   gte,
@@ -50,7 +49,7 @@ import { conversations, messages, standingLine } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
-import { isDefaultMachine } from "./device-store.js";
+import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -80,8 +79,9 @@ const upsertListener = SqlSchema.void({
     ),
 });
 
-const upsertDeviceListener = SqlSchema.void({
+const upsertDeviceListener = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ inserted: Schema.Boolean }),
   execute: ({ userId, deviceId, now }) =>
     Database.use((db) =>
       db
@@ -98,12 +98,14 @@ const upsertDeviceListener = SqlSchema.void({
         .onConflictDoUpdate({
           target: machineCommandDeviceListener.deviceId,
           set: { seenAt: now },
-        }),
+        })
+        .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
     ),
 });
 
-const clearCommandsAway = SqlSchema.void({
+const clearCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, deviceId }) =>
     Database.use((db) =>
       db
@@ -111,7 +113,8 @@ const clearCommandsAway = SqlSchema.void({
         .set({ commandsAwayAt: null })
         .where(
           and(eq(device.id, deviceId), eq(device.userId, userId), isNotNull(device.commandsAwayAt)),
-        ),
+        )
+        .returning({ id: device.id }),
     ),
 });
 
@@ -482,50 +485,6 @@ const findForeignLine = SqlSchema.findOneOption({
     ),
 });
 
-const findNewestWriter = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ foreign: Schema.Boolean }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          foreign: sql<boolean>`${or(
-            and(
-              eq(messages.sender, MESSAGE_SENDER.MEMBER),
-              or(isNull(messages.senderUserId), ne(messages.senderUserId, userId)),
-            ),
-            and(
-              eq(messages.sender, MESSAGE_SENDER.AGENT),
-              or(isNull(sendingAgent.userId), ne(sendingAgent.userId, userId)),
-            ),
-          )}`,
-        })
-        .from(conversations)
-        .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
-        .innerJoin(
-          messages,
-          eq(messages.conversationId, sql`coalesce(${parent.id}, ${conversations.id})`),
-        )
-        .leftJoin(sendingAgent, eq(sendingAgent.id, messages.senderAgentId))
-        .where(
-          and(
-            eq(conversations.id, conversationId),
-            eq(conversations.userId, userId),
-            inArray(messages.sender, [MESSAGE_SENDER.MEMBER, MESSAGE_SENDER.AGENT]),
-          ),
-        )
-        .orderBy(desc(messages.seq))
-        .limit(1),
-    ),
-});
-
-export function ledByAnotherAccount(target: ConversationTarget): TaskStoreEffect<boolean> {
-  return Effect.map(
-    findNewestWriter(target),
-    Option.match({ onNone: () => false, onSome: (newest) => newest.foreign }),
-  );
-}
-
 const ownAgent = alias(agentTable, "own_agent");
 
 const findMacOwner = SqlSchema.findOneOption({
@@ -623,10 +582,14 @@ export function markMachineListening(userId: string, deviceId?: string): TaskSto
       upsertListener({ userId, now }),
       deviceId === undefined
         ? Effect.void
-        : Effect.andThen(
-            upsertDeviceListener({ userId, deviceId, now }),
-            clearCommandsAway({ userId, deviceId }),
-          ),
+        : Effect.gen(function* () {
+            const [listener] = yield* upsertDeviceListener({ userId, deviceId, now });
+            const cleared = yield* clearCommandsAway({ userId, deviceId });
+
+            if (listener?.inserted === true || cleared.length > 0) {
+              yield* armCommandsAway(deviceId, now);
+            }
+          }),
     ),
   );
 }

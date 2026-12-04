@@ -5,12 +5,12 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: "The member who sent it.*"
 - assertVisible:
     id: "resolve-ask"

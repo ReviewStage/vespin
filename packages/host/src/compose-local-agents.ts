@@ -264,7 +264,6 @@ export function composeLocalAgents(
 
     const layoutIn = (home: string, agentId: string) => deviceAgentLayoutIn(rootsOf(home), agentId);
 
-    /** The folders an agent's places stand under that the host trusts as they resolve. */
     const anchorsOf = (home: string): HostAnchors => [home, kernel.stateRoot, platform.tempFolder];
 
     const sharedFilesSecured = (layout: DeviceAgentLayout) =>
@@ -503,7 +502,6 @@ export function composeLocalAgents(
             return Number(finished.value) === 0;
           }).pipe(Effect.orElseSucceed(() => false));
 
-        // Note that the checkout keeps the identity it was made with, the one its launch carries set only where it holds none.
         const identityKept = (
           layout: DeviceAgentLayout,
           identity: CheckoutIdentity | undefined,

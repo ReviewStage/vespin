@@ -59,6 +59,10 @@ import {
   pullRequestChaptersProcedures,
 } from "../chapters/pull-request-chapters-procedures.js";
 import {
+  type CustomMcpProcedureSeams,
+  customMcpProcedures,
+} from "../custom-mcp/custom-mcp-procedures.js";
+import {
   type DictationProcedureSeams,
   dictationProcedures,
 } from "../dictation/dictation-procedures.js";
@@ -177,6 +181,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskSectionsProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
+  CustomMcpProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   WorkspaceGithubProcedureSeams &
@@ -199,6 +204,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     agents: agentsProcedures(published),
     automations: automationsProcedures(seams),
     billing: billingProcedures(seams),
+    customMcpServers: customMcpProcedures(seams),
     dictation: dictationProcedures(seams),
     events: eventsProcedures(seams),
     github: githubProcedures(seams),

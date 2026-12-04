@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * live-reads.test.ts -- what a callback reads of a live read (`readHeld`): the host's answer, a copy kept from an earlier launch read as though it were not there, since a callback reads once and keeps it, as a file tree's search indexes every path.
- */
-
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskTreeAnswer } from "@repo/features/task-wire";
@@ -19,7 +15,6 @@ const TASK_ID = "task-invites";
 
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
-/** A listing of the repository's every path, as the host answers one. */
 function listing(...names: string[]): TaskTreeAnswer {
   return {
     folder: {
@@ -32,7 +27,6 @@ function listing(...names: string[]): TaskTreeAnswer {
   };
 }
 
-/** The document with the task's paths standing as `held`. */
 function withPaths(held: {
   readonly rows: TaskTreeAnswer;
   readonly kept?: true;

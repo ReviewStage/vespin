@@ -218,8 +218,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       workspaceId: String(workspaceId),
       address: String(address),
     }),
-  [LIVE_READ.PAGES]: ([_owner, id = ""]) =>
-    askAct(ACT_KIND.TASKS_PAGES_FOLLOW, { taskId: String(id) }),
+  [LIVE_READ.PAGES]: ([owner, id = ""]) =>
+    askAct(
+      ACT_KIND.TASKS_PAGES_FOLLOW,
+      owner === PAGE_OWNER.AGENT ? { agentId: String(id) } : { taskId: String(id) },
+    ),
   [LIVE_READ.BROWSER_TABS]: ([kind, id = ""]) =>
     askAct(
       ACT_KIND.TASKS_BROWSER_TABS_FOLLOW,
@@ -789,8 +792,6 @@ export const installedSkillContentQuery = (
 
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
-export const inboxOlderQuery = () => liveReadQuery(LIVE_READ.INBOX_OLDER, []);
-
 export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
   liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);
 
@@ -824,7 +825,14 @@ export const managerChatThreadQuery = (agentId: string, root: string | undefined
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
 
 export const pagesQuery = (place: PagePlace | undefined) =>
-  liveReadQuery(LIVE_READ.PAGES, place === undefined ? undefined : [PAGE_OWNER.TASK, place.taskId]);
+  liveReadQuery(
+    LIVE_READ.PAGES,
+    place === undefined
+      ? undefined
+      : "taskId" in place
+        ? [PAGE_OWNER.TASK, place.taskId]
+        : [PAGE_OWNER.AGENT, place.agentId],
+  );
 
 export const browserTabsQuery = (place: BrowserTabsPlace | undefined) =>
   liveReadQuery(

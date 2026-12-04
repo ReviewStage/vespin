@@ -49,12 +49,10 @@ interface HeldItem {
 type Held = ReadonlyMap<string, HeldItem>;
 
 export interface AccountItemsDependencies {
-  /** The account's items read past `sync`, their threads paged (`INBOX_THREADS`). */
   readonly seal: (
     userId: string,
     sync: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
-  /** One of the account's threads read by itself (`INBOX_THREAD_READ`), for one a paged answer left short; none where left out, as every such thread then reads the items whole. */
   readonly thread?: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
   readonly accountWide: AccountWideReads;
@@ -144,7 +142,6 @@ function keptHoldersOf(kept: KeptInbox | undefined): readonly TaskSummary[] {
 
 const noneListed = (): readonly TaskSummary[] => [];
 
-/** A thread read never answered, where none is handed: a paged answer's short thread is laid as it came, and the items read whole next. */
 const unreadThread: InboxThreadRead = () => Effect.succeed({ failure: "no thread read" });
 
 function holderIdsOf(held: Held): readonly string[] {
@@ -178,6 +175,16 @@ function keptOf(
   });
 
   return standing === undefined ? { plans, holders } : { at: standing.next, plans, holders };
+}
+
+function keptOfPlaced(
+  rows: readonly PlacedInboxItem[],
+  listed: (taskIds: readonly string[]) => readonly TaskSummary[],
+): KeptInbox | undefined {
+  if (rows.length === 0) return undefined;
+  const held = new Map(rows.map((row) => [row.id, { item: itemOf(row), taskId: row.taskId }]));
+
+  return keptOf(held, undefined, listed, []);
 }
 
 function heldOfKept(items: readonly InboxItem[], kept: KeptInbox): Map<string, HeldItem> {
@@ -278,7 +285,6 @@ export function followAccountItems(
 ): Effect.Effect<void> {
   let answered = false;
   let keptHolders: readonly TaskSummary[] = [];
-  // Note that a paged answer whose short thread could not be read asks the items whole next, by the next poll and by a restart alike, and keeps no sync id until it lands.
   let readWhole = false;
   const threadRead = dependencies.thread?.(userId) ?? unreadThread;
 
@@ -417,8 +423,13 @@ export function followAccountItems(
           yield* toldNow;
         });
 
-      const kept = items.loaded ? Option.getOrUndefined(decodeKept(items.stored)) : undefined;
       const stored = items.synced();
+
+      const kept = items.loaded
+        ? Option.getOrElse(decodeKept(items.stored), () =>
+            keptOfPlaced(stored, dependencies.tasksListed ?? noneListed),
+          )
+        : undefined;
 
       if (kept !== undefined) {
         keptHolders = keptHoldersOf(kept);

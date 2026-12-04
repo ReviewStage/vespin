@@ -129,7 +129,6 @@ export class HostedAutomationClient {
     );
   }
 
-  /** The automation's newest runs, or the page of them fired before the run `before` names. */
   runs(
     params: AutomationIdParams & { readonly before?: string },
   ): Effect.Effect<AutomationRunsView, never, HttpClient.HttpClient> {
@@ -142,7 +141,6 @@ export class HostedAutomationClient {
     );
   }
 
-  /** The page of a workspace's runs fired before the run `before` names. */
   workspaceRuns(params: {
     readonly workspaceId: string;
     readonly before: string;

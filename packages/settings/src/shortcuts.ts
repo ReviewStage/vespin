@@ -1,8 +1,8 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
 import { isWireString, type UnparsedWireValue } from "@repo/wire";
 import { HOST_CAPABILITY, type HostCapability } from "./capabilities.js";
 import {
-  EXPERIMENT,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
@@ -287,7 +287,7 @@ export interface AppShortcut {
 
 export const APP_SHORTCUTS = {
   [APP_COMMAND.NEW_TASK]: {
-    label: "Message Chief of Staff",
+    label: CHIEF_OF_STAFF_WORDS.MESSAGE,
     chord: { key: SHORTCUT_KEY.N, browser: { key: SHORTCUT_KEY.N, option: true } },
   },
   [APP_COMMAND.COPY_LINK]: { label: "Copy link", chord: { key: SHORTCUT_KEY.C, shift: true } },
@@ -494,7 +494,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.INBOX_SHORTCUTS]: {
     label: "Inbox shortcuts",
     chord: { key: SHORTCUT_KEY.SLASH, plain: true, shift: true },
-    experiment: EXPERIMENT.INBOX_FEED,
     inbox: true,
   },
   [APP_COMMAND.SET_STATUS]: {

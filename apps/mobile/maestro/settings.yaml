@@ -9,7 +9,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -75,7 +75,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -118,7 +118,7 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- tapOn: "Invite"
+- tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite as member"
 - takeScreenshot: settings-workspace-invite
@@ -129,7 +129,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

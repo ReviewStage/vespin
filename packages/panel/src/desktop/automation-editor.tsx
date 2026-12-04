@@ -505,11 +505,13 @@ function switchedOffName(connection: string): string {
 function ServersRow({
   mine,
   maker,
+  workspaceId,
   disabled,
   onSwitch,
 }: {
   mine: boolean;
   maker: Actor;
+  workspaceId: string | undefined;
   disabled: readonly string[];
   onSwitch: (disabled: readonly string[]) => void;
 }): React.JSX.Element {
@@ -537,6 +539,7 @@ function ServersRow({
 
   return (
     <OwnServersRow
+      workspaceId={workspaceId}
       disabled={disabled}
       onSwitch={onSwitch}
       readFailure={FAILURE_SURFACE.AUTOMATION_INTEGRATIONS_READ}
@@ -1913,6 +1916,7 @@ function RunsGroup({
               <ServersRow
                 mine={mine}
                 maker={maker}
+                workspaceId={workspace?.id}
                 disabled={draft.disabledServers}
                 onSwitch={(disabledServers) => onDraft({ disabledServers })}
               />

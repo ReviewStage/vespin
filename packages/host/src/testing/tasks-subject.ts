@@ -174,10 +174,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   liveSince: number | undefined;
   deleteFails: boolean;
   taskRowsFail: boolean;
-  /** Whether a page of settled tasks goes unanswered, as one asked offline does. */
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
-  /** The agents a read of one task answers, each with its task or named by its own id. */
   taskRowAgents: AgentRow[];
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
@@ -210,15 +208,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
   pullRequestQuota: number | undefined;
   tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
-  /** The sandbox setup every workspace answers; none answers it unanswered. */
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
-  /** The machines every member's read answers; none answers it unanswered. */
   machines: WorkspaceMachinesAnswer | undefined;
-  /** The billing every workspace's read answers; none answers it unanswered. */
   billing: BillingStatusAnswer | undefined;
-  /** This month's usage by day every workspace's read answers; none answers it unanswered. */
   billingUsage: BillingDailyUsageAnswer | undefined;
-  /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
   installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
   issues: Record<string, Record<string, Map<number, GitHubRepositoryIssueAnswer>>>;
@@ -243,7 +236,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   sectionWrites: TaskSectionWrite[];
   sectionRefused: TaskSectionWrite["kind"] | undefined;
   renameUntaken: WriteUntaken | undefined;
-  /** Where set, a standing or a move waits on it before it is answered, so what the host drew meanwhile can be read. */
   writeGate: Deferred.Deferred<void> | undefined;
   renameKeys: (string | undefined)[];
   sectionAnswered: Effect.Effect<void>;
@@ -286,14 +278,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   sentryAnswer: WorkspaceCallResult<WorkspaceSentry>;
   slackBotAnswer: WorkspaceCallResult<WorkspaceSlackBot>;
   integrationsGate: Effect.Effect<void>;
-  /** Each config's value the environment read answers beside its rows, by its name. */
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
-  /** What the environment read's first answer waits on, as a launch before the service answers does. */
   environmentGate: Effect.Effect<void>;
-  /** What a save of variables answers, once `variablesAnswered` lets it, as a delete's does too. */
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   variablesAnswered: Effect.Effect<void>;
-  /** What a delete of a variable answers. */
   variableDeleted: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   connection: GitHubConnection | undefined;
   githubGate: Effect.Effect<void>;
@@ -920,7 +908,6 @@ export function fakeService(tasks: Task[]): FakeService {
                 slackConfigured: true,
               }));
             case WORKSPACE_SANDBOX_MOVED_READ.name:
-              // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
               return Effect.map(
@@ -1404,7 +1391,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (followed !== undefined) return followed;
 
-        // Note that a task's record no test follows is not found only where the service no longer holds the task, as a deleted task's is.
         const gone =
           read.name === TASK_RECORD_READ.name &&
           !service.tasks.some((each) => each.id === params.id);

@@ -7,9 +7,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-- tapOn: "Recorded the invite flow"
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -65,10 +68,10 @@ env:
             - runFlow:
                 file: subflows/picture-at.yaml
                 env:
-                  POINT: "60%, 32%"
+                  POINT: "30%, 32%"
             - swipe:
-                start: "60%, 32%"
-                end: "60%, 25%"
+                start: "30%, 32%"
+                end: "30%, 25%"
                 duration: 250
             - waitForAnimationToEnd
             - assertNotVisible:
@@ -77,10 +80,10 @@ env:
             - runFlow:
                 file: subflows/picture-at.yaml
                 env:
-                  POINT: "60%, 25%"
+                  POINT: "30%, 25%"
             - swipe:
-                start: "60%, 25%"
-                end: "60%, 32%"
+                start: "30%, 25%"
+                end: "30%, 32%"
                 duration: 250
             - waitForAnimationToEnd
             - assertNotVisible:

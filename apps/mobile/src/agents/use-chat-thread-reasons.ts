@@ -44,7 +44,6 @@ export function useChatThreadReasons(
 
     const reasons = new Map<string, ThreadReason>();
 
-    // Note that where the chat is read by its own messages, a root's summary names the replies an ask stands on, which no page of the chat holds.
     const asked = new Map(
       view.top.flatMap((line) =>
         line.message.thread === undefined ? [] : [[line.message.id, line.message.thread.asked]],
@@ -54,7 +53,6 @@ export function useChatThreadReasons(
     for (const root of roots) {
       const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
 
-      // Note that the reader's live threads hold the replies asks stand on as they are now, which a row's summary read before them names none of, so they join a summarized row's as its count's do (`fresherThreadSummary`).
       const fresh =
         asked.has(root) && standing === HELD_STANDING.LIVE
           ? [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])]

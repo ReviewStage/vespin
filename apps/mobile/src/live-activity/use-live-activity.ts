@@ -49,7 +49,7 @@ function fixtureContentState(now: number): LiveActivityContentState {
   const agents = fixtureAgents(now);
 
   return {
-    running: 4,
+    running: 5,
     waiting: 1,
     agents,
     managers: [
@@ -66,6 +66,16 @@ function fixtureContentState(now: number): LiveActivityContentState {
           character: MANAGER_FACE_CHARACTER.GHOST,
           color: MANAGER_FACE_COLOR.PURPLE,
           emoji: "🧭",
+        },
+        working: 1,
+      },
+      {
+        id: "fixture-live-activity-ios-engineer",
+        name: "iOS engineer",
+        face: {
+          character: MANAGER_FACE_CHARACTER.GHOST,
+          color: MANAGER_FACE_COLOR.TEAL,
+          glyph: "smartphone",
         },
         working: 1,
       },

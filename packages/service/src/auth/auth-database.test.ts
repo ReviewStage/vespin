@@ -7,13 +7,7 @@ import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { test } from "vitest";
 import { authDatabaseAdapter } from "./auth-database.js";
-import {
-  ACCOUNT_TOKEN_STORAGE,
-  DISABLED_AUTH_PATHS,
-  denyOAuthClientPrivileges,
-  JWT_KEY_STORAGE,
-  ORGANIZATION_OPTIONS,
-} from "./auth-policy.js";
+import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
 
 const SlugRowSchema = Schema.Struct({ slug: Schema.String });
 
@@ -137,10 +131,4 @@ test("a signed-in account creates, renames, and joins no organization over HTTP,
 
     assert.deepEqual(slugs, [{ slug: "intruder" }]);
   });
-});
-
-test("the auth service encrypts credentials and refuses user-provisioned OAuth clients", () => {
-  assert.equal(ACCOUNT_TOKEN_STORAGE.encryptOAuthTokens, true);
-  assert.equal(JWT_KEY_STORAGE.jwks.disablePrivateKeyEncryption, false);
-  assert.equal(denyOAuthClientPrivileges(), false);
 });

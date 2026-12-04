@@ -1,14 +1,3 @@
-/**
- * automations-page.ts -- the window every `automations-page*.test.ts` stands the Automations page in: its fakes, `mount`, and the helpers both of those files read.
- *
- * Importing it registers the `beforeEach` that answers the page's acts and
- * lays its lists from `world`, and the `afterEach` that unmounts what a test
- * drew, as `desktop-inbox.ts` registers its own, so each file of the page's
- * tests meets the same window. What one file alone reads stays in that file,
- * beside the assertions it serves. The service is a script at the act
- * boundary; synthetic automations and words throughout.
- */
-
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import {
   AUTOMATION_CALL_FAILURE,
@@ -123,7 +112,6 @@ const FAILING = automation(3, {
   },
 });
 
-/** The models a new agent may run on. */
 const CATALOG = [
   {
     id: "anthropic/claude-opus-5.5",
@@ -133,13 +121,10 @@ const CATALOG = [
   },
 ] as const;
 
-/** The account's default model, which a new agent runs on until another is chosen. */
 const DEFAULT_CHOICE = { model: "anthropic/claude-opus-5.5", effort: "high" };
 
-/** The task the workspace's same-agent automation agents stand on, which the window does not list. */
 const DIGEST_TASK = "2b4d6f8a-0c1e-4a3b-9d5f-7a9c1e3b5d7f";
 
-/** One agent of the workspace's on the repository, which a same-agent automation's runs may go to. */
 const CI_DIGEST = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
   taskId: DIGEST_TASK,
@@ -151,15 +136,12 @@ const CI_DIGEST = {
   turnId: null,
 } as const;
 
-/** A task of the workspace's the window does not list, which the workspace's agents work on. */
 const LEDGER_TASK = "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32";
 
-/** An agent on a task in the workspace, working in the automations' repository, as the task list carries it. */
 function onLedger(agent: AgentSummary): ListedAgent {
   return { ...agent, taskId: LEDGER_TASK, workspaceId: WORKSPACE.id, repository: "acme/ledger" };
 }
 
-/** The task list as the host lays it: failed before it carried any agent where the test says so, else carrying the test's agents. */
 function tasksView(): WrittenTasksView {
   const read: WrittenTasksView = IDLE_TASKS_VIEW;
 
@@ -180,7 +162,6 @@ function tasksView(): WrittenTasksView {
     : workspaced;
 }
 
-/** The agents the document's task list carries: the workspace's, and those a test says the list followed live carries (`liveAgents`) in place of any of the same id. */
 function carriedAgents(): readonly ListedAgent[] {
   const live = world.liveAgents ?? [];
   const ids = new Set(live.map((agent) => agent.id));
@@ -188,16 +169,10 @@ function carriedAgents(): readonly ListedAgent[] {
   return [...world.workspaceAgents.filter((agent) => !ids.has(agent.id)), ...live];
 }
 
-/**
- * What stands laid again for every list and history a page held, as the
- * host lays a change, a write drawn on a list before it answers among them
- * (`@repo/host`'s `automation-collections.ts`).
- */
 function layStanding(): void {
   host.lay();
 }
 
-/** The models as the host holds them: failed while refused, and the catalog otherwise, every model unpaid where the test says so. */
 const modelsHeld = () =>
   world.catalogRefused
     ? { failed: true as const }
@@ -209,7 +184,6 @@ const modelsHeld = () =>
         },
       };
 
-/** Lays the models and the account's row as the host holds them for the page about to draw: the row failed while the default is refused. */
 function holdChoices(): void {
   world.deliverModels = handHostReads({
     models: modelsHeld(),
@@ -226,7 +200,6 @@ function holdChoices(): void {
   }).deliverModels;
 }
 
-/** Lays a workspace's integrations as the host's read of them now stands, as it does once the hold is taken and again as an install lands: failed while refused, its Sentry as `sentryRead` says and no Slack bot otherwise. */
 function layIntegrations(workspaceId: string): void {
   const read =
     world.sentryRefusals > 0
@@ -240,141 +213,77 @@ function layIntegrations(workspaceId: string): void {
   world.deliverIntegrations(world.workspaceIntegrations);
 }
 
-/** The secrets a write answers once: a webhook made, and a new secret asked for. Synthetic. */
 export const MADE_SECRET = "whsec-fixture-made-once";
 export const ROTATED_SECRET = "whsec-fixture-rotated-once";
 
-/**
- * What the page's fakes answer and record, and the hands a test moves the
- * window by, set again before each test. They are one object's fields rather
- * than bindings of their own, because a test file cannot assign a binding it
- * imports.
- */
 class AutomationsWorld {
   root: Root | undefined;
-  /** The service's automations, as a read of the list answers them and a change changes them. */
   standing: AutomationSummary[] = [];
-  /** How many reads of the list are refused before one answers. */
   listRefusals = 0;
-  /** Whether a read of the list is held unanswered, so only the writes' answers draw. */
   listHeld = false;
-  /** Whether the page stands over no workspace, so nothing it reads is laid. */
   unlisted = false;
-  /** The changes held unanswered, each answered by its resolver, where changes are held at all. */
   heldChanges: (() => void)[] | undefined;
-  /** Every change asked, as the act carried it. */
   changes: unknown[] = [];
-  /** Every automation made, as the act carried it. */
   creates: AutomationCreateParams[] = [];
-  /** Every automation deleted, by its id. */
   deletes: string[] = [];
-  /** Every search of a workspace's agents, as the act carried it. */
   agentsAsked: unknown[] = [];
-  /** Every agent of the workspace the task list carries, as the host lays it. */
   workspaceAgents: readonly ListedAgent[] = [];
-  /** The agents a search for `words` finds, as the service answers it. */
   agentsFound: (words: string) => readonly AgentSummary[] = () => [];
-  /** The service's runs of every automation, newest first, as a read of one's runs answers them. */
   runs: AutomationRunSummary[] = [];
-  /** Every run of the workspace's automations, as its Runs tab's read holds them. */
   workspaceRuns: AutomationWorkspaceRun[] = [];
-  /** What each ask of the workspace's older runs answers in turn, then that none older stands. */
   olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
-  /** How many times the workspace's older runs were asked. */
   olderRunsAsked = 0;
-  /** Every Run now asked, by the automation it runs. */
   runsAsked: string[] = [];
-  /** Whether a read of an automation's runs is held unanswered, as one still out on the wire. */
   runsHeld = false;
-  /** Whether a Run now is held unanswered, as one still out on the wire. */
   runHeld = false;
-  /** Answers the Run now held unanswered (`runHeld`) with the refusal given. */
   answerRun:
     | ((failure: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE]) => void)
     | undefined;
-  /** What a Run now answers where it does not start a run. */
   runRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
-  /** Every agent whose page a run opened. */
   agentsOpened: string[] = [];
-  /** Every agent a run opened on its task, as its task and itself. */
   agentsShown: string[] = [];
-  /** Every agent the task list carries, on a task or with none; none while it is not followed. */
   liveAgents: ListedAgent[] | undefined;
-  /** Whether the account's default model reads, or answers that it could not. */
   defaultRefused = false;
-  /** How many times the model catalog was asked again. */
   catalogReads = 0;
-  /** Whether the model catalog answers that it could not be read. */
   catalogRefused = false;
-  /** Whether the catalog marks every model as one no credential of the reader's pays for. */
   catalogUnconnected = false;
-  /** Whether the task list failed before it carried the workspace's agents. */
   agentListRefused = false;
-  /** Whether the read of the workspaces failed, which every read of the task list answers until a test says otherwise. */
   workspacesRefused = false;
-  /** How many times the task list, and the workspaces with it, were asked to be read again. */
   tasksRefreshes = 0;
-  /** Lays the task list on the window again, as the host does once it reads it. */
   deliverTasks: (next: WrittenTasksView) => void = () => undefined;
-  /** Lays the models on the window again, as the host does once it asks them again. */
   deliverModels: HostReadsHanded["deliverModels"] = () => undefined;
-  /** Whether a search among the workspace's agents answers that it could not be made. */
   agentSearchRefused = false;
-  /** Whether the account's tasks were about no repository lately, so a new automation starts with none. */
   noRecent = false;
-  /** Whether the read of the account's integrations is held unanswered, as one still out on the wire. */
   integrationsHeld = false;
-  /** How many reads of the account's integrations are refused before one answers. */
   integrationsRefusals = 0;
-  /** The workspace's Sentry as its read answers it: the deployment holds the integration, installed once, unless a test says otherwise. */
   sentryRead: WorkspaceSentry = {
     configured: true,
     installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000001" }],
   };
-  /** How many of the host's reads of a workspace's integrations fail before one answers. */
   sentryRefusals = 0;
-  /** The workspaces whose integrations the host follows, laid once as the first hold of each is taken. */
   integrationsFollowed = new Set<string>();
-  /** Each workspace's integrations the host holds for the window, as last laid. */
   workspaceIntegrations: AppWorkspaceIntegrations = NO_KEYS_HELD;
-  /** Lays each workspace's integrations on the window's document, as the host does once the editor holds them. */
   deliverIntegrations: HostReadsHanded["deliverIntegrations"] = () => undefined;
-  /** Every workspace a Sentry install was asked for. */
   sentryInstalls: string[] = [];
-  /** What a change answers: the automation as changed, or why not. */
   changeRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
-  /** What a deletion answers: deleted, or why not. */
   deleteRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
-  /** The automations a fresh webhook secret was asked for. */
   secretsAsked: string[] = [];
-  /** What the window handed main's clipboard itself. */
   copied: string[] = [];
-  /** The experiments a Send feedback was about, in order. */
   feedbackAbout: Experiment[] = [];
-  /** The window's router the mounted page stands under, which it is drawn again under. */
   pageRouter: TestWindowRouter | undefined;
-  /** The path the window's router stands at. */
   windowPath: () => string = () => "";
-  /** Opens the Board as the sidebar's Tasks row would, through the window's guarded door. */
   openBoard: () => void = () => undefined;
-  /** Every page the Automations pages stood on, in order, as the window's router moved them. */
   places: AutomationsPlace[] = [];
-  /** Whether the window has seen the automation deleted, as its history asks it. */
   deletedNow: (automationId: string) => boolean = () => false;
-  /** The ask the window's guard last told the shell of, as a browser tab's ways out hear it; nothing while no page holds unsaved work. */
   shellAsk: ShellLeaveAsk | undefined;
-  /** Sends the window to a place among the automations, as a link opened there does. */
   sendTo: (place: AutomationsPlace) => void = () => undefined;
-  /** Lists another workspace under the mounted pages, as the switcher would. */
   moveTo: (workspace: Workspace) => void = () => undefined;
 }
 
 export const world = new AutomationsWorld();
 
-/** The host's holds on the page's lists and histories, as the test's host answers them. */
 let host: ReturnType<typeof holdAutomations>;
 
-// Landed before any page renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
 beforeEach(() => {
@@ -429,7 +338,6 @@ beforeEach(() => {
   world.integrationsFollowed = new Set();
   world.workspaceIntegrations = NO_KEYS_HELD;
   fakeActs({
-    // Note that the task list is laid as the page is first drawn, so a test's agents stand once it mounts.
     requestAppState: () => Promise.resolve(stateWith({}, { tasks: tasksView() })),
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.AUTOMATIONS_CHANGE) {
@@ -477,7 +385,6 @@ beforeEach(() => {
             : undefined),
         });
 
-        // A webhook's secret is answered once, by the write that minted it.
         const value = hooked
           ? { automation: made, webhookSecret: MADE_SECRET }
           : { automation: made };
@@ -539,7 +446,6 @@ beforeEach(() => {
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
       }
 
-      // Note that the host follows a workspace's integrations once however many surfaces hold them, and lays what it read once the hold is taken.
       if (request.kind === ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW) {
         const { workspaceId } = request.payload;
 
@@ -612,7 +518,6 @@ beforeEach(() => {
       return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not in this test." });
     },
   });
-  // Note that each list and history a page holds is laid on its document as the host lays it.
   const reads = handHostReads({});
   world.deliverIntegrations = reads.deliverIntegrations;
   world.deliverTasks = reads.deliverTasks;
@@ -631,7 +536,6 @@ beforeEach(() => {
     [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: () => ({ rows: world.workspaceRuns }),
     [AUTOMATION_FOLLOW.RUNS]: () => (world.runsHeld ? undefined : { rows: world.runs }),
   });
-  // Note that the account's integrations are laid as the host holds them: none while held, failed while refused, and Linear and Sentry connected otherwise.
   holdIntegrations(() => {
     if (world.integrationsHeld) return undefined;
 
@@ -665,12 +569,10 @@ afterEach(() => {
   document.head.innerHTML = "";
 });
 
-/** The window's router standing at `place`'s address. */
 function routerAt(place: AutomationsPlace): TestWindowRouter {
   return windowRouter(createMemoryHistory({ initialEntries: [automationsAddress(place)] }));
 }
 
-/** Lets every promise settled so far run its continuations, and every notification TanStack Query queued reach what it draws. */
 export async function settle(): Promise<void> {
   const ticks = () =>
     act(async () => {
@@ -680,7 +582,6 @@ export async function settle(): Promise<void> {
   await ticks();
   await settleQueries(ticks);
 
-  // Note that the list and the runs the host lays reach their queries a tick after they land, so the page is read once neither still stands out, bar one the test holds or a page over no workspace reads; a list held out holds the runs out too, since the page's skeleton reads them until the list lands.
   if (world.listHeld || world.unlisted) return;
   await vi.waitFor(() => {
     const text = document.body.textContent ?? "";
@@ -694,12 +595,10 @@ export async function settle(): Promise<void> {
   });
 }
 
-/** The automations' rows, top to bottom. */
 function automationRows(page: HTMLElement): Element[] {
   return [...page.querySelectorAll(".automation-group li")];
 }
 
-/** The row of the automation named. */
 export function rowOf(page: HTMLElement, name: string): Element {
   const row = automationRows(page).find(
     (each) => each.querySelector(".automation-row-name")?.textContent === name,
@@ -710,10 +609,8 @@ export function rowOf(page: HTMLElement, name: string): Element {
   return row;
 }
 
-/** The workspace the account made first, its personal one, where everything is its own. */
 const PERSONAL: Workspace = { ...WORKSPACE, id: "workspace-personal", name: "Ada" };
 
-/** The address `place` stands at under the workspace, named by its id as it has no slug, as the Automations route writes it. */
 function automationsAddress(place: AutomationsPlace): string {
   const under = `/${WORKSPACE.id}`;
 
@@ -733,7 +630,6 @@ function automationsAddress(place: AutomationsPlace): string {
   }
 }
 
-/** The page an address under the workspace stands, as `automationsAddress` writes it; none for one standing no Automations page. */
 function placeOfAddress(path: string): AutomationsPlace | undefined {
   const [, , head, id, tail, runId] = path.split("/");
 
@@ -752,18 +648,12 @@ function placeOfAddress(path: string): AutomationsPlace | undefined {
     : { kind: AUTOMATIONS_PAGE.EDIT, automationId: id };
 }
 
-/**
- * The Automations pages as the window holds them, standing on `start` and
- * moved by their own presses, over the workspace listed, the personal one
- * first among the account's.
- */
 export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
   holdChoices();
   world.unlisted = false;
   world.places = [start];
   world.shellAsk = undefined;
   const pagesRouter = routerAt(start);
-  // Each page the router moves to is recorded as it lands, as the window stands it.
   pagesRouter.history.subscribe(({ location }) => {
     const landed = placeOfAddress(location.pathname);
 
@@ -776,8 +666,6 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
     const [listed, setListed] = useState(workspace);
     world.moveTo = setListed;
 
-    // The window's own guard, over doors that move the window first as the Plans tab's own do: each is the router's
-    // move, which asks as it goes while the page holds unsaved work, and what it opens is recorded once it lands.
     const placeLeave = usePlaceLeave((ask) => {
       world.shellAsk = ask;
     });
@@ -856,12 +744,10 @@ export function button(name: string): HTMLButtonElement {
   return found;
 }
 
-/** The prompt's editor, the composer's field the prompt is written in. */
 function promptEditor(page: HTMLElement): TiptapEditorHTMLElement {
   return composerEditor(page.querySelector(".automation-prompt") ?? assert.fail("no prompt"));
 }
 
-/** Writes the prompt's words whole over what it held, as typing over all of it selected does. */
 export function writePrompt(page: HTMLElement, words: string): void {
   const { editor } = promptEditor(page);
   assert.ok(editor, "the prompt's editor is running");
@@ -870,7 +756,6 @@ export function writePrompt(page: HTMLElement, words: string): void {
   });
 }
 
-/** Types into a field as a developer would, so React hears the change. */
 export function type(field: HTMLInputElement | null, value: string): void {
   assert.ok(field, "the field is drawn");
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -880,7 +765,6 @@ export function type(field: HTMLInputElement | null, value: string): void {
   });
 }
 
-/** The picker named, by its chip's own name: "Event: Issue opened". */
 function picker(page: HTMLElement, label: string): HTMLButtonElement {
   const found = page.querySelector<HTMLButtonElement>(`button[aria-label^="${label}: "]`);
   assert.ok(found, `no picker ${label}`);
@@ -888,7 +772,6 @@ function picker(page: HTMLElement, label: string): HTMLButtonElement {
   return found;
 }
 
-/** Picks an option as a developer would: the picker's chip, then the menu's row of that name. */
 export function pick(page: HTMLElement, label: string, option: string): void {
   act(() => picker(page, label).click());
 

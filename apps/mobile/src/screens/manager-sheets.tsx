@@ -194,7 +194,7 @@ export function NewManagerScreen() {
   const leave = useCloseSheet();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick(workspace?.id);
+  const model = useModelPick();
 
   const create = useCreateManager(workspace?.id, (agentId) =>
     router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.DMS)),
@@ -235,7 +235,6 @@ export function NewManagerScreen() {
       create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
         if ("refused" in made) return made.refused;
 
-        // Note that the sheet closes at once and the Manager stands in DMs as Starting while it goes.
         leave();
 
         return undefined;
@@ -366,7 +365,6 @@ export function ManagerSettingsScreen() {
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
 
-  // Note that the note is let go before the rename is sent, because closing waits on the focused field and a refusal landing meanwhile would go to a sheet about to close.
   const done = () => {
     actions.leaving();
 

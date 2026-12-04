@@ -191,7 +191,6 @@ export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiti
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
 
-/** The Inbox thread starts still on their way, none before the host told any. */
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
@@ -206,6 +205,7 @@ export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionRep
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
+export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
@@ -521,7 +521,7 @@ export function selectInboxFound(
 
 const besideHeld = new WeakMap<AppInboxItems, WeakMap<AppInboxItems, AppInboxItems>>();
 
-export function inboxBeyondFeed(
+function inboxBeyondFeed(
   older: AppInboxItems | undefined,
   found: AppInboxItems | undefined,
 ): AppInboxItems | undefined {
@@ -814,22 +814,6 @@ export function selectWorkspaceExperiment(
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
-/** Whether `experiment` is on in any of `workspaces`, as a write of the account's own, which names none, asks. */
-function experimentInAnyWorkspace(
-  workspaces: readonly ChoosingWorkspace[],
-  experiment: WorkspaceExperiment,
-): boolean {
-  return workspaces.some((workspace) =>
-    experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
-  );
-}
-
-export function selectExperimentInAnyWorkspace(
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => experimentInAnyWorkspace(state.tasks.workspaces, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -870,7 +854,6 @@ export function selectManagerChat(
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
 }
 
-/** One thread of a Manager's chat as a window holds its read apart, kept or answered; none where none holds it. */
 export function selectManagerChatThread(
   agentId: string,
   root: string,
@@ -923,12 +906,6 @@ export function selectWorkspaceMemories(
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 
-/**
- * The asks the Manager `managerId`'s chat messages carry, by the message's
- * id: as the chat's own read carries them beside its messages, so a message
- * and the ask on it are drawn in one frame; from the account's Inbox items
- * where the chat's read carries none, as a service before them answers.
- */
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {

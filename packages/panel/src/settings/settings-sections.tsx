@@ -14,6 +14,7 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
+import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
 import { WORKSPACE_CONNECTIONS } from "./pages.js";
 
 const SECTION_FOUND = {
@@ -132,6 +133,7 @@ export const SECTION = {
   YOUR_SOUNDS: "your-sounds",
   APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
+  CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
   SHORTCUTS_GROUP: "shortcuts-group",
@@ -346,6 +348,13 @@ const SETTINGS_SECTIONS = {
   [SECTION.INTEGRATIONS_GROUP]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.INTEGRATIONS,
+  },
+  [SECTION.CUSTOM_MCP_SERVERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.INTEGRATIONS,
+    head: CUSTOM_MCP_WORDS.SECTION,
+    words: "custom mcp server servers remote url add header api key authorization tools own",
+    drawn: (input) => input.accountDrawn,
   },
   [SECTION.INTEGRATION_ACCOUNTS]: {
     found: SECTION_FOUND.ROWS,

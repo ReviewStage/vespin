@@ -1,11 +1,3 @@
-/**
- * catalog-page.tsx -- a page drawn from the admin catalog alone: its read, its gate, and its frame, for the Tools and Prompts screens.
- *
- * The catalog is the deploy's own code, the same for every scope and window,
- * so these pages offer no view options; the read still runs behind the
- * admin gate, which refuses a reader who is no admin as every admin read does.
- */
-
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import { readFailedWords } from "@repo/features/words";
 import {
@@ -28,7 +20,6 @@ import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminPage } from "../chrome/page-header.js";
 import { PageSkeleton } from "../chrome/page-skeleton.js";
 
-/** What the page says it covers beside its title: this deploy, whatever window the others hold. */
 const CATALOG_NOTE = "This deploy";
 
 const CATALOG_ERROR = readFailedWords("catalog");
@@ -41,7 +32,6 @@ export function CatalogPage({
   sections,
 }: AdminScreenShell & {
   title: string;
-  /** The page's sections, from the catalog once it is read and as their skeletons until then. */
   sections: (catalog: AdminCatalog | undefined) => React.JSX.Element;
 }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
@@ -76,13 +66,11 @@ export function CatalogPage({
   });
 }
 
-/** One block of a detail's text: what it is, and its words. */
 interface CatalogDetailBlock {
   title: string;
   code: string;
 }
 
-/** What a detail dialog shows of the row pressed: its facts by name, its prose, and its blocks of code. */
 export interface CatalogDetail {
   title: string;
   facts: readonly { label: string; value: React.ReactNode }[];
@@ -90,10 +78,6 @@ export interface CatalogDetail {
   blocks: readonly CatalogDetailBlock[];
 }
 
-/**
- * The row a table opened, held through the dialog's fade out so its words
- * stay while it goes: `open` presses a row, `close` puts the dialog away.
- */
 export function useCatalogDetail<Row>() {
   const [shown, setShown] = useState<Row | undefined>(undefined);
   const [open, setOpen] = useState(false);
@@ -110,7 +94,6 @@ export function useCatalogDetail<Row>() {
   };
 }
 
-/** A pressed row's detail over the page: its facts, then its text, each block with its Copy. */
 export function CatalogDetailDialog({
   detail,
   open,
