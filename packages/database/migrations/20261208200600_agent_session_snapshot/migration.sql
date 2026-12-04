@@ -1,1 +1,0 @@
-ALTER TABLE "agent_session_sandbox" ADD COLUMN "snapshot_id" text;

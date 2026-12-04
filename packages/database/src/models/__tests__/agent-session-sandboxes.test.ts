@@ -151,9 +151,30 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         minting(made),
       );
 
-      assert.equal(yield* recordSessionSnapshot(ask.sessionId, "m_replaced", "snap_stale"), false);
-      assert.equal(yield* recordSessionSnapshot(ask.sessionId, instanceId, "snap_first"), true);
-      yield* recordSessionSnapshot(ask.sessionId, instanceId, "snap_second");
+      assert.equal(
+        yield* recordSessionSnapshot(
+          ask.sessionId,
+          "m_replaced",
+          "snap_stale",
+          new Date("2026-12-04T12:00:00Z"),
+        ),
+        false,
+      );
+      assert.equal(
+        yield* recordSessionSnapshot(
+          ask.sessionId,
+          instanceId,
+          "snap_first",
+          new Date("2026-12-04T12:00:00Z"),
+        ),
+        true,
+      );
+      yield* recordSessionSnapshot(
+        ask.sessionId,
+        instanceId,
+        "snap_second",
+        new Date("2026-12-04T12:00:00Z"),
+      );
       yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
 
       assert.deepEqual(
@@ -167,47 +188,51 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     }),
   );
 
-  it.effect("reads as idle only a live sandbox last used between the stop and idle bounds", () =>
-    Effect.gen(function* () {
-      const opened = (at: string) =>
-        Effect.gen(function* () {
-          const { userId, ask } = yield* openSession;
+  it.effect(
+    "reads as idle only a live sandbox last used between the bounds and not put away since",
+    () =>
+      Effect.gen(function* () {
+        const opened = (at: string) =>
+          Effect.gen(function* () {
+            const { userId, ask } = yield* openSession;
 
-          const { instanceId } = yield* settledSessionSandbox(
-            ask,
-            SANDBOX_PROVIDER.VERCEL,
-            minting([]),
-          );
+            const { instanceId } = yield* settledSessionSandbox(
+              ask,
+              SANDBOX_PROVIDER.VERCEL,
+              minting([]),
+            );
 
-          yield* recordAgentSandboxOpen(ask.agentId, {
-            sandboxName: instanceId,
-            at: new Date(at),
-            writtenBefore: new Date(at),
+            yield* recordAgentSandboxOpen(ask.agentId, {
+              sandboxName: instanceId,
+              at: new Date(at),
+              writtenBefore: new Date(at),
+            });
+
+            return {
+              sandboxName: instanceId,
+              agentId: ask.agentId,
+              userId,
+              sessionId: ask.sessionId,
+            };
           });
 
-          return {
-            sandboxName: instanceId,
-            agentId: ask.agentId,
-            userId,
-            sessionId: ask.sessionId,
-          };
-        });
+        const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
+          recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
 
-      yield* opened("2026-12-04T11:40:00Z");
-      const idle = yield* opened("2026-12-04T11:52:00Z");
-      yield* opened("2026-12-04T11:57:00Z");
+        yield* opened("2026-12-04T11:40:00Z");
+        const idle = yield* opened("2026-12-04T11:52:00Z");
+        yield* opened("2026-12-04T11:57:00Z");
+        yield* putAway(yield* opened("2026-12-04T11:53:00Z"), "2026-12-04T11:54:00Z");
+        const resumed = yield* opened("2026-12-04T11:51:00Z");
+        yield* putAway(resumed, "2026-12-04T11:50:00Z");
 
-      const read = yield* idleAgentSandboxes(
-        new Date("2026-12-04T11:55:00Z"),
-        new Date("2026-12-04T11:48:00Z"),
-        10,
-      );
+        const read = yield* idleAgentSandboxes(
+          new Date("2026-12-04T11:55:00Z"),
+          new Date("2026-12-04T11:48:00Z"),
+          10,
+        );
 
-      assert.deepEqual(
-        read.filter((each) => each.sandboxName === idle.sandboxName),
-        [idle],
-      );
-      assert.equal(read.length, 1);
-    }),
+        assert.deepEqual(read, [resumed, idle]);
+      }),
   );
 });

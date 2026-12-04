@@ -344,13 +344,46 @@ const createdFrom = (
     return { sandbox, created, driveKept };
   });
 
-const staleBeforeSaved = (of: AgentSandboxOf) =>
+const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
+  api
+    .deleteSnapshot(snapshotId)
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`an agent's earlier saved sandbox was not deleted: ${failure.message}`),
+      ),
+    );
+
+const savedSnapshotRecorded = (sessionId: string, instanceId: string, snapshotId: string) =>
   Effect.gen(function* () {
-    if (of.savedAs === undefined) return;
+    const at = yield* DateTime.nowAsDate;
+
+    return yield* recordSessionSnapshot(sessionId, instanceId, snapshotId, at).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ detail: SAVED_SANDBOX_UNRECORDED })),
+    );
+  });
+
+const savedLatest = (of: AgentSandboxOf, savedAs: string) =>
+  Effect.gen(function* () {
     const api = yield* Sandbox;
     const standing = yield* api.get(of.name);
 
-    if (standing?.status === SANDBOX_STATUS.STOPPED) yield* api.delete(of.name, SNAPSHOTS_KEPT);
+    if (standing === undefined || standing.status === SANDBOX_STATUS.RUNNING) return savedAs;
+
+    if (standing.status !== SANDBOX_STATUS.STOPPED) return yield* new SandboxEnding({});
+    const unrecorded = standing.snapshotId === savedAs ? undefined : standing.snapshotId;
+
+    if (unrecorded !== undefined) {
+      const kept = yield* savedSnapshotRecorded(of.sessionId, of.name, unrecorded);
+
+      if (!kept) return yield* new SandboxUnavailable({ detail: SAVED_SANDBOX_MOVED });
+    }
+
+    yield* api.delete(of.name, SNAPSHOTS_KEPT);
+
+    if (unrecorded === undefined) return savedAs;
+    yield* deletedSnapshotOrLogged(api, savedAs);
+
+    return unrecorded;
   });
 
 const savedWorkForgotten = (sessionId: string, savedAs: string) =>
@@ -369,8 +402,10 @@ const openedFromSaved = (
   savedAs: string,
   onCreate?: (created: CreatedSandbox) => Promise<void>,
 ) =>
-  Effect.andThen(staleBeforeSaved(of), createdFrom(of, snapshot, onCreate)).pipe(
-    Effect.catchTag("SnapshotGone", () => savedWorkForgotten(of.sessionId, savedAs)),
+  Effect.flatMap(savedLatest(of, savedAs), (latest) =>
+    createdFrom(of, { ...snapshot, snapshotId: latest }, onCreate).pipe(
+      Effect.catchTag("SnapshotGone", () => savedWorkForgotten(of.sessionId, latest)),
+    ),
   );
 
 export const savedSandboxRunning = (
@@ -427,15 +462,6 @@ export const openAgentSandboxPromptly = (of: AgentSandboxOf) =>
     ),
   );
 
-const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
-  api
-    .deleteSnapshot(snapshotId)
-    .pipe(
-      Effect.catch((failure) =>
-        Effect.logWarning(`an agent's earlier saved sandbox was not deleted: ${failure.message}`),
-      ),
-    );
-
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -447,19 +473,23 @@ export const putAwaySandbox = (
       return yield* api.stop(place);
     }
 
-    yield* Effect.uninterruptible(
+    yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const savedAs = yield* api.snapshot(place, SAVED_SANDBOX_KEPT_FOR);
+        const savedAs = yield* restore(api.snapshot(place, SAVED_SANDBOX_KEPT_FOR));
 
-        const kept = yield* recordSessionSnapshot(place.session, place.name, savedAs).pipe(
-          Effect.mapError(() => new SandboxUnavailable({ detail: SAVED_SANDBOX_UNRECORDED })),
+        const kept = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
+          Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
         );
 
         if (!kept) return yield* deletedSnapshotOrLogged(api, savedAs);
-        yield* api.delete(place.name, SNAPSHOTS_KEPT);
+        const standing = yield* restore(api.get(place.name));
+
+        if (standing?.running === place.running) {
+          yield* restore(api.delete(place.name, SNAPSHOTS_KEPT));
+        }
 
         if (recorded.savedAs !== undefined && recorded.savedAs !== savedAs) {
-          yield* deletedSnapshotOrLogged(api, recorded.savedAs);
+          yield* restore(deletedSnapshotOrLogged(api, recorded.savedAs));
         }
       }),
     );
@@ -474,11 +504,11 @@ export const savedSnapshotDeleted = (
       recorded?.savedAs === undefined
         ? Effect.void
         : Effect.andThen(
-            deletedSnapshotOrLogged(api, recorded.savedAs),
+            api.deleteSnapshot(recorded.savedAs),
             forgetSessionSnapshot(sessionId, recorded.savedAs),
           ),
     ),
     Effect.catch((failure) =>
-      Effect.logWarning(`an agent's saved sandbox was not forgotten: ${failure._tag}`),
+      Effect.logWarning(`an agent's saved sandbox was not deleted: ${failure._tag}`),
     ),
   );
