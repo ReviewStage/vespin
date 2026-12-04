@@ -88,6 +88,7 @@ provision_packages() {
   apt-get update
   if ! apt-cache show "$compose" > /dev/null 2>&1; then compose=docker-compose; fi
   apt_install docker.io "$compose" docker-buildx
+  if [ ! -x /usr/bin/docker ]; then apt_install docker-cli; fi
   usermod -aG docker "$DEFAULT_USER"
   install -d -m 0755 /etc/docker
   printf '{\n  "data-root": "/workspace/.agent/docker"\n}\n' > /etc/docker/daemon.json
