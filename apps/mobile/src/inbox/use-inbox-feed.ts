@@ -130,32 +130,33 @@ export function useInboxTabBadge(): number {
   return shown ? feedNeedsYouCount(entries) : 0;
 }
 
-interface HeldFeed {
-  readonly entries: readonly PhoneFeedEntry[];
+interface FeedStands {
   readonly view: FeedView;
   readonly away: boolean;
+  readonly landed: boolean;
+}
+
+interface HeldFeed extends FeedStands {
+  readonly entries: readonly PhoneFeedEntry[];
   readonly ordered: FeedOrdered<PhoneFeedEntry>;
   readonly laidOut: FeedLaidOut<PhoneFeedEntry>;
+  readonly kept: FeedLaid;
 }
 
 function heldFeed(
   was: HeldFeed | undefined,
   entries: readonly PhoneFeedEntry[],
-  view: FeedView,
-  away: boolean,
+  stands: FeedStands,
   laid?: FeedLaid,
 ): HeldFeed {
   const ordered = feedOrder(was?.ordered.order, entries);
-  const returned = was?.away === true && !away;
-  const kept = was === undefined || was.view !== view || returned ? undefined : was.laidOut.laid;
+  const returned = was?.away === true && !stands.away;
+  const fresh = was === undefined || was.view !== stands.view || returned;
+  const from = laid ?? (fresh ? FEED_NOTHING_LAID : was.kept);
+  const laidOut = feedLay(ordered.entries, from);
+  const kept = stands.landed || laid !== undefined ? laidOut.laid : from;
 
-  return {
-    entries,
-    view,
-    away,
-    ordered,
-    laidOut: feedLay(ordered.entries, laid ?? kept ?? FEED_NOTHING_LAID),
-  };
+  return { ...stands, entries, ordered, laidOut, kept };
 }
 
 export function useInboxFeed(view: FeedView): InboxFeedShown {
@@ -184,6 +185,7 @@ export function useInboxFeed(view: FeedView): InboxFeedShown {
   }, [threads, retryThreads, inbox, acts]);
 
   const away = useAwayFromFront();
+  const landed = read && threads !== HELD_STANDING.NEVER;
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
 
@@ -191,17 +193,18 @@ export function useInboxFeed(view: FeedView): InboxFeedShown {
     standing === undefined ||
     standing.entries !== entries ||
     standing.view !== view ||
-    standing.away !== away
+    standing.away !== away ||
+    standing.landed !== landed
   ) {
-    standing = heldFeed(standing, entries, view, away);
+    standing = heldFeed(standing, entries, { view, away, landed });
     setHeld(standing);
   }
 
   const { ordered, laidOut } = standing;
 
   const layRead = useCallback(
-    () => setHeld((was) => heldFeed(was, entries, view, away, feedLaidRead(entries))),
-    [entries, view, away],
+    () => setHeld((was) => heldFeed(was, entries, { view, away, landed }, feedLaidRead(entries))),
+    [entries, view, away, landed],
   );
 
   return useMemo(

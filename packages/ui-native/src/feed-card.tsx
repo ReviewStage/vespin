@@ -32,7 +32,6 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
-  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -65,7 +64,7 @@ import { useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { ListSection, RunEnd } from "./row-list.js";
+import { RunEnd, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -168,25 +167,56 @@ export interface FeedListSection<Entry> {
   readonly quiet?: string | undefined;
 }
 
-function FeedQuietRow({ words }: { readonly words: string }) {
+const FEED_ROW = {
+  HEAD: "head",
+  ENTRY: "entry",
+} as const;
+
+type FeedRowOf<Entry> =
+  | {
+      readonly kind: typeof FEED_ROW.HEAD;
+      readonly key: string;
+      readonly section: FeedListSection<Entry>;
+    }
+  | { readonly kind: typeof FEED_ROW.ENTRY; readonly key: string; readonly entry: Entry };
+
+function feedRowKey<Entry>(row: FeedRowOf<Entry>): string {
+  return row.key;
+}
+
+function feedRows<Entry>(
+  sections: readonly FeedListSection<Entry>[],
+  keyOf: (entry: Entry) => string,
+): readonly FeedRowOf<Entry>[] {
+  return sections.flatMap((section) => [
+    ...(section.title === undefined
+      ? []
+      : [{ kind: FEED_ROW.HEAD, key: section.key, section } as const]),
+    ...section.entries.map(
+      (entry) => ({ kind: FEED_ROW.ENTRY, key: keyOf(entry), entry }) as const,
+    ),
+  ]);
+}
+
+function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection<Entry> }) {
   const colors = useColors();
+  const quiet = section.entries.length === 0 ? section.quiet : undefined;
 
   return (
-    <HStack
-      modifiers={[
-        ...PLAIN_ROW,
-        padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
-        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
-        frame({ maxWidth: Number.POSITIVE_INFINITY }),
-      ]}
-    >
-      <Text
-        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-      >
-        {words}
-      </Text>
-      <Spacer />
-    </HStack>
+    <SectionHeadRow title={section.title ?? ""} count={section.count}>
+      {quiet === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_MUTED),
+            padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
+            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+          ]}
+        >
+          {quiet}
+        </Text>
+      )}
+    </SectionHeadRow>
   );
 }
 
@@ -217,9 +247,15 @@ export function FeedList<Entry>({
   readonly empty?: ReactNode | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
-  const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const colors = useColors();
-  const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
+  const rows = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
+
+  const keys = useMemo(
+    () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
+    [rows],
+  );
+
   const lastKey = keys.at(-1);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
@@ -228,23 +264,31 @@ export function FeedList<Entry>({
   const failed = reached ? failure : undefined;
 
   const draw = useCallback(
-    ({ item }: { readonly item: Entry }) => {
-      const key = keyOf(item);
-      const row = <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>;
+    ({ item: row }: { readonly item: FeedRowOf<Entry> }) => {
+      if (row.kind === FEED_ROW.HEAD) {
+        return (
+          <RecycledRow value={row.key}>
+            <FeedSectionHead section={row.section} />
+          </RecycledRow>
+        );
+      }
+
+      const { key, entry } = row;
+      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
         <RecycledRow value={key}>
           {onAtEnd !== undefined && key === lastKey ? (
             <RunEnd key={key} onAtEnd={onAtEnd}>
-              {row}
+              {drawn}
             </RunEnd>
           ) : (
-            row
+            drawn
           )}
         </RecycledRow>
       );
     },
-    [card, swipesOf, keyOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey],
   );
 
   return (
@@ -260,7 +304,7 @@ export function FeedList<Entry>({
             holdsPlace(
               shown
                 ? {
-                    keys,
+                    keys: rowKeys,
                     lead:
                       (scopes === undefined ? 0 : 1) +
                       (leadShown === true ? 1 : 0) +
@@ -291,24 +335,9 @@ export function FeedList<Entry>({
               )}
             </HStack>
           ) : (
-            sections.map((section) => {
-              const rows =
-                section.entries.length === 0 && section.quiet !== undefined ? (
-                  <FeedQuietRow words={section.quiet} />
-                ) : (
-                  <List.ForEach data={section.entries} keyExtractor={keyOf}>
-                    {draw}
-                  </List.ForEach>
-                );
-
-              return section.title === undefined ? (
-                <Fragment key={section.key}>{rows}</Fragment>
-              ) : (
-                <ListSection key={section.key} title={section.title} count={section.count}>
-                  {rows}
-                </ListSection>
-              );
-            })
+            <List.ForEach data={rows} keyExtractor={feedRowKey}>
+              {draw}
+            </List.ForEach>
           )}
           <Spacer
             modifiers={[frame({ height: SPACE.PAGE }), ...PLAIN_ROW, accessibilityHidden()]}
