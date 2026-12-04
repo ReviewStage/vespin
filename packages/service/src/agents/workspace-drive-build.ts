@@ -485,21 +485,26 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const snapshotId = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 
-    const [kept, earlier] = yield* Effect.all(
-      [workspaceDriveRepositories(builder.workspaceId), workspaceSeedOf(builder.workspaceId)],
-      { concurrency: "unbounded" },
-    );
+    const earlier = yield* Effect.gen(function* () {
+      const [kept, seed] = yield* Effect.all(
+        [workspaceDriveRepositories(builder.workspaceId), workspaceSeedOf(builder.workspaceId)],
+        { concurrency: "unbounded" },
+      );
 
-    yield* forgetWorkspaceDriveRepositories(
-      builder.workspaceId,
-      kept.filter((folder) => !held.includes(folder)),
-    );
-    yield* recordWorkspaceSeed(builder.workspaceId, {
-      provider: ACTIVE_SANDBOX_PROVIDER,
-      baseSnapshotId: builder.baseSnapshotId,
-      snapshotId,
-      builtAt: now,
+      yield* forgetWorkspaceDriveRepositories(
+        builder.workspaceId,
+        kept.filter((folder) => !held.includes(folder)),
+      );
+      yield* recordWorkspaceSeed(builder.workspaceId, {
+        provider: ACTIVE_SANDBOX_PROVIDER,
+        baseSnapshotId: builder.baseSnapshotId,
+        snapshotId,
+        builtAt: now,
+      });
+
+      return seed;
     }).pipe(Effect.tapError(() => unrecordedSeedDeleted(api, snapshotId)));
+
     yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
 
     if (Option.isSome(earlier) && earlier.value.snapshotId !== snapshotId) {

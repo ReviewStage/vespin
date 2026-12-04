@@ -356,7 +356,9 @@ export function computeSandbox(provider: Provider): SandboxService {
     Effect.gen(function* () {
       const before = yield* BeforeSandboxDelete;
       yield* before(name);
-      yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name));
+      yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name)).pipe(
+        Effect.catchIf(isGone, () => Effect.void),
+      );
     });
 
   const paused = (target: SandboxTarget) =>
