@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
@@ -33,7 +33,9 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
+import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -121,7 +123,6 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import { WORKSPACE_DRIVE, workspaceDriveName } from "../workspace-drive.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER } from "./bounds.js";
@@ -157,17 +158,9 @@ const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-const RELAY_INSTALLATION: InstallationFixture = {
-  id: 7,
-  login: RELAY.owner,
-  repositories: [RELAY],
-};
-
-const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
-const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
-const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
-const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
-const RELAY_ON_AN_IDLE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 12 };
+function relayInstallation(): InstallationFixture {
+  return { id: randomInt(100_000, 1_000_000_000), login: RELAY.owner, repositories: [RELAY] };
+}
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -420,7 +413,7 @@ const saveGatewayKey = (
 
 const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
-  installation = RELAY_INSTALLATION,
+  installation = relayInstallation(),
   onHostVm = false,
   pays: (userId: string) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
 ) =>
@@ -511,6 +504,51 @@ const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
 
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
+  const openedOnSeed = (gone: boolean) =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+      const api = runnerSandboxApi();
+      const { agent, sessions } = yield* repositoryAgent(api);
+      const seed = `snap_seed_${randomUUID()}`;
+
+      yield* recordWorkspaceSeed(agent.organizationId, {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
+        snapshotId: seed,
+        builtAt: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      if (gone) api.goneSnapshots.add(seed);
+
+      const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+      return {
+        seed,
+        from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
+        kept: Option.map(yield* workspaceSeedOf(agent.organizationId), (each) => each.snapshotId),
+      };
+    });
+
+  it.effect("a new repository agent's sandbox is created from its workspace's seed", () =>
+    Effect.gen(function* () {
+      const { seed, from, kept } = yield* openedOnSeed(false);
+
+      assert.equal(from, seed);
+      assert.deepEqual(kept, Option.some(seed));
+    }),
+  );
+
+  it.effect("a new repository agent on a gone seed opens from the base and forgets the seed", () =>
+    Effect.gen(function* () {
+      const { from, kept } = yield* openedOnSeed(true);
+
+      assert.equal(from, FIXTURE_BASE_SNAPSHOT);
+      assert.ok(Option.isNone(kept));
+    }),
+  );
+
   it.effect(
     "open starts the image's runner as the agent's own user, its bearer and the plan's token in its environment alone, and queues its config and first message for its pull",
     () =>
@@ -1473,7 +1511,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens on the host from its image on its own drive, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM and written into its agent's home, never in a command, a row, a log or a span",
+    "a host VM agent's sandbox opens on the host from its image, with no fork and no fill, on the VM's own disk, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM and written into its agent's home, never in a command, a row, a log or a span",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -1496,18 +1534,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         ]);
 
         const onHostApi = runnerSandboxApi();
-        const host = yield* repositoryAgent(onHostApi, RELAY_ON_A_HOST, true);
-        const hostDrive = workspaceDriveName(host.agent.organizationId);
-        onHostApi.drives.push({ id: "drv_workspace", name: hostDrive, deleted: false });
+        const host = yield* repositoryAgent(onHostApi, relayInstallation(), true);
 
         const onHost = yield* host
           .onHost(deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")))
           .pipe(Effect.provide(logger), Effect.withTracer(tracer));
 
         const inCloudApi = runnerSandboxApi();
-        const cloud = yield* repositoryAgent(inCloudApi, RELAY_IN_THE_CLOUD);
-        const workspaceDrive = workspaceDriveName(cloud.agent.organizationId);
-        inCloudApi.drives.push({ id: "drv_workspace", name: workspaceDrive, deleted: false });
+        const cloud = yield* repositoryAgent(inCloudApi);
 
         const inCloud = yield* deliveredOpen(
           cloud.sessions,
@@ -1564,7 +1598,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(onHost.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
-        assert.deepEqual(ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
+        assert.equal(ask.snapshot, undefined);
+        assert.ok(!("drive" in ask));
+        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.name)));
         assert.equal(hostConfig.warmForMs, undefined);
         assert.equal(hostConfig.executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
@@ -1590,10 +1626,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             cloudRouting.runnerTokenHash === runnerTokenDigest(cloudBearer),
         );
         assert.equal(cloudAsk.provider, undefined);
-        assert.deepEqual(cloudAsk.drive, {
-          fork: { base: workspaceDrive },
-          at: WORKSPACE_DRIVE.MOUNT,
-        });
 
         const rows = JSON.stringify([
           yield* hostSandboxNamed(ask.name),
@@ -1615,7 +1647,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
     Effect.gen(function* () {
       vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const host = yield* repositoryAgent(runnerSandboxApi(), RELAY_ON_AN_IDLE_HOST, true);
+      const host = yield* repositoryAgent(runnerSandboxApi(), relayInstallation(), true);
 
       const opened = yield* host.onHost(
         deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")),
@@ -1653,7 +1685,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.gen(function* () {
             const api = runnerSandboxApi();
 
-            const host = yield* repositoryAgent(api, RELAY_THROUGH_A_GATEWAY, true, (userId) =>
+            const host = yield* repositoryAgent(api, relayInstallation(), true, (userId) =>
               Effect.forEach(gateways, (gateway, at) => saveGatewayKey(userId, gateway, at > 0)),
             );
 
@@ -1692,7 +1724,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
-        const { agent, sessions } = yield* repositoryAgent(api, RELAY_ELSEWHERE);
+        const { agent, sessions } = yield* repositoryAgent(api);
         yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);

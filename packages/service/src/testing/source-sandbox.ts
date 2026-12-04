@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   commandRunStreamed,
-  driveAnswered,
   sandboxesListed,
   sandboxFound,
   sandboxListRefusal,
@@ -74,11 +73,7 @@ export interface SourceSandbox {
   readonly answer: (sent: SentToSandbox) => Response | undefined;
 }
 
-export function sourceSandbox(
-  source: SourceCheckout,
-  status: string | undefined,
-  ownsDrive = false,
-): SourceSandbox {
+export function sourceSandbox(source: SourceCheckout, status: string | undefined): SourceSandbox {
   const name = SOURCE_SANDBOX.NAME;
 
   const state: SourceSandbox["state"] = {
@@ -95,13 +90,6 @@ export function sourceSandbox(
 
     if (parsed.host !== "vercel.com") return undefined;
     const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
-    const drive = /^\/api\/v2\/sandboxes\/drives\/([^/]+)$/u.exec(parsed.pathname)?.[1];
-
-    if (drive !== undefined) {
-      return ownsDrive && drive === `${name}-drive`
-        ? Response.json(driveAnswered({ id: "drv_source", name: drive }))
-        : Response.json({ error: { code: "not_found" } }, { status: 404 });
-    }
 
     if (parsed.pathname.endsWith("/cmd")) {
       const asked = JSON.parse(body);
