@@ -2169,10 +2169,17 @@ export function InboxThreadScreen() {
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
   const chatPlaced = chat?.placed === true;
+  const focused = useIsFocused();
   const steppedAside = useRef(false);
 
   useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || !chatPlaced || steppedAside.current)
+    if (
+      chatAgent === undefined ||
+      chatMessage === undefined ||
+      !chatPlaced ||
+      !focused ||
+      steppedAside.current
+    )
       return;
     steppedAside.current = true;
 
@@ -2180,7 +2187,7 @@ export function InboxThreadScreen() {
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot, chatPlaced]);
+  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused]);
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
