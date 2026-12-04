@@ -612,7 +612,9 @@
     {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
-        "apps/mobile/src/use-mention-pills.ts",
+        "apps/mobile/src/use-offer-pills.ts",
+        "apps/mobile/src/use-skill-offer.ts",
+        "apps/mobile/src/use-settled-focus.ts",
         "apps/mobile/src/mention-source.tsx",
         "packages/ui-native/src/offer-tree.ts",
         "packages/ui-native/src/mention-source-model.ts",

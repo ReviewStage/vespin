@@ -66,7 +66,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
-import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
@@ -138,7 +137,6 @@ export interface AgentComposer {
   readonly cancelEdit: ((id: string) => void) | undefined;
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
-  readonly skills: SkillsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -283,12 +281,11 @@ export function useAgentComposer(
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
-  const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
 
   const pills = useComposerPills(
     { words, onWords: setWords, pictures },
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
-    skills === undefined,
+    taskId === undefined ? undefined : { taskId },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
   );
 
@@ -912,7 +909,6 @@ export function useAgentComposer(
             onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
-    skills,
     pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),

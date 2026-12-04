@@ -57,6 +57,7 @@ import { useLiveFollow } from "./host/live-follow.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
 const KIND_GLYPH = {
   [MENTION_OFFER_KIND.AGENT]: GLYPH.AGENT,
@@ -228,21 +229,6 @@ function suggestion(
     detail: row.detail,
     opens: row.walk !== undefined,
   };
-}
-
-const SETTLE_TIMEOUT = 600;
-
-function useSettledFocus(focused: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!focused) return setSettled(false);
-    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
-
-    return () => cancelIdleCallback(idle);
-  }, [focused]);
-
-  return focused && settled;
 }
 
 export interface MentionsOffered {

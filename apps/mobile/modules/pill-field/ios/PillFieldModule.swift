@@ -616,24 +616,30 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return list
   }()
 
-  private var offerBare: OfferTreeData?
+  private var offerBares: OfferBaresData?
 
   private var offerNewest: OfferTreeData?
 
-  private var offerWord: String?
+  private var offerWord: OfferWord?
 
   private var offerLetGo = false
 
   private var offerFoundNothing = false
+
+  private struct OfferWord: Equatable {
+    let sigil: String
+    let query: String
+    var leads = true
+  }
 
   private enum OfferAct {
     case pick(String)
     case back
   }
 
-  private var offerHeld: (act: OfferAct, word: String)?
+  private var offerHeld: (act: OfferAct, word: OfferWord)?
 
-  var offerShown: Bool { offerBare != nil && offerList.shown }
+  var offerShown: Bool { offerBares != nil && offerList.shown }
 
   var offerChosen: Bool { offerList.model.chosen != nil }
 
@@ -828,7 +834,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
-    if offerBare != nil { offerList.hide() }
+    if offerBares != nil { offerList.hide() }
     offerList.cancelOpening()
   }
 
@@ -989,27 +995,91 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,5})?)$"
   )
 
-  private func atWordQuery(_ before: String) -> String? {
+  private static let slashWord = try? NSRegularExpression(pattern: "(^|\\s)/([A-Za-z0-9-]*)$")
+
+  private func wordQuery(_ pattern: NSRegularExpression?, in before: String) -> String? {
     let range = NSRange(location: 0, length: (before as NSString).length)
-    guard let match = Self.atWord?.firstMatch(in: before, options: [], range: range) else { return nil }
+    guard let match = pattern?.firstMatch(in: before, options: [], range: range) else { return nil }
     let query = match.range(at: 2)
     return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
   }
 
+  private func activeWord(_ before: String) -> OfferWord? {
+    let slash = slashWord(before)
+    if let query = wordQuery(Self.atWord, in: before) {
+      if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
+      return OfferWord(sigil: OfferSigil.mention, query: query)
+    }
+    return slash
+  }
+
+  private func slashWord(_ before: String) -> OfferWord? {
+    let atEnd = textView.selectedRange.location == textView.textStorage.length
+    guard atEnd, let query = wordQuery(Self.slashWord, in: before) else { return nil }
+    let string = textView.textStorage.string as NSString
+    let mark = max(string.length - (query as NSString).length - 1, 0)
+    let ahead = string.substring(to: mark)
+    guard !insideFence(ahead) else { return nil }
+    return OfferWord(sigil: OfferSigil.skill, query: query, leads: ahead.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
+
+  private func insideFence(_ ahead: String) -> Bool {
+    var open = false
+    let lines = ahead.split(separator: "\n", omittingEmptySubsequences: false)
+    for line in lines.dropLast() {
+      let trimmed = line.drop(while: { $0 == " " })
+      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { open.toggle() }
+    }
+    let last = lines.last ?? ""
+    return open || last.filter({ $0 == "`" }).count % 2 == 1
+  }
+
+  private func treeFor(_ word: OfferWord) -> OfferTreeData? {
+    let tree: OfferTreeData?
+    if let newest = offerNewest, newest.sigil == word.sigil {
+      tree = shown(newest, for: word)
+    } else {
+      tree = offerBares?.tree(for: word.sigil).map { shown($0, for: word) }
+    }
+    return tree?.blank == true ? nil : tree
+  }
+
+  private func shown(_ tree: OfferTreeData, for word: OfferWord) -> OfferTreeData {
+    word.leads ? tree : tree.pastFirstWord()
+  }
+
   private func followOffer(before: String, selected: Bool, typed: Bool = false) {
-    let word = selected ? nil : atWordQuery(before)
-    if typed, word == "" { offerList.beginOpening() } else if word == nil { offerList.cancelOpening() }
-    guard offerBare != nil else { return }
+    let typedWord = selected ? nil : activeWord(before)
+    if typed, typedWord?.sigil == OfferSigil.mention, typedWord?.query == "" {
+      offerList.beginOpening()
+    } else if typedWord?.sigil != OfferSigil.mention {
+      offerList.cancelOpening()
+    }
+    guard offerBares != nil else { return }
+    let was = offerWord
+    let word = typedWord.flatMap { offerBares?.tree(for: $0.sigil) == nil ? nil : $0 }
     offerWord = word
     if let held = offerHeld, held.word != word { offerHeld = nil }
-    guard word != nil else {
+    guard let word else {
       offerLetGo = false
       offerFoundNothing = false
       offerHeld = nil
       offerList.hide()
       return
     }
-    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
+    if let was, was.sigil != word.sigil {
+      offerLetGo = false
+      offerFoundNothing = false
+      if offerList.shown {
+        if let tree = treeFor(word) {
+          offerList.model.tree = tree
+          offerList.model.chosen = nil
+        } else {
+          offerList.hide()
+        }
+      }
+    }
+    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = treeFor(word) else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
     offerList.show(over: self)
@@ -1018,37 +1088,55 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   func takeOffer(_ json: String?) {
     let tree = readOfferTree(json)
     offerNewest = tree
-    guard offerBare != nil else { return }
+    guard offerBares != nil else { return }
     guard let tree else {
       if offerWord != nil { offerFoundNothing = true }
       offerHeld = nil
       offerList.hide()
       return
     }
-    if offerList.model.tree != tree {
-      offerList.model.tree = tree
+    if let word = offerWord, word.sigil != tree.sigil, let again = activeWord(caretLine().before), again.sigil == tree.sigil {
+      offerWord = again
+      offerLetGo = false
+      offerFoundNothing = false
+      offerHeld = nil
+    }
+    guard let word = offerWord, word.sigil == tree.sigil else { return }
+    let standing = shown(tree, for: word)
+    if standing.blank {
+      offerFoundNothing = true
+      offerHeld = nil
+      offerList.hide()
+      return
+    }
+    if offerList.model.tree != standing {
+      offerList.model.tree = standing
       offerList.model.chosen = nil
     }
     offerFoundNothing = false
-    if textView.isFirstResponder, !offerList.shown, offerWord != nil, !offerLetGo { offerList.show(over: self) }
+    if textView.isFirstResponder, !offerList.shown, !offerLetGo { offerList.show(over: self) }
     releaseHeld()
   }
 
   func takeOfferBare(_ json: String?) {
-    let bare = readOfferTree(json)
-    let first = offerBare == nil && bare != nil
-    offerBare = bare
-    if bare == nil {
-      offerList.hide()
-    } else if first, textView.isFirstResponder {
-      offerList.prepare()
-      if offerList.model.tree == nil { offerList.model.tree = bare }
+    let bares = readOfferBares(json)
+    let first = offerBares == nil && bares != nil
+    let arrived = bares.map { now in
+      (offerBares?.mention == nil && now.mention != nil) || (offerBares?.skill == nil && now.skill != nil)
+    } ?? false
+    offerBares = bares
+    if let bares, arrived, textView.isFirstResponder {
+      if first { offerList.prepare() }
+      let sigil = activeWord(caretLine().before)?.sigil ?? OfferSigil.mention
+      if offerList.model.tree == nil { offerList.model.tree = bares.tree(for: sigil) ?? bares.mention ?? bares.skill }
       followOffer(before: caretLine().before, selected: textView.selectedRange.length > 0)
+    } else if bares == nil {
+      offerList.hide()
     }
   }
 
   private var offerCurrent: OfferTreeData? {
-    guard let tree = offerNewest, let word = offerWord, tree.query == word else { return nil }
+    guard let tree = offerNewest, let word = offerWord, tree.sigil == word.sigil, tree.query == word.query else { return nil }
     return tree
   }
 
@@ -1059,7 +1147,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerHeld = offerWord.map { (.pick(id), $0) }
       return
     }
-    onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+    onOffer(["kind": "pick", "sigil": current.sigil, "query": current.query, "group": place.group, "id": id])
   }
 
   private func offerPressBack() {
@@ -1067,18 +1155,18 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerHeld = offerWord.map { (.back, $0) }
       return
     }
-    onOffer(["kind": "back", "query": current.query])
+    onOffer(["kind": "back", "sigil": current.sigil, "query": current.query])
   }
 
   private func releaseHeld() {
-    guard let held = offerHeld, let current = offerCurrent, current.query == held.word else { return }
+    guard let held = offerHeld, let current = offerCurrent, held.word == offerWord else { return }
     offerHeld = nil
     switch held.act {
     case .pick(let id):
       guard let place = current.find(id) else { return }
-      onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+      onOffer(["kind": "pick", "sigil": current.sigil, "query": current.query, "group": place.group, "id": id])
     case .back:
-      onOffer(["kind": "back", "query": current.query])
+      onOffer(["kind": "back", "sigil": current.sigil, "query": current.query])
     }
   }
 

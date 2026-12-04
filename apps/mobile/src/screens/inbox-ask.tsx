@@ -119,7 +119,6 @@ import {
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
@@ -788,27 +787,20 @@ export function ThreadComposer({
   const dictated = useDictation(draft.note, onNote);
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
-  const skills = useSkillOffer(
-    draft.note,
-    onNote,
-    place.taskId === undefined ? undefined : { taskId: place.taskId },
-  );
-
   const pills = useComposerPills(
     { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
     { ...place, agentId: item.agentId },
-    skills === undefined,
+    place.taskId === undefined ? undefined : { taskId: place.taskId },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 
-  const asks = skills === undefined && controlsStand(item) && !asNew;
+  const asks = controlsStand(item) && !asNew;
 
   const head = composerHead({
     lead: replies,
     controls: asks ? (
       <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
     ) : undefined,
-    skills,
     note: said,
   });
 

@@ -113,38 +113,40 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column and stepping aside while
-  a `/` offers its list; and its head, inside the same glass,
+  scrolling sideways where it outruns the column; and its head, inside the same glass,
   holds a thread's open ask (its `ChoiceList`, `StepList`, or
   `AnswerFields`), as the panel's box holds an ask's controls as its body
   over the field, an agent's
   `HeldCallBanner` of a call no row draws, standing while it waits until its
   capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
   approval.", as the panel's box says it over its field while a call waits),
-  each stepping aside while a `/` offers its list, the
-  `SkillSuggestions` a `/` offers, its `AttachedPictures`, an `EditingLine` with Cancel while the field
+  its `AttachedPictures`, an `EditingLine` with Cancel while the field
   holds a sent message's words to send in its place (the panel's Edit, the field
   taking the keyboard through `focusAsk`), and an `AskNote`. While the
   agent is archived, the row of capsules over its composer leads with
   Unarchive (`archivedChip`), named for its act, and Send, worded
   "Unarchive and send", unarchives it before sending, as the panel's dock
   bar over its box does.
-- **What an `@` offers in a composer** stands in the field's own native
-  list (`PillField`'s `offer`, `offer-tree.ts`, drawn by
+- **What an `@` or a `/` offers in a composer** stands in the field's own
+  native list (`PillField`'s `offer`, `offer-tree.ts`, drawn by
   `OfferList.swift`): the system's plain `List` in UIKit's own popover over
-  the field, built once the field first holds the keyboard and kept, and
-  opened by the field itself on the keystroke that types the `@`, from what
-  a bare `@` offers, handed over ahead of time, so no JavaScript stands
-  between the key and the list. JavaScript keeps the one matcher
-  (`@repo/features/mention-offer`) and hands each word's tree, named by the
-  words it answers; the list shows the newest it holds, and a press acts
-  only on a tree answering the words now typed. It has a `Section` per
-  group under the system's header, its rows the system's buttons, each led
-  by the mark its pill wears, a kind's row ending in Settings' chevron, a
-  narrowed list (`@people:`) under its way back, and ↑/↓/Return its own.
-  Since it floats over the composer, nothing in the composer steps aside
-  for it. A document's field (`DocumentField`) still stands its
-  `MentionSuggestions` in its dock.
+  the field, built once the field has settled into the keyboard and kept,
+  and opened by the field itself on the keystroke that types the `@` or the
+  `/`, from what a bare `@` or `/` offers, handed over ahead of time, so no
+  JavaScript stands between the key and the list. JavaScript keeps the one
+  matcher of each (`@repo/features/mention-offer`,
+  `@repo/features/skill-mention`) and hands each word's tree, named by its
+  mark (`OFFER_SIGIL`) and the words it answers; the list shows the newest
+  it holds for that mark, and a press acts only on a tree answering the
+  word now typed. An `@`'s list has a `Section` per group under the
+  system's header, its rows the system's buttons, each led by the mark its
+  pill wears, a kind's row ending in Settings' chevron, and a narrowed list
+  (`@people:`) under its way back; a `/`'s is one group of the skills, each
+  by its name over its description, led by the skill's glyph; and either
+  takes ↑/↓/Return as its own. Since it floats over the composer, nothing in
+  the composer steps aside for it. A document's field (`DocumentField`)
+  still stands its `MentionSuggestions` in its dock, and a field with no
+  pills its `SkillSuggestions` in its head.
 - **`PillField`** is the one field whose words hold pills: each mention and
   each marker of a held file drawn as the chip it becomes once sent
   (`pill-look.ts`), selected and deleted as one, copied as its Markdown,
