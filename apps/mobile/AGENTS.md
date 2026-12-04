@@ -360,8 +360,14 @@ but those the app alone stands on (`EXCLUDED_EXPO_MODULES`: notifications,
 background tasks, the database, the Live Activity, calls, updates and the
 rest) and only the community modules the page's components load
 (`COMMUNITY_MODULES`); a module the page comes to load, which the build
-leaves out, kills the extension as it starts, so a change to what the page
-imports is checked against that list.
+leaves out, kills the extension as its JavaScript first reaches it, so a
+change to what the page imports is checked against that list. A share
+extension is held to a small memory, so its bundle is built apart
+(`VESPIN_BUNDLE=share`, `metro.config.js`): each module runs as it is first
+used (`inlineRequires`) rather than as its importer loads, `effect`'s barrel
+loads each of its modules as it is first read, its polyfills are
+`src/host/polyfills-core.ts` (no dates, whose zone data is the heaviest),
+and the page draws through `@repo/ui-native/share-sheet` alone.
 
 The page runs with no host. It reads the snapshot the app writes into their
 App Group as it leaves the front (`src/share-sheet.tsx`, through `src/app-group.ts`,

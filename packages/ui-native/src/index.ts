@@ -14,13 +14,14 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  AskNote,
   type AskResolve,
   type AskStep,
   OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
+
+export { AskNote } from "./ask-note.js";
 
 export {
   ConfirmAsk,

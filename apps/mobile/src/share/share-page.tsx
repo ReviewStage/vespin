@@ -58,7 +58,7 @@ import {
   Screen,
   TaskRow,
   THREAD_ROW_LOOK,
-} from "@repo/ui-native";
+} from "@repo/ui-native/share-sheet";
 import { type ComponentType, useMemo, useState } from "react";
 
 export const SHARE_PAGE_TEST_ID = {

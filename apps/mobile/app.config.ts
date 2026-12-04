@@ -366,12 +366,13 @@ const SHARE_EXTENSION: AppExtension = {
       "quick-look",
       "rich-pasteboard",
       "share-token",
+      // Note that the page never reaches these, or reaches them only through markdown, which the sheet draws none of, and the extension runs its JavaScript as it is first used (`metro.config.js`), so their native code stays out of its binary.
+      "diff-view",
+      "app-returns",
+      "expo-video",
     ],
-    COMMUNITY_MODULES: [
-      "react-native-safe-area-context",
-      "react-native-webview",
-      "react-native-worklets",
-    ],
+    // Note that react-native-webview is left out: only a diagram draws a web view, and the sheet draws none.
+    COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],
   },
 };
 
@@ -679,6 +680,8 @@ const reactNativeBundleScript = (entry: string) =>
     `export ENTRY_FILE="$PROJECT_ROOT/${entry}"`,
     // Note that the bundle is named apart from the app's, since both phases write theirs in the one build folder before copying it in.
     `export BUNDLE_NAME=${REACT_NATIVE_BUNDLE_NAME}`,
+    // Note that Metro builds this bundle with effect's barrel loaded lazily (`metro.config.js`).
+    "export VESPIN_BUNDLE=share",
     "export FORCE_BUNDLING=1",
     "unset SKIP_BUNDLING",
     'export CLI_PATH="$("$NODE_BINARY" --print "require.resolve(\'@expo/cli\', { paths: [require.resolve(\'expo/package.json\')] })")"',

@@ -35,7 +35,7 @@ import {
   shareDraftJson,
   shareSnapshotRead,
 } from "@repo/features/ios-share-wire";
-import type { ComposerPills, PillFieldHandle } from "@repo/ui-native";
+import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";

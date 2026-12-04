@@ -4,7 +4,7 @@
 // (`app.config.ts`), so the extension loads the page and what it draws with,
 // and none of the app's router, host, notifications, or crash reports.
 
-import "./src/host/polyfills.js";
+import "./src/host/polyfills-core.js";
 import { createElement } from "react";
 import { Appearance, AppRegistry } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";

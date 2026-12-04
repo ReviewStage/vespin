@@ -47,7 +47,7 @@ pnpm exec expo export:embed --platform ios --dev false --bytecode \
 share_extension="$output/PlugIns/ShareExtension.appex"
 if [[ -f "$share_extension/share.jsbundle" ]]; then
     rm -rf "$share_extension/assets"
-    pnpm exec expo export:embed --entry-file share.ts --platform ios --dev false --bytecode \
+    VESPIN_BUNDLE=share pnpm exec expo export:embed --entry-file share.ts --platform ios --dev false --bytecode \
         --bundle-output "$share_extension/share.jsbundle" --assets-dest "$share_extension" >&2
     codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$share_extension" >&2
 fi
