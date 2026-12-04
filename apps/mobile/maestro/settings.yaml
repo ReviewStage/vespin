@@ -122,10 +122,14 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-workspace"
-          direction: UP
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 70%"
+                duration: 800
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
