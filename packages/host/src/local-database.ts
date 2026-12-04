@@ -220,6 +220,7 @@ function prepared(connection: LocalDatabaseConnection, hash: string): void {
   try {
     unsizedHeldReadDropped(connection);
     connection.exec(CREATE_TABLES);
+    connection.exec("DELETE FROM held_read WHERE size = 0;");
     outboxKeptAtAdded(connection);
 
     const [stored] = connection

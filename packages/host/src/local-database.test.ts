@@ -138,3 +138,26 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
     assert.equal(loaded, '"newer"');
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
+
+it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const name = { read: "memories", version: 1, key: "workspace-1" };
+
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+        database
+          .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"unsized"'),
+      ),
+    );
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        localHeldKept(database).loaded(name),
+      ),
+    );
+
+    assert.equal(loaded, undefined);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
