@@ -118,8 +118,8 @@ const ACCOUNT_ID = "user-ada";
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ACCOUNT_ID,
-  email: "ada@example.com",
-  name: "Ada Lovelace",
+  email: "dean@example.com",
+  name: "Dean Stratakos",
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
@@ -199,9 +199,9 @@ type Person = Pick<WorkspaceMember, "userId" | "name">;
  * names who created it: the account, and the teammates its workspaces share.
  */
 export const FIXTURE_PERSON = {
-  ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
-  MAYA: { userId: "user-maya", name: "Maya Okafor" },
-  THEO: { userId: "user-theo", name: "Theo Lindqvist" },
+  ADA: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
+  MAYA: { userId: "user-maya", name: "Dana Moreno" },
+  THEO: { userId: "user-theo", name: "Theo Walsh" },
   PRIYA: { userId: "user-priya", name: "Priya Raman" },
 } as const satisfies Record<string, Person>;
 
@@ -285,7 +285,7 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
 /** Where each account stands: GitHub, Notion's two, and Sentry connected; Linear's and Slack's sign-ins expired. */
 const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
   integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
-  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.CONNECTED, "Acme"),
   integrationAccount(INTEGRATION_PROVIDER.NOTION, "notion", INTEGRATION_STATUS.CONNECTED, "Work"),
   integrationAccount(
     INTEGRATION_PROVIDER.NOTION,
@@ -294,7 +294,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
     "Personal",
   ),
   integrationAccount(INTEGRATION_PROVIDER.SENTRY, "sentry", INTEGRATION_STATUS.CONNECTED, "acme"),
-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Acme"),
 ];
 
 function integrationAccount(
@@ -387,7 +387,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       },
       enabled: true,
       workspaceId,
-      installedBy: "Maya Okafor",
+      installedBy: "Dana Moreno",
       manageable: true,
       createdAt: NOW - 20 * DAY,
       updatedAt: NOW - 3 * DAY,
@@ -401,7 +401,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
       enabled: true,
       workspaceId,
-      installedBy: "Theo Lindqvist",
+      installedBy: "Theo Walsh",
       manageable: true,
       createdAt: NOW - 12 * DAY,
       updatedAt: NOW - 12 * DAY,
@@ -414,7 +414,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       userInvocable: true,
       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
       enabled: true,
-      installedBy: "Ada Lovelace",
+      installedBy: "Dean Stratakos",
       manageable: true,
       createdAt: NOW - 40 * DAY,
       updatedAt: NOW - 40 * DAY,
@@ -682,7 +682,7 @@ let acmeSlackBot: WorkspaceSlackBot = {
   notifications: true,
   defaultRepository: "acme/relay",
   channels: [
-    { id: "C0ENG", name: "eng", private: false, member: true, repository: "acme/api" },
+    { id: "C0ENG", name: "eng", private: false, member: true, repository: "acme/ledger" },
     { id: "C0BUGS", name: "bugs", private: false, member: true },
     { id: "G0INCIDENTS", name: "incidents", private: true, member: true },
     { id: "C0DESIGN", name: "design", private: false, member: false },
@@ -729,7 +729,7 @@ let acmeVariables: readonly WorkspaceVariable[] = [
   { name: "SENTRY_AUTH_TOKEN", secret: true, createdAt: NOW - 9 * DAY, updatedAt: NOW - 2 * HOUR },
 ];
 
-/** Each Acme member's share of a staged month, in micro-dollars, and how it rises and falls over the days: Maya's busy weeks, Ada's steady use, Theo's few, and a drive's one fill. */
+/** Each Acme member's share of a staged month, in micro-dollars, and how it rises and falls over the days: Maya's busy weeks, Dean's steady use, Theo's few, and a drive's one fill. */
 const STAGED_USAGE_SHARES = [
   {
     userId: FIXTURE_PERSON.MAYA.userId,
@@ -899,7 +899,7 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   },
   setups: [
     {
-      repository: "acme/api",
+      repository: "acme/ledger",
       script: "uv sync\ndocker compose pull",
       updatedAt: NOW - DAY,
       lastRun: { ranAt: NOW - 2 * HOUR, exitCode: 1, agent: SETUP_RUN_AGENT.LOGIN },
@@ -1105,23 +1105,23 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   // The same members' October day by day through today, and the two months before it, whole and larger.
-  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => ({
+  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-11" }) => ({
     live: true,
     month,
-    months: ["2026-10", "2026-09", "2026-08"],
-    generatedAt: NOW,
+    months: ["2026-11", "2026-10", "2026-09"],
+    generatedAt: Date.parse("2026-11-30T23:00:00Z"),
     days:
-      month === "2026-10"
-        ? stagedDailyUsage(month, NOW, 1)
+      month === "2026-11"
+        ? stagedDailyUsage(month, Date.parse("2026-11-30T12:00:00Z"), 1)
         : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
   }),
   // The same $12.40 by where it went: Acme's three repositories, a drive's fill under none, and the month's most costly agents.
-  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
+  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-11" }) => ({
     month,
     repositories: [
       { repository: "acme/relay", amountMicroUsd: 6_850_000, sessions: 41, billedMinutes: 1_212 },
       { repository: "acme/web", amountMicroUsd: 3_300_000, sessions: 23, billedMinutes: 604 },
-      { repository: "acme/api", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
+      { repository: "acme/ledger", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
       { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
     ],
     agents: [
@@ -1140,12 +1140,12 @@ const ANSWERS: StagedAnswers = {
         FIXTURE_PERSON.MAYA,
         1_550_000,
       ),
-      stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
+      stagedAgent(3, "Flaky export test", "acme/ledger", FIXTURE_PERSON.THEO, 1_200_000),
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
   // The same members' agents' tokens by model, one model the catalog names no price for.
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => ({
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-11" }) => ({
     month,
     rows: [
       stagedTokens(
@@ -1195,8 +1195,8 @@ const ANSWERS: StagedAnswers = {
       ),
     ],
   }),
-  // The same members' work: the agents they started and the pull requests their agents merged, one of them shared by Maya's and Ada's agents.
-  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => ({
+  // The same members' work: the agents they started and the pull requests their agents merged, one of them shared by Maya's and Dean's agents.
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-11" }) => ({
     month,
     agentsStarted: 38,
     pullRequestsMerged: 21,
@@ -1208,7 +1208,7 @@ const ANSWERS: StagedAnswers = {
     repositories: [
       { repository: "acme/relay", agentsStarted: 19, pullRequestsMerged: 12 },
       { repository: "acme/web", agentsStarted: 11, pullRequestsMerged: 6 },
-      { repository: "acme/api", agentsStarted: 7, pullRequestsMerged: 3 },
+      { repository: "acme/ledger", agentsStarted: 7, pullRequestsMerged: 3 },
       { repository: null, agentsStarted: 1, pullRequestsMerged: 0 },
     ],
   }),
@@ -1543,7 +1543,7 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {
     rows: {
       token: {
-        login: "ada",
+        login: "dastratakos",
         hint: "…7f2c",
         status: GITHUB_TOKEN_STATUS.VERIFIED,
         statusAt: NOW - 2 * DAY,
@@ -1560,7 +1560,7 @@ const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
     rows: [
       {
         fullName: "theo/acme-scripts",
-        addedBy: "Theo Lindqvist",
+        addedBy: "Theo Walsh",
         addedAt: NOW - 6 * DAY,
         removable: true,
       },
