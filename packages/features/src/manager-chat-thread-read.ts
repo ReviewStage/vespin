@@ -76,6 +76,23 @@ export function threadGapsOf(
   return [...gaps, { above: thread.before, below: rootSeq }];
 }
 
+export function anchoredThreadRead(
+  thread: ThreadRead,
+  anchor: string,
+  cursor: number,
+): ThreadRead | undefined {
+  const at = thread.messages.find((message) => message.id === anchor)?.seq;
+
+  if (at === undefined || !thread.messages.some((message) => message.seq < at)) return undefined;
+
+  return {
+    ...thread,
+    messages: thread.messages.filter((message) => message.seq >= at),
+    before: cursor,
+    gaps: (thread.gaps ?? NO_GAPS).filter((gap) => gap.below >= at),
+  };
+}
+
 export function heldThreadRootOf(
   messages: readonly ManagerChatLiveMessage[] | undefined,
   messageId: string,

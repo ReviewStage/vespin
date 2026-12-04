@@ -6,7 +6,7 @@ appId: dev.vespin.ios
       fixture: inbox
       liveActivity: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - retry:
     maxRetries: 1
@@ -29,7 +29,8 @@ appId: dev.vespin.ios
             - extendedWaitUntil:
                 visible: "Release manager"
                 timeout: 10000
-            - assertVisible: "4 working"
+            - assertVisible: "5 working"
+            - assertVisible: "iOS engineer"
             - assertVisible: "Resend expired invites"
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-lock-screen
@@ -45,7 +46,7 @@ appId: dev.vespin.ios
       - extendedWaitUntil:
           visible: "Triage manager"
           timeout: 5000
-      - assertVisible: "4 working"
+      - assertVisible: "5 working"
       - assertVisible: "1 needs you"
       - takeScreenshot: live-activity-expanded
       - pressKey: Home
@@ -53,5 +54,5 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000

@@ -5,6 +5,7 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { OTHER_AGENTS_FOLD } from "@repo/features/sidebar-agents-model";
 import {
   type DrawnSection,
   placeMemberWrites,
@@ -110,7 +111,6 @@ import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
   MANAGERS_DROP_ZONE,
-  OTHER_AGENTS_FOLD,
   OtherAgents,
   SidebarManagers,
   useManagerTops,

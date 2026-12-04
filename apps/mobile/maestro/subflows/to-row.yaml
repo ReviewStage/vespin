@@ -25,12 +25,12 @@ env:
       - runFlow:
           when:
             notVisible:
-              id: "Activity|Tasks|DMs|Search|Automations"
+              id: "Activity|Tasks|Agents|Search|Automations"
             visible: "Show Sidebar"
           commands:
             - runFlow:
                 when:
-                  notVisible: "Needs you.*"
+                  notVisible: "Inbox [1-9][0-9]*"
                 commands:
                   - runFlow:
                       when:

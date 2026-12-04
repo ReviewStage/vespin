@@ -163,6 +163,33 @@ it.effect(
 );
 
 it.effect(
+  "a listen for tool list changes is acknowledged with nothing honored and ends at once, never holding the function open",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch } = yield* standing;
+      const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const ended = yield* Effect.promise(async () => {
+        const subscription = await client.listen({ toolsListChanged: true });
+
+        return { honored: subscription.honoredFilter, closed: await subscription.closed };
+      });
+
+      assert.deepEqual(ended, { honored: {}, closed: "graceful" });
+    }),
+);
+
+it.effect(
   "a member with several workspaces lists the one a list names, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
   () =>
     Effect.gen(function* () {

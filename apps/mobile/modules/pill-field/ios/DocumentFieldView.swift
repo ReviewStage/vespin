@@ -569,7 +569,7 @@ extension UIFont {
   }
 }
 
-final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate {
+final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate, UITextDragDelegate {
   let onLines = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -587,7 +587,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   let onOpenLink = EventDispatcher()
   let onOpenMedia = EventDispatcher()
 
-  private let textView = UITextView(usingTextLayoutManager: true)
+  private let textView = DocumentTextView(usingTextLayoutManager: true)
   private let media = MediaShelf()
   private let tables = NSHashTable<UIView>.weakObjects()
   private let pills = NSHashTable<UIView>.weakObjects()
@@ -750,6 +750,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if gestureRecognizer === restTap, typing { return false }
     var view = touch.view
     while let current = view, current !== textView {
       if current is UIControl { return false }
@@ -841,6 +842,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     textView.delegate = self
+    textView.aroundCopy = { [weak self] copy in self?.copyUnmarked(copy) ?? copy() }
+    textView.textDragDelegate = self
     textView.addGestureRecognizer(restTap)
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
@@ -1081,8 +1084,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func heardWords(in paragraph: NSRange) -> String {
     let storage = textView.textStorage
     var heard: [String] = []
-    storage.enumerateAttributes(in: paragraph) { attributes, range, _ in
-      switch attributes[.attachment] {
+    storage.enumerateAttribute(.attachment, in: paragraph) { attachment, range, _ in
+      switch attachment {
       case is PillAttachment: break
       case let box as TaskBoxAttachment: heard.append(box.accessibilityLabel ?? "")
       case let block as BlockAttachment: if block.card != nil { heard.append(block.accessibilityLabel ?? "") }
@@ -1391,6 +1394,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   func textViewDidEndEditing(_ textView: UITextView) {
     keyboardTaken = false
     if tapsToEdit {
+      textView.selectedRange = NSRange(location: textView.selectedRange.location, length: 0)
       textView.isEditable = false
       standBar()
       restKept = nil
@@ -1471,6 +1475,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let storage = textView.textStorage
 
     let inPlace = keepUndo && next.string == storage.string
+    underlined = []
 
     if inPlace {
       storage.beginEditing()
@@ -1509,43 +1514,76 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   private func layMarks() {
-    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
-    let whole = content.documentRange
-    layout.removeRenderingAttribute(.underlineStyle, for: whole)
-    layout.removeRenderingAttribute(.underlineColor, for: whole)
-    let shown = tapsToEdit && !typing ? marked : []
-    let length = textView.textStorage.length
+    let storage = textView.textStorage
+    let length = storage.length
+    let shown = tapsToEdit && !typing && !copying
+      ? marked.map(\.range).filter { NSMaxRange($0) <= length && $0.length > 0 }
+      : []
+    let was = underlined.filter { NSMaxRange($0) <= length && $0.length > 0 }
+    guard shown != was || underlinedInk != markedInk else { return }
 
-    for span in shown where NSMaxRange(span.range) <= length && span.range.length > 0 {
-      guard let start = content.location(whole.location, offsetBy: span.range.location),
-        let end = content.location(start, offsetBy: span.range.length),
-        let range = NSTextRange(location: start, end: end)
-      else { continue }
-      layout.addRenderingAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
-      layout.addRenderingAttribute(.underlineColor, value: markedInk, for: range)
+    let undo = textView.undoManager
+    let wasQuiet = quiet
+    undo?.disableUndoRegistration()
+    quiet = true
+    storage.beginEditing()
+
+    for range in was {
+      storage.removeAttribute(.underlineColor, range: range)
+      restyleWords(in: range)
     }
 
-    redrawMarked(was: underlined, now: shown.map(\.range), in: layout, content: content)
-    underlined = shown.map(\.range)
+    for range in shown {
+      storage.enumerateAttribute(.attachment, in: range) { attachment, piece, _ in
+        guard attachment == nil else { return }
+        storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: piece)
+        storage.addAttribute(.underlineColor, value: self.markedInk, range: piece)
+      }
+    }
+
+    storage.endEditing()
+    quiet = wasQuiet
+    undo?.enableUndoRegistration()
+    underlined = shown
+    underlinedInk = markedInk
   }
 
   private var underlined: [NSRange] = []
 
-  private func redrawMarked(was: [NSRange], now: [NSRange], in layout: NSTextLayoutManager, content: NSTextContentManager) {
-    let length = textView.textStorage.length
-    let touched = (was + now).filter { NSMaxRange($0) <= length && $0.length > 0 }
-    guard !touched.isEmpty else { return }
+  private var copying = false
 
-    for range in touched {
-      guard let start = content.location(content.documentRange.location, offsetBy: range.location),
-        let end = content.location(start, offsetBy: range.length),
-        let laid = NSTextRange(location: start, end: end)
-      else { continue }
-      layout.invalidateLayout(for: laid)
+  private func copyUnmarked(_ copy: () -> Void) {
+    copying = true
+    layMarks()
+    copy()
+    copying = false
+    layMarks()
+  }
+
+  func textDraggableView(_ textDraggableView: UIView & UITextDraggable, itemsForDrag dragRequest: UITextDragRequest) -> [UIDragItem] {
+    guard !underlined.isEmpty else { return dragRequest.suggestedItems }
+    let range = dragRequest.dragRange
+    let from = textView.offset(from: textView.beginningOfDocument, to: range.start)
+    let to = textView.offset(from: textView.beginningOfDocument, to: range.end)
+    let storage = textView.textStorage
+    let picked = NSRange(location: from, length: max(0, min(to, storage.length) - from))
+    guard picked.length > 0, NSMaxRange(picked) <= storage.length else { return dragRequest.suggestedItems }
+
+    let words = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: picked))
+    for mark in underlined {
+      let within = NSIntersectionRange(mark, picked)
+      guard within.length > 0 else { continue }
+      let local = NSRange(location: within.location - picked.location, length: within.length)
+      words.removeAttribute(.underlineColor, range: local)
+      words.enumerateAttribute(linkKey, in: local) { link, piece, _ in
+        if link == nil { words.removeAttribute(.underlineStyle, range: piece) }
+      }
     }
 
-    textView.setNeedsLayout()
+    return [UIDragItem(itemProvider: NSItemProvider(object: words))]
   }
+
+  private var underlinedInk: UIColor?
 
   private func relayFacts(_ lines: [DocumentLine]) {
     let storage = textView.textStorage
@@ -2720,6 +2758,15 @@ func pillAddress(_ markdown: String) -> String? {
   guard let open = markdown.range(of: "](", options: .backwards), markdown.hasSuffix(")") else { return nil }
   let address = markdown[open.upperBound..<markdown.index(before: markdown.endIndex)]
   return address.isEmpty ? nil : String(address)
+}
+
+final class DocumentTextView: UITextView {
+  var aroundCopy: ((() -> Void) -> Void)?
+
+  override func copy(_ sender: Any?) {
+    guard let aroundCopy else { return super.copy(sender) }
+    aroundCopy { super.copy(sender) }
+  }
 }
 
 final class RestParagraph: UIAccessibilityElement {

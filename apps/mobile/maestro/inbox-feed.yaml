@@ -7,12 +7,13 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "All"
 - assertVisible: "Needs you.*"
-- assertVisible: "Unread.*"
+- assertVisible: "Mark all as read"
 - takeScreenshot: inbox-feed
 - runFlow:
     when:
@@ -42,11 +43,6 @@ env:
           duration: 600
       - waitForAnimationToEnd:
           timeout: 5000
-- tapOn: "More"
-- assertVisible: "Mark all as read"
-- takeScreenshot: inbox-feed-more
-- runFlow:
-    file: subflows/dismiss.yaml
 - runFlow:
     file: subflows/feed-list.yaml
     env:
@@ -155,7 +151,7 @@ env:
       fixture: inbox
       landThreads: "true"
 - extendedWaitUntil:
-    visible: "Needs you \\d+"
+    visible: "Inbox \\d+"
     timeout: 30000
 - runFlow:
     file: subflows/feed-list.yaml

@@ -25,7 +25,11 @@ import {
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
-import { iosAppRouteOf, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
+import {
+  IOS_NEW_AGENT_ROUTE,
+  iosAppRouteOf,
+  iosRepositoryPullRequestRoute,
+} from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
   LINK_DESTINATION,
@@ -169,7 +173,6 @@ import {
   useOlderChatPages,
   useOlderPages,
   useOpenThreadSummary,
-  useReadsThreadsApart,
   useSentFiles,
   useShownAgentRead,
   useTranscriptGaps,
@@ -472,40 +475,33 @@ function AgentComposerBar({
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined;
 
-  const dock = useAgentDock(
-    {
-      composer,
-      approvals,
-      denies,
-      onShowWaiting,
-      threads,
-      pullRequest,
-      onOpenPullRequest,
-      apps,
-      ports,
-      onUnarchive: archived ? onUnarchive : undefined,
-    },
-    picking,
-  );
-
-  const deniesLine = denies && !picking;
+  const dock = useAgentDock({
+    composer,
+    approvals,
+    denies,
+    onShowWaiting,
+    threads,
+    pullRequest,
+    onOpenPullRequest,
+    apps,
+    ports,
+    onUnarchive: archived ? onUnarchive : undefined,
+  });
 
   const lead =
-    otherCall === undefined && dock.held === undefined && !deniesLine ? undefined : (
+    otherCall === undefined && dock.held === undefined && !denies ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
-        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
+        {denies ? <HeadNote words={DENIES_WAITING} /> : null}
       </>
     );
 
   const head = composerHead({
     lead,
-    skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
@@ -556,6 +552,7 @@ function AgentComposerArea({
   call,
   otherCall,
   trailing,
+  openModels,
   ports,
   onOpenInbox,
   pullRequest,
@@ -579,6 +576,7 @@ function AgentComposerArea({
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
+  readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
   readonly onOpenInbox: () => void;
   readonly pullRequest: AgentPullRequest | undefined;
@@ -589,7 +587,19 @@ function AgentComposerArea({
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
-  const composer = useAgentComposer(id, agent, transcript, status, messageSent, suggested);
+
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    messageSent,
+    suggested,
+    undefined,
+    undefined,
+    openModels,
+  );
+
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -1316,8 +1326,7 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [landed, setLanded] = useState<string | undefined>(undefined);
-  const apart = useReadsThreadsApart() && chat;
-  const seeking = apart && message !== undefined && landed !== message;
+  const seeking = chat && message !== undefined && landed !== message;
   const heldThreads = managerThreads.page?.threads;
 
   const unplaced =
@@ -1362,9 +1371,7 @@ const AgentConversation = memo(function AgentConversation({
     };
 
     const landing =
-      chatView === undefined
-        ? undefined
-        : chatMessageLanding(chatView, message, apart ? rootOf : undefined);
+      chatView === undefined ? undefined : chatMessageLanding(chatView, message, rootOf);
 
     if (landing?.kind === CHAT_LANDING.CHAT) {
       land();
@@ -1415,7 +1422,6 @@ const AgentConversation = memo(function AgentConversation({
     router,
     onOwnTab,
     id,
-    apart,
     rootOf,
     soughtGone,
     seeksInChat,
@@ -1439,7 +1445,10 @@ const AgentConversation = memo(function AgentConversation({
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
   const continueAgent = () =>
-    router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
+    router.push({
+      pathname: onOwnTab(IOS_NEW_AGENT_ROUTE),
+      params: { task: taskId, continueOf: id },
+    });
 
   const mediaSource = useCallback(
     (mediaId: string) =>
@@ -1507,6 +1516,7 @@ const AgentConversation = memo(function AgentConversation({
       call={talk.call}
       otherCall={otherCall}
       trailing={box.trailing}
+      openModels={box.openModels}
       ports={box.ports}
       archived={archived}
       onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}

@@ -87,6 +87,7 @@ interface NativePillFieldProps {
     | ((
         event: NativeSyntheticEvent<{
           readonly kind: string;
+          readonly sigil: string;
           readonly query: string;
           readonly group?: number;
           readonly id?: string;

@@ -433,7 +433,7 @@ it.effect(
 );
 
 it.effect(
-  "runs a host's Claude Code on the credential its launch was handed, past the gateway its user's shell and settings name, and keeps it from the commands the CLI starts",
+  "runs a host's Claude Code on the credential its launch was handed, past the gateway its user's shell and settings name, still in full access",
   () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
@@ -461,7 +461,8 @@ it.effect(
       assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], CLAUDE_TOKEN);
       assert.equal(env?.ANTHROPIC_BASE_URL, undefined);
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, undefined);
-      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
+      assert.equal(cli.options?.permissionMode, "bypassPermissions");
     }),
 );
 

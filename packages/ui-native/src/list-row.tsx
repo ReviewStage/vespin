@@ -326,6 +326,7 @@ type TaskRowProps = RowActs &
     readonly at?: number | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
+    readonly foldWords?: FoldWords | undefined;
     readonly depth?: number | undefined;
   };
 
@@ -774,6 +775,7 @@ export function RowHead({
   lead,
   beside,
   title,
+  field,
   after,
   ink,
   end,
@@ -789,6 +791,7 @@ export function RowHead({
   readonly lead: ReactNode;
   readonly beside?: ReactNode;
   readonly title: string;
+  readonly field?: ReactNode;
   readonly after?: ReactNode;
   readonly ink: string;
   readonly end: ReactNode;
@@ -801,7 +804,7 @@ export function RowHead({
   const leadWidth = useScaledSize((system ? LEAD_COLUMN.SIDEBAR : look.column).width);
   const weight = unread ? look.unread : "regular";
 
-  const titled = (
+  const titled = field ?? (
     <TitleWords
       title={title}
       modifiers={[
@@ -1448,7 +1451,7 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
-  const folds = foldActions(fold, SUB_TASK_FOLD);
+  const folds = foldActions(fold, props.foldWords ?? SUB_TASK_FOLD);
 
   const indent =
     depth * column + look.column.gutter + lead - (LEAD_COLUMN.ROW.gutter + LEAD_COLUMN.ROW.width);

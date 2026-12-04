@@ -230,6 +230,7 @@ export interface MentionSources<Row extends MentionCandidate = MentionCandidate>
   readonly servers?:
     | ((connection: string | undefined, tools: boolean) => readonly Row[])
     | undefined;
+  readonly connected?: readonly MentionServer[] | undefined;
   readonly dates: (words: string) => readonly Row[];
   readonly pending?: ReadonlySet<MentionOfferFrom> | undefined;
 }
@@ -1223,7 +1224,14 @@ function walkedByWords(
 }
 
 export function mentionOffer(sources: MentionSources, query: string): MentionOffered {
-  const kinds = mentionKinds(heldKinds(sources), []);
+  const connected = sources.connected ?? [];
+  const held = heldKinds(sources);
+
+  const kinds = mentionKinds(
+    connected.length === 0 ? held : new Set([...held, MENTION_FROM.SERVERS]),
+    connected,
+  );
+
   const scope = mentionScope({ start: 0, query }, undefined, kinds);
   const walked = walkedByWords(sources.files, scope, query);
   const groups = mentionGroups(sources, walked?.scope ?? scope, kinds);

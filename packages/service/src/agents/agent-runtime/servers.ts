@@ -18,7 +18,6 @@ import {
 } from "@repo/features/integration-wire";
 import { andList } from "@repo/features/words";
 import { causeKind } from "@repo/runtime/effect";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option, Result } from "effect";
 import type { GitHubApp } from "../../github/github-app.js";
 import { githubOffered } from "../../integrations/github-integration.js";
@@ -31,7 +30,6 @@ import {
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
 import type { ConversationAdmission } from "../sessions/admitted-conversation.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
 export interface HandedConnection {
@@ -178,15 +176,13 @@ export function turnServers(
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
     if (Option.isNone(agent)) return SERVERS_OFF;
-    const { disabledServers, organizationId } = agent.value;
+    const { disabledServers } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    const custom = (yield* experimentOnIn(organizationId, EXPERIMENT.CUSTOM_MCP_SERVERS))
-      ? yield* listConnectedCustomMcpServers(caller)
-      : [];
+    const custom = yield* listConnectedCustomMcpServers(caller);
 
     return {
       on: true,

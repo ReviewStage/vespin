@@ -60,6 +60,7 @@ const IOS_ROUTE = {
   INBOX: "/inbox",
   TASKS: "/tasks",
   AGENT: "/tasks/agent",
+  NEW_AGENT: "/tasks/new-agent",
   PAGE: "/tasks/page",
   AGENT_PAGE: "page",
   PULL_REQUEST: "pull",
@@ -190,6 +191,8 @@ function iosAutomationRoute(
     ? route
     : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
+
+export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENT}/${encodeURIComponent(agentId)}`;
@@ -353,7 +356,7 @@ export function iosRouteTab(route: string): IosTab | undefined {
   return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
-const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON];
+const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
 
 function splitViewLists(route: string): boolean {
   const path = route.split(/[?#]/u)[0] ?? "";
@@ -389,6 +392,8 @@ export function iosRouteHidesTabs(pathname: string): boolean {
   if (route === IOS_ROUTE.INBOX) return first !== undefined;
 
   if (`${route}/${first ?? ""}` === IOS_ROUTE.REPOSITORY_PULL_REQUEST) return second !== undefined;
+
+  if (`${route}/${first ?? ""}` === IOS_ROUTE.NEW_AGENT) return true;
 
   if (`${route}/${first ?? ""}` !== IOS_ROUTE.AGENT || second === undefined) return false;
 

@@ -30,7 +30,6 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
   type ManagerChatThreadSummary,
-  type ManagerChatThreadView,
 } from "./manager-chat-live.js";
 
 const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
@@ -464,44 +463,5 @@ export function askSeededChat<Page extends ManagerChatPageView>(
   return {
     page: { ...page, messages: [seeded, ...page.messages] },
     root: threadRoot ?? ask.id,
-  };
-}
-
-export function threadSeededChat<Page extends ManagerChatPageView>(
-  page: Page,
-  thread: {
-    readonly messages: ManagerChatThreadView["messages"];
-    readonly root?: ManagerChatLiveMessage | undefined;
-  },
-): Page {
-  const held = new Set(page.messages.map((message) => message.id));
-
-  const laid = [...(thread.root === undefined ? [] : [thread.root]), ...thread.messages].filter(
-    (message) => !held.has(message.id),
-  );
-
-  if (laid.length === 0) return page;
-
-  return { ...page, messages: [...page.messages, ...laid].toSorted((a, b) => b.seq - a.seq) };
-}
-
-export interface ThreadReplies {
-  readonly messages: readonly ManagerChatLiveMessage[];
-  readonly before?: number | undefined;
-}
-
-export function threadAboveGaps(thread: {
-  readonly messages: readonly ManagerChatLiveMessage[];
-  readonly before?: number | undefined;
-  readonly gaps?: readonly { readonly above: number }[] | undefined;
-}): ThreadReplies {
-  const gaps = thread.gaps ?? [];
-
-  if (gaps.length === 0) return { messages: thread.messages, before: thread.before };
-  const above = Math.max(...gaps.map((gap) => gap.above));
-
-  return {
-    messages: thread.messages.filter((message) => message.seq >= above),
-    before: above,
   };
 }
