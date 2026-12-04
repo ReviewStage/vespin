@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { askerOfTurn } from "@repo/database/models/turn-asker";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
@@ -104,7 +104,12 @@ export function reportToStarter(
     );
 
     const agentSessions = yield* sessionsFor(turn.userId);
-    const asker = yield* turnAsker({ userId: turn.userId, conversationId: turn.conversationId });
+
+    const asker = yield* askerOfTurn(
+      { userId: turn.userId, conversationId: turn.conversationId },
+      turn.turnId,
+    );
+
     yield* steerAgent(
       agentSessions,
       storeWriter({ tools: CODER_TOOL_SET }),

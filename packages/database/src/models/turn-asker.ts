@@ -21,14 +21,18 @@ const sendingAgent = alias(agentTable, "sending_agent");
 const lastMember = alias(member, "last_member");
 
 const findAsker = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({
     starter: Schema.String,
     asker: Schema.NullOr(Schema.String),
     lastMember: Schema.NullOr(Schema.String),
     byManager: Schema.Boolean,
   }),
-  execute: ({ userId, conversationId }) =>
+  execute: ({ userId, conversationId, turnId }) =>
     Database.use((db) => {
       const newestTurn = db
         .select({ id: turns.id })
@@ -43,7 +47,7 @@ const findAsker = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, agentTable.conversationId),
-            eq(messages.turnId, sql`(${newestTurn})`),
+            eq(messages.turnId, sql`coalesce(${turnId}::uuid, (${newestTurn}))`),
             eq(messages.role, MESSAGE_ROLE.USER),
           ),
         )
@@ -123,7 +127,7 @@ export function turnAsker(
   target: ConversationTarget,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findAsker(target),
+    findAsker({ ...target, turnId: null }),
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker }) => asker ?? starter,
@@ -135,7 +139,7 @@ export function startAsker(
   target: ConversationTarget,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findAsker(target),
+    findAsker({ ...target, turnId: null }),
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker, lastMember }) => asker ?? lastMember ?? starter,
@@ -147,10 +151,24 @@ export function askAddressee(
   target: ConversationTarget,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findAsker(target),
+    findAsker({ ...target, turnId: null }),
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker, byManager }) => (byManager ? starter : (asker ?? starter)),
+    }),
+  );
+}
+
+/** Who asked for one turn of the conversation, by its id, rather than its newest: a turn read after it settled, when another may have started since. */
+export function askerOfTurn(
+  target: ConversationTarget,
+  turnId: string,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findAsker({ ...target, turnId }),
+    Option.match({
+      onNone: () => target.userId,
+      onSome: ({ starter, asker }) => asker ?? starter,
     }),
   );
 }
