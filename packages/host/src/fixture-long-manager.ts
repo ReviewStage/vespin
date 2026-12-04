@@ -124,7 +124,7 @@ function said(turn: number): string {
   return [
     `**${worker.title}:** ${REPORTS[turn % REPORTS.length] ?? ""}`,
     [
-      `- **Where it stands:** turn ${turn + 1} of the rollout. [@${worker.title}](https://vespin.dev/ada/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
+      `- **Where it stands:** turn ${turn + 1} of the rollout. [@${worker.title}](https://vespin.dev/acme/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
       "- **What changed:** the run's numbers came in under the last build's, so the rebuild keeps its place in the queue.",
       "- **What waits on you:** nothing yet. I'll ask in a thread if a merge needs your review.",
     ].join("\n"),

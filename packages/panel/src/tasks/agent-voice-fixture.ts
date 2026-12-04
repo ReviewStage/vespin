@@ -18,7 +18,7 @@ const CALL = {
 
 const MEMBER_ID = "user-ada";
 
-const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Grace Hopper" } as const;
+const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Dana Moreno" } as const;
 
 const WORD_MS = 450;
 

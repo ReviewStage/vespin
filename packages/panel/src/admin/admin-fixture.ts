@@ -118,7 +118,7 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
 
   const topAccounts = [
     topAccount("user-maya", "Maya Okafor", activeIn(27)),
-    topAccount(ACCOUNT_ID, "Ada Lovelace", activeIn(24), true),
+    topAccount(ACCOUNT_ID, "Dean Stratakos", activeIn(24), true),
     topAccount("user-theo", "Theo Lindqvist", activeIn(19)),
     topAccount("user-priya", "Priya Raman", activeIn(12)),
   ];
@@ -197,5 +197,5 @@ export const ADMIN_FIXTURE: AdminFixture = {
     async (params) => fixtureAdminRead(params),
     async () => true,
   ),
-  viewer: { name: "Ada Lovelace", email: "ada@example.com", image: undefined },
+  viewer: { name: "Dean Stratakos", email: "dean@example.com", image: undefined },
 };

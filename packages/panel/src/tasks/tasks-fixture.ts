@@ -43,7 +43,7 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
-import { EXPERIMENT, type WorkspaceExperiment } from "@repo/settings";
+import type { WorkspaceExperiment } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import {
   agentActAnswer,
@@ -77,7 +77,7 @@ import { SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-function chosen(
+function _chosen(
   experiment: WorkspaceExperiment,
   on: boolean,
   by: { readonly userId: string; readonly name: string },
@@ -93,23 +93,22 @@ function chosen(
 
 const FIXTURE_FIRST: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
-  name: "Ada Lovelace",
-  slug: "personal",
+  name: "acme",
+  slug: "acme",
   role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-  experiments: [
-    chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
-    chosen(EXPERIMENT.CUSTOM_MCP_SERVERS, true, FIXTURE_PERSON.ADA, "2026-12-03T09:00:00Z"),
-  ],
+  github: { login: "acme", active: true },
+  memberCount: 5,
+  pictureUrl:
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMGY3NjZlIi8+PHBhdGggZD0iTTE0IDQ2IEwyOCAyMCBMNDIgNDYgWiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0zMCA0NiBMNDAgMjggTDUwIDQ2IFoiIGZpbGw9IiM5OWY2ZTQiLz48L3N2Zz4K",
+  experiments: [],
 };
 
 const FIXTURE_TEAM: Workspace = {
   id: "workspace-acme",
-  name: "Relay",
-  slug: "acme",
+  name: "Harbor Labs",
+  slug: "harbor-labs",
   role: WORKSPACE_ROLE.ADMIN,
-  github: { login: "acme", active: true },
+  github: { login: "harbor-labs", active: true },
   experiments: [],
 };
 
@@ -167,7 +166,7 @@ const FIXTURE_TASK: Task = {
   name: FIXTURE_TASK_NAME,
   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
   updatedAt: CALL_AT,
-  repository: "ada/relay",
+  repository: "acme/relay",
   createdBy: FIXTURE_PERSON.ADA,
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
@@ -306,7 +305,7 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Billing export",
     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
     updatedAt: CALL_AT - DAY - 2 * HOUR,
-    repository: "ada/ledger",
+    repository: "acme/ledger",
     createdBy: FIXTURE_PERSON.THEO,
   },
   {
@@ -704,4 +703,21 @@ export function fixturePlace(run: {
   const automations = automationsLaunchPlace(run.profile);
 
   return automations === undefined ? undefined : { automations };
+}
+
+// Throwaway: the changelog picture opens on the Inbox.
+if (typeof document !== "undefined") {
+  let tries = 0;
+  const open = setInterval(() => {
+    tries += 1;
+    if (tries < 16) return;
+    const row = document.querySelector<HTMLElement>(
+      '.sidebar-places button[aria-keyshortcuts$="Shift+I"]',
+    );
+    if (row !== null) {
+      row.click();
+      clearInterval(open);
+    }
+    if (tries > 80) clearInterval(open);
+  }, 250);
 }

@@ -104,8 +104,8 @@ const ACCOUNT_ID = "user-ada";
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ACCOUNT_ID,
-  email: "ada@example.com",
-  name: "Ada Lovelace",
+  email: "dean@example.com",
+  name: "Dean Stratakos",
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
@@ -170,7 +170,7 @@ const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
 type Person = Pick<WorkspaceMember, "userId" | "name">;
 
 export const FIXTURE_PERSON = {
-  ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
+  ADA: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
   MAYA: { userId: "user-maya", name: "Maya Okafor" },
   THEO: { userId: "user-theo", name: "Theo Lindqvist" },
   PRIYA: { userId: "user-priya", name: "Priya Raman" },
@@ -242,7 +242,7 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
 
 const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
   integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
-  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.CONNECTED, "Acme"),
   integrationAccount(INTEGRATION_PROVIDER.NOTION, "notion", INTEGRATION_STATUS.CONNECTED, "Work"),
   integrationAccount(
     INTEGRATION_PROVIDER.NOTION,
@@ -251,7 +251,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
     "Personal",
   ),
   integrationAccount(INTEGRATION_PROVIDER.SENTRY, "sentry", INTEGRATION_STATUS.CONNECTED, "acme"),
-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Acme"),
 ];
 
 function integrationAccount(
@@ -362,7 +362,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       userInvocable: true,
       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
       enabled: true,
-      installedBy: "Ada Lovelace",
+      installedBy: "Dean Stratakos",
       manageable: true,
       createdAt: NOW - 40 * DAY,
       updatedAt: NOW - 40 * DAY,
@@ -1481,7 +1481,7 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {
     rows: {
       token: {
-        login: "ada",
+        login: "dastratakos",
         hint: "…7f2c",
         status: GITHUB_TOKEN_STATUS.VERIFIED,
         statusAt: NOW - 2 * DAY,

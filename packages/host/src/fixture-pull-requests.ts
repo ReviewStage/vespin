@@ -51,7 +51,7 @@ import {
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 
@@ -60,8 +60,8 @@ const HOUR = 60 * MINUTE;
 
 const LANDED = Date.now();
 
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const ADA: GitHubPerson = { login: "dastratakos", bot: false };
+const GRACE: GitHubPerson = { login: "danamoreno", bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
