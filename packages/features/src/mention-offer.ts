@@ -527,7 +527,6 @@ export function offeredAgents<
   });
 }
 
-/** The tasks an `@` offers in a box on the task `taskId`: every one but that task itself, which the box's own description stands for. */
 export function offeredTasks<Task extends { readonly id: string }>(
   tasks: readonly Task[],
   taskId: string | undefined,
@@ -535,7 +534,6 @@ export function offeredTasks<Task extends { readonly id: string }>(
   return taskId === undefined ? tasks : tasks.filter((task) => task.id !== taskId);
 }
 
-/** The threads an `@` offers in a box on the task `taskId`: that task's own first, then the newest changed first. */
 export function offeredThreads<
   Thread extends { readonly holderTaskId: string; readonly updatedAt: number },
 >(threads: readonly Thread[], taskId: string | undefined): readonly Thread[] {

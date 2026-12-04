@@ -1,5 +1,3 @@
-/** inbox-feed-model.test.ts -- how the Inbox feed lays its cards into Needs you and New and holds them until the reader comes back. */
-
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";

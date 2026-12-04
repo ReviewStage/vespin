@@ -115,7 +115,6 @@ export const END_LINE_PRESS = {
 
 export type EndLinePress = (typeof END_LINE_PRESS)[keyof typeof END_LINE_PRESS];
 
-/** The one press a failed end line offers, every client's: Continue, a continue on another model where the model refused, the key's remedy, or Try again. */
 export function endLinePress(ending: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;

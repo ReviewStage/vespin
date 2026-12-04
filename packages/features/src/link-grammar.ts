@@ -667,7 +667,6 @@ export function readLink(target: string): ReadLink | undefined {
 
   if (workspace.length > LINK_BOUNDS.MAX_STEP_CHARS) return undefined;
 
-  // Note that a reserved slug is a page of the site, such as `/docs/inbox`, never a workspace, so its address is a web page's.
   if (RESERVED_WORKSPACE_SLUGS.has(workspace.toLowerCase())) return undefined;
 
   if (!after.every((step): step is string => step !== undefined && step !== "")) return undefined;

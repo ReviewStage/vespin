@@ -68,12 +68,6 @@ export function acknowledgedNow(
   };
 }
 
-/**
- * The item as a member's plain reply sent at `at` leaves it, as the
- * service's write does, its thread aside: moved to `at`, read, and, where it
- * is a notice standing at the reply's `revision` with no ask open that may
- * move to answered, acknowledged; a notice changed since stays as it was.
- */
 export function repliedNow(
   item: InboxItem,
   revision: number | undefined,
