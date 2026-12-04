@@ -1,14 +1,3 @@
-/**
- * plan.ts -- what the Manager switch check asks, and how its outcome reads.
- *
- * The models come from the service's own catalog: for each provider, the
- * model the app falls back to where the catalog lists it with a credential
- * behind it, else the first such model of that provider. A step changes the
- * Manager to its model, sends a chat message, and waits for the reply that
- * names the step's nonce; the overlapped step sends while its change is
- * still under way.
- */
-
 import {
   AGENT_FALLBACK_CHOICE,
   type CatalogModel,
@@ -45,7 +34,6 @@ export interface StepOutcome {
 
 export type ModelPicks = Readonly<Record<ModelProvider, ModelChoice | undefined>>;
 
-/** Claude, GPT, Gemini, and Claude again, each change awaited before the send; then a send while a cross-harness change is still under way. */
 export const STEPS: readonly PlannedStep[] = [
   { name: "start on Claude", provider: MODEL_PROVIDER.ANTHROPIC, mode: STEP_MODE.AWAITED },
   { name: "switch to GPT", provider: MODEL_PROVIDER.OPENAI, mode: STEP_MODE.AWAITED },
@@ -121,7 +109,6 @@ function rowOf(outcome: StepOutcome): readonly string[] {
   ];
 }
 
-/** The model each provider the steps name runs on, from the catalog. */
 export function modelPicks(models: readonly CatalogModel[]): ModelPicks {
   return {
     [MODEL_PROVIDER.ANTHROPIC]: pickFor(models, MODEL_PROVIDER.ANTHROPIC),
@@ -131,19 +118,16 @@ export function modelPicks(models: readonly CatalogModel[]): ModelPicks {
   };
 }
 
-/** The providers the steps need that the catalog offers no usable model of. */
 export function missingProviders(picks: ModelPicks): readonly ModelProvider[] {
   const needed = new Set(STEPS.map((step) => step.provider));
 
   return [...needed].filter((provider) => picks[provider] === undefined);
 }
 
-/** A provider as the check's words name it. */
 export function providerWords(provider: ModelProvider): string {
   return PROVIDER_WORDS[provider];
 }
 
-/** The outcomes as a table of fixed-width columns. */
 export function outcomeTable(outcomes: readonly StepOutcome[]): string {
   const rows = [COLUMNS, ...outcomes.map(rowOf)];
 

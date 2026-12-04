@@ -19,8 +19,8 @@ import {
   type AgentCall,
   type AgentToolServices,
   agentToolRejected,
-  askingMember,
   callerAgent,
+  callerUserId,
   callerWorkspace,
   choiceRefusal,
   orStoreRefusal,
@@ -36,7 +36,7 @@ const CREATE_MANAGER_REFUSAL = {
     "instructions, and a model with its effort; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
-  NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
+  NO_DEFAULT: `Not made: the default model of the member who started you is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
 function templateWords(template: ManagerTemplate): string {
@@ -87,15 +87,15 @@ const readCreate = Schema.decodeUnknownResult(CREATE_MANAGER_INPUT);
 export const CREATE_MANAGER_TOOL = {
   name: AGENT_TOOL.CREATE_MANAGER,
   description:
-    "Make a new Manager in your workspace, owned by the member who asked this turn, only when a member asks you for one. " +
+    "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. " +
     "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
     "It answers the new Manager's id and mention link.",
   inputSchema: CREATE_MANAGER_INPUT,
 } as const;
 
-const acceptedAgentChoiceOf = (asker: string, named: ModelChoice | undefined) =>
-  acceptedAgentChoice(asker, named).pipe(
+const acceptedAgentChoiceOf = (userId: string, named: ModelChoice | undefined) =>
+  acceptedAgentChoice(userId, named).pipe(
     Effect.map((choice) => Result.succeed(choice)),
     Effect.catch((refusal) =>
       Effect.succeed(
@@ -161,18 +161,18 @@ export function runCreateManager(
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
 
-      const asker = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
 
       const named =
         made.model === undefined || made.effort === undefined
           ? undefined
           : { model: made.model, effort: made.effort };
 
-      const choice = yield* acceptedAgentChoiceOf(asker, named);
+      const choice = yield* acceptedAgentChoiceOf(userId, named);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
 
-      const started = yield* startManager(Effect.succeed(call.agentSessionsAs(asker)), asker, {
+      const started = yield* startManager(Effect.succeed(call.agentSessions), userId, {
         idempotencyKey: call.clientKey,
         workspaceId: workspace.value,
         name: made.name,
@@ -185,7 +185,7 @@ export function runCreateManager(
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
       const { id } = started.success.agent;
-      const step = yield* workspaceStepOf(asker, workspace.value);
+      const step = yield* workspaceStepOf(userId, workspace.value);
 
       const manager = {
         id,

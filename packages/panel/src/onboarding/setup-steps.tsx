@@ -7,8 +7,10 @@ import {
   APP_SETTING_SCHEMA,
   joinedTeamOf,
   SETUP_AUDIENCE,
+  SETUP_AUDIENCE_CHOICES,
   SETUP_GATE,
   SETUP_STEP,
+  SETUP_WORDS,
   type SetupAudience,
   type SetupGate,
   type SetupPlace,
@@ -24,7 +26,6 @@ import {
   AuthPage,
   AuthStepFoot,
   ChoiceList,
-  type ChoiceOption,
   CONFIRM_LOSS,
   ConfirmConsequences,
   ConfirmDialog,
@@ -132,11 +133,6 @@ export function useSetupGate(
 
   return gate;
 }
-
-const AUDIENCES: readonly ChoiceOption<SetupAudience>[] = [
-  { value: SETUP_AUDIENCE.ME, label: "Just me" },
-  { value: SETUP_AUDIENCE.TEAM, label: "With my team" },
-];
 
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
   useHoldExpiredServerToasts();
@@ -316,8 +312,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         foot={foot(true)}
       >
         <ChoiceList
-          legend="Who you'll use it with"
-          options={AUDIENCES}
+          legend={SETUP_WORDS.AUDIENCE}
+          options={SETUP_AUDIENCE_CHOICES}
           value={[audience]}
           onChange={([chosen]) => {
             if (chosen !== undefined) setAudience(chosen);
@@ -435,6 +431,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title="Connect an agent"
+        description={SETUP_WORDS.AGENT_PLAN}
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />
@@ -443,11 +440,24 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   }
 
   if (step === SETUP_STEP.GITHUB) {
+    const connected = workspaces.find((one) => one.id === workspaceId);
+
     return (
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title="Connect GitHub"
+        title={
+          connected === undefined ? (
+            SETUP_WORDS.GITHUB
+          ) : connected.personal === true ? (
+            SETUP_WORDS.GITHUB_TO_PERSONAL
+          ) : (
+            <>
+              {SETUP_WORDS.GITHUB_TO}
+              <ReplayMask>{connected.name}</ReplayMask>
+            </>
+          )
+        }
         foot={foot(reached, "Continue", true)}
       >
         {workspaceId === undefined ? null : (

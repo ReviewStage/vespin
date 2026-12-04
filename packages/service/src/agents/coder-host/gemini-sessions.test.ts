@@ -212,6 +212,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     picturesUrl: "https://app.test/api/agents/runner-pictures",
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([]),
+    agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(INSTRUCTIONS),
     nextSequence: () => Effect.sync(() => sequence.next),
   });

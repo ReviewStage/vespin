@@ -51,13 +51,25 @@ env:
             ROW: "New task in ledger"
       - takeScreenshot: tasks-headers-repository-add
       - tapOn: "New task in ledger"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/ledger"
-- waitForAnimationToEnd
-- takeScreenshot: tasks-headers-repository-new-task
-- tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "Describe the task"
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Pin the ledger export"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
     timeout: 5000
 - runFlow:
     file: subflows/to-row.yaml

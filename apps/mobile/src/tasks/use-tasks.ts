@@ -1210,7 +1210,6 @@ export function useTasksReadStatus() {
   return status;
 }
 
-/** Whether the host is drawing a list the phone kept (`TasksView.listKept`), so the list draws no reading state for the moment it takes. */
 export function useTasksListKept(): boolean {
   const { data: kept = false } = useQuery({
     ...appStateQuery,

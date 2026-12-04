@@ -12,6 +12,7 @@ export interface NativePill {
   readonly emojiFill?: string | undefined;
   readonly emojiFillDark?: string | undefined;
   readonly emojiEdge?: string | undefined;
+  readonly tint?: ColorValue | undefined;
 }
 
 export type NativeRun = { readonly text: string } | { readonly pill: NativePill };
@@ -86,6 +87,7 @@ interface NativePillFieldProps {
     | ((
         event: NativeSyntheticEvent<{
           readonly kind: string;
+          readonly sigil: string;
           readonly query: string;
           readonly group?: number;
           readonly id?: string;

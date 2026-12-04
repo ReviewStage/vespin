@@ -26,9 +26,7 @@ import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { WorkspaceDriveFills } from "../agents/workspace-drive.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import type { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -151,29 +149,17 @@ const MODEL_CATALOG = modelCatalogOf([
   },
 ]);
 
-interface Filling {
-  readonly sandbox: ReturnType<typeof memorySandbox>;
-  readonly after: ReturnType<typeof keptAfterResponse>;
-}
-
-const DRIVE_FILLS = Layer.succeed(WorkspaceDriveFills, {
-  run: (effect) => Effect.runPromise(effect),
-  image: Effect.succeed("agent-image:fixture"),
-});
-
 const answer = (
   github: FakeGitHub,
   secret: string | undefined,
   request: Request,
   held: Partial<HostedEnvironmentValues> = {},
-  filling?: Filling,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
     const services = Layer.mergeAll(
-      filling === undefined ? memorySandbox().layer : filling.sandbox.layer,
-      filling === undefined ? Layer.empty : Layer.merge(filling.after.layer, DRIVE_FILLS),
+      memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),

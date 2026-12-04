@@ -56,6 +56,7 @@ import {
 } from "effect";
 import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   AGENT_OWN_DRIVE,
   type AgentSnapshotSource,
@@ -83,7 +84,6 @@ import {
   writeAgentCredential,
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
-import { ManagerDriveFill } from "../coder-host/manager-drive-fill.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
@@ -110,10 +110,9 @@ import {
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
 import {
-  DRIVE_BROKEN,
   DRIVE_STATE,
-  readOf,
-  reportedBroken,
+  driveStateOf,
+  launchDriveBuilt,
   WORKSPACE_DRIVE,
   workspaceDriveName,
   workspaceFolderOf,
@@ -993,22 +992,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
-      const driveRead =
+      const driveState =
         drive === undefined
           ? Option.none()
-          : yield* Effect.option(Effect.map(api.get(drive), readOf));
+          : yield* Effect.option(Effect.map(api.get(drive), driveStateOf));
 
-      const driveReady = Option.exists(driveRead, (each) => each.state === DRIVE_STATE.READY);
+      const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
 
-      if (
-        workspaceId !== undefined &&
-        Option.exists(driveRead, (each) => each.state === DRIVE_STATE.WANTED)
-      ) {
-        yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
-      }
-
-      if (!Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)) {
-        yield* Effect.provideService((yield* ManagerDriveFill).filled(agent), Sandbox, api);
+      if (workspaceId !== undefined && source === undefined && driveReady) {
+        yield* launchDriveBuilt(workspaceId);
       }
 
       const attempts: readonly CreateAttempt[] = [
@@ -1118,6 +1110,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           { concurrency: "unbounded" },
         );
 
+        if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
+
         const repositorySandbox = yield* checkoutIn({ name, running }, ask.agent.userId);
 
         const finishCheckout = Effect.flatMap(plan, (read) =>
@@ -1167,6 +1161,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             .exitCode !== 0;
 
         if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
+
+        if (created || remade) {
+          yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
+        }
 
         return {
           place: sandboxPlace(found.session, name, running),

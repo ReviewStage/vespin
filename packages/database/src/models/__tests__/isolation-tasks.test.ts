@@ -1,13 +1,3 @@
-/**
- * isolation-tasks.test.ts -- a task and what hangs off it, which no account outside its reach reads or writes.
- *
- * Over a real dialect, a workspace's tasks, their blocks, followers, numbers, pages, and sections, reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -78,7 +68,6 @@ it.layer(getTestDB())(
     describe("the task store", () => {
       const SHARED_TASK = { name: "Teammate invitations" };
 
-      /** Dean's workspace with Charles a member of it, and a plan Dean started there. */
       const openSharedTask = Effect.gen(function* () {
         const dean = yield* openAccount;
         const charles = yield* openAccount;
@@ -93,7 +82,6 @@ it.layer(getTestDB())(
         return { dean, charles, taskId, workspace };
       });
 
-      /** The plan's line in the account's list, failing the test where it has none. */
       const listedTask = (userId: string, taskId: string) =>
         Effect.map(
           listTasks(userId),
@@ -101,7 +89,6 @@ it.layer(getTestDB())(
             tasks.find(({ id }) => id === taskId) ?? assert.fail("the plan is not in the list"),
         );
 
-      /** The plan's pin as the account reads it, in the list and opened alike, which must agree. */
       const pinReadBy = (userId: string, taskId: string) =>
         Effect.gen(function* () {
           const listed = (yield* listedTask(userId, taskId)).pinnedAt;
@@ -112,7 +99,6 @@ it.layer(getTestDB())(
           return listed;
         });
 
-      /** The task's number, status, and priority as the account opens it, failing the test where it reaches none. */
       const standingOf = (userId: string, taskId: string) =>
         Effect.map(readTask(userId, taskId), (read) => {
           const { number, status, priority } = Option.getOrElse(read, () =>
@@ -122,7 +108,6 @@ it.layer(getTestDB())(
           return { number, status, priority };
         });
 
-      /** The task's parent as the account reads it, failing the test where it reaches none. */
       const parentOf = (userId: string, taskId: string) =>
         Effect.map(
           readTaskHeader(userId, taskId),
@@ -130,7 +115,6 @@ it.layer(getTestDB())(
             Option.getOrElse(header, () => assert.fail("the task is not read")).parentTaskId,
         );
 
-      /** Who the task is assigned to, by id, as the account reads it in the list and opened alike, which must agree. */
       const assigneeReadBy = (userId: string, taskId: string) =>
         Effect.gen(function* () {
           const listed = (yield* listedTask(userId, taskId)).assignee?.userId;
@@ -270,7 +254,6 @@ it.layer(getTestDB())(
                 organizationId: elsewhere,
               });
 
-              // Dean's own token reached this repository, which Charles's never read.
               const { id: hidden } = yield* createTask(dean, {
                 name: "Hidden",
                 organizationId: workspace,
@@ -377,7 +360,6 @@ it.layer(getTestDB())(
     });
 
     describe("one task blocking another", () => {
-      /** Dean's workspace with Charles a member of it, and two tasks Dean started there. */
       const openSharedWorkspace = Effect.gen(function* () {
         const dean = yield* openAccount;
         const charles = yield* openAccount;
@@ -397,7 +379,6 @@ it.layer(getTestDB())(
         return { dean, charles, workspace, schema, sidebar };
       });
 
-      /** The task's blocks as the account reads them, which the test expects it to reach. */
       const blocksOf = (userId: string, taskId: string) =>
         Effect.map(readTaskBlocks(userId, taskId), (read) =>
           Option.getOrElse(read, () => assert.fail("the task was not reached")),
@@ -411,7 +392,6 @@ it.layer(getTestDB())(
             const outsider = yield* openAccount;
             yield* openWorkspace(outsider);
 
-            // Dean's own token reached this repository, which Charles's never read.
             const { id: hidden } = yield* createTask(dean, {
               name: "Hidden",
               organizationId: workspace,
@@ -458,7 +438,6 @@ it.layer(getTestDB())(
     });
 
     describe("the members following a task", () => {
-      /** Dean's workspace with Charles a member of it and a task Dean started there, and Mallory's workspace beside it. */
       const openWorkspaces = Effect.gen(function* () {
         const dean = yield* openAccount;
         const charles = yield* openAccount;
@@ -475,12 +454,6 @@ it.layer(getTestDB())(
         return { dean, charles, mallory, workspace, elsewhere, taskId };
       });
 
-      /**
-       * Who follows the task, each by their id to whether they lend their
-       * machines, as the account reads it, which the test expects it to reach.
-       * Note that it is no list, because the test clock stands still, so every
-       * follower follows at one instant and their order says nothing.
-       */
       const followersOf = (userId: string, taskId: string) =>
         Effect.map(listTaskFollowers(userId, taskId), (read) =>
           Object.fromEntries(
@@ -535,7 +508,6 @@ it.layer(getTestDB())(
           return row?.slug ?? assert.fail("the workspace was not written");
         });
 
-      /** A starter's coding agent on the task named. */
       const startAgent = (starter: string, taskId: string) =>
         Effect.map(
           createAgent(starter, {
@@ -570,7 +542,6 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* taskIdOfNumber(stranger, slug, 2), Option.none());
             assert.deepEqual(yield* taskIdOfNumber(stranger, workspace, 2), Option.none());
             assert.deepEqual(yield* taskIdOfNumber(dean, slug, 3), Option.none());
-            // A link written under the slug the workspace stood under before still finds it.
             yield* setWorkspaceSlug(workspace, `renamed-${workspace}`);
             assert.deepEqual(yield* taskIdOfNumber(charles, slug, 2), Option.some(sidebar.id));
           }),
@@ -615,7 +586,6 @@ it.layer(getTestDB())(
 
       const shownByAgent = (agentId: string): PageShower => ({ kind: PAGE_SHOWER.AGENT, agentId });
 
-      /** A coding agent of the workspace, on the task named, or on none. */
       const openAgent = (userId: string, organizationId: string, taskId: string | null) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -708,7 +678,6 @@ it.layer(getTestDB())(
             yield* joinWorkspace(workspace, teammate);
             yield* openWorkspace(outsider);
 
-            // The owner's own token reached this repository, which the teammate's never read.
             const hidden = yield* createTask(owner, {
               organizationId: workspace,
               name: "Hidden",
@@ -821,7 +790,6 @@ it.layer(getTestDB())(
     });
 
     describe("an account's task sections", () => {
-      /** Dean's workspace with Charles a member of it, and two tasks Dean started there. */
       const openSharedWorkspace = Effect.gen(function* () {
         const dean = yield* openAccount;
         const charles = yield* openAccount;
@@ -841,13 +809,11 @@ it.layer(getTestDB())(
         return { dean, charles, workspace, first, second };
       });
 
-      /** A write the test expects taken, answering the sections as they then stand and the transaction it wrote them in. */
       const writtenWithTxid = (userId: string, write: TaskSectionWrite) =>
         Effect.map(writeTaskSections(userId, write), (answer) =>
           Option.getOrElse(answer, () => assert.fail("the write was refused")),
         );
 
-      /** A write the test expects taken, answering the sections as they then stand. */
       const written = (userId: string, write: TaskSectionWrite) =>
         Effect.map(
           writtenWithTxid(userId, write),
@@ -875,7 +841,6 @@ it.layer(getTestDB())(
         ...(position === undefined ? undefined : { position }),
       });
 
-      /** A Manager the member started in the workspace, on no task; its id. */
       const openManager = (userId: string, workspaceId: string) =>
         Effect.gen(function* () {
           const started = yield* createAgent(userId, {
@@ -1002,7 +967,6 @@ it.layer(getTestDB())(
             assert.deepEqual((yield* listTaskSections(charles)).agentEntries, []);
             assert.equal(yield* refused(charles, placeAgent(manager, deans)), true);
             assert.equal(yield* refused(outsider, placeAgent(manager, deans)), true);
-            // Charles keeps the same Manager in a section of his own, which leaves Dean's entry as it stands.
             yield* written(charles, placeAgent(manager, charless));
             assert.deepEqual((yield* listTaskSections(dean)).agentEntries, answer.agentEntries);
           }),
@@ -1010,7 +974,6 @@ it.layer(getTestDB())(
     });
 
     describe("a task and an agent on their owner's own GitHub token", () => {
-      /** A token the member keeps, as a save leaves it: verified, its seal synthetic. Answers the seal. */
       const keepToken = (userId: string) =>
         Effect.gen(function* () {
           const now = yield* DateTime.nowAsDate;
@@ -1030,7 +993,6 @@ it.layer(getTestDB())(
           return sealedToken;
         });
 
-      /** A workspace of the owner's with a task and an agent on the owner's token, and a task on the App. */
       const tokenWorkspace = Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspace = yield* openWorkspace(owner);
@@ -1082,7 +1044,6 @@ it.layer(getTestDB())(
               yield* recordRepositoryReads(refused, refusedSeal, side(false), now),
               true,
             );
-            // Answers asked on a token nobody keeps, as GitHub may be asked on one replaced meanwhile, are not kept.
             assert.equal(
               yield* recordRepositoryReads(tokenless, "sealed-gone", side(true), now),
               false,
@@ -1122,7 +1083,6 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* sees(reader), seesAppOnly);
             const replaced = yield* keepToken(reader);
             assert.deepEqual(yield* sees(reader), seesAppOnly);
-            // The token before it was asked about the repository; the one now kept was not.
             assert.equal(
               yield* recordRepositoryReads(reader, row.sealedToken, side(true), now),
               false,

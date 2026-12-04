@@ -67,8 +67,13 @@
   }
 
   .ui-manager-face-typing > span:nth-child(2) {
-    opacity: 0.62;
-    translate: 0 calc(var(--ui-manager-face-side) * -0.03);
+    opacity: 0.78;
+    translate: 0 calc(var(--ui-manager-face-side) * -0.05);
+  }
+
+  .ui-manager-face-typing > span:nth-child(3) {
+    opacity: 0.57;
+    translate: 0 calc(var(--ui-manager-face-side) * -0.025);
   }
 
   @container style(--ui-loop-motion: running) {

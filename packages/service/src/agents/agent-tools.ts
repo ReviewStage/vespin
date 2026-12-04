@@ -34,8 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -1463,16 +1462,6 @@ export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
 }
 
-export function askingMember(
-  caller: AgentCaller,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  const agent = callerAgent(caller);
-
-  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
-
-  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
-}
-
 export function callerWorkspaceId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.organizationId : caller.workspaceId;
 }
@@ -2279,26 +2268,6 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   return Result.succeed(runsOn);
 });
 
-const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =>
-  Effect.gen(function* () {
-    const calling = callerAgent(caller);
-    const owner = callerUserId(caller);
-
-    if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
-
-    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
-  });
-
-function askerCredentialWords(asker: string | undefined): string {
-  const who = asker ?? "the member who asked";
-
-  return (
-    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
-    `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
-    `they connected, or tell them to connect one in Settings › Agents.`
-  );
-}
-
 export function runStartAgent(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -2356,11 +2325,10 @@ export function runStartAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const account = yield* startAccountOf(caller, from);
       const elsewhere = from !== undefined || taskRef !== ownTask;
 
       if (elsewhere || asked.success.images !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         if (Option.isSome(before)) return before.value;
       }
@@ -2382,7 +2350,7 @@ export function runStartAgent(
           : undefined;
 
       if (branchless !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         return Option.isSome(before) ? before.value : agentToolRejected(branchless);
       }
@@ -2410,7 +2378,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(account, runsOnAsked);
+      const runsOn = yield* runsOnOfStart(userId, runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -2418,9 +2386,7 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
-      const sessions = account === userId ? agentSessions : call.agentSessionsAs(account);
-
-      const started = yield* startAgent(Effect.succeed(sessions), account, {
+      const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
         idempotencyKey: call.clientKey,
         choice,
@@ -2452,12 +2418,6 @@ export function runStartAgent(
               ? ownChoiceRefusal(choice, refusal.offered)
               : choiceRefusal(choice, refusal.offered),
           );
-        }
-
-        if (account !== userId && refusal.error === HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING) {
-          const names = yield* readAccountNames([account]);
-
-          return agentToolRejected(askerCredentialWords(names.get(account)));
         }
 
         return agentToolRejected(startFromRefusalWords(refusal, from));
@@ -3143,7 +3103,7 @@ export function runUpdateAgent(
       }
 
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
-      const member = yield* askingMember(caller);
+      const member = callerUserId(caller);
 
       const changes = { title, pinned, disabledServers, face, instructions };
 

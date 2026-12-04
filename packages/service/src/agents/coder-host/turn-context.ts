@@ -62,7 +62,6 @@ export const TurnHandedSchema = Schema.Struct({
       memoryOn: Schema.optionalKey(Schema.Boolean),
       turnEndOn: Schema.optionalKey(Schema.Boolean),
       replyButtonsOn: Schema.optionalKey(Schema.Boolean),
-      computerUseOn: Schema.optionalKey(Schema.Boolean),
       inboxOn: Schema.optionalKey(Schema.Boolean),
     }),
   ),

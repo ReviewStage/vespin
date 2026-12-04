@@ -192,11 +192,6 @@ export function addRefusal(reason: CustomMcpAddFailure, auth: CustomMcpAuth): Cu
         field: CUSTOM_MCP_FIELD.FORM,
         words: `You have ${CUSTOM_MCP_BOUNDS.MAX_SERVERS} servers, the most you can keep. Remove one to add another.`,
       };
-    case CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF:
-      return {
-        field: CUSTOM_MCP_FIELD.FORM,
-        words: "Custom MCP servers are off in every workspace you're in.",
-      };
   }
 }
 

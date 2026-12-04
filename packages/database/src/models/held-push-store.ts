@@ -98,7 +98,6 @@ const deleteAbsentHolds = SqlSchema.findAll({
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
           heldAt: heldPush.heldAt,
-          // Note that the presence read is a built subquery, because a returning list writes its own columns bare, which would leave `user_id = user_id` matching every member.
           lastActiveAt: sql<Date | null>`(${queryBuilder
             .select({ lastActiveAt: memberPresence.lastActiveAt })
             .from(memberPresence)
@@ -109,7 +108,6 @@ const deleteAbsentHolds = SqlSchema.findAll({
     ),
 });
 
-// Note that a hold is due once its member has been away for the window, or when it was held if they already were.
 const findOverdueHolders = SqlSchema.findAll({
   Request: Schema.Struct({ dueBefore: Schema.Date, windowMs: Schema.Number, limit: Schema.Number }),
   Result: OverdueHolderSchema,

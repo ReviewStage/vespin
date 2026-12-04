@@ -99,9 +99,7 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       Layer.merge(Layer.succeed(SecretCipher, cipher), consent),
     ),
     Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
-    // Each step of the account gate's opening is a step of the launch's trace.
     Layer.succeed(GateWatch, watchLaunchGate),
-    // The panel draws a chat's and a transcript's gaps where they stand.
     Layer.succeed(DrawsGaps, true),
     Layer.succeed(ReadsThreadsApart, true),
   );

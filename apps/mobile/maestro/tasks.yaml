@@ -403,13 +403,18 @@ env:
     text: "New sub-task"
     above: "Link existing task"
     index: -1
-- assertVisible: "Describe the task"
-- assertVisible: "Sub-task of.*"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-- takeScreenshot: new-sub-task
-- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
+- takeScreenshot: new-sub-task
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -505,11 +510,13 @@ env:
 - takeScreenshot: task-agents-archived
 - tapOn: "Fix ledger rounding"
 - extendedWaitUntil:
-    visible: "This agent is archived"
+    visible:
+      id: "archived-chip"
     timeout: 20000
 - assertVisible:
-    text: "Unarchive"
-    rightOf: "This agent is archived"
+    id: "archived-chip"
+- assertVisible:
+    id: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: agent-archived
 - tapOn:

@@ -531,7 +531,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork
-- tapOn: "Start"
+- tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Fork of .*"
     timeout: 5000

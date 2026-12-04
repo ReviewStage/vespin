@@ -6,8 +6,9 @@ import {
   APP_SETTING_SCHEMA,
   joinedTeamOf,
   SETUP_AUDIENCE,
+  SETUP_AUDIENCE_CHOICES,
   SETUP_STEP,
-  type SetupAudience,
+  SETUP_WORDS,
   type SetupStep,
   SURVEY_OPTIONS,
   SURVEY_OTHER,
@@ -70,12 +71,13 @@ const WORDS = {
   WELCOME: `Welcome to ${PRODUCT_NAME}`,
   JOINING: (team: string) => `You're joining ${team}`,
   INVITED_BY: (inviter: string) => `Invited by ${inviter}`,
-  AUDIENCE: "Who you'll use it with",
   SURVEY: "Tell us about yourself",
   OTHER: "Tell us more",
   TEAM_MADE: "Your team workspace",
   AGENT: "Connect an agent",
-  GITHUB: "Connect GitHub",
+  GITHUB: SETUP_WORDS.GITHUB,
+  GITHUB_FOR: (workspace: string) => `Agents in ${workspace} reach the repositories you add.`,
+  PERSONAL: "your personal workspace",
   TOOLS: "Connect your tools",
   TOOLS_PURPOSE:
     "Agents read and update Linear, Slack, Sentry, and Notion with your own access. Connect them anytime in Settings › Integrations.",
@@ -86,10 +88,10 @@ const WORDS = {
   SIGN_OUT: "Sign out",
 } as const;
 
-const AUDIENCES = [
-  { id: SETUP_AUDIENCE.ME, label: "Just me" },
-  { id: SETUP_AUDIENCE.TEAM, label: "With my team" },
-] as const satisfies readonly { id: SetupAudience; label: string }[];
+const AUDIENCES = SETUP_AUDIENCE_CHOICES.map((choice) => ({
+  id: choice.value,
+  label: choice.label,
+}));
 
 interface StepPress {
   readonly label: string;
@@ -206,14 +208,13 @@ function WelcomeStep({ read, at, forward }: StepProps) {
       title={WORDS.WELCOME}
       press={{ label: WORDS.CONTINUE, onPress: forward }}
     >
-      <ListSection title={WORDS.AUDIENCE}>
+      <ListSection title={SETUP_WORDS.AUDIENCE}>
         <PickRows options={AUDIENCES} picked={audience} onPick={pick} />
       </ListSection>
     </StepFrame>
   );
 }
 
-/** The team an invited account joins, in Welcome's place: its tile and name, and who invited the account where the service says, else the account's role in it. */
 function JoiningStep({ read, at, forward }: StepProps) {
   const { joined } = useSetupWorkspace(read);
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
@@ -388,6 +389,7 @@ function AgentStep({ read, at, forward }: StepProps) {
           disabled: !connected,
         }}
       >
+        <ListSection footer={SETUP_WORDS.AGENT_PLAN}>{null}</ListSection>
         <AgentKeySections onRemove={removal.remove} />
       </StepFrame>
       {removal.ask}
@@ -396,7 +398,8 @@ function AgentStep({ read, at, forward }: StepProps) {
 }
 
 function GitHubStep({ read, at, forward }: StepProps) {
-  const { workspaceId } = useSetupWorkspace(read);
+  const { workspaces, workspaceId } = useSetupWorkspace(read);
+  const connected = workspaces.find((workspace) => workspace.id === workspaceId);
   const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
 
   return (
@@ -407,7 +410,15 @@ function GitHubStep({ read, at, forward }: StepProps) {
       press={{ label: reached ? WORDS.CONTINUE : WORDS.SKIP, onPress: forward, skip: !reached }}
     >
       {workspaceId === undefined ? null : (
-        <GitHubSection key={workspaceId} workspaceId={workspaceId} />
+        <GitHubSection
+          key={workspaceId}
+          workspaceId={workspaceId}
+          footer={
+            connected === undefined
+              ? undefined
+              : WORDS.GITHUB_FOR(connected.personal === true ? WORDS.PERSONAL : connected.name)
+          }
+        />
       )}
     </StepFrame>
   );
@@ -440,7 +451,6 @@ function useFinishSetup(read: SetupPlaceRead): () => void {
   const { joined, choose } = useSetupWorkspace(read);
 
   return () => {
-    // Note that an invited account opens on the team it joined, since its own first workspace holds nothing of the team's.
     if (read.place.audience === SETUP_AUDIENCE.INVITED && joined !== undefined) choose(joined.id);
 
     void write(
@@ -479,7 +489,6 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
 
   if (at < 0) return <Redirect href="/setup" />;
 
-  // Note that the next step is read at the press, because Welcome's next step differs by audience and the one just picked is written but not yet read back.
   const forward = () => {
     const next = read.latestSteps()[at + 1];
 

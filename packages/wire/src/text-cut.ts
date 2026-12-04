@@ -1,6 +1,3 @@
-// text-cut.ts -- cut text to a bound, ending in an ellipsis, without splitting an emoji.
-
-/** `trimEnd` drops the space the cut leaves before the ellipsis: "a long line…", never "a long line …". */
 export function cutText(
   text: string,
   maximumChars: number,

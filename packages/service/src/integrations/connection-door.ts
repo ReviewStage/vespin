@@ -1,9 +1,5 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAgentOfConversation } from "@repo/database/models/agent-store";
-import { ledByAnotherAccount } from "@repo/database/models/machine-command-store";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
@@ -57,13 +53,6 @@ const TOOLS_KEPT = Duration.days(7);
 
 const LIST_TIMEOUT = Duration.seconds(10);
 
-const LED_BY_TEAMMATE =
-  "Not run: this agent's integrations are its starter's own accounts, and they are off while " +
-  "the newest message to it is a teammate's. They come back once its starter writes to it " +
-  "again. Carry on without them. If this agent works on a task, tell the teammate they can take " +
-  "it over to go on with their own integrations; a Manager's integrations stay its owner's " +
-  "and are simply off while a teammate leads it.";
-
 export interface ConnectionRefusal {
   readonly status: typeof ACTION_RESULT_STATUS.REJECTED;
   readonly error: string;
@@ -79,27 +68,6 @@ function refused(error: string, extra: Partial<ConnectionRefusal> = {}): Connect
 
 function admissionOf(admitted: AdmittedConversation): IntegrationAdmission {
   return Effect.succeed(Result.succeed(admitted));
-}
-
-interface CallActor {
-  readonly admitted: AdmittedConversation;
-  readonly forAsker: boolean;
-}
-
-function callActor(
-  admitted: AdmittedConversation,
-): Effect.Effect<CallActor, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const starter: CallActor = { admitted, forAsker: false };
-    const { userId, conversationId } = admitted.target;
-    const agent = yield* readAgentOfConversation(userId, conversationId);
-
-    if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return starter;
-
-    const asker = yield* turnAsker(admitted.target);
-
-    return { admitted: { ...admitted, caller: asker }, forAsker: true };
-  });
 }
 
 function turnMentionsOf(
@@ -286,9 +254,7 @@ export function connectionInstructions(
       return Option.some(integrationInstructions(provider, accountNote));
     }
 
-    const actor = yield* callActor(admitted);
-
-    return Option.map(yield* handedCustomServer(actor.admitted, name), (server) =>
+    return Option.map(yield* handedCustomServer(admitted, name), (server) =>
       customServerInstructions(server.connectionName, server.url),
     );
   }).pipe(Effect.catchCause(() => Effect.succeedNone));
@@ -311,10 +277,9 @@ export function listConnectionTools(
     const connection = yield* handedConnection(admitted, name);
 
     if (Option.isNone(connection)) {
-      const actor = yield* callActor(admitted);
-      const custom = yield* handedCustomServer(actor.admitted, name);
+      const custom = yield* handedCustomServer(admitted, name);
 
-      return Option.isNone(custom) ? [] : yield* customServerTools(actor.admitted.caller, name);
+      return Option.isNone(custom) ? [] : yield* customServerTools(admitted.caller, name);
     }
 
     const grant = yield* connectionGrant(admitted, connection.value);
@@ -396,8 +361,7 @@ export function callConnectionTool(
   input: WireRecord,
 ): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
   return Effect.gen(function* () {
-    const actor = yield* callActor(admitted);
-    const handed = yield* handedServers(actor.admitted);
+    const handed = yield* handedServers(admitted);
 
     const connection = Option.fromUndefinedOr(
       handed.connections.find((each) => each.connectionName === name),
@@ -411,15 +375,11 @@ export function callConnectionTool(
       return Result.fail(refused(`Connection "${name}" is not available to this agent.`));
     }
 
-    if (!actor.forAsker && (yield* ledByAnotherAccount(admitted.target))) {
-      return Result.fail(refused(LED_BY_TEAMMATE, { connection: name }));
-    }
-
     if (Option.isNone(connection)) {
-      return yield* customServerCall(actor.admitted.caller, name, tool, input);
+      return yield* customServerCall(admitted.caller, name, tool, input);
     }
 
-    const grant = yield* connectionGrant(actor.admitted, connection.value);
+    const grant = yield* connectionGrant(admitted, connection.value);
 
     if (Result.isFailure(grant)) return Result.fail(grant.failure);
     const from = yield* DateTime.nowAsDate;

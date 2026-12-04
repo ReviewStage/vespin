@@ -9,11 +9,6 @@ import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
 import { Effect } from "effect";
 
-/**
- * The sessions an account's standing conversations run in, over a real
- * dialect, which the account's delete retires before anything is deleted.
- */
-
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -22,7 +17,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** A conversation of the account that ran in the session named. */
 const openConversation = (
   userId: string,
   options: {

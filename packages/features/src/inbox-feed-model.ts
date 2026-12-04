@@ -617,19 +617,6 @@ export interface FeedOrdered<Entry> {
   readonly entries: readonly Entry[];
 }
 
-export const FEED_LIST = {
-  NEEDS_YOU: "needs-you",
-  UNREAD: "unread",
-  ALL: "all",
-} as const;
-
-export type FeedList = (typeof FEED_LIST)[keyof typeof FEED_LIST];
-
-export interface FeedListShown<Entry> {
-  readonly held: readonly string[];
-  readonly entries: readonly Entry[];
-}
-
 function newestFirst<Entry extends FeedStanding>(entries: readonly Entry[]): readonly Entry[] {
   return entries.toSorted((a, b) => b.activityAt - a.activityAt);
 }
@@ -691,6 +678,15 @@ function keptPlaces(
 
   return keys;
 }
+
+export const INBOX_FEED_WORDS = {
+  LIST: "Show",
+  NEEDS_YOU: "Needs you",
+  NEW: "New",
+  INBOX: "Inbox",
+  ALL: "All",
+  AGENT_FAILED: "Agent failed",
+} as const;
 
 export const FEED_VIEW = {
   INBOX: "inbox",
@@ -890,23 +886,6 @@ export function feedBadge(entries: readonly FeedStanding[]): FeedBadgeAt {
         : { kind: FEED_BADGE.NONE };
 
   return ahead.length === 0 ? { badge } : { badge, changesAt: Math.min(...ahead) };
-}
-
-export function feedListed<Entry extends FeedStanding>(
-  entries: readonly Entry[],
-  list: FeedList,
-  held: readonly string[],
-): FeedListShown<Entry> {
-  if (list === FEED_LIST.ALL) return { held: [], entries };
-
-  const kept = new Set(held);
-
-  const takes = (entry: Entry) =>
-    list === FEED_LIST.UNREAD ? entry.unread : entry.need !== undefined;
-
-  const listed = entries.filter((entry) => takes(entry) || kept.has(entry.key));
-
-  return { held: listed.map((entry) => entry.key), entries: listed };
 }
 
 export interface FeedEntryRead<Item extends InboxRow> {

@@ -21,7 +21,6 @@ export interface TaskHistory {
   readonly read: HeldRead<DescriptionRevisionsAnswer>;
   readonly retry: () => void;
   readonly older: HistoryRead | undefined;
-  /** Hears whether the last version drawn stands on the screen, as a list tells its end, and reads the page older than it as it comes, once for each page, a page that failed read again once the reader scrolls away and back. */
   readonly onAtEnd: (atEnd: boolean) => void;
   readonly readerId: string | undefined;
 }
@@ -71,14 +70,11 @@ export function useTaskHistory(taskId: string): TaskHistory {
   };
 
   const latest = useRef({ readOlder, older, before: page?.earlier });
-  // Note that it is laid as the frame commits, before the list's rows hear their end in their own effects, so a row that tells its end as the history moves reads where the history now stands.
   useLayoutEffect(() => {
     latest.current = { readOlder, older, before: page?.earlier };
   });
-  /** The cursor of the page last read from the list's end, so the end told again before that page lands asks it no second time. */
   const pagedFrom = useRef<number | undefined>(undefined);
 
-  // Note that it is the same function for good, because a list tells a new one's end gone and back on each draw.
   const onAtEnd = useCallback((atEnd: boolean) => {
     const now = latest.current;
 
