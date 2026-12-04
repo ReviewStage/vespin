@@ -1,12 +1,9 @@
-// use-quick-add.ts -- a group's quick add on iOS: a title typed in place starts a task with no agent, opening nothing, as the panel's Tasks group + adds one.
-
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
-/** Where a quick add puts the task it adds: its workspace, and the repository, the section, or the task it adds a sub-task of. */
 export interface QuickAddInto {
   readonly workspaceId: string | undefined;
   readonly repository?: string | undefined;
@@ -14,7 +11,6 @@ export interface QuickAddInto {
   readonly parentTaskId?: string | undefined;
 }
 
-/** What a quick add's lines draw and press. */
 export interface QuickAdd {
   readonly drafting: boolean;
   readonly words: string;
@@ -30,12 +26,6 @@ function refusedWords(name: string, why: string): string {
   return `Could not add “${name}”. ${why}`;
 }
 
-/**
- * A group's quick add, as the panel's (`@repo/panel`'s `useQuickAdd`): each
- * title starts a task quietly with no agent and no plan, filed in the
- * section it was typed in once it starts, while its title stands faded
- * until the list carries it; a refused start says why under the line.
- */
 export function useQuickAdd(
   into: QuickAddInto,
   placeStarted: (taskId: string, sectionId: string) => void,
@@ -101,20 +91,12 @@ export function useQuickAdd(
   };
 }
 
-/** The task pages drawing a task's sub-tasks, each told when New sub-task is asked of its task. */
 const subTaskAsked = new Set<(taskId: string) => boolean>();
 
-/**
- * Opens the quick add of a task's sub-tasks where its newest page draws them,
- * as the bar's and the menu's New sub-task ask; answers whether a page
- * took it, so a caller with none drawn opens another way.
- */
 export function askSubTaskQuickAdd(taskId: string): boolean {
-  // Note that only the newest page drawing the task's sub-tasks opens its line, the one in front, so a page left under it in a stack takes no keyboard.
   return [...subTaskAsked].reverse().some((hear) => hear(taskId));
 }
 
-/** Hears New sub-task asked of `taskId` while the page drawing its sub-tasks stands. */
 export function useSubTaskQuickAddAsked(taskId: string, open: () => void): void {
   const opens = useEffectEvent(open);
 

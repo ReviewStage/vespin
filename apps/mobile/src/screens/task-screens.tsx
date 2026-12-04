@@ -1236,7 +1236,6 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
   return [read];
 }
 
-/** Where a group's quick add files the task it adds: its section, or its repository; a group of neither adds nothing. */
 function groupQuickAddInto(
   group: TaskTreeGroup,
   workspaceId: string | undefined,
@@ -1254,7 +1253,6 @@ function groupQuickAddInto(
 
 const NO_QUICK_ADD: QuickAddInto = { workspaceId: undefined };
 
-/** Folds a group holding a quick add's line once its field has let the keyboard go, since a list that drops a row whose field holds focus has UIKit end the app (`releaseFields`). */
 function foldAfterRelease(quick: QuickAdd, shut: boolean, fold: (shut: boolean) => void): void {
   if (!shut || !quick.drafting) {
     fold(shut);
@@ -1411,7 +1409,6 @@ function GroupSection({
   const home = useHomeStands();
   const folded = headed && hold.folded(group);
 
-  // Note that a folded group opens as its quick add does, so the line it adds stands in sight.
   const addTask =
     into === undefined
       ? undefined
@@ -1911,7 +1908,6 @@ function useNewSubTask(): (task: TaskSummary) => void {
   const router = useRouter();
   const handTask = useHandTask();
 
-  // Note that New sub-task adds its title in place where the task's page draws its sub-tasks, and opens New task only where none is drawn.
   return (task) => {
     if (askSubTaskQuickAdd(task.id)) return;
     handTask(task);
@@ -2202,7 +2198,6 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
     overview.placing.placeStarted,
   );
 
-  // Note that folded sub-tasks open as their quick add does, so the line it adds stands in sight.
   const addSubTask = () => {
     setSubTasksFolded(false);
     quick.open();
