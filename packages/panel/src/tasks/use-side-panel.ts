@@ -1,4 +1,4 @@
-import type { PagePlace } from "@repo/features/page-wire";
+import { type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
@@ -1886,7 +1886,7 @@ export function useSidePanel(
       const beside =
         at === undefined ||
         place === undefined ||
-        (pagePlace !== undefined && at.taskId === pagePlace.taskId)
+        (pagePlace !== undefined && pagePlaceId(at) === pagePlaceId(pagePlace))
           ? undefined
           : { place: at, on: place };
 

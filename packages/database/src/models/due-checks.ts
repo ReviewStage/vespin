@@ -6,6 +6,7 @@ import type { DatabaseServices } from "../core/query.js";
 export const DUE_CHECK_KIND = {
   TURN_DEADLINE: "turn-deadline",
   AGENT_BOOT: "agent-boot",
+  WAITED_TURN: "waited-turn",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

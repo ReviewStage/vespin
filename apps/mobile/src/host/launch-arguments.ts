@@ -12,7 +12,6 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
-  INBOX_FEED: "inboxFeed",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -114,10 +113,6 @@ export function launchInboxOff(): boolean {
 
 export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
-}
-
-export function launchInboxFeed(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FEED);
 }
 
 /** Whether a fixture launch stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128, as `pull-request-chip.yaml` asks with `-pullRequestChips true`, so no other flow's thread or feed card holds them. */

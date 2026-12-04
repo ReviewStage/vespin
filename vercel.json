@@ -272,6 +272,10 @@
           "dest": "/api/default.js?route=triggers/sentry/installed"
         },
         {
+          "src": "/api/maintenance/reconcile",
+          "dest": "/api/maintenance-reconcile.js?route=maintenance/reconcile"
+        },
+        {
           "src": "/api/maintenance/sweep",
           "dest": "/api/maintenance-sweep.js?route=maintenance/sweep"
         },
@@ -557,6 +561,11 @@
     "maintenance-sweep": {
       "schedule": "* * * * *",
       "path": "/api/maintenance/sweep",
+      "requestMethod": "GET"
+    },
+    "maintenance-reconcile": {
+      "schedule": "*/10 * * * *",
+      "path": "/api/maintenance/reconcile",
       "requestMethod": "GET"
     },
     "workspace-drive-cleanup": {

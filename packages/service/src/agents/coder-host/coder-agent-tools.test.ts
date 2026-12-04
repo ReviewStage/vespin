@@ -7,6 +7,7 @@ import {
   createAgent,
   fillAgentTitle,
   readAgent,
+  readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -16,6 +17,7 @@ import {
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice } from "@repo/database/models/device-store";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listMemories } from "@repo/database/models/memory-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -571,8 +573,9 @@ function callAsAgent(
   tool: ServedTool,
   input: WireBoundaryInput,
   callId: string,
+  sandbox: InboxSandboxDoor,
 ) {
-  const context = { sandbox: NO_SANDBOX, callKey: Effect.succeed(callId), seams: host };
+  const context = { sandbox, callKey: Effect.succeed(callId), seams: host };
 
   return Effect.map(callTool(admittedOf(agent), tool, unparsedWire(input), context), (answer) => {
     const result = unparsedWire(answer.result);
@@ -589,9 +592,14 @@ async function peerCaller(
   catalog: Layer.Layer<ModelCatalog> = modelCatalogOf(CATALOG),
   sentry: Layer.Layer<SentryApp> = SENTRY_CONFIGURED,
 ) {
-  return (tool: ServedTool, input: WireBoundaryInput, callId = "call-1"): Promise<WireRecord> =>
+  return (
+    tool: ServedTool,
+    input: WireBoundaryInput,
+    callId = "call-1",
+    sandbox = NO_SANDBOX,
+  ): Promise<WireRecord> =>
     database.run(
-      callAsAgent(host, agent, tool, input, callId).pipe(
+      callAsAgent(host, agent, tool, input, callId, sandbox).pipe(
         Effect.provide(
           Layer.mergeAll(
             services,
@@ -629,7 +637,14 @@ async function directMessage(
   callId = "call-1",
 ): Promise<WireRecord> {
   return database.run(
-    callAsAgent(host, from, AGENT_TOOL.MESSAGE_AGENT, { agentId: to.id, text: NOTE }, callId).pipe(
+    callAsAgent(
+      host,
+      from,
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: to.id, text: NOTE },
+      callId,
+      NO_SANDBOX,
+    ).pipe(
       Effect.provide(
         Layer.mergeAll(
           services,
@@ -2189,6 +2204,96 @@ test("stop_agent answers an idle agent, or one still starting, as it stands and 
     agentSessions.sent.filter((sent) => sent.path.endsWith("/cancel")),
     [],
     "nothing was canceled",
+  );
+});
+
+/** A sandbox holding one file at the checkout's path given, read as one stream. */
+function sandboxHolding(path: string, text: string): InboxSandboxDoor {
+  const checkout = "/vercel/sandbox/repository";
+
+  return () =>
+    Promise.resolve({
+      checkout,
+      readFile: ({ path: asked }: { readonly path: string }) =>
+        Promise.resolve(
+          asked === `${checkout}/${path}`
+            ? new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode(text));
+                  controller.close();
+                },
+              })
+            : null,
+        ),
+    });
+}
+
+test("show_page from a Manager stands the page on the Manager and lands its link in the chat as a row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const sandbox = sandboxHolding("plan.html", "<h1>Plan</h1>");
+
+  const shown = await call(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan", path: "plan.html" },
+    "call-show",
+    sandbox,
+  );
+
+  assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
+  const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
+  assert.deepEqual([page.version, page.agentId, page.taskId], [1, managerId, undefined]);
+
+  const chat = await database.run(
+    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+  );
+
+  const row = chat.find((message) => message.id === shown.message_id);
+  assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
+  assert.match(
+    row.text,
+    new RegExp(`^\\[@Plan\\]\\(.+/agent/${managerId}/page/${String(page.id)}\\)$`, "u"),
+  );
+
+  const read = await coder(AGENT_TOOL.READ_PAGE, { pageId: String(page.id), version: "newest" });
+  assert.deepEqual(
+    isRecord(read.page) ? [read.page.title, read.page.version, read.page.agent] : [],
+    ["Plan", 1, { id: managerId }],
+  );
+
+  const revised = await coder(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan, revised", path: "plan.html", page: String(page.id) },
+    "call-revise",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    isRecord(revised.page)
+      ? [revised.page.id, revised.page.version, revised.page.agentId, revised.message_id]
+      : [],
+    [page.id, 2, managerId, undefined],
+  );
+
+  const coded = await coder(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Seats", path: "plan.html" },
+    "call-coder",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    [coded.status, isRecord(coded.page) ? coded.page.taskId : undefined, coded.message_id],
+    [ACTION_RESULT_STATUS.ACCEPTED, agents.caller.taskId, undefined],
   );
 });
 

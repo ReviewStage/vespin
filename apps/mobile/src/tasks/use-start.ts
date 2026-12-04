@@ -19,6 +19,7 @@ import {
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelsAnswer,
+  pickableMacs,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
@@ -193,7 +194,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
+    devices: pickableMacs(read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));

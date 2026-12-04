@@ -88,7 +88,7 @@ const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 const MAX_TOOLS_CHARS = 512 * 1024;
 
 /** Whether a listing can be kept: within its bound, and with no NUL, which Postgres' JSON refuses. */
-function keepable(tools: readonly McpToolSchema[]): boolean {
+export function keepableTools(tools: readonly McpToolSchema[]): boolean {
   const written = JSON.stringify(tools);
 
   return written.length <= MAX_TOOLS_CHARS && !written.includes("\\u0000");
@@ -189,9 +189,19 @@ const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(func
   if (!on) return CUSTOM_MCP_ADD_FAILURE.EXPERIMENT_OFF;
   const standing = yield* hostedStoreOrUnavailable(listCustomMcpServers(userId));
 
-  if (standing.some((each) => each.name === request.name)) return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  const named = standing.find((each) => each.name === request.name);
 
-  if (standing.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  // Note that a draft an agent left under the name is the server the member now adds, which replaces it.
+  if (named !== undefined && named.status !== CUSTOM_MCP_STATUS.DRAFT) {
+    return CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN;
+  }
+
+  // Note that drafts count apart, so an agent's drafts never take the slots of the servers a member adds.
+  const servers = standing.filter((each) => each.status !== CUSTOM_MCP_STATUS.DRAFT);
+
+  if (named === undefined && servers.length >= CUSTOM_MCP_BOUNDS.MAX_SERVERS) {
+    return CUSTOM_MCP_ADD_FAILURE.TOO_MANY;
+  }
 
   return (yield* resolvesPublicly(request.url))
     ? undefined
@@ -221,7 +231,7 @@ const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
 
   if (Result.isFailure(listed)) return failed(LISTING_FAILURE[listed.failure.reason]);
 
-  if (!keepable(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
+  if (!keepableTools(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
   const id = randomUUID();
 
   const added = yield* hostedStoreOrUnavailable(
@@ -467,7 +477,7 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
     listMcpToolSchemas(row.url, bearerCredential(completed.success.accessToken)),
   );
 
-  if (Result.isFailure(listed) || !keepable(listed.success)) {
+  if (Result.isFailure(listed) || !keepableTools(listed.success)) {
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 

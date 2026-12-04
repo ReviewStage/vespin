@@ -50,6 +50,7 @@ import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
+  type DueCheckAnswer,
   type DueCheckHandler,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
@@ -101,6 +102,10 @@ const REPLACED_DETAIL = "a newer launch replaced the runner the turn ran on";
 
 class TurnDeadlineUnreaped extends Data.TaggedError("TurnDeadlineUnreaped")<{
   readonly turnId: string;
+}> {}
+
+class BootDeadlineUnfailed extends Data.TaggedError("BootDeadlineUnfailed")<{
+  readonly agentId: string;
 }> {}
 
 class RunnerLost extends Data.TaggedError("RunnerLost")<{
@@ -546,54 +551,90 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
   return settled + boots;
 });
 
+type DueStanding<Lapsed> =
+  | { readonly answer: DueCheckAnswer }
+  | { readonly lapsed: Lapsed; readonly now: number };
+
+const turnStanding = (turnId: string) =>
+  Effect.gen(function* () {
+    const open = yield* openTurnDeadline(turnId);
+    const now = yield* Clock.currentTimeMillis;
+
+    if (Option.isNone(open)) return { answer: DUE_CHECK_SETTLED } satisfies DueStanding<never>;
+
+    if (open.value.dueAt > now) {
+      return { answer: dueCheckMoved(open.value.dueAt) } satisfies DueStanding<never>;
+    }
+
+    return { lapsed: open.value.agent, now } satisfies DueStanding<ReconciledAgent>;
+  });
+
+const bootStanding = (agentId: string) =>
+  Effect.gen(function* () {
+    const boot = yield* agentBootOf(agentId);
+    const now = yield* Clock.currentTimeMillis;
+
+    if (Option.isNone(boot) || agentBootSettled(boot.value)) {
+      return { answer: DUE_CHECK_SETTLED } satisfies DueStanding<never>;
+    }
+
+    if (boot.value.deadlineAt.getTime() > now) {
+      return {
+        answer: dueCheckMoved(boot.value.deadlineAt.getTime()),
+      } satisfies DueStanding<never>;
+    }
+
+    const lapsed = yield* lapsedAgentBoot(agentId, new Date(now));
+
+    if (Option.isNone(lapsed)) {
+      return {
+        answer: dueCheckMoved(now + Duration.toMillis(HELD_BOOT_RECHECK)),
+      } satisfies DueStanding<never>;
+    }
+
+    return { lapsed: lapsed.value, now } satisfies DueStanding<AgentBootRow>;
+  });
+
 /**
  * A turn's deadline timer: a turn still open past its deadline is reaped as
  * the sweep reaps it, through the same compare-and-set, and one whose
  * deadline moved later (a progress renew, a hold) is armed again for it. A
- * reap that settled nothing, as under a runner lease another holds, fails so
- * the queue delivers it again.
+ * reap that settled nothing is read again, since a renew or an end may have
+ * raced it, and fails, for the queue to deliver it again, only while the
+ * turn still stands lapsed, as under a runner lease another holds.
  */
 export const turnDeadlineChecks: DueCheckHandler = {
   handle: (turnId) =>
     Effect.gen(function* () {
-      const open = yield* openTurnDeadline(turnId);
+      const before = yield* turnStanding(turnId);
 
-      if (Option.isNone(open)) return DUE_CHECK_SETTLED;
+      if ("answer" in before) return before.answer;
 
-      if (open.value.dueAt > (yield* Clock.currentTimeMillis)) {
-        return dueCheckMoved(open.value.dueAt);
-      }
+      if ((yield* reconcileAgent(before.lapsed)).includes(turnId)) return DUE_CHECK_ACTED;
+      const after = yield* turnStanding(turnId);
 
-      const settled = yield* reconcileAgent(open.value.agent);
+      if ("answer" in after) return after.answer;
 
-      if (!settled.includes(turnId)) return yield* new TurnDeadlineUnreaped({ turnId });
-
-      return DUE_CHECK_ACTED;
+      return yield* new TurnDeadlineUnreaped({ turnId });
     }).pipe(Effect.annotateLogs({ turnId })),
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-/** A first launch's deadline timer, failing it as the sweep does once it lapses. */
+/** A first launch's deadline timer, failing it as the sweep does once it lapses, and read again as the turn's is where that failed nothing. */
 export const agentBootChecks: DueCheckHandler = {
   handle: (agentId) =>
     Effect.gen(function* () {
-      const boot = yield* agentBootOf(agentId);
+      const before = yield* bootStanding(agentId);
 
-      if (Option.isNone(boot) || agentBootSettled(boot.value)) return DUE_CHECK_SETTLED;
-      const now = yield* Clock.currentTimeMillis;
+      if ("answer" in before) return before.answer;
 
-      if (boot.value.deadlineAt.getTime() > now) {
-        return dueCheckMoved(boot.value.deadlineAt.getTime());
-      }
+      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now))) return DUE_CHECK_ACTED;
+      const after = yield* bootStanding(agentId);
 
-      const lapsed = yield* lapsedAgentBoot(agentId, new Date(now));
+      if ("answer" in after) return after.answer;
 
-      if (Option.isNone(lapsed)) return dueCheckMoved(now + Duration.toMillis(HELD_BOOT_RECHECK));
-
-      if (!(yield* failedLapsedBoot(lapsed.value, new Date(now)))) return DUE_CHECK_SETTLED;
-
-      return DUE_CHECK_ACTED;
-    }),
+      return yield* new BootDeadlineUnfailed({ agentId });
+    }).pipe(Effect.annotateLogs({ agentId })),
   overdue: (now, graceMs, limit) =>
     Effect.map(lapsedAgentBoots(new Date(now - graceMs), limit), (boots) =>
       boots.map((boot) => ({ id: boot.agentId, dueAt: boot.deadlineAt.getTime() })),

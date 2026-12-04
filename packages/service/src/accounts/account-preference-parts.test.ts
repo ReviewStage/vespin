@@ -141,14 +141,14 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_SKILLS = { skills: true } as const;
+const RELEASED_GRADUATED = { "inbox-feed": true, skills: true } as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
       yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_SKILLS);
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
   );
 });

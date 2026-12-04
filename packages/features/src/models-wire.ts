@@ -113,6 +113,10 @@ const macOfferSchema = EffectSchema.Struct({
 
 export type MacOffer = typeof macOfferSchema.Type;
 
+export function pickableMacs(macs: readonly MacOffer[]): readonly MacOffer[] {
+  return macs.filter((mac) => mac.paused !== true);
+}
+
 export const modelsAnswerSchema = EffectSchema.Struct({
   models: arrayReadingKnown(catalogModelSchema),
   macs: EffectSchema.optionalKey(EffectSchema.Array(macOfferSchema)),

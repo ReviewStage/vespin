@@ -29,6 +29,7 @@ export const CHIP_WIDTH = {
   FIELD: "field",
   MIN_FIELD: "min-field",
   FIXED: "fixed",
+  FILL: "fill",
 } as const;
 
 export type ChipWidth = (typeof CHIP_WIDTH)[keyof typeof CHIP_WIDTH];
@@ -149,6 +150,7 @@ const WIDTH_BOX = {
   [CHIP_WIDTH.FIELD]: "w-chip-field",
   [CHIP_WIDTH.MIN_FIELD]: "min-w-chip-min-field",
   [CHIP_WIDTH.FIXED]: "w-chip-field-half",
+  [CHIP_WIDTH.FILL]: "w-full",
 } as const satisfies Record<ChipWidth, string>;
 
 const FACE_BASE =

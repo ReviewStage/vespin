@@ -145,7 +145,6 @@ export interface MobileHostOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
-  readonly fixtureInboxFeed?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
@@ -333,7 +332,6 @@ const stagedFixture = (
   setupOwed: boolean,
   inboxOff: boolean,
   resetCredits: boolean,
-  inboxFeed: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
   dueReminder: boolean,
@@ -357,7 +355,6 @@ const stagedFixture = (
         setupOwed,
         inboxOff,
         resetCredits,
-        inboxFeed,
         dueReminder,
         longLists,
         descriptionDiagram,
@@ -566,7 +563,6 @@ export function composeMobile(
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
-              options.fixtureInboxFeed === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
               options.fixtureDueReminder === true,

@@ -12,7 +12,7 @@ import {
   type DueCheckHandler,
   dueCheckMoved,
 } from "./due-check-handler.js";
-import { DueCheckRegistry, dueCheckArmed } from "./due-checks.js";
+import { DueCheckRegistry, dueCheckArmed, republishOverdueDueChecks } from "./due-checks.js";
 
 const TEST_KIND = "test-deadline";
 
@@ -39,7 +39,13 @@ function handlerOver(rows: FakeRows): DueCheckHandler {
 
         return DUE_CHECK_ACTED;
       }),
-    overdue: () => Effect.succeed([]),
+    overdue: (now, graceMs, limit) =>
+      Effect.succeed(
+        [...rows.deadlines]
+          .filter(([, dueAt]) => dueAt < now - graceMs)
+          .slice(0, limit)
+          .map(([id, dueAt]) => ({ id, dueAt })),
+      ),
   };
 }
 
@@ -120,6 +126,26 @@ it.layer(getTestDB())("a due check", (it) => {
 
         yield* TestClock.adjust(Duration.days(1));
         assert.deepEqual(rows.acted, [id]);
+      }),
+    ),
+  );
+
+  it.effect("whose timer was lost is published again once overdue past the grace, not before", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        rows.deadlines.set("lost", now - Duration.toMillis(Duration.minutes(3)));
+        rows.deadlines.set("fresh", now - Duration.toMillis(Duration.minutes(1)));
+
+        const caught = yield* republishOverdueDueChecks(
+          now,
+          Duration.toMillis(Duration.minutes(2)),
+          10,
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.equal(caught, 1);
+        assert.deepEqual(rows.acted, ["lost"]);
       }),
     ),
   );

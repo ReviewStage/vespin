@@ -1,5 +1,5 @@
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import type { PageLine, TaskPagePlace } from "@repo/features/page-wire";
 import { TERM } from "@repo/features/words";
 import { GROUP_HEADING, GROUP_LOOK, GroupHeader, type SelectionAct, TaskRows } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -24,7 +24,7 @@ export function OverviewPages({
   onOpenPage,
 }: {
   pages: readonly PageLine[] | undefined;
-  place: PagePlace;
+  place: TaskPagePlace;
   shown: boolean;
   onOpenPage: (pageId: string) => void;
 }): React.JSX.Element | null {
