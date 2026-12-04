@@ -6,7 +6,9 @@ import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import { openLocalDatabase } from "./local-database.js";
+import { localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -64,27 +66,62 @@ it.effect("opens a database the user alone may read, holding every table", () =>
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect(
-  "keeps the lists at the same row shapes, and clears them but not the queues at others",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* temporaryDirectoryScoped();
-      yield* filled(root, ACCOUNT);
+it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
+    const pins = { read, kind, workspace: undefined };
+    const pin = { repository: "acme/widgets", pinnedAt: 1 };
+    const held = { read: "memories", version: 1, key: "workspace-1" };
+    const answer = '"older \u{1F642}"';
 
-      assert.equal(yield* count(root, ACCOUNT, "row"), 1);
+    yield* filled(root, ACCOUNT);
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DELETE FROM meta;
+          INSERT INTO meta VALUES ('schemaHash', 'older shapes');
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(held.read, held.key, held.version, 1, answer);
+        database
+          .prepare("INSERT INTO row VALUES (?, ?, ?)")
+          .run(pins.kind, pin.repository, JSON.stringify(pin));
+        database.prepare("INSERT INTO row VALUES (?, ?, ?)").run(pins.kind, "gone/shape", "{}");
 
-      yield* Effect.scoped(
-        Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
-          database.prepare("UPDATE meta SET value = ?").run("older shapes"),
-        ),
-      );
+        for (const [position, key] of [pin.repository, "gone/shape"].entries())
+          database
+            .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+            .run(pins.read, "", pins.kind, key, position);
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(pins.read, "", '"7"');
+      }),
+    );
 
-      const after = yield* Effect.all(
-        ["row", "held", "cursor", "outbox", "refused"].map((table) => count(root, ACCOUNT, table)),
-      );
+    const [loaded, kept, size] = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.all([
+          localRows(database).loaded(pins),
+          localHeldKept(database).loaded(held),
+          Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
+        ]),
+      ),
+    );
 
-      assert.deepEqual(after, [0, 0, 0, 1, 1]);
-    }).pipe(Effect.scoped, Effect.provide(platform)),
+    assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
+    assert.equal(kept, answer);
+    assert.equal(size, answer.length);
+    assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("never opens another account's database", () =>
