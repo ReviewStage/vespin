@@ -5,6 +5,7 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { ImageNotReady, SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -21,7 +22,7 @@ import {
   Predicate,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -29,7 +30,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { workspaceDriveName } from "./workspace-drive.js";
+import { workspaceSeedBuilderName } from "./workspace-drive.js";
 import {
   driveBuildClosed,
   driveBuildOpened,
@@ -101,9 +102,9 @@ const builderOpened = (
     return opened;
   });
 
-it.layer(getTestDB())("a workspace drive's build", (it) => {
+it.layer(getTestDB())("a workspace seed's build", (it) => {
   it.effect(
-    "a round copies each repository the drive misses, records each outcome a poll reads, landed or failed with git's words, and closing leaves the drive",
+    "a round copies each repository the seed misses, records each failure a poll reads with git's words, and closing seals what landed as the seed",
     () =>
       Effect.gen(function* () {
         const installation = ownInstallation();
@@ -115,7 +116,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         ]);
 
         const builder = yield* builderOpened(workspaceId, services);
-        const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
         assert.ok(round !== null);
         assert.deepEqual(round.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
 
@@ -123,14 +124,73 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         const second = yield* driveRoundPolled(builder, first).pipe(Effect.provide(services));
 
         assert.deepEqual([first.done, second.done], [false, true]);
-        assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [RELAY]);
+        assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), []);
         assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), [
           { repository: MONOLITH, failure: "fatal: early EOF" },
         ]);
 
-        yield* driveBuildClosed(workspaceId).pipe(Effect.provide(services));
-        assert.ok(sandbox.state.deleted.includes(workspaceDriveName(workspaceId)));
-        assert.deepEqual(sandbox.state.deletedDrives, []);
+        yield* driveBuildClosed(workspaceId, { builder, landed: second.landed }).pipe(
+          Effect.provide(services),
+        );
+
+        const [snapshot] = sandbox.state.snapshots;
+        assert.ok(snapshot !== undefined);
+        assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [RELAY]);
+        assert.deepEqual(
+          Option.map(yield* workspaceSeedOf(workspaceId), (seed) => [
+            seed.snapshotId,
+            seed.baseSnapshotId,
+          ]),
+          Option.some([snapshot.id, FIXTURE_BASE_SNAPSHOT]),
+        );
+        assert.ok(sandbox.state.deleted.includes(workspaceSeedBuilderName(workspaceId)));
+        assert.ok(!sandbox.state.goneSnapshots.has(snapshot.id));
+      }),
+  );
+
+  it.effect(
+    "the next build opens from the fresh seed, copies only what it misses, and deletes the seed it replaced",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { sandbox, services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nfailed\nfatal: early EOF\n`], "done"),
+          printed([`${MONOLITH}\nlanded\n`], "done"),
+        ]);
+
+        const first = yield* builderOpened(workspaceId, services);
+        const firstRound = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
+        assert.ok(firstRound !== null);
+
+        const firstPolled = yield* driveRoundPolled(first, firstRound).pipe(
+          Effect.provide(services),
+        );
+
+        yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
+          Effect.provide(services),
+        );
+        const earlier = Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId;
+
+        const next = yield* builderOpened(workspaceId, services);
+        const nextRound = yield* driveRoundStarted(next, 1, []).pipe(Effect.provide(services));
+        assert.ok(nextRound !== null);
+
+        assert.deepEqual(sandbox.state.sandboxes.get(next.name)?.from, { snapshotId: earlier });
+        assert.deepEqual(
+          nextRound.copies.map((copy) => copy.folder),
+          [MONOLITH],
+        );
+
+        const nextPolled = yield* driveRoundPolled(next, nextRound).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, { builder: next, landed: nextPolled.landed }).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [MONOLITH, RELAY]);
+        assert.notEqual(Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId, earlier);
+        assert.ok(sandbox.state.goneSnapshots.has(earlier));
       }),
   );
 
@@ -142,13 +202,13 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
       const { services } = copyingSandbox(installation, [printed([`${RELAY}\nlanded\n`], "dead")]);
 
       const builder = yield* builderOpened(workspaceId, services);
-      const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
+      const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
       assert.ok(round !== null);
 
       const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
 
       assert.deepEqual([polled.done, polled.builderGone], [true, false]);
-      assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [RELAY]);
+      assert.deepEqual(polled.landed, [RELAY]);
       assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), [
         { repository: MONOLITH, failure: "the copy stopped before it copied the repository" },
       ]);
@@ -186,7 +246,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         holding = true;
 
         const starting = yield* Effect.forkChild(
-          driveRoundStarted(builder, 1).pipe(Effect.provide(services)),
+          driveRoundStarted(builder, 1, []).pipe(Effect.provide(services)),
         );
 
         yield* Effect.promise(() => read.promise);
@@ -247,7 +307,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
       const { sandbox, services } = copyingSandbox(installation, []);
 
       const builder = yield* builderOpened(workspaceId, services);
-      const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
+      const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
       assert.ok(round !== null);
       Option.getOrThrow(Option.fromNullishOr(sandbox.state.sandboxes.get(builder.name))).status =
         "stopped";

@@ -144,18 +144,4 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.deepEqual([...sandboxes.state.goneSnapshots], [older]);
       }),
   );
-
-  it.effect("that holds its own drive is only stopped, since a snapshot leaves a drive out", () =>
-    Effect.gen(function* () {
-      const { sessionId, agentId, name } = yield* openRecordedSandbox;
-      const sandboxes = memorySandbox();
-      sandboxes.stand({ name, tags: { sessionId, agentId } });
-      sandboxes.state.drives.set(`${name}-drive`, { name: `${name}-drive`, forkedFrom: undefined });
-
-      yield* putAway(sandboxes, sessionId, name);
-
-      assert.equal((yield* sandboxes.service.get(name))?.status, SANDBOX_STATUS.STOPPED);
-      assert.equal((yield* recordedSandbox(sessionId))?.savedAs, undefined);
-    }),
-  );
 });

@@ -27,8 +27,6 @@ import {
   commandAnswered,
   commandLogsStreamed,
   commandRunStreamed,
-  type FakeMounts,
-  fakeDrives,
   sandboxDeleted,
   sandboxesListed,
   sandboxFound,
@@ -68,7 +66,6 @@ export interface FakeSandbox {
   snapshotExpired?: boolean;
   createdAt: number;
   currentSnapshotId?: string;
-  mounted?: FakeMounts | undefined;
 }
 
 export interface FakeCommand {
@@ -202,10 +199,6 @@ type StopsAt = { call?: ((rest: string) => boolean) | undefined };
 export function runnerSandboxApi() {
   const sandboxes: FakeSandbox[] = [];
 
-  const drives = fakeDrives((mountsIt) =>
-    sandboxes.some((each) => !each.deleted && each.status === "running" && mountsIt(each.mounted)),
-  );
-
   const commands: FakeCommand[] = [];
   const uploads: Map<string, string>[] = [];
 
@@ -295,12 +288,6 @@ export function runnerSandboxApi() {
       const tagsRefused = sandboxTagsRefusal(asked.tags);
 
       if (tagsRefused !== undefined) return tagsRefused;
-      const mounted = drives.mountsSent(asked);
-
-      if (!drives.mountable(mounted)) {
-        return Response.json({ error: { code: "not_found" } }, { status: 404 });
-      }
-
       const source: string | undefined = asked.source?.snapshotId;
 
       if (source !== undefined && goneSnapshots.has(source)) {
@@ -314,7 +301,6 @@ export function runnerSandboxApi() {
         tags: asked.tags,
         image: asked.image,
         ...(source === undefined ? undefined : { sourceSnapshotId: source }),
-        ...(mounted === undefined ? undefined : { mounted }),
         deleted: false,
         createdAt: sandboxes.length + 1,
         timeout: asked.timeout,
@@ -339,9 +325,6 @@ export function runnerSandboxApi() {
       return Response.json(sandboxesListed(found.map(listed)));
     }
 
-    const onDrive = await drives.answer(path, method, body);
-
-    if (onDrive !== undefined) return onDrive;
     const named = /^\/api\/v2\/sandboxes\/([^/]+)$/u.exec(path);
 
     if (named !== null) {
@@ -592,9 +575,6 @@ export function runnerSandboxApi() {
     layer: Layer.provideMerge(vercelSandboxOver(respond), fakeHttpClientLayer(respond)),
     respond,
     sandboxes,
-    drives: drives.drives,
-    mountedAt: (sandbox: FakeSandbox | undefined, at: string) =>
-      drives.mountedAt(sandbox?.mounted, at),
     commands,
     snapshots,
     goneSnapshots,
