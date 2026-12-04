@@ -569,7 +569,7 @@ extension UIFont {
   }
 }
 
-final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate {
+final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate, UITextDragDelegate {
   let onLines = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -842,6 +842,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     super.init(appContext: appContext)
     textView.delegate = self
     textView.aroundCopy = { [weak self] copy in self?.copyUnmarked(copy) ?? copy() }
+    textView.textDragDelegate = self
     textView.addGestureRecognizer(restTap)
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
@@ -1552,6 +1553,29 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     copy()
     copying = false
     layMarks()
+  }
+
+  func textDraggableView(_ textDraggableView: UIView & UITextDraggable, itemsForDrag dragRequest: UITextDragRequest) -> [UIDragItem] {
+    guard !underlined.isEmpty else { return dragRequest.suggestedItems }
+    let range = dragRequest.dragRange
+    let from = textView.offset(from: textView.beginningOfDocument, to: range.start)
+    let to = textView.offset(from: textView.beginningOfDocument, to: range.end)
+    let storage = textView.textStorage
+    let picked = NSRange(location: from, length: max(0, min(to, storage.length) - from))
+    guard picked.length > 0, NSMaxRange(picked) <= storage.length else { return dragRequest.suggestedItems }
+
+    let words = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: picked))
+    for mark in underlined {
+      let within = NSIntersectionRange(mark, picked)
+      guard within.length > 0 else { continue }
+      let local = NSRange(location: within.location - picked.location, length: within.length)
+      words.removeAttribute(.underlineColor, range: local)
+      words.enumerateAttribute(linkKey, in: local) { link, piece, _ in
+        if link == nil { words.removeAttribute(.underlineStyle, range: piece) }
+      }
+    }
+
+    return [UIDragItem(itemProvider: NSItemProvider(object: words))]
   }
 
   private var underlinedInk: UIColor?
