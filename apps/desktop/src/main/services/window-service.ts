@@ -44,6 +44,7 @@ import { followDockIcon } from "../window/dock-icon";
 import { askForNotifications } from "../window/notice-doors";
 import { pageResponse } from "../window/page-protocol";
 import { PanelManager } from "../window/panel-manager";
+import { PermissionCoachWindow } from "../window/permission-coach-window";
 import { PermissionGuideWindow } from "../window/permission-guide-window";
 import { reportRendererErrors } from "../window/renderer-errors";
 import { followResponsiveness } from "../window/renderer-health";
@@ -134,6 +135,15 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   const guideHtmlPath = path.join(config.resourceDirectory, "renderer", "permission-guide.html");
   const guideUrl = pathToFileURL(guideHtmlPath).href;
   const guideHelper = permissionGuideHelper();
+  const coachHtmlPath = path.join(config.resourceDirectory, "renderer", "permission-coach.html");
+  const coachUrl = pathToFileURL(coachHtmlPath).href;
+
+  const permissionCoach = new PermissionCoachWindow({
+    runMode,
+    preloadPath,
+    rendererHtmlPath: coachHtmlPath,
+    rendererUrl: coachUrl,
+  });
 
   const permissionGuide = new PermissionGuideWindow({
     runMode,
@@ -145,6 +155,12 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     appIcon: () =>
       nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
     openExternal: config.openExternal,
+    onCoach: (coach, over) => {
+      state.update({ permissionCoach: coach });
+
+      if (coach === null || over === undefined) permissionCoach.hide();
+      else permissionCoach.showOver(over);
+    },
   });
 
   const callPresence = new CallWindowPresence(callWindow);
@@ -192,10 +208,10 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       windowPushes.pushState(call.webContents, appStateFor(call.webContents), taskList);
     }
 
-    const guide = permissionGuide.current();
-
-    if (guide !== undefined) {
-      windowPushes.pushState(guide.webContents, appStateFor(guide.webContents), taskList);
+    for (const side of [permissionGuide.current(), permissionCoach.current()]) {
+      if (side !== undefined) {
+        windowPushes.pushState(side.webContents, appStateFor(side.webContents), taskList);
+      }
     }
   }
 
@@ -345,7 +361,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     tellVoiceCall,
     pressVoiceCall,
     permissionGuide,
-    trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl]),
+    trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
     applyLoginItem,
     start: async () => {
       const badge = config.packaged
@@ -434,6 +450,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
       callWindow.closeForGood();
       permissionGuide.close();
+      permissionCoach.close();
       guideHelper.stop();
     },
   };

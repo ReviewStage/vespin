@@ -504,6 +504,14 @@ body {
   max-width: 360px;
 }
 
+.catalog-coach-stage {
+  position: relative;
+  height: 360px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-color-surface);
+}
+
 .catalog-composer {
   padding: var(--ui-space-12);
 }
