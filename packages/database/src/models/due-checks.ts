@@ -5,6 +5,7 @@ import type { DatabaseServices } from "../core/query.js";
 
 export const DUE_CHECK_KIND = {
   WAITED_TURN: "waited-turn",
+  HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
 } as const;
 
