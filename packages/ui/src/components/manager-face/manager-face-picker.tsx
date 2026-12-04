@@ -1,3 +1,4 @@
+import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
   MANAGER_FACE_CHARACTER,
@@ -141,7 +142,7 @@ function emojiFace(standing: ManagerFaceValue | undefined, emoji: string): Manag
   return {
     character: standing?.character ?? FIRST_CHARACTER,
     color: standing?.emoji === emoji ? standing.color : MANAGER_FACE_COLOR.GRAY,
-    emoji,
+    emoji: emojiPresentation(emoji),
   };
 }
 

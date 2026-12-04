@@ -1,6 +1,6 @@
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { findEmoji } from "@repo/features/emoji-model";
-import { emojiSchema } from "@repo/features/emoji-wire";
+import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
   MANAGER_FACE_CHARACTER,
@@ -109,7 +109,7 @@ function emojiFace(emoji: string, color: ManagerFaceColor, standing: ManagerFace
   return {
     character: standing?.character ?? MANAGER_FACE_CHARACTER.GHOST,
     color,
-    emoji,
+    emoji: emojiPresentation(emoji),
   };
 }
 
