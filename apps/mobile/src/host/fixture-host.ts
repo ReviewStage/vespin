@@ -77,6 +77,7 @@ import {
   landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  managerChatThreadsAppState,
   managerGapAnswer,
   managerGapAppState,
   managerThreadGapAnswer,
@@ -97,8 +98,12 @@ import {
   streamedTurnAppState,
   type ThreadReminders,
   type ThreadResolves,
+  type TopLanding,
   threadRemindersAppState,
   threadResolveOf,
+  topChiefOfStaffAppState,
+  topLandingFollowed,
+  topThreadGapLanding,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -819,10 +824,7 @@ export function stageFixture(
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
-  const gapRead = managerThreadGapAppState(
-    managerGapAppState(parts, GAPS_READ.has(state)),
-    THREAD_GAPS_READ.get(state) ?? 0,
-  );
+  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
 
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
@@ -849,10 +851,17 @@ export function stageFixture(
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
+  const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
+
+  const threaded = managerThreadGapAppState(
+    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+    THREAD_GAPS_READ.get(state) ?? 0,
+  );
+
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
 
   const switched = landedRunsAppState(
-    inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
+    inboxAutomationsAppState(threaded, SWITCHES.get(state) ?? NO_SWITCHES),
     landedRows,
   );
 
@@ -1353,12 +1362,54 @@ function gapRead(
 
 const THREAD_GAP_LANDS_AFTER = 20_000;
 
+const TOP_LANDS_AFTER = 25_000;
+
+const TOP_ASKED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const TOP_LANDED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const NO_TOP_LANDINGS: ReadonlySet<TopLanding> = new Set();
+
+function landTopRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): void {
+  const landing =
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW ||
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
+      ? topLandingFollowed(profile, act.payload)
+      : undefined;
+
+  const asked = TOP_ASKED.get(state) ?? NO_TOP_LANDINGS;
+
+  if (landing === undefined || asked.has(landing)) return;
+  TOP_ASKED.set(state, new Set(asked).add(landing));
+
+  setTimeout(() => {
+    TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(landing));
+    stageFixture(state);
+  }, TOP_LANDS_AFTER);
+}
+
 function threadGapRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   profile: RunProfile,
   act: PortActCall,
 ): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
   if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const top = topThreadGapLanding(profile, act.payload);
+
+  if (top !== undefined) {
+    return new Promise((landed) => {
+      setTimeout(() => {
+        TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
+        stageFixture(state);
+        landed({ landed: true });
+      }, THREAD_GAP_LANDS_AFTER);
+    });
+  }
+
   const read = THREAD_GAPS_READ.get(state) ?? 0;
   const answer = managerThreadGapAnswer(profile, act.payload, read);
 
@@ -1483,6 +1534,7 @@ export function fixtureActs(
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
         streamTurn(state, act, streamEvery);
+        landTopRead(state, profile, act);
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);

@@ -103,8 +103,6 @@ import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
-import { taskListRowsSource } from "./task-list-kept-rows.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -363,7 +361,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
-    const listKinds = taskListKinds(TASK_LIST_KEEPING.WHOLE);
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -420,7 +417,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
-        taskListKinds: listKinds,
         held,
         keptPageVersions: held,
         client: new HostedTaskClient({
@@ -468,15 +464,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
-    const threadsApart = yield* ReadsThreadsApart;
-
     const agents = yield* served(
       composeAgents({
         kernel,
         drawsGaps: yield* DrawsGaps,
-        threadsApart,
+        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
-        taskListKinds: listKinds,
         keptWords,
         account,
         accountId,
@@ -853,7 +846,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             account: carried(account.snapshot()),
             sessionReplay: carried(replay),
             access: carried(access),
-            readsThreadsApart: threadsApart,
           };
         }),
     };
@@ -900,7 +892,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
-      taskListRows: taskListRowsSource(pool, listKinds),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
         yield* Effect.forkScoped(account.session.refreshOnce());

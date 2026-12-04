@@ -115,14 +115,14 @@ env:
 - tapOn:
     id: "composer-field"
 - inputText: "/"
-- assertVisible: "/release-notes"
-- assertVisible: "/migrate"
+- assertVisible: "Commands"
+- assertVisible: "/model"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-skills
 - inputText: "rev"
 - assertVisible: "/review"
-- assertNotVisible: "/migrate"
+- assertNotVisible: "/model"
 - tapOn: "/review"
 - assertNotVisible: "/release-notes"
 - waitForAnimationToEnd:

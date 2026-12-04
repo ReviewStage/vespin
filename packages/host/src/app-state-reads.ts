@@ -875,10 +875,6 @@ export function selectManagerChatThread(
   return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
-export function selectReadsThreadsApart(state: AppStateSnapshot): boolean {
-  return state.run.readsThreadsApart === true;
-}
-
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
   const accountId = signedInAccountId(state.account);
 

@@ -87,7 +87,7 @@ env:
     when:
       true: ${FLOATING_TABS == 'true' && TAB == 'Inbox'}
       visible: "Hide Sidebar"
-      notVisible: "Needs you.*"
+      notVisible: "Inbox [1-9][0-9]*"
     commands:
       - tapOn:
           point: "85%, 50%"

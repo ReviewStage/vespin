@@ -50,7 +50,6 @@ import {
   type FollowedAgent,
   selectManagerChat,
   selectManagerChatThread,
-  selectReadsThreadsApart,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -425,19 +424,13 @@ export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppM
   return useHeld(select);
 }
 
-export function useReadsThreadsApart(): boolean {
-  return useQuery({ ...appStateQuery, select: selectReadsThreadsApart }).data === true;
-}
-
 export function useOpenThreadSummary(
   agentId: string,
   root: string | undefined,
 ): ManagerChatThreadSummary | undefined {
-  const apart = useReadsThreadsApart();
-
   const select = useMemo(
-    () => (!apart || root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
-    [apart, agentId, root],
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
   );
 
   const held = useQuery({ ...appStateQuery, select }).data;
@@ -959,21 +952,6 @@ export function useOlderChatPages(
   );
 
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
-}
-
-export function useOlderThreadPages(
-  agentId: string,
-  root: string,
-  before: number | undefined,
-): OlderPages | undefined {
-  const acts = useHostActs();
-
-  const ask = useCallback(
-    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
-    [acts, agentId, root],
-  );
-
-  return useOlderReads(agentId, before, ask, "An older page of the thread");
 }
 
 function useOlderReads<Before extends string | number>(

@@ -424,7 +424,7 @@ function activityAt(row: AgentLiveRow): number {
   return Math.max(row.createdAt, row.lastSettledAt ?? row.settledAt ?? 0);
 }
 
-export function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
+function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
   if (row.pullRequests !== undefined) return row.pullRequests;
 
   return row.published === null ? [] : [row.published];
