@@ -10,9 +10,7 @@ import {
   terminalAgentParamsSchema,
   terminalConnectionParamsSchema,
   terminalConnectParamsSchema,
-  terminalCreateParamsSchema,
   terminalInputParamsSchema,
-  terminalRenameParamsSchema,
   terminalResizeParamsSchema,
   terminalShellParamsSchema,
 } from "@repo/features/terminal-view";
@@ -56,7 +54,7 @@ const TERMINAL_OPENING_RETRY = {
   LONGEST: Duration.seconds(30),
 } as const;
 
-type TerminalClient = Pick<HostedTerminalClient, "list" | "create" | "rename" | "kill" | "resume">;
+type TerminalClient = Pick<HostedTerminalClient, "list" | "kill" | "resume">;
 
 export interface TerminalsDependencies {
   kernel: Pick<HostKernel, "hostedServiceBaseUrl" | "emit"> & {
@@ -348,26 +346,6 @@ function composed(
         );
 
         return yield* asked(client.list(agentId));
-      }),
-    [GATEWAY_METHOD.TERMINALS_CREATE]: (params) =>
-      Effect.gen(function* () {
-        const { agentId, title } = yield* readParams(
-          terminalCreateParamsSchema,
-          params,
-          "starting a shell names the agent, and its name where it has one",
-        );
-
-        return yield* asked(client.create(agentId, title));
-      }),
-    [GATEWAY_METHOD.TERMINALS_RENAME]: (params) =>
-      Effect.gen(function* () {
-        const { agentId, terminalId, title } = yield* readParams(
-          terminalRenameParamsSchema,
-          params,
-          "renaming a shell names the agent, the shell, and its name",
-        );
-
-        return yield* asked(client.rename(agentId, terminalId, title));
       }),
     [GATEWAY_METHOD.TERMINALS_KILL]: (params) =>
       Effect.gen(function* () {

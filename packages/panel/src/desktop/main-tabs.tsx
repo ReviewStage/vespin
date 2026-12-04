@@ -159,7 +159,7 @@ export function AgentMenuTab({
   doors: TabDoors;
   shown: boolean;
   keys: boolean;
-  terminals: Pick<AgentTerminalDoors, "onOpenTerminal" | "onOpenLocal">;
+  terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShown: ((shown: ShownTab | undefined) => void) | undefined;
   run?: MenuSubmenu | undefined;
@@ -307,7 +307,6 @@ interface StripAgentTabProps {
   onCloseTab: (tab: MainTab) => void;
   onCloseOthers: (tab: MainTab) => void;
   onPin: (agentId: string, pinned: boolean) => void;
-  onOpenTerminal?: ((agentId: string) => void) | undefined;
   onOpenLocal?: ((agentId: string) => void) | undefined;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
@@ -353,7 +352,6 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   onCloseTab,
   onCloseOthers,
   onPin,
-  onOpenTerminal,
   onOpenLocal,
   onOpenBrowser,
   onShowShell,
@@ -413,7 +411,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     doors,
     shown,
     keys,
-    terminals: { onOpenTerminal, onOpenLocal },
+    terminals: { onOpenLocal },
     onOpenBrowser,
     onShown,
   };
@@ -626,7 +624,6 @@ export function MainTabBars({
   pins,
   keys,
   shown,
-  onOpenTerminal,
   onOpenLocal,
   onOpenBrowser,
   onShowShell,
@@ -645,7 +642,6 @@ export function MainTabBars({
   };
   keys: boolean;
   shown: boolean;
-  onOpenTerminal?: ((agentId: string) => void) | undefined;
   onOpenLocal?: ((agentId: string) => void) | undefined;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
@@ -749,7 +745,6 @@ export function MainTabBars({
                     if (at !== undefined) closeOthersOf(at)?.();
                   }}
                   onPin={pins.onPin}
-                  onOpenTerminal={onOpenTerminal}
                   onOpenLocal={onOpenLocal}
                   onOpenBrowser={onOpenBrowser}
                   onShowShell={onShowShell}
