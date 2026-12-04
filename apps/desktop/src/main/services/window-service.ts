@@ -21,6 +21,7 @@ import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
+import type { PermissionCoach } from "@repo/settings/mac-permissions";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { Effect } from "effect";
 import {
@@ -31,6 +32,7 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
+  type Rectangle,
   screen,
   session,
   type WebContents,
@@ -42,6 +44,7 @@ import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { followDockIcon } from "../window/dock-icon";
 import { askForNotifications } from "../window/notice-doors";
+import { NotificationPrompt } from "../window/notification-prompt";
 import { pageResponse } from "../window/page-protocol";
 import { PanelManager } from "../window/panel-manager";
 import { PermissionCoachWindow } from "../window/permission-coach-window";
@@ -78,6 +81,7 @@ export interface WindowService extends DesktopService {
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
   readonly permissionGuide: PermissionGuideWindow;
+  readonly notificationPrompt: NotificationPrompt;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
   applyLoginItem: (openAtLogin: boolean) => void;
 }
@@ -145,6 +149,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     rendererUrl: coachUrl,
   });
 
+  function coachOver(coach: PermissionCoach | null, over: Rectangle | undefined): void {
+    state.update({ permissionCoach: coach });
+
+    if (coach === null || over === undefined) permissionCoach.hide();
+    else permissionCoach.showOver(over);
+  }
+
   const permissionGuide = new PermissionGuideWindow({
     runMode,
     preloadPath,
@@ -155,11 +166,16 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     appIcon: () =>
       nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
     openExternal: config.openExternal,
-    onCoach: (coach, over) => {
-      state.update({ permissionCoach: coach });
+    onCoach: coachOver,
+  });
 
-      if (coach === null || over === undefined) permissionCoach.hide();
-      else permissionCoach.showOver(over);
+  const notificationPrompt = new NotificationPrompt({
+    helper: guideHelper,
+    onCoach: coachOver,
+    onAnswered: (status) => {
+      if (state.snapshot().notifications.status !== status) {
+        state.update({ notifications: { status } });
+      }
     },
   });
 
@@ -361,6 +377,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     tellVoiceCall,
     pressVoiceCall,
     permissionGuide,
+    notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
     applyLoginItem,
     start: async () => {
@@ -450,6 +467,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
       callWindow.closeForGood();
       permissionGuide.close();
+      notificationPrompt.end();
       permissionCoach.close();
       guideHelper.stop();
     },

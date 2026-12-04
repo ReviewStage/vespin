@@ -3,6 +3,9 @@ import CoreGraphics
 import Foundation
 
 private let SYSTEM_SETTINGS_BUNDLE_ID = "com.apple.systempreferences"
+private let NOTIFICATION_CENTER_BUNDLE_ID = "com.apple.notificationcenterui"
+private let BANNER_WIDTHS: ClosedRange<CGFloat> = 200...640
+private let BANNER_HEIGHTS: ClosedRange<CGFloat> = 40...320
 private let WATCH_EVERY_SECONDS = 1.0 / 30.0
 private let SYMBOL_INK = NSColor(white: 0.6, alpha: 1)
 
@@ -36,6 +39,47 @@ private func settingsWindow() -> SettingsWindow? {
     guard let frame = frames.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == settings.processIdentifier
     return SettingsWindow(frame: frame, front: front, pressed: NSEvent.pressedMouseButtons & 1 != 0)
+}
+
+private struct Watched: Equatable {
+    let settings: SettingsWindow?
+    let banner: CGRect?
+    let releases: Int
+}
+
+private func onScreenWindows() -> [[String: Any]] {
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []
+}
+
+private func bannerFrame() -> CGRect? {
+    guard
+        let center = NSRunningApplication.runningApplications(withBundleIdentifier: NOTIFICATION_CENTER_BUNDLE_ID)
+            .first
+    else { return nil }
+    let frames = onScreenWindows().compactMap { window -> CGRect? in
+        guard
+            window[kCGWindowOwnerPID as String] as? pid_t == center.processIdentifier,
+            let layer = window[kCGWindowLayer as String] as? Int, layer > 0,
+            let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+            let frame = CGRect(dictionaryRepresentation: bounds),
+            BANNER_WIDTHS.contains(frame.width), BANNER_HEIGHTS.contains(frame.height)
+        else { return nil }
+        return frame
+    }
+    return frames.min(by: { $0.minY < $1.minY })
+}
+
+private func rectLine(_ rect: CGRect?) -> Any {
+    guard let rect else { return NSNull() }
+    return ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
+}
+
+private func watchedLine(_ watched: Watched) -> [String: Any] {
+    var line = settingsLine(watched.settings)
+    line["banner"] = rectLine(watched.banner)
+    line["releases"] = watched.releases
+    return line
 }
 
 private func settingsLine(_ window: SettingsWindow?) -> [String: Any] {
@@ -88,10 +132,15 @@ private func symbolsLine(_ words: [Substring]) -> [String: Any] {
 @MainActor
 private final class Watch {
     private var timer: Timer?
-    private var last: SettingsWindow??
+    private var last: Watched?
+    private var releases = 0
+    private var releaseMonitor: Any?
 
     func start() {
         guard timer == nil else { return }
+        releaseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releases += 1 }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: WATCH_EVERY_SECONDS, repeats: true) { _ in
             MainActor.assumeIsolated { self.tick() }
         }
@@ -101,13 +150,15 @@ private final class Watch {
         timer?.invalidate()
         timer = nil
         last = nil
+        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
+        releaseMonitor = nil
     }
 
     private func tick() {
-        let now = settingsWindow()
+        let now = Watched(settings: settingsWindow(), banner: bannerFrame(), releases: releases)
         if let last, last == now { return }
-        last = .some(now)
-        write(settingsLine(now))
+        last = now
+        write(watchedLine(now))
     }
 }
 

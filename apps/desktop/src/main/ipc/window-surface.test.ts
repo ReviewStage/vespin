@@ -94,6 +94,7 @@ function fixture() {
         drag: (sender) => sender === otherContents,
         art: async () => ({ appIcon: "", symbols: NO_SYMBOLS }),
       },
+      notificationPrompt: { ask: () => void heard.push("notifications asked") },
     }),
   );
 
