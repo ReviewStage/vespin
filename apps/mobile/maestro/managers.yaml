@@ -92,27 +92,34 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: DOWN
-      - swipe:
-          from:
-            text: "Release manager"
-          direction: RIGHT
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Hide agents"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-menu-pin
+      - tapOn:
+          text: "Pin"
+          below: "Hide agents"
+          above: "Copy link"
       - extendedWaitUntil:
           visible: "Pinned, 3"
           timeout: 10000
       - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-pin
+      - takeScreenshot: managers-pinned
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - swipe:
-          from:
-            text: "Release manager"
-          direction: RIGHT
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Unpin"
+          timeout: 10000
+      - tapOn: "Unpin"
       - extendedWaitUntil:
           visible: "Pinned, 2"
           timeout: 10000
       - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-unpin
+      - takeScreenshot: managers-unpinned
 - scrollUntilVisible:
     element: "Release manager"
     direction: DOWN
