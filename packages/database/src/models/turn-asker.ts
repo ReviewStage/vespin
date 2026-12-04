@@ -8,7 +8,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
+import { conversations, messages, turns } from "../schemas/storage.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -18,14 +18,11 @@ const opener = alias(messages, "opener");
 
 const sendingAgent = alias(agentTable, "sending_agent");
 
-const lastMember = alias(member, "last_member");
-
 const findAsker = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({
     starter: Schema.String,
     asker: Schema.NullOr(Schema.String),
-    lastMember: Schema.NullOr(Schema.String),
     byManager: Schema.Boolean,
   }),
   execute: ({ userId, conversationId }) =>
@@ -50,32 +47,10 @@ const findAsker = SqlSchema.findOneOption({
         .orderBy(asc(messages.seq))
         .limit(1);
 
-      const lastMemberLine = db
-        .select({ userId: lastMember.userId })
-        .from(messages)
-        .innerJoin(
-          lastMember,
-          and(
-            eq(lastMember.userId, messages.senderUserId),
-            eq(lastMember.organizationId, agentTable.organizationId),
-          ),
-        )
-        .where(
-          and(
-            eq(messages.conversationId, agentTable.conversationId),
-            eq(messages.role, MESSAGE_ROLE.USER),
-            eq(messages.sender, MESSAGE_SENDER.MEMBER),
-            standingLine(messages),
-          ),
-        )
-        .orderBy(desc(messages.seq))
-        .limit(1);
-
       return db
         .select({
           starter: agentTable.userId,
           asker: member.userId,
-          lastMember: sql<string | null>`(${lastMemberLine})`,
           byManager: sql<boolean>`coalesce(${sendingAgent.kind} = ${AGENT_KIND.MANAGER}, false)`,
         })
         .from(conversations)
@@ -127,18 +102,6 @@ export function turnAsker(
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker }) => asker ?? starter,
-    }),
-  );
-}
-
-export function startAsker(
-  target: ConversationTarget,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    findAsker(target),
-    Option.match({
-      onNone: () => target.userId,
-      onSome: ({ starter, asker, lastMember }) => asker ?? lastMember ?? starter,
     }),
   );
 }

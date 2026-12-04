@@ -10,8 +10,7 @@ import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-stor
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
-import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
@@ -24,8 +23,7 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_ROLE } from "@repo/wire";
-import { DateTime, Effect, Layer, Logger, Option, Result } from "effect";
+import { Effect, Layer, Logger, Option, Result } from "effect";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
 import { MemberServerFetch } from "../custom-mcp/public-fetch.js";
@@ -41,7 +39,6 @@ import {
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { callConnectionTool, listConnectionTools } from "./connection-door.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
-import { integrationUnavailable } from "./integration-token.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -113,22 +110,6 @@ const managerAskedByDean = Effect.gen(function* () {
   return { owner, dean, workspace, admitted };
 });
 
-const memberLine = (member: Effect.Success<typeof memberWithLinear>, seq: number, by: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.insert(messages).values({
-      userId: member.userId,
-      conversationId: member.admitted.target.conversationId,
-      seq,
-      clientId: randomUUID(),
-      role: MESSAGE_ROLE.USER,
-      parts: [],
-      placedAt: yield* DateTime.nowAsDate,
-      sender: MESSAGE_SENDER.MEMBER,
-      senderUserId: by,
-    });
-  });
-
 function doorServices(bearer: string, heard: Heard, logged: string[]) {
   return Layer.mergeAll(
     NO_GITHUB,
@@ -176,52 +157,7 @@ function hearing(): Heard {
 
 it.layer(SUITE)("the integrations' door", (it) => {
   it.effect(
-    "a call is refused while a teammate's message is the newest to the agent, and goes through once its starter writes again",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* memberWithLinear;
-        const db = yield* Database;
-        const teammate = `user-${randomUUID()}`;
-        yield* db
-          .insert(user)
-          .values({ id: teammate, name: "Dana", email: `${teammate}@app.test` });
-        const heard = hearing();
-        const services = doorServices(linearTokenOf(member.userId), heard, []);
-
-        const call = callConnectionTool(member.admitted, LINEAR, "list_issues", {}).pipe(
-          Effect.provide(services),
-        );
-
-        yield* memberLine(member, 100, teammate);
-        const led = yield* call;
-        yield* memberLine(member, 101, member.userId);
-        const own = yield* call;
-
-        assert.ok(Result.isFailure(led));
-        assert.equal(led.failure.connection, LINEAR);
-        assert.deepEqual(heard.calls, [{ name: "list_issues", arguments: {} }]);
-        assert.ok(Result.isSuccess(own));
-      }),
-  );
-
-  it.effect("a Manager's call in a turn a teammate opened runs on the teammate's own grant", () =>
-    Effect.gen(function* () {
-      const { dean, admitted } = yield* managerAskedByDean;
-      yield* beginIntegrationSignIn(dean, firstIntegrationAccount(dean, LINEAR), `state-${dean}`);
-      assert.equal(yield* completeIntegrationSignIn(dean, LINEAR, `state-${dean}`), true);
-      const heard = hearing();
-
-      const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
-        Effect.provide(doorServices(linearTokenOf(dean), heard, [])),
-      );
-
-      assert.ok(Result.isSuccess(called));
-      assert.deepEqual(heard.calls, [{ name: "list_issues", arguments: {} }]);
-    }),
-  );
-
-  it.effect(
-    "a Manager's call in a turn a teammate opened who has not connected the integration is refused, never run on the owner's grant",
+    "a Manager's call in a turn a teammate opened runs on its starter's own grant, the teammate connecting nothing",
     () =>
       Effect.gen(function* () {
         const { owner, admitted } = yield* managerAskedByDean;
@@ -231,16 +167,8 @@ it.layer(SUITE)("the integrations' door", (it) => {
           Effect.provide(doorServices(linearTokenOf(owner), heard, [])),
         );
 
-        assert.deepEqual(
-          called,
-          Result.fail({
-            status: "rejected",
-            error: integrationUnavailable(LINEAR).NOT_CONNECTED,
-            connection: LINEAR,
-            requiresSignIn: true,
-          }),
-        );
-        assert.deepEqual(heard.bearers, []);
+        assert.ok(Result.isSuccess(called), JSON.stringify(called));
+        assert.deepEqual(heard.calls, [{ name: "list_issues", arguments: {} }]);
       }),
   );
 
@@ -353,40 +281,6 @@ it.layer(SUITE)("the integrations' door", (it) => {
         );
 
         assert.deepEqual(offAgain, off);
-      }),
-  );
-  it.effect(
-    "a Manager's turn a teammate opened lists none of the owner's own servers to the teammate",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspace, admitted } = yield* managerAskedByDean;
-        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-        const serverId = randomUUID();
-        const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
-
-        yield* addCustomMcpServer({
-          id: serverId,
-          userId: owner,
-          name: "tracker",
-          url: TRACKER,
-          auth: CUSTOM_MCP_AUTH.HEADER,
-          status: CUSTOM_MCP_STATUS.CONNECTED,
-          sealed: sealCredential(ring, { userId: owner, serverId }, header),
-          tools: [{ name: "search", inputSchema: { type: "object" } }],
-          at: new Date(0),
-        });
-        yield* setWorkspaceExperiment({
-          organizationId: workspace,
-          experiment: EXPERIMENT.CUSTOM_MCP_SERVERS,
-          on: true,
-          by: owner,
-        });
-
-        const listed = yield* listConnectionTools(admitted, "tracker").pipe(
-          Effect.provide(doorServices(linearTokenOf(owner), hearing(), [])),
-        );
-
-        assert.deepEqual(listed, []);
       }),
   );
 });

@@ -19,7 +19,6 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   gte,
@@ -485,50 +484,6 @@ const findForeignLine = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
-
-const findNewestWriter = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ foreign: Schema.Boolean }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          foreign: sql<boolean>`${or(
-            and(
-              eq(messages.sender, MESSAGE_SENDER.MEMBER),
-              or(isNull(messages.senderUserId), ne(messages.senderUserId, userId)),
-            ),
-            and(
-              eq(messages.sender, MESSAGE_SENDER.AGENT),
-              or(isNull(sendingAgent.userId), ne(sendingAgent.userId, userId)),
-            ),
-          )}`,
-        })
-        .from(conversations)
-        .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
-        .innerJoin(
-          messages,
-          eq(messages.conversationId, sql`coalesce(${parent.id}, ${conversations.id})`),
-        )
-        .leftJoin(sendingAgent, eq(sendingAgent.id, messages.senderAgentId))
-        .where(
-          and(
-            eq(conversations.id, conversationId),
-            eq(conversations.userId, userId),
-            inArray(messages.sender, [MESSAGE_SENDER.MEMBER, MESSAGE_SENDER.AGENT]),
-          ),
-        )
-        .orderBy(desc(messages.seq))
-        .limit(1),
-    ),
-});
-
-export function ledByAnotherAccount(target: ConversationTarget): TaskStoreEffect<boolean> {
-  return Effect.map(
-    findNewestWriter(target),
-    Option.match({ onNone: () => false, onSome: (newest) => newest.foreign }),
-  );
-}
 
 const ownAgent = alias(agentTable, "own_agent");
 
