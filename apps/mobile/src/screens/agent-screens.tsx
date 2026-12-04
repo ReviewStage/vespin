@@ -14,9 +14,11 @@ import {
   type AgentOverviewPullRequest,
   type AgentPullRequest,
   type ListedAgent,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import {
+  PRODUCT_LANDING,
   PRODUCT_OPENED_FROM,
   PRODUCT_PICTURE_KIND,
   PRODUCT_SURFACE,
@@ -845,7 +847,15 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
-  useAppReadyCount(standingHolds(chatHeld.standing), chatHeld.standing === HELD_STANDING.KEPT);
+  useAppReadyCount(
+    standingHolds(chatHeld.standing),
+    shown === undefined
+      ? undefined
+      : shown.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
+        ? PRODUCT_LANDING.CHIEF
+        : PRODUCT_LANDING.OTHER,
+    chatHeld.standing === HELD_STANDING.KEPT,
+  );
   const reacting = useChatReact(id);
 
   const askLinks = useMemo(
