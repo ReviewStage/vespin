@@ -37,6 +37,11 @@ export interface TopReleaseManager {
   };
 }
 
+export interface TopChiefOfStaff {
+  readonly kept: AppManagerChat;
+  readonly live: AppManagerChat;
+}
+
 interface Person {
   readonly userId: string;
   readonly name: string;
@@ -206,7 +211,7 @@ export function fixtureTopChiefOfStaff(
   startedAt: number,
   turnId: string,
   teammate: Person,
-): { readonly kept: AppManagerChat; readonly live: AppManagerChat } {
+): TopChiefOfStaff {
   const messages = CHIEF_THREAD_REPLIES.map((count, at): ManagerChatLiveMessage => {
     const seq = CHIEF_THREAD_REPLIES.length - at;
     const id = `fixture-chief-top-${String(seq)}`;
