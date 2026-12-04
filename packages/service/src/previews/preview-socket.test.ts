@@ -6,6 +6,7 @@ import { it } from "@effect/vitest";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { Effect, Redacted } from "effect";
 import { WebSocket, WebSocketServer } from "ws";
+import { PORT_PROXY } from "../agents/sandbox-port-proxy.js";
 import { PREVIEW_ORIGIN_HEADER } from "../agents/terminal/preview-relay.js";
 import { RELAY_UPGRADE_STATUS } from "../http/relay-upgrade.js";
 import type { PageSandbox } from "../pages/page-links.js";
@@ -71,7 +72,8 @@ const standing = (upstream: string) =>
     yield* standPreviewSocket({
       server: relay,
       sandbox: SANDBOX,
-      upstream: () => Effect.succeed({ url: upstream }),
+      upstream: () =>
+        Effect.succeed({ url: upstream, headers: { [PORT_PROXY.TARGET_HEADER]: "9402" } }),
     });
 
     return port;
@@ -119,6 +121,7 @@ it.effect(
         assert.equal(server.asked[0]?.headers[PREVIEW_ORIGIN_HEADER], origin);
         assert.equal(server.asked[0]?.headers.cookie, "theme=dark");
         assert.equal(server.asked[0]?.headers.constructor, "kept");
+        assert.equal(server.asked[0]?.headers[PORT_PROXY.TARGET_HEADER], "9402");
 
         assert.deepEqual(yield* upgraded(port, { origin }), {
           refused: RELAY_UPGRADE_STATUS.UNAUTHORIZED,

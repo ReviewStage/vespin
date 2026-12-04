@@ -11,7 +11,7 @@ import {
   type WireRecord,
 } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import type { PageLinks } from "../pages/page-links.js";
+import { PageLinks } from "../pages/page-links.js";
 import {
   listAgentPorts,
   shareAgentPort,
@@ -26,6 +26,7 @@ const PORT_TOOL_REFUSAL = {
     `Not shared: give a port from ${FORWARD_PORT.MIN} to ${FORWARD_PORT.MAX}, as ` +
     `${AGENT_TOOL.LIST_PORTS} lists them, or null to stop sharing.`,
   STOPPED: "Not shared: the sandbox is not running, so no link can open on it.",
+  NO_PREVIEW_LINKS: "Not shared: this deployment has no preview links.",
   SNAPSHOT_GONE: "Not run: the sandbox's snapshot is gone, so nothing in it can be reached.",
   UNREACHED: "Not run: the sandbox is not one you may reach.",
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
@@ -120,7 +121,13 @@ export function runSharePort(
 
   if (port === null) return answered(unshareAgentPort(reach.userId, reach.agentId));
 
-  return answered(
-    Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
-  );
+  return Effect.gen(function* () {
+    const { sandbox } = yield* PageLinks;
+
+    if (sandbox === undefined) return agentToolRejected(PORT_TOOL_REFUSAL.NO_PREVIEW_LINKS);
+
+    return yield* answered(
+      Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
+    );
+  });
 }

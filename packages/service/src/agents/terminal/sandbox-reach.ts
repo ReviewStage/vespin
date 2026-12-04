@@ -10,6 +10,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { reachedAgentById } from "../agent-reach.js";
+import type { PortProxyRefused } from "../sandbox-port-proxy.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
 interface ReachedAgentSession {
@@ -52,7 +53,7 @@ export function relayReachedAgent(userId: string, agentId: string) {
 }
 
 export function sandboxOrUpstream<A, R>(
-  effect: Effect.Effect<A, SandboxError, R>,
+  effect: Effect.Effect<A, SandboxError | PortProxyRefused, R>,
 ): Effect.Effect<A, HostedRefusal, R> {
   return effect.pipe(
     Effect.tapError((failure) =>
