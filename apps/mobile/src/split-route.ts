@@ -122,20 +122,20 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     if (navigation.isFocused()) {
       pick(id);
       router.setParams({ selected: id });
-    } else {
-      if (beside) keepPick(tab, id);
+      showPickedPage();
 
-      const stop = navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing) return;
-        stop();
-        pick(id);
-        navigation.setParams({ selected: id });
-      });
-
-      router.dismissTo({ pathname: tab });
+      return;
     }
 
-    showPickedPage();
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (event.data.closing) return;
+      stop();
+      pick(id);
+      navigation.setParams({ selected: id });
+      showPickedPage();
+    });
+
+    router.dismissTo({ pathname: tab });
   };
 
   useEffect(() => {
