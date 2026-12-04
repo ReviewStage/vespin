@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "b6768a6b-7e39-48f5-bf64-f5e5c5f6b339",
-  "prevIds": ["ebf4915a-72c0-489c-acfe-7dca6a5797cc"],
+  "id": "e01211d7-93b7-4891-a90c-dd46053b091d",
+  "prevIds": ["8bffad04-449a-4a71-8dc0-b92a970607c7", "ebf4915a-72c0-489c-acfe-7dca6a5797cc"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -607,6 +607,12 @@
     {
       "isRlsEnabled": false,
       "name": "sandbox_firewall",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "sandbox_firewall_clone",
       "entityType": "tables",
       "schema": "public"
     },
@@ -13323,6 +13329,71 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "sandbox_session_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_entries",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "sandbox_name",
       "entityType": "columns",
       "schema": "public",
@@ -16427,6 +16498,19 @@
       "generated": null,
       "identity": null,
       "name": "added_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_drive_repository"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure",
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_drive_repository"
@@ -20879,6 +20963,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "sandbox_firewall_clone_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "organization_id",
           "isExpression": false,
           "asc": true,
@@ -24378,6 +24483,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "sandbox_firewall_clone_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "sandbox_firewall_clone_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["organization_id"],
       "schemaTo": "public",
       "tableTo": "organization",
@@ -25495,6 +25626,14 @@
       "entityType": "pks",
       "schema": "public",
       "table": "sandbox_firewall"
+    },
+    {
+      "columns": ["user_id", "sandbox_session_id"],
+      "nameExplicit": false,
+      "name": "sandbox_firewall_clone_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "sandbox_firewall_clone"
     },
     {
       "columns": ["organization_id", "channel_id", "thread_ts"],
