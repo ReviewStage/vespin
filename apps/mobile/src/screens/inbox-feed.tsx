@@ -69,6 +69,7 @@ import {
   FeedList,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
   feedCardBody,
@@ -104,6 +105,7 @@ import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
+import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
@@ -1251,6 +1253,7 @@ export function InboxFeedList({
   scopes,
   messageMenu,
   removeDue,
+  failure,
   onAtEnd,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
@@ -1263,6 +1266,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
@@ -1322,6 +1326,8 @@ export function InboxFeedList({
     ],
   );
 
+  const asked = useNotificationAsked();
+
   return (
     <FeedList
       entries={entries}
@@ -1332,6 +1338,9 @@ export function InboxFeedList({
       empty={empty}
       narrowing={narrowing}
       scopes={scopes}
+      lead={<NotificationAskCard asked={asked} />}
+      leadShown={asked !== undefined}
+      failure={failure}
       onAtEnd={onAtEnd}
     />
   );

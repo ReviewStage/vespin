@@ -429,23 +429,12 @@ function originOf(call: AgentCall): { readonly origin?: TaskOrigin } {
     : { origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: agent.id } };
 }
 
-function startedFor(
-  call: AgentCall,
-): Effect.Effect<
-  { readonly starter: string; readonly assignee: string | undefined },
-  StoreFailure,
-  DatabaseServices
-> {
+function managerAskerOf(call: AgentCall) {
   const agent = callerAgent(call.caller);
 
-  if (agent?.kind !== AGENT_KIND.MANAGER) {
-    return Effect.succeed({ starter: callerUserId(call.caller), assignee: undefined });
-  }
-
-  return Effect.map(
-    turnAsker({ userId: agent.userId, conversationId: agent.conversationId }),
-    (asker) => ({ starter: asker, assignee: asker }),
-  );
+  return agent?.kind === AGENT_KIND.MANAGER
+    ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
+    : Effect.succeed(undefined);
 }
 
 const madeRefusal =
@@ -588,12 +577,11 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      const startedAs = yield* startedFor(call);
-      const assigned = assignee === undefined ? startedAs.assignee : assigneeId;
+      const assigned = assignee === undefined ? yield* managerAskerOf(call) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
 
       const made = yield* createTaskAsked(
-        startedAs.starter,
+        userId,
         {
           id,
           organizationId: workspace.value,

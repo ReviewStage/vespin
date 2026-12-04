@@ -29,7 +29,7 @@ import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNewTaskDraftsSignOut } from "../../new-task-draft.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { usePushRegistration } from "../../push-device.js";
+import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
@@ -123,6 +123,7 @@ export default function GuardedScreens() {
   useComposerDraftsSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useNewTaskDraftsSignOut(signedIn);
+  useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useHandedAgentSignOut(signedIn);

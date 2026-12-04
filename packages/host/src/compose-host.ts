@@ -34,9 +34,6 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
-  EXPERIMENT,
-  experimentOn,
-  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -157,10 +154,6 @@ function macComputerUse(settings: SettingsComposer, helper: ComputerUseHelperSea
 
   return {
     helper,
-    offered: Effect.map(
-      Effect.orElseSucceed(settings.store.snapshot(), () => ({ experiments: NO_EXPERIMENTS })),
-      (snapshot) => experimentOn(snapshot.experiments, EXPERIMENT.COMPUTER_USE),
-    ),
     enabled: Effect.map(stored, (values) => values.computerUse),
     allowedApps: Effect.map(stored, (values) => computerUseAppsOf(values.computerUseApps)),
     allowApp: (app) =>
@@ -475,11 +468,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
+    const threadsApart = yield* ReadsThreadsApart;
+
     const agents = yield* served(
       composeAgents({
         kernel,
         drawsGaps: yield* DrawsGaps,
-        threadsApart: yield* ReadsThreadsApart,
+        threadsApart,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
@@ -858,6 +853,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             account: carried(account.snapshot()),
             sessionReplay: carried(replay),
             access: carried(access),
+            readsThreadsApart: threadsApart,
           };
         }),
     };

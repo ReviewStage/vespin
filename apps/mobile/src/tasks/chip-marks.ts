@@ -3,8 +3,7 @@ import type { AgentStatus } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { type ChipMarkOf, chipMarkOf } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -24,9 +23,6 @@ function usePostedAppIcons(): ReadonlyMap<string, string> {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
 
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
   const posted = useQuery({
     queryKey: [POSTED_ICONS_QUERY, accountId],
     queryFn: async () => {
@@ -42,12 +38,12 @@ function usePostedAppIcons(): ReadonlyMap<string, string> {
 
       return icons;
     },
-    enabled: computerUse && accountId !== undefined,
+    enabled: accountId !== undefined,
     staleTime: POSTED_ICONS_FRESH_MS,
     retry: false,
   }).data;
 
-  return computerUse ? (posted ?? NO_ICONS) : NO_ICONS;
+  return posted ?? NO_ICONS;
 }
 
 const ASKED_ICON_QUERY = "asked-app-icon";
@@ -58,10 +54,7 @@ export function useAskedAppIcon(app: string | undefined): string | undefined {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
 
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
-  const reads = computerUse && accountId !== undefined && app !== undefined;
+  const reads = accountId !== undefined && app !== undefined;
 
   const icon = useQuery({
     queryKey: [ASKED_ICON_QUERY, accountId, app],

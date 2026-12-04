@@ -43,7 +43,13 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { type ListScopes, ScopeControl } from "./button.js";
+import {
+  Button as ActButton,
+  BUTTON_LOOK,
+  BUTTON_SIZE,
+  type ListScopes,
+  ScopeControl,
+} from "./button.js";
 import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -54,6 +60,8 @@ import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { useServiceReached } from "./offline-read-model.js";
+import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
 import { RunEnd } from "./row-list.js";
@@ -122,6 +130,35 @@ function FeedRow({
   );
 }
 
+export interface FeedReadFailure {
+  readonly label: string;
+  readonly act: string;
+  readonly onPress: () => void;
+}
+
+function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
+  return (
+    <HStack
+      spacing={SPACE.ROW}
+      modifiers={[
+        ...PLAIN_ROW,
+        padding({ horizontal: SPACE.EDGE, bottom: CARD_GAP }),
+        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+      ]}
+    >
+      <ProblemLine text={failure.label} />
+      <Spacer />
+      <ActButton
+        label={failure.act}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        onPress={failure.onPress}
+      />
+    </HStack>
+  );
+}
+
 export function FeedList<Entry>({
   entries,
   keyOf,
@@ -131,9 +168,15 @@ export function FeedList<Entry>({
   empty,
   narrowing,
   scopes,
+  lead,
+  leadShown,
+  failure,
   onAtEnd,
 }: {
   readonly entries: readonly Entry[];
+  readonly lead?: ReactNode | undefined;
+  readonly leadShown?: boolean | undefined;
+  readonly failure?: FeedReadFailure | undefined;
   readonly narrowing?: boolean | undefined;
   readonly scopes?: ListScopes | undefined;
   readonly keyOf: (entry: Entry) => string;
@@ -149,6 +192,8 @@ export function FeedList<Entry>({
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
   const shown = empty === undefined || empty === null;
+  const reached = useServiceReached();
+  const failed = reached ? failure : undefined;
 
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => {
@@ -180,17 +225,29 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge({ inline: true }),
-            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
+            holdsPlace(
+              shown
+                ? {
+                    keys,
+                    lead:
+                      (scopes === undefined ? 0 : 1) +
+                      (leadShown === true ? 1 : 0) +
+                      (failed === undefined ? 0 : 1),
+                  }
+                : undefined,
+            ),
             keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
         >
+          {lead === undefined ? null : lead}
           {scopes === undefined ? null : (
             <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
               <ScopeControl {...scopes} />
             </HStack>
           )}
+          {failed === undefined ? null : <FeedFailedRow failure={failed} />}
           {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
               {onAtEnd === undefined ? (

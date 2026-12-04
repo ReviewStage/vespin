@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -212,16 +213,14 @@ env:
       ROW: "Teammate invitations"
 - repeat:
     while:
-      notVisible: "Pull request: pull request #128.*"
+      notVisible: "pull request #128.*"
     times: 8
     commands:
       - swipe:
           start: 60%, 70%
           end: 60%, 35%
       - waitForAnimationToEnd
-- tapOn:
-    text: "Pull request: pull request #128.*"
-    point: "130, 12"
+- tapOn: "pull request #128.*"
 - extendedWaitUntil:
     visible: "Ready to merge"
     timeout: 30000
@@ -550,8 +549,20 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-menu
 - tapOn: "Open on GitHub"
-- extendedWaitUntil:
-    visible: "Return to Vespin"
-    timeout: 30000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Return to Vespin"
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "SafariWindow.*"
+          timeout: 30000
 - takeScreenshot: pull-request-github
 - stopApp: com.apple.mobilesafari

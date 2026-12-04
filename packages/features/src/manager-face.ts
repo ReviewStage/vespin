@@ -1,6 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { emojiSchema } from "./emoji-wire.js";
+import { emojiPresentation, emojiSchema } from "./emoji-wire.js";
 import { glyphSchema } from "./glyph-wire.js";
 
 export const MANAGER_FACE_CHARACTER = {
@@ -130,6 +130,10 @@ export function sameManagerFace(
     one?.emoji === other?.emoji &&
     one?.glyph === other?.glyph
   );
+}
+
+export function drawableManagerFace(face: ManagerFace): ManagerFace {
+  return face.emoji === undefined ? face : { ...face, emoji: emojiPresentation(face.emoji) };
 }
 
 export function glyphManagerFace(

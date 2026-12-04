@@ -6,6 +6,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -47,6 +48,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -71,6 +73,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -111,6 +114,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

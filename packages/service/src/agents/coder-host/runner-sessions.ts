@@ -1310,7 +1310,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           opened.descriptionsOn === false ||
           opened.turnEndOn === true ||
           (opened.replyButtonsOn ?? false) !== standing.replyButtonsOn ||
-          (opened.computerUseOn ?? false) !== standing.computerUseOn ||
           (opened.inboxOn ?? true) !== standing.inboxOn
         );
       });

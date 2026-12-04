@@ -155,8 +155,6 @@ export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
-  type DocumentFieldOpening,
-  OPENS_AT_START,
 } from "./document-field.js";
 
 export type { DocumentComments } from "./document-field-comments.js";
@@ -189,6 +187,7 @@ export {
   FeedList,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";

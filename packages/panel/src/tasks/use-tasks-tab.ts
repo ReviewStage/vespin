@@ -907,6 +907,20 @@ export function useTasksTab(input: {
 
   const { keys: tabKeys, onKeys, onKeysTaken } = useColumnKeys();
 
+  const [agentPageAsked, setAgentPageAsked] = useState<
+    { readonly agentId: string; readonly pageId: string } | undefined
+  >(undefined);
+
+  useEffect(() => {
+    if (agentPageAsked === undefined || agentPageAsked.agentId !== ownAgentId) return;
+    const { agentId, pageId } = agentPageAsked;
+    setAgentPageAsked(undefined);
+    pressTab(
+      { sidePanel, mainTabs, onKeys },
+      { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } },
+    );
+  }, [agentPageAsked, ownAgentId, sidePanel, mainTabs, onKeys]);
+
   const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
 
   const pinLabels = useMemo(
@@ -1973,10 +1987,9 @@ export function useTasksTab(input: {
       const taskId = agent?.taskId ?? null;
 
       if (taskId === null) {
-        const beside = { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } } as const;
         linkArrive(
           () => openAgentPage(agentId, home),
-          () => pressTab({ sidePanel, mainTabs, onKeys }, beside),
+          () => setAgentPageAsked({ agentId, pageId }),
         );
 
         return;

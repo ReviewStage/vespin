@@ -12,7 +12,7 @@ import {
 import { updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openRunningTurn, startTask } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_AUTHOR, AGENT_KIND } from "@repo/features/agent-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -20,7 +20,6 @@ import { Clock, Effect, Option } from "effect";
 import {
   connectWorkspaceGitHub,
   GITHUB_FIXTURE,
-  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   type GitHubAccountRow,
   githubReaching,
   type InstallationFixture,
@@ -183,42 +182,6 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
           [`Bearer ${DEVELOPER_TOKEN}`],
         );
         assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
-      }),
-  );
-
-  it.effect(
-    "a Manager's own pull request in a turn a teammate asked for opens on the teammate's token, else as the App naming them, never on the owner's",
-    () =>
-      Effect.gen(function* () {
-        const { manager, teammate } = yield* openManagersAgent(53);
-        yield* openRunningTurn(manager.target, [{ member: teammate }]);
-
-        const asTeammate = yield* open(manager, manager.target, opened);
-
-        const appOnly = (bearer: string) =>
-          bearer === `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`
-            ? opened()
-            : Response.json({ message: "Bad credentials" }, { status: 401 });
-
-        const asApp = yield* open(manager, manager.target, appOnly);
-
-        assert.ok(asTeammate.result.status === ACTION_RESULT_STATUS.ACCEPTED);
-        assert.equal(asTeammate.result.openedAs, "asker");
-        assert.deepEqual(
-          asTeammate.openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${TEAMMATE_TOKEN}`],
-        );
-        assert.ok(asApp.result.status === ACTION_RESULT_STATUS.ACCEPTED);
-        assert.equal(asApp.result.openedAs, "app");
-        assert.deepEqual(
-          asApp.openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${TEAMMATE_TOKEN}`, `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`],
-        );
-        assert.equal(
-          JSON.parse(asApp.openings[1]?.body ?? "{}").body,
-          `${INPUT.body}\n\nRequested by Avery Assignee.`,
-        );
-        assert.equal(asApp.author, AGENT_AUTHOR.DEVELOPER, "the row is left as it stood");
       }),
   );
 });

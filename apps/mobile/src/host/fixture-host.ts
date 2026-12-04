@@ -1,6 +1,11 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type ListedAgent,
+  MANAGER_ROLE,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -74,6 +79,8 @@ import {
   machineAskAppState,
   managerGapAnswer,
   managerGapAppState,
+  managerThreadGapAnswer,
+  managerThreadGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
@@ -147,6 +154,8 @@ const MOVES = new WeakMap<object, PullRequestMoves>();
 const OLDER_ASKS = new WeakMap<object, number>();
 
 const GAPS_READ = new WeakSet<object>();
+
+const THREAD_GAPS_READ = new WeakMap<object, number>();
 
 const NO_MOVES: PullRequestMoves = new Map();
 
@@ -315,6 +324,37 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
+function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+  const { settings } = held;
+
+  if (settings === undefined || settings.stored.setupFinished === true) return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: { ...settings.stored, setupFinished: true },
+    },
+  };
+}
+
+function withoutTasks(lists: TaskListParts): TaskListParts {
+  return lists.tasks.length === 0 ? lists : { ...lists, tasks: [] };
+}
+
+function servesAsChief(agent: ListedAgent): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (agents === undefined || !agents.some(servesAsChief)) return lists;
+
+  return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
+}
+
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -342,6 +382,10 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 }
 
 const SUGGESTION_ON = new WeakSet<object>();
+
+const EMPTY_TASKS = new WeakSet<object>();
+
+const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -728,10 +772,16 @@ export function stageFixture(
   descriptionDiagram = false,
   suggestion = false,
   pullRequestChips = false,
+  emptyTasks = false,
+  noChiefOfStaff = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (emptyTasks) EMPTY_TASKS.add(state);
+
+  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -769,7 +819,10 @@ export function stageFixture(
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
-  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
+  const gapRead = managerThreadGapAppState(
+    managerGapAppState(parts, GAPS_READ.has(state)),
+    THREAD_GAPS_READ.get(state) ?? 0,
+  );
 
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
@@ -831,9 +884,16 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
 
-  const lists = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+
+  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
+  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
@@ -1291,6 +1351,28 @@ function gapRead(
   });
 }
 
+const THREAD_GAP_LANDS_AFTER = 20_000;
+
+function threadGapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const read = THREAD_GAPS_READ.get(state) ?? 0;
+  const answer = managerThreadGapAnswer(profile, act.payload, read);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      THREAD_GAPS_READ.set(state, read + 1);
+      stageFixture(state);
+      landed(answer);
+    }, THREAD_GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1407,6 +1489,9 @@ export function fixtureActs(
         const gap = gapRead(state, profile, act);
 
         if (gap !== undefined) return gap;
+        const threadGap = threadGapRead(state, profile, act);
+
+        if (threadGap !== undefined) return threadGap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 

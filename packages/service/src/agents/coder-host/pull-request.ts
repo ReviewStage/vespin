@@ -10,11 +10,9 @@ import {
   updateAgentBranch,
   type WithRepository,
 } from "@repo/database/models/agent-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
-import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
+import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
 import {
   GITHUB_ACCESS,
   githubRepositoryFullNameSchema,
@@ -27,14 +25,14 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
   SERVER_PULL_REQUEST_OPENER,
 } from "../../events/server-events.js";
 import { GitHubApp, type GitHubBearer, githubRead } from "../../github/github-app.js";
-import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
 
@@ -120,7 +118,6 @@ export const PULL_REQUEST_UNAVAILABLE = PULL_REQUEST_REFUSAL.UNAVAILABLE;
 
 const OPENED_AS = {
   DEVELOPER: "developer",
-  ASKER: "asker",
   APP: "app",
 } as const;
 
@@ -128,7 +125,6 @@ type OpenedAs = (typeof OPENED_AS)[keyof typeof OPENED_AS];
 
 const OPENER_EVENT = {
   [OPENED_AS.DEVELOPER]: SERVER_PULL_REQUEST_OPENER.DEVELOPER,
-  [OPENED_AS.ASKER]: SERVER_PULL_REQUEST_OPENER.ASKER,
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
@@ -222,15 +218,16 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
   );
 });
 
-const attemptAsMember = /* @__PURE__ */ Effect.fn("web/openPullRequestAsMember")(function* (
+const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDeveloper")(function* (
   target: ConversationTarget,
-  userId: string,
+  agent: Agent,
   fullName: string,
   pullRequest: PullRequestAsked,
-): Effect.fn.Return<Attempt, never, CheckoutServices> {
+): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
+  if (agent.author !== AGENT_AUTHOR.DEVELOPER) return undefined;
   const app = yield* GitHubApp;
 
-  return yield* app.userToken(userId).pipe(
+  return yield* app.userToken(target.userId).pipe(
     Effect.flatMap((bearer) => attempt(bearer, fullName, pullRequest)),
     Effect.catchTag("GitHubSignInRequired", () =>
       Effect.succeed<Attempt>({
@@ -247,68 +244,6 @@ const attemptAsMember = /* @__PURE__ */ Effect.fn("web/openPullRequestAsMember")
       ),
     ),
   );
-});
-
-const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDeveloper")(function* (
-  target: ConversationTarget,
-  agent: Agent,
-  fullName: string,
-  pullRequest: PullRequestAsked,
-): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
-  if (agent.author !== AGENT_AUTHOR.DEVELOPER) return undefined;
-
-  return yield* attemptAsMember(target, target.userId, fullName, pullRequest);
-});
-
-interface OpenedForMember {
-  readonly userId: string;
-  readonly name: string;
-}
-
-function withRequestedBy(pullRequest: PullRequestAsked, member: OpenedForMember): PullRequestAsked {
-  const line = `Requested by ${member.name}.`;
-  const body = pullRequest.body === "" ? line : `${pullRequest.body}\n\n${line}`;
-
-  return { ...pullRequest, body };
-}
-
-function memberFallbackNote(member: OpenedForMember): string {
-  return (
-    `Opened as ${PRODUCT_NAME}'s GitHub App, the description ending on "Requested by ${member.name}.": ` +
-    `their GitHub sign-in was refused or may not open a pull request on this repository. Tell them; signing in with GitHub again lets a later pull request open as them.`
-  );
-}
-
-const attemptForMember = /* @__PURE__ */ Effect.fn("web/openPullRequestForMember")(function* (
-  target: ConversationTarget,
-  member: OpenedForMember,
-  app: GitHubBearer,
-  fullName: string,
-  pullRequest: PullRequestAsked,
-): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices> {
-  const asMember = yield* attemptAsMember(target, member.userId, fullName, pullRequest);
-
-  if (asMember.kind !== ATTEMPT.TOKEN_REFUSED) return answerOf(asMember, OPENED_AS.ASKER);
-  const asApp = yield* attempt(app, fullName, withRequestedBy(pullRequest, member));
-
-  if (asApp.kind === ATTEMPT.TOKEN_REFUSED) {
-    return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
-  }
-
-  return answerOf(asApp, OPENED_AS.APP, memberFallbackNote(member));
-});
-
-const openedFor = /* @__PURE__ */ Effect.fn("web/pullRequestOpenedFor")(function* (
-  target: ConversationTarget,
-  agent: Agent,
-) {
-  if (agent.kind !== AGENT_KIND.MANAGER) return Option.none<OpenedForMember>();
-  const asker = yield* turnAsker(target);
-
-  if (asker === target.userId) return Option.none<OpenedForMember>();
-  const name = yield* Effect.fromNullishOr((yield* readAccountNames([asker])).get(asker));
-
-  return Option.some<OpenedForMember>({ userId: asker, name });
 });
 
 function pullRequestOf(input: OpenPullRequestInput): PullRequestAsked {
@@ -352,16 +287,6 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
     return asMember.kind === ATTEMPT.TOKEN_REFUSED
       ? pullRequestRejected(PULL_REQUEST_REFUSAL.TOKEN_REFUSED)
       : answerOf(asMember, OPENED_AS.DEVELOPER);
-  }
-
-  const forMember = yield* Effect.result(
-    Effect.tapError(openedFor(target, agent), logStoreFailureAmong),
-  );
-
-  if (Result.isFailure(forMember)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
-
-  if (Option.isSome(forMember.success)) {
-    return yield* attemptForMember(target, forMember.success.value, bearer, fullName, pullRequest);
   }
 
   const asDeveloper = yield* attemptAsDeveloper(target, agent, fullName, pullRequest);

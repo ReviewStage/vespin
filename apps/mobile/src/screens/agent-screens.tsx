@@ -37,6 +37,7 @@ import {
   linkWorkspaceStep,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
+import { rootOfThreadRead, threadRootOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_LANDING,
   chatMessageLanding,
@@ -168,8 +169,11 @@ import {
   useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
+  useManagerChatThread,
   useOlderChatPages,
   useOlderPages,
+  useOpenThreadSummary,
+  useReadsThreadsApart,
   useSentFiles,
   useShownAgentRead,
   useTranscriptGaps,
@@ -189,7 +193,7 @@ import {
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
-import { useAgentRun } from "../agents/use-agent-run.js";
+import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
@@ -234,7 +238,7 @@ import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
-import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
+import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
@@ -876,13 +880,20 @@ const AgentConversation = memo(function AgentConversation({
   const threadReasons = useChatThreadReasons(id, chatView);
   const managerThreads = useManagerThreads(chatView !== undefined);
 
+  const inspectorRoot = useInspectorThread(id);
+  const inspectorSummary = useOpenThreadSummary(id, inspectorRoot);
+
   const readerThreads = useMemo(
     () => ({
       agentId: id,
       live: managerThreads.standing === HELD_STANDING.LIVE,
       threads: managerThreads.page?.threads ?? [],
+      open:
+        inspectorRoot === undefined || inspectorSummary === undefined
+          ? undefined
+          : { root: inspectorRoot, summary: inspectorSummary },
     }),
-    [id, managerThreads.standing, managerThreads.page],
+    [id, managerThreads.standing, managerThreads.page, inspectorRoot, inspectorSummary],
   );
 
   const chatItems = useMemo(
@@ -1308,6 +1319,41 @@ const AgentConversation = memo(function AgentConversation({
       params: { id, call: callId },
     });
 
+  const [landed, setLanded] = useState<string | undefined>(undefined);
+  const apart = useReadsThreadsApart() && chat;
+  const seeking = apart && message !== undefined && landed !== message;
+  const heldThreads = managerThreads.page?.threads;
+
+  const unplaced =
+    seeking &&
+    chatView !== undefined &&
+    chatMessageLanding(chatView, message, (each) => threadRootOf(heldThreads, id, each)).kind ===
+      CHAT_LANDING.UNREAD;
+
+  const soughtHeld = useManagerChatThread(id, unplaced ? message : undefined);
+  const sought = unplaced ? heldValue(soughtHeld) : undefined;
+  const soughtRoot = rootOfThreadRead(sought);
+  const soughtGone = sought !== undefined && soughtRoot === undefined;
+
+  const seeksInChat =
+    !unplaced || soughtRoot === message || soughtHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const soughtSeq = soughtRoot === message ? sought?.root?.seq : undefined;
+
+  const soughtGapAt =
+    soughtSeq === undefined
+      ? undefined
+      : chatPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
+
+  const readChatGap = chatGaps.onRead;
+
+  const rootOf = useCallback(
+    (each: string) =>
+      threadRootOf(heldThreads, id, each) ??
+      (each === message && soughtRoot !== message ? soughtRoot : undefined),
+    [heldThreads, id, message, soughtRoot],
+  );
+
   const landedOn = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -1315,10 +1361,14 @@ const AgentConversation = memo(function AgentConversation({
 
     const land = () => {
       landedOn.current = message;
+      setLanded(message);
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
-    const landing = chatView === undefined ? undefined : chatMessageLanding(chatView, message);
+    const landing =
+      chatView === undefined
+        ? undefined
+        : chatMessageLanding(chatView, message, apart ? rootOf : undefined);
 
     if (landing?.kind === CHAT_LANDING.CHAT) {
       land();
@@ -1328,6 +1378,7 @@ const AgentConversation = memo(function AgentConversation({
 
     if (landing?.kind === CHAT_LANDING.THREAD) {
       landedOn.current = message;
+      setLanded(message);
       router.push({
         pathname: onOwnTab("/tasks/agent/[id]/thread/[root]"),
         params: { id, root: landing.root, message },
@@ -1344,8 +1395,37 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
-    if (older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [message, shown, chat, chatView, items, older, router, onOwnTab, id]);
+    if (soughtGone) {
+      landedOn.current = message;
+      setLanded(message);
+
+      return;
+    }
+
+    if (soughtGapAt !== undefined) {
+      readChatGap(soughtGapAt);
+
+      return;
+    }
+
+    if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
+  }, [
+    message,
+    shown,
+    chat,
+    chatView,
+    items,
+    older,
+    router,
+    onOwnTab,
+    id,
+    apart,
+    rootOf,
+    soughtGone,
+    seeksInChat,
+    soughtGapAt,
+    readChatGap,
+  ]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
     const key = keyOf(url);
@@ -1641,7 +1721,15 @@ const AgentConversation = memo(function AgentConversation({
                       actions: runActions.map((offered) => ({
                         label: runActionMenuLabel(offered.action, offered.runs),
                         symbol: offered.runs ? GLYPH.STOP : GLYPH.RUN,
-                        detail: offered.runs ? RUN_ACTION_WORDS.RUNNING : offered.action.command,
+                        detail:
+                          offered.pending === RUN_PRESS.STOP
+                            ? RUN_ACTION_WORDS.STOPPING
+                            : offered.pending === RUN_PRESS.RUN
+                              ? RUN_ACTION_WORDS.STARTING
+                              : offered.runs
+                                ? RUN_ACTION_WORDS.RUNNING
+                                : offered.action.command,
+                        disabled: offered.pending !== undefined,
                         onPress: offered.onPress,
                       })),
                     },

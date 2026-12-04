@@ -195,6 +195,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
   OWN_TRANSCRIPT,
@@ -235,6 +236,7 @@ import {
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
 import {
+  fixtureApartManagerThread,
   fixtureGapManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
@@ -311,6 +313,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -913,7 +916,17 @@ const AGENT_INBOXES = {
       agentSaid(
         610,
         20 * MINUTE,
-        "The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it?",
+        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+          FIXTURE_MANAGER_PAGE.title,
+          linkOf(
+            {
+              kind: LINK_DESTINATION.PAGE,
+              agentId: AGENT.MANAGER,
+              pageId: FIXTURE_MANAGER_PAGE.id,
+            },
+            FIXTURE_WORKSPACE_SLUG,
+          ),
+        )} has both paths.`,
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
@@ -2587,9 +2600,12 @@ const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Rel
 
 const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
 
+const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
+
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
 
 const FALLBACKS_AGENT_AGO = 7 * DAY;
@@ -2759,9 +2775,29 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 3,
+          reacted: true,
+          by: [GRACE.name, "Release manager"],
+          byUserIds: [GRACE.userId, ""],
+        },
+        {
+          kind: "tada",
+          count: 1,
+          reacted: false,
+          emoji: "🎉",
+          by: ["Release manager"],
+          byUserIds: [""],
+        },
+        {
+          kind: "eyes",
+          count: 1,
+          reacted: false,
+          emoji: "👀",
+          by: [GRACE.name],
+          byUserIds: [GRACE.userId],
+        },
       ],
     },
     {
@@ -2785,6 +2821,7 @@ const MANAGER_CHAT: AppManagerChat = {
           count: 1,
           reacted: false,
           by: ["Release manager"],
+          byUserIds: [""],
         },
       ],
     },
@@ -3095,6 +3132,43 @@ export function managerGapAnswer(
   return gap?.above === params.before ? { landed: true } : undefined;
 }
 
+function apartThreads(read: number): AppManagerChatThreads[string] {
+  const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
+
+  if (APART_MANAGER === undefined || page === undefined) return {};
+  const rows = { ...page, root: APART_MANAGER.root };
+
+  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+}
+
+export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
+
+  return {
+    ...state,
+    run:
+      state.run.readsThreadsApart === true ? state.run : { ...state.run, readsThreadsApart: true },
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+      [AGENT.MANAGER]: apartThreads(read),
+    },
+  };
+}
+
+export function managerThreadGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string; readonly before: number },
+  read: number,
+): AgentTranscriptOlderAnswer | undefined {
+  const before = APART_MANAGER?.pages[read]?.before;
+  const named = params.root === APART_MANAGER?.root.id || params.root === APART_MANAGER?.linked;
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_APART || params.agentId !== AGENT.MANAGER || !named)
+    return undefined;
+
+  return before === params.before ? { landed: true } : undefined;
+}
+
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
 
 function unheld({ editing: _editing, ...message }: QueuedMessage): QueuedMessage {
@@ -3388,9 +3462,11 @@ export function inboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
             ? GAP_MANAGER_CHAT
-            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-              ? LONG_MANAGER_CHAT
-              : reactedManagerChat(),
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
+              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
+              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+                ? LONG_MANAGER_CHAT
+                : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
@@ -4417,7 +4493,10 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
+  [ACT_KIND.TASKS_RESTORE]: () => ({
+    restored: true,
+    replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
+  }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);

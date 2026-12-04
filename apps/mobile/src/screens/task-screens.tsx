@@ -13,7 +13,10 @@ import {
 } from "@repo/features/analytics";
 import { descriptionHead } from "@repo/features/description-blocks";
 import { commentRowLines } from "@repo/features/description-comment-model";
-import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
+import {
+  DESCRIPTION_COMMENT_SCOPE,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DmRow } from "@repo/features/dms-list-model";
@@ -121,8 +124,10 @@ import {
 import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { provenanceText } from "@repo/features/time-format";
 import {
+  CHIEF_OF_STAFF_WORDS,
   countWords,
   NO_RESULTS_HINT,
+  noneYetWords,
   noResultsForWords,
   noSelectionWords,
   readFailedWords,
@@ -162,6 +167,7 @@ import {
   FieldRow,
   GLYPH,
   type Glyph,
+  glyphIcon,
   glyphSymbol,
   KIND_BADGE,
   LEAD_COLUMN,
@@ -234,7 +240,6 @@ import {
   type ReactNode,
   useContext,
   useDeferredValue,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -305,7 +310,6 @@ import { useDescriptionRead } from "../tasks/use-description-read.js";
 import { useFollowWrite } from "../tasks/use-following.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
 import {
-  type DescriptionRoom,
   INLINE_EDIT_MOST_CHARS,
   type InlineChrome,
   useInlineChrome,
@@ -345,6 +349,7 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   COMPOSE_FLOATS,
   NewTaskFloats,
+  useChiefStartsWork,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -1548,6 +1553,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
+  const starts = useChiefStartsWork();
 
   const open = (id: string) => {
     if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
@@ -1601,6 +1607,17 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   if (unread !== undefined && APP_SIDEBAR) return unread;
 
+  const none = treeEmpty(tree) && read === TASKS_READ.READY;
+
+  const noneYet =
+    none && starts.chief !== undefined ? (
+      <EmptyState
+        title={noneYetWords(TERM.TASK)}
+        symbol={GLYPH.TASK}
+        description={CHIEF_OF_STAFF_WORDS.ASK_TO_START}
+      />
+    ) : undefined;
+
   return (
     <RowList
       look={look}
@@ -1608,7 +1625,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
-      empty={unread}
+      empty={unread ?? noneYet}
     >
       {unread === undefined ? (
         <TreeSections listing={listing} hold={hold} home={home} />
@@ -1620,9 +1637,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           )}
         </PartedSections>
       )}
-      {treeEmpty(tree) && read === TASKS_READ.READY ? (
-        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
-      ) : null}
+      {none && !starts.on ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }
@@ -2985,12 +3000,10 @@ function OverviewDescription({
   overview,
   body,
   onPressBlock,
-  room,
 }: {
   readonly overview: TaskOverview;
   readonly body: string;
   readonly onPressBlock?: ((at: number, x: number, y: number) => void) | undefined;
-  readonly room?: DescriptionRoom | undefined;
 }) {
   const openCommentThread = useOpenCommentThread();
   const openNewComment = useOpenNewComment();
@@ -3001,10 +3014,6 @@ function OverviewDescription({
   const shown = whole ? body : descriptionHead(body);
 
   const onBlocks = threadsOnBlocks(threads, blocks);
-
-  useEffect(() => {
-    room?.drawn(blocks.length === 0 ? [shown] : blocks.map((block) => block.drawn));
-  }, [room, blocks, shown]);
 
   const marked = useMemo(() => wordsMarkedOnBlocks(threads, blocks), [threads, blocks]);
 
@@ -3050,7 +3059,6 @@ function OverviewDescription({
           fileAt={fileAt}
           linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
-          onRoom={room === undefined ? undefined : (laid) => room.laid(shown, laid)}
         />
       </ListSection>,
     );
@@ -3078,7 +3086,6 @@ function OverviewDescription({
               onPressAt={
                 onPressBlock === undefined ? undefined : (x, y) => onPressBlock(block.from, x, y)
               }
-              onRoom={room === undefined ? undefined : (laid) => room.laid(block.drawn, laid)}
               menuActions={
                 block.quote === undefined
                   ? undefined
@@ -3289,7 +3296,17 @@ function InlineDescriptionSection({
     [task.id, overview.document?.fileTypes],
   );
 
-  const media = useDescriptionPictures(inline.editing ? body : undefined, files);
+  const media = useDescriptionPictures(body, files);
+  const openLink = useOpenLink(task.workspaceId);
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+
+  const linkStanding = useLinkStandings(
+    useMemo(() => [body], [body]),
+    task.repository,
+    workspaces.find((each) => each.id === task.workspaceId),
+    true,
+  );
+
   const openCommentThread = useOpenCommentThread();
   const threads = useTaskComments(task.id);
 
@@ -3309,54 +3326,51 @@ function InlineDescriptionSection({
       ),
       heard: COMMENT_WORDS.heard,
       onBlockComment: (place) => openNewComment(task.id, place),
+      marked: threads
+        .filter(threadOpen)
+        .flatMap((thread) =>
+          thread.anchor === undefined || thread.scope !== DESCRIPTION_COMMENT_SCOPE.WORDS
+            ? []
+            : [{ from: thread.anchor.from, to: thread.anchor.to, id: thread.id }],
+        ),
+      onOpenMarked: (id) => openCommentThread(task.id, id),
     }),
     [body, inline.sending, threads, openCommentThread, openNewComment, task.id],
   );
 
   const room = useDockRoom();
 
-  if (inline.editing) {
-    return (
-      <PicturesProvider
-        owner={PICTURE_OWNER.TASK}
-        ownerId={task.id}
-        kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
-      >
-        <ListSection title={WORDS.DESCRIPTION}>
-          {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
-          <FieldRow room={inline.fieldRoom}>
-            <DocumentField
-              ref={field}
-              value={inline.draft}
-              onChange={inline.onChange}
-              repository={task.repository}
-              placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
-              editable={inline.editable}
-              onAtWord={inline.onAtWord}
-              fitsWords
-              keepClear={inline.mentions === undefined ? undefined : room}
-              opensAt={inline.opensAt}
-              media={media}
-              comments={comments}
-              onBlur={inline.onBlur}
-              onComment={(commented) => openNewComment(task.id, commented)}
-              testID={DESCRIPTION_FIELD_ID}
-            />
-          </FieldRow>
-        </ListSection>
-      </PicturesProvider>
-    );
-  }
-
-  if (body.trim() === "") return <DescriptionPrompt overview={overview} onPress={inline.start} />;
-
   return (
-    <OverviewDescription
-      overview={overview}
-      body={body}
-      onPressBlock={(at, x, y) => inline.start({ at, x, y })}
-      room={inline.room}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.TASK}
+      ownerId={task.id}
+      kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
+    >
+      <ListSection title={WORDS.DESCRIPTION}>
+        {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
+        <FieldRow>
+          <DocumentField
+            ref={field}
+            value={inline.draft}
+            onChange={inline.onChange}
+            repository={task.repository}
+            placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
+            editable={inline.editable}
+            onAtWord={inline.onAtWord}
+            fitsWords
+            tapsToEdit
+            onFocusChange={inline.focused}
+            onOpenLink={openLink}
+            linkStanding={linkStanding}
+            keepClear={inline.mentions === undefined ? undefined : room}
+            media={media}
+            comments={comments}
+            onComment={(commented) => openNewComment(task.id, commented)}
+            testID={DESCRIPTION_FIELD_ID}
+          />
+        </FieldRow>
+      </ListSection>
+    </PicturesProvider>
   );
 }
 
@@ -3396,7 +3410,8 @@ function InlineBar({
   return (
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Button accessibilityLabel={WORDS.DONE_EDITING} onPress={chrome.done}>
-        {WORDS.DONE}
+        <Stack.Toolbar.Label>{WORDS.DONE}</Stack.Toolbar.Label>
+        <Stack.Toolbar.Icon {...glyphIcon(GLYPH.CHECK)} />
       </Stack.Toolbar.Button>
     </Stack.Toolbar>
   );
@@ -3425,7 +3440,7 @@ function InlineSplitView({
           ...detailBar,
           acts: undefined,
           menu: undefined,
-          action: { label: WORDS.DONE, onPress: chrome.done },
+          action: { label: WORDS.DONE_EDITING, symbol: GLYPH.CHECK, onPress: chrome.done },
         }
       : detailBar;
 

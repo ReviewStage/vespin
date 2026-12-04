@@ -102,6 +102,7 @@
           "apps/mobile/maestro/managers.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/message-menu.yaml",
+          "apps/mobile/maestro/navigation.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
@@ -198,7 +199,15 @@
         "apps/mobile/maestro/tab-bar-conversation.yaml",
         "patches/react-native-screens"
       ],
-      "flows": ["tab-bar-conversation", "navigation", "select", "transcript-open"]
+      "flows": [
+        "tab-bar-conversation",
+        "navigation",
+        "select",
+        "transcript-open",
+        "portrait-detail",
+        "sidebar",
+        "manager-chat-dock"
+      ]
     },
     {
       "paths": [
@@ -333,7 +342,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus"]
+      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
     },
     {
       "paths": [
@@ -488,6 +497,7 @@
         "transcript-open",
         "transcript-switch",
         "manager-chat-gap",
+        "manager-thread-apart",
         "link-same-route"
       ]
     },
@@ -500,7 +510,14 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape", "suggestion"]
+      "flows": [
+        "compose",
+        "draft-rotate",
+        "tabs-turn-keeps",
+        "new-task-landscape",
+        "suggestion",
+        "manager-chat-dock"
+      ]
     },
     {
       "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
@@ -544,7 +561,7 @@
         "packages/ui-native/src/manager-face",
         "packages/ui-native/src/channel-row.tsx"
       ],
-      "flows": ["managers", "manager-thread", "manager-chat-dock"]
+      "flows": ["managers", "manager-thread", "manager-chat-dock", "manager-thread-apart"]
     },
     {
       "paths": [
@@ -726,7 +743,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off", "start-work"]
     },
     {
       "paths": [

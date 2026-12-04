@@ -21,7 +21,7 @@ import { heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -33,6 +33,13 @@ const QUERY_ROOT = {
   SHELLS: "agent-shells",
 } as const;
 
+export const RUN_PRESS = {
+  RUN: "run",
+  STOP: "stop",
+} as const;
+
+type RunPress = (typeof RUN_PRESS)[keyof typeof RUN_PRESS];
+
 type ShellsRead = Awaited<ReturnType<ActPortClient[typeof ACT_KIND.TERMINAL_LIST]>>;
 
 function shellsOf(read: ShellsRead | undefined): TerminalsAnswer | undefined {
@@ -42,6 +49,7 @@ function shellsOf(read: ShellsRead | undefined): TerminalsAnswer | undefined {
 export interface OfferedRunAction {
   readonly action: RunAction;
   readonly runs: boolean;
+  readonly pending: RunPress | undefined;
   readonly onPress: () => void;
 }
 
@@ -88,6 +96,19 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
   const shellsKey = [QUERY_ROOT.SHELLS, accountId, agentId];
   const pressing = useRef(new Set<string>());
 
+  const [pendingPresses, setPendingPresses] = useState<ReadonlyMap<string, RunPress>>(
+    () => new Map(),
+  );
+
+  const settlePending = (actionId: string) =>
+    setPendingPresses((now) => {
+      if (!now.has(actionId)) return now;
+      const next = new Map(now);
+      next.delete(actionId);
+
+      return next;
+    });
+
   const { data: shellsRead, refetch: refetchShells } = useQuery({
     queryKey: shellsKey,
     enabled: offered,
@@ -120,13 +141,25 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
   const running = runningActions(shells);
   const stopped = sandboxStopped(shells);
 
-  const run = (action: RunAction) =>
+  const run = (action: RunAction, sandboxIsStopped: boolean) =>
     write(
       async () => {
-        if (stopped) await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
+        if (sandboxIsStopped)
+          await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
 
-        return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId, actionId: action.id }).finally(() =>
-          queries.invalidateQueries({ queryKey: shellsKey }),
+        return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId, actionId: action.id }).then(
+          async (answer) => {
+            const reread = queries.invalidateQueries({ queryKey: shellsKey });
+
+            if ("terminal" in answer) await reread;
+
+            return answer;
+          },
+          (cause: unknown) => {
+            void queries.invalidateQueries({ queryKey: shellsKey });
+
+            throw cause;
+          },
         );
       },
       {
@@ -157,17 +190,41 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       },
     );
 
+  const pressFromRead = async (action: RunAction): Promise<boolean> => {
+    const read = shellsOf(
+      await queries
+        .fetchQuery({
+          queryKey: shellsKey,
+          queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId }),
+        })
+        .catch(() => undefined),
+    );
+
+    return runningActions(read).has(action.id) ? true : run(action, sandboxStopped(read));
+  };
+
   const offer = (action: RunAction): OfferedRunAction => {
     const runs = running.has(action.id);
 
     const onPress = () => {
       if (pressing.current.has(action.id)) return;
       pressing.current.add(action.id);
-      void (runs ? stop(action) : run(action)).finally(() => pressing.current.delete(action.id));
+
+      setPendingPresses((now) =>
+        new Map(now).set(action.id, runs ? RUN_PRESS.STOP : RUN_PRESS.RUN),
+      );
+
+      const press =
+        shells === undefined ? pressFromRead(action) : runs ? stop(action) : run(action, stopped);
+
+      void press.finally(() => {
+        pressing.current.delete(action.id);
+        settlePending(action.id);
+      });
     };
 
-    return { action, runs, onPress };
+    return { action, runs, pending: pendingPresses.get(action.id), onPress };
   };
 
-  return shells === undefined ? [] : actions.map(offer);
+  return actions.map(offer);
 }

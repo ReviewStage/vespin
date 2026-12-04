@@ -2,7 +2,6 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
-  FEED_LIST,
   type FeedEntry,
   type FeedList,
   type FeedListShown,
@@ -16,7 +15,7 @@ import {
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding, inboxFeedStanding } from "@repo/host/held-read";
 import { INBOX_WHOLE } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
@@ -50,6 +49,7 @@ export interface InboxFeedShown {
   readonly standing: HeldStanding;
   readonly inbox: HeldStanding;
   readonly retry: () => void;
+  readonly retryThreads: (() => void) | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
@@ -122,13 +122,6 @@ export function useInboxTabBadge(): number {
   return shown ? feedNeedsYouCount(entries) : 0;
 }
 
-function bothStanding(one: HeldStanding, other: HeldStanding): HeldStanding {
-  if (one === HELD_STANDING.NEVER_FAILED || other === HELD_STANDING.NEVER_FAILED)
-    return HELD_STANDING.NEVER_FAILED;
-
-  return other === HELD_STANDING.NEVER ? other : one;
-}
-
 interface HeldFeed {
   readonly entries: readonly PhoneFeedEntry[];
   readonly list: FeedList;
@@ -161,7 +154,7 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);
-  const drawnFrom = list === FEED_LIST.NEEDS_YOU ? bothStanding(inbox, threads) : inbox;
+  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(list, inbox, threads);
 
   const retry = useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
@@ -192,11 +185,24 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       standing: drawnFrom,
       inbox,
       retry,
+      retryThreads: threadsFailed ? retryThreads : undefined,
       readerId,
       workspaceId,
       onAtEnd,
       retryOlder,
     }),
-    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId, onAtEnd, retryOlder],
+    [
+      ordered,
+      listed,
+      drawnFrom,
+      threadsFailed,
+      inbox,
+      retry,
+      retryThreads,
+      readerId,
+      workspaceId,
+      onAtEnd,
+      retryOlder,
+    ],
   );
 }
