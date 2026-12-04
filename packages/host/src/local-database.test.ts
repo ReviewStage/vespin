@@ -5,6 +5,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
+import { localHeldKept } from "./held-kept.js";
 import { openLocalDatabase } from "./local-database.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
@@ -96,5 +97,44 @@ it.effect("never opens another account's database", () =>
 
     const climbed = yield* Effect.exit(Effect.scoped(openLocalDatabase(root, "../account-1")));
     assert.ok(Exit.isFailure(climbed));
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps and loads held reads in a database an older build kept them in", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const name = { read: "memories", version: 1, key: "workspace-1" };
+
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"older"');
+      }),
+    );
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
+        const held = localHeldKept(database);
+
+        return Effect.andThen(
+          held.kept(name, '"newer"', { entries: 10, characters: 1024 }),
+          held.loaded(name),
+        );
+      }),
+    );
+
+    assert.equal(loaded, '"newer"');
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

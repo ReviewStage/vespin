@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS held_read (
   key TEXT NOT NULL,
   version INTEGER NOT NULL,
   at INTEGER NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
   json TEXT NOT NULL,
   PRIMARY KEY (read, key)
 ) WITHOUT ROWID;
@@ -204,12 +205,20 @@ function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
     connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
 }
 
+function unsizedHeldReadDropped(connection: LocalDatabaseConnection): void {
+  const columns = connection.prepare("PRAGMA table_info(held_read)").all();
+
+  if (columns.length > 0 && !columns.some((column) => column.name === "size"))
+    connection.exec("DROP TABLE held_read;");
+}
+
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("BEGIN IMMEDIATE;");
 
   try {
+    unsizedHeldReadDropped(connection);
     connection.exec(CREATE_TABLES);
     outboxKeptAtAdded(connection);
 
