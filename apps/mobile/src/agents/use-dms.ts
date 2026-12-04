@@ -1,8 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { type ListedAgent, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   type AgentHolds,
   type GroupedTask,
+  OPEN_PULL_REQUEST_STATES,
   type SidebarAgentList,
   sidebarAgentList,
   sidebarAgentsDrawn,
@@ -31,11 +32,6 @@ import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
 import { useWithPendingManagers } from "./pending-managers.js";
 import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
-
-const OPEN_PULL_REQUEST: ReadonlySet<string> = new Set([
-  PULL_REQUEST_STATE.OPEN,
-  PULL_REQUEST_STATE.DRAFT,
-]);
 
 const NO_GROUPS: readonly (string | null)[] = [];
 
@@ -170,7 +166,7 @@ export function useDms(shown?: string | undefined): DmsShown {
       waiting: new Set(byAgent.keys()),
       pullRequestOpen: new Set(
         pullRequests.flatMap(({ agentId, pullRequest }) =>
-          OPEN_PULL_REQUEST.has(pullRequest.state) ? [agentId] : [],
+          OPEN_PULL_REQUEST_STATES.has(pullRequest.state) ? [agentId] : [],
         ),
       ),
       shown,

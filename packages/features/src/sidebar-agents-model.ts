@@ -1,5 +1,5 @@
 import { agentAtWork } from "./agent-status.js";
-import type { AgentSummary, ListedAgent } from "./agent-wire.js";
+import { type AgentSummary, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -21,6 +21,11 @@ export const SIDEBAR_AGENT_HEAD = {
 } as const;
 
 export const OTHER_AGENTS_FOLD = "other-agents";
+
+export const OPEN_PULL_REQUEST_STATES: ReadonlySet<string> = new Set([
+  PULL_REQUEST_STATE.OPEN,
+  PULL_REQUEST_STATE.DRAFT,
+]);
 
 export type GroupedAgent = ManagedAgent &
   Pick<
