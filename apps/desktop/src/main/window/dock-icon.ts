@@ -46,6 +46,21 @@ function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
 
 const PAINT_FRAMES = 60;
 
+const ALPHA_CHANNEL = 3;
+
+const BGRA_BYTES = 4;
+
+function isBlank(image: NativeImage): boolean {
+  if (image.isEmpty()) return true;
+  const pixels = image.toBitmap();
+
+  for (let alpha = ALPHA_CHANNEL; alpha < pixels.length; alpha += BGRA_BYTES) {
+    if (pixels[alpha] !== 0) return false;
+  }
+
+  return true;
+}
+
 async function paintOffscreen(page: string): Promise<NativeImage> {
   const window = new BrowserWindow({
     show: false,
@@ -64,7 +79,7 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
 
     // SAFETY: Electron emits `paint` with the event, the dirty rectangle, and the frame's image.
     for await (const [, , image] of frames as AsyncIterable<[unknown, unknown, NativeImage]>) {
-      if (!image.isEmpty()) return image;
+      if (!isBlank(image)) return image;
       painted += 1;
 
       if (painted >= PAINT_FRAMES) break;
@@ -76,10 +91,10 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
   }
 }
 
-function plainTile(iconDirectory: string): NativeImage {
+function plainTileFile(iconDirectory: string): string {
   const file = nativeTheme.shouldUseDarkColors ? DOCK_ICON_FILES.DARK : DOCK_ICON_FILES.LIGHT;
 
-  return nativeImage.createFromPath(path.join(iconDirectory, file));
+  return path.join(iconDirectory, file);
 }
 
 async function drawDockIcon(
@@ -89,9 +104,15 @@ async function drawDockIcon(
   latest: () => boolean,
 ): Promise<void> {
   if (!app.dock) return;
-  const tile = plainTile(iconDirectory);
+  const file = plainTileFile(iconDirectory);
+  const tile = nativeImage.createFromPath(file);
 
-  if (tile.isEmpty()) return;
+  if (isBlank(tile)) {
+    report(`the Dock tile ${file} is missing or blank, so the Dock keeps its own icon`);
+
+    return;
+  }
+
   app.dock.setIcon(tile);
 
   if (badge === undefined) return;
