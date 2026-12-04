@@ -291,12 +291,6 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
 });
 
-/**
- * The Macs of the reader's teammates an agent may be started on: each one's
- * owner shares a workspace with the reader, and it runs agents, is online,
- * and is not paused. One whose commands are Never is still listed, marked,
- * since it takes no agent from a teammate.
- */
 export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   readerId: string,
 ): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {

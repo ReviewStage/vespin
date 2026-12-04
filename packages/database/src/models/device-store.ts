@@ -965,7 +965,6 @@ const findTeammatesSeen = SqlSchema.findAll({
     ),
 });
 
-/** The reader's teammates' agent hosts seen since the time given and not paused, each with a workspace its owner shares with the reader, once per workspace shared. */
 export function teammateDevicesSeenSince(
   readerId: string,
   since: Date,

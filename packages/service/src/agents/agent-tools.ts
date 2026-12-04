@@ -489,7 +489,6 @@ function namedMachines<M extends { readonly name: string }>(
   return machines.filter((machine) => cleanMachineName(machine.name).toLowerCase() === wanted);
 }
 
-/** The names a teammate's Mac answers to: its own, and with its owner's first or full name, as "Dean's MacBook Pro". */
 function teammateMacNames(mac: TeammateMac): readonly string[] {
   const full = cleanMachineName(mac.owner?.name ?? "");
 
@@ -2298,7 +2297,6 @@ const runsOnOfStart = Effect.fnUntraced(function* (
       return Result.succeed({ machine: AGENT_MACHINE.DEVICE, deviceId: only.id });
     }
 
-    // Note that a name none of the member's own devices holds is looked for among their teammates' Macs.
     const teammates = matched.length === 0 ? yield* teammateMacOffers(userId) : [];
     const theirs = namedTeammateMacs(teammates, runsOn.device);
     const [their] = theirs;

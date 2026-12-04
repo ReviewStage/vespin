@@ -23,7 +23,6 @@ export interface ListedMachine {
   readonly name: string;
   readonly machineId?: string | undefined;
   readonly model?: string | undefined;
-  /** Whose Mac it is, where it is a teammate's. */
   readonly owner?: { readonly name: string } | undefined;
 }
 
@@ -41,7 +40,6 @@ export function isThisMac(machine: ListedMachine, thisMac: ThisMac): boolean {
   return machine.deviceId !== undefined && machine.deviceId === thisMac.deviceId;
 }
 
-/** A teammate's machine named by its owner's first name, as "Dean's MacBook Pro". */
 function ownedMachineName(owner: string, name: string): string {
   const [first = ""] = owner.trim().split(WHITE_RUN);
 

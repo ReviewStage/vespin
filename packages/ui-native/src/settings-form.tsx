@@ -751,7 +751,6 @@ export type PickOption = {
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
-  /** A choice shown but not taken, grayed by the system, its hint saying why. */
   readonly disabled?: boolean | undefined;
 };
 

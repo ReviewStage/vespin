@@ -133,7 +133,6 @@ export type MenuChoice = {
   readonly on: boolean;
   readonly onPress: () => void;
   readonly heard?: string | undefined;
-  /** A choice shown but not taken, grayed by the system, its detail saying why. */
   readonly disabled?: boolean | undefined;
 } & MenuLead;
 

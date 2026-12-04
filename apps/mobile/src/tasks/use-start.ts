@@ -225,7 +225,6 @@ export function useRunsOnPick(
   const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
-  // Note that a Mac no longer listed, or whose commands turned to Never, takes no agent, so the pick falls back to the cloud.
   const takes = (deviceId: string) =>
     devices.some((device) => device.deviceId === deviceId && device.commandsOff !== true);
 
