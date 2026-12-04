@@ -233,6 +233,15 @@ env:
 - tapOn:
     id: "description-words"
     point: "8%,2%"
+- repeat:
+    times: 3
+    while:
+      notVisible: "Select"
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
 - tapOn: "Select"
 - waitForAnimationToEnd
 - runFlow:
