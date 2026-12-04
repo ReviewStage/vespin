@@ -96,24 +96,23 @@ env:
           from:
             text: "Release manager"
           direction: RIGHT
+      - extendedWaitUntil:
+          visible: "Pinned, 3"
+          timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-pin
-      - tapOn: "Pin"
-      - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible: "Pinned(, 3)?"
-          timeout: 10000
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: UP
       - swipe:
           from:
             text: "Release manager"
           direction: RIGHT
+      - extendedWaitUntil:
+          visible: "Pinned, 2"
+          timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-unpin
-      - tapOn: "Unpin"
-      - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible: "Pinned(, 2)?"
-          timeout: 10000
 - scrollUntilVisible:
     element: "Release manager"
     direction: DOWN
