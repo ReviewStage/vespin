@@ -12,11 +12,13 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
-import { adoptedSessionSandbox } from "../models/agent-session-sandboxes.js";
+import {
+  adoptedSessionSandbox,
+  type SessionSandboxInstance,
+} from "../models/agent-session-sandboxes.js";
 import { createAgent } from "../models/agent-store.js";
 import { createTask } from "../models/task-store.js";
 import { agentTable } from "../schemas/agent.js";
-import { SANDBOX_PROVIDER } from "../schemas/agent-session-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../storage-vocabulary.js";
@@ -154,12 +156,16 @@ export const openInboxItem = (
     return id;
   });
 
-export const recordedSessionSandbox = (userId: string, sessionId: string, instanceId: string) =>
+export const recordedSessionSandbox = (
+  userId: string,
+  sessionId: string,
+  instance: SessionSandboxInstance,
+) =>
   Effect.gen(function* () {
     const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
     yield* adoptedSessionSandbox(
       { sessionId, agentId, recordedAt: new Date(yield* Clock.currentTimeMillis) },
-      { provider: SANDBOX_PROVIDER.VERCEL, instanceId },
+      instance,
     );
 
     return agentId;

@@ -1,5 +1,5 @@
 import type { SandboxSessionFigures } from "@repo/database/usage-vocabulary";
-import { type SandboxSession, SESSION_END } from "@repo/sandbox";
+import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
 import { Duration } from "effect";
 
 const RATES_BY_REGION: ReadonlyMap<

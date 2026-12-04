@@ -3,12 +3,12 @@
   "version": "0.24.0",
   "private": true,
   "type": "module",
-  "description": "Every call we make of a sandbox, through the one Sandbox service: its provider-neutral interface and vocabulary at the root, Vercel Sandbox's adapter under vercel/, and an in-memory implementation for tests",
+  "description": "Every call we make of a sandbox, through the one Sandbox service: its provider-neutral interface and vocabulary at the root, written on ComputeSDK's common calls; the one provider line under provider/, Vercel's usage read for billing under vercel-usage/, and an in-memory ComputeSDK provider for tests",
   "exports": {
     ".": "./src/index.js",
+    "./provider": "./src/provider/index.js",
     "./testing": "./src/testing/index.js",
-    "./vercel": "./src/vercel/index.js",
-    "./vercel/testing": "./src/vercel/testing/index.js"
+    "./vercel-usage": "./src/vercel-usage/index.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -16,16 +16,15 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@computesdk/vercel": "catalog:",
     "@repo/wire": "workspace:*",
     "@vercel/oidc": "catalog:",
-    "@vercel/sandbox": "catalog:",
-    "effect": "catalog:",
-    "ws": "catalog:"
+    "computesdk": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "@types/ws": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

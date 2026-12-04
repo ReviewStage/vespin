@@ -7,12 +7,13 @@ import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
+import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect } from "effect";
+import { Effect } from "effect";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -84,7 +85,7 @@ const mountedDrive = (root: string) =>
         if (command.ask.command !== "sudo" || !command.ask.args.includes("move")) return undefined;
         const [, flag, script, name, ...paths] = command.ask.args;
 
-        return Effect.promise(async () => {
+        return (async () => {
           const ran = await run(
             "bash",
             [flag ?? "", script ?? "", name ?? "", ...paths.map((path) => join(root, path))],
@@ -92,7 +93,7 @@ const mountedDrive = (root: string) =>
           );
 
           return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
-        });
+        })();
       },
     });
   });
@@ -119,8 +120,24 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
         const sessionId = `wrun_${randomUUID()}`;
         const digest = createHash("sha256").update(sessionId).digest("hex");
         const name = `agent-sandbox-${digest.slice(0, 32)}`;
+
+        const [agent] = yield* Database.use((db) =>
+          db
+            .select({ conversationId: agentTable.conversationId })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        assert.ok(agent !== undefined);
+
+        yield* Database.use((db) =>
+          db
+            .update(conversations)
+            .set({ runtimeSessionId: sessionId })
+            .where(eq(conversations.id, agent.conversationId)),
+        );
         const sandboxes = memorySandbox();
-        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.stand({ name });
 
         const found = yield* agentSandboxOf(sandboxes.service, sessionId);
 
@@ -135,9 +152,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
     "is saved as its own snapshot and deleted, opens again from that snapshot, and keeps only the newest",
     () =>
       Effect.gen(function* () {
-        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const { sessionId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox();
-        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.stand({ name });
 
         yield* putAway(sandboxes, sessionId, name);
 
@@ -166,9 +183,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
     "whose snapshot expired fails the open as unavailable for good and forgets the snapshot",
     () =>
       Effect.gen(function* () {
-        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const { sessionId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox();
-        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
         const saved = (yield* recordedSandbox(sessionId))?.savedAs;
         assert.ok(saved !== undefined);
@@ -184,22 +201,21 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "whose snapshot was taken but never recorded opens from that newer snapshot, not the older one",
+    "whose snapshot was taken but never recorded resumes as itself, not rebuilt from the older snapshot",
     () =>
       Effect.gen(function* () {
-        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const { sessionId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox();
-        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
-        const older = (yield* recordedSandbox(sessionId))?.savedAs;
         const resumed = yield* reopened(sandboxes, sessionId);
-        const unrecorded = yield* sandboxes.service.snapshot(resumed, Duration.days(1));
+        const unrecorded = yield* sandboxes.service.snapshot(resumed);
 
-        yield* reopened(sandboxes, sessionId);
+        const again = yield* reopened(sandboxes, sessionId);
 
-        assert.deepEqual(sandboxes.state.sandboxes.get(name)?.from, { snapshotId: unrecorded });
-        assert.equal((yield* recordedSandbox(sessionId))?.savedAs, unrecorded);
-        assert.deepEqual([...sandboxes.state.goneSnapshots], [older]);
+        assert.equal(sandboxes.state.made.filter((each) => each.name === name).length, 2);
+        assert.deepEqual(sandboxes.state.resumed.at(-1), { name, running: again.running });
+        assert.equal(sandboxes.state.sandboxes.get(name)?.snapshotId, unrecorded);
       }),
   );
 
@@ -209,7 +225,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox();
-        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
         const started = (yield* recordedSandbox(sessionId))?.savedAs;
         assert.ok(started !== undefined);
@@ -220,10 +236,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         assert.equal(sandboxes.state.goneSnapshots.has(started), false);
 
-        sandboxes.stand({
-          name: fork.name,
-          tags: { sessionId: fork.sessionId, agentId: fork.agentId },
-        });
+        sandboxes.stand({ name: fork.name });
         yield* putAway(sandboxes, fork.sessionId, fork.name);
 
         assert.equal(sandboxes.state.goneSnapshots.has(started), true);

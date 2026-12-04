@@ -20,11 +20,9 @@ import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
@@ -81,7 +79,7 @@ function ring(): KeyRing {
 }
 
 function services(api: ReturnType<typeof runnerSandboxApi>) {
-  const http = Layer.provideMerge(vercelSandboxOver(api.respond), fakeHttpClientLayer(api.respond));
+  const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
 
   return Layer.mergeAll(
     http,
@@ -94,16 +92,11 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
   );
 }
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
   it.effect(
     "an agent on its starter's Cursor key launches with the key as CURSOR_API_KEY and nowhere else, on Cursor's own model and Auto-review",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const apiKey = "crsr_fixture_account_key";
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>

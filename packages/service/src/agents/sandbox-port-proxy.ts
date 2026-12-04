@@ -2,19 +2,17 @@ import { createHash } from "node:crypto";
 import {
   type CommandAsk,
   type CommandRun,
-  SANDBOX_CALL,
+  SANDBOX_ROUTED_PORT,
   type SandboxError,
-  type SandboxRoute,
   type SandboxRunning,
   type SandboxService,
-  SandboxUnavailable,
 } from "@repo/sandbox";
 import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const SANDBOX_SERVICE_PORT = {
-  PROXY: 9400,
+  PROXY: SANDBOX_ROUTED_PORT,
   TUNNEL_BRIDGE: 9401,
   PREVIEW_RELAY: 9402,
 } as const;
@@ -186,42 +184,6 @@ export function isSandboxServicePort(port: number): boolean {
   return SERVICE_PORTS.has(port);
 }
 
-function isProxyRoute(route: SandboxRoute): boolean {
-  return route.port === PORT_PROXY.PORT;
-}
-
-function routedBeside(ports: readonly number[]): readonly number[] {
-  return [...ports.filter((port) => port !== PORT_PROXY.PORT), PORT_PROXY.PORT];
-}
-
-export function onlyProxyRouted(
-  api: SandboxService,
-  name: string,
-): Effect.Effect<void, SandboxError> {
-  return Effect.gen(function* () {
-    const routes = (yield* api.get(name))?.routes ?? [];
-
-    if (routes.every(isProxyRoute)) return;
-    yield* api.updatePorts(name, routedBeside([]));
-  });
-}
-
-const proxyRouteOf = (api: SandboxService, name: string) =>
-  Effect.gen(function* () {
-    const routes = (yield* api.get(name))?.routes ?? [];
-    const standing = routes.find(isProxyRoute);
-
-    if (standing !== undefined) return standing.url;
-    const opened = yield* api.updatePorts(name, routedBeside(routes.map((route) => route.port)));
-    const route = opened.find(isProxyRoute);
-
-    if (route === undefined) {
-      return yield* new SandboxUnavailable({ call: SANDBOX_CALL.PORTS, detail: "no route" });
-    }
-
-    return route.url;
-  });
-
 export function openPortProxy(
   api: SandboxService,
   running: SandboxRunning,
@@ -233,7 +195,9 @@ export function openPortProxy(
       return yield* new PortProxyRefused({ detail: "the proxy did not start" });
     }
 
-    return { url: yield* proxyRouteOf(api, running.name), bearer };
+    const route = yield* api.route(running, PORT_PROXY.PORT);
+
+    return { url: route.url, bearer };
   });
 }
 

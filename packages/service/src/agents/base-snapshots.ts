@@ -15,7 +15,6 @@ import {
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
-  SNAPSHOTS_KEPT,
   touchedWhileOpen,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
@@ -149,7 +148,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       });
     }
 
-    return yield* api.snapshot(running, BASE_SNAPSHOT_BUILD.EXPIRES_AFTER);
+    return yield* api.snapshot(running);
   }).pipe(Effect.scoped);
 
 const builtSnapshot = (
@@ -172,7 +171,7 @@ const builtSnapshot = (
     });
 
     return yield* provisioned({ name, running: created.running }, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(name, SNAPSHOTS_KEPT))),
+      Effect.ensuring(Effect.ignore(api.delete(name))),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 
@@ -305,7 +304,7 @@ const chosenBase = (provision: Provision, vcpus: number | undefined) =>
 
     if (Option.isNone(chosen)) return yield* new ImageNotReady({});
 
-    return { snapshotId: chosen.value.snapshotId, holdsUser: true } satisfies AgentSnapshotSource;
+    return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
   });
 
 const expiredRebuilt = (provision: Provision, snapshotId: string) =>
