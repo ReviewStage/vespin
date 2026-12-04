@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { copySessionEntries, holdsSession } from "@repo/database/models/claude-session-entries";
 import { readForkCut, readNativeRewind } from "@repo/database/models/conversation-rewind";
+import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
@@ -81,7 +82,6 @@ import {
 } from "./replay-summary.js";
 import { copySourceWork, SNAPSHOT_MISS, type SourceCopyServices } from "./snapshot.js";
 import { canceledTurn } from "./stop.js";
-import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
@@ -430,9 +430,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (
     from.messageId !== undefined &&
-    (yield* hostedStoreOrUnavailable(
-      crossesSwitch(source.organizationId, sourceTarget, from.messageId),
-    ))
+    (yield* hostedStoreOrUnavailable(standsBeforeSwitch(sourceTarget, from.messageId)))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
