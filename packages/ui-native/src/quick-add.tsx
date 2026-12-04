@@ -1,7 +1,11 @@
-import { HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, Overlay, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
 import {
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  frame,
+  hidden,
+  lineLimit,
   onSubmit,
   submitLabel,
   textFieldStyle,
@@ -16,6 +20,7 @@ import { ROW_HEAD_LOOK, RowHead, rowPlacement, StatusRing } from "./list-row.js"
 import { ProblemLine } from "./problem-line.js";
 import { RowSystemLookContext } from "./row-open.js";
 import { LINK_ROW_LOOK, type LinkRowLook } from "./task-rows.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -94,23 +99,38 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
   };
 
   return (
-    <TextField
-      ref={field}
-      text={text}
-      placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
-      maxLength={maxLength}
-      autoFocus
-      onTextChange={onWords}
-      onFocusChange={onFocusChange}
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-        textFieldStyle("plain"),
-        submitLabel("return"),
-        onSubmit(submit),
-        accessibilityLabel(QUICK_ADD_WORDS.LABEL),
-        accessibilityIdentifier(QUICK_ADD_TEST_ID.FIELD),
-      ]}
-    />
+    <Overlay alignment="leading">
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+          lineLimit(1),
+          hidden(),
+          accessibilityHidden(true),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {QUICK_ADD_WORDS.PLACEHOLDER}
+      </Text>
+      <Overlay.Content>
+        <TextField
+          ref={field}
+          text={text}
+          placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
+          maxLength={maxLength}
+          autoFocus
+          onTextChange={onWords}
+          onFocusChange={onFocusChange}
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+            textFieldStyle("plain"),
+            submitLabel("return"),
+            onSubmit(submit),
+            accessibilityLabel(QUICK_ADD_WORDS.LABEL),
+            accessibilityIdentifier(QUICK_ADD_TEST_ID.FIELD),
+          ]}
+        />
+      </Overlay.Content>
+    </Overlay>
   );
 }
 
