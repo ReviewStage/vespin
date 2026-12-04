@@ -707,7 +707,6 @@ const releaseWaited = SqlSchema.findAll({
   Result: ReleasedTurnSchema,
   execute: ({ at, limit }) =>
     Database.use((db) => {
-      // Note that the wait is cleared by the update, so its old value rides out of the CTE to be returned.
       const waited = db.$with("waited").as(
         db
           .select({
@@ -1352,7 +1351,6 @@ export function waitedTurnOf(
   return findWaitedTurn({ turnId });
 }
 
-/** Releases one turn whose wait has passed, only while its status is still among `statuses`. */
 export function releaseWaitedTurn(
   turnId: string,
   at: Date,

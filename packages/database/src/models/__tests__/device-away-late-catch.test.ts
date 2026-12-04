@@ -1,7 +1,3 @@
-/**
- * device-away-late-catch.test.ts -- the sweep's away stamps answer when each device was last seen, for its late-catch count.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

@@ -1,15 +1,3 @@
-/**
- * custom-mcp-server-store.ts -- a member's own MCP servers: list them, add one, remove one, and carry one's OAuth sign-in through the browser.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * member, so no member reads, adds over, or removes another's servers. A
- * credential goes in sealed (`provider-key-seal.ts`'s
- * `sealCustomMcpCredential`) under the row's own id, which its caller mints
- * before it seals, and the list never hands it back. An OAuth sign-in is
- * found again by its state alone, the one value its callback carries back,
- * which a completed or ended sign-in clears so it settles once.
- */
-
 import {
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
@@ -39,10 +27,8 @@ const ListedRowSchema = Schema.Struct({
   createdAt: InstantColumnSchema,
 });
 
-/** One server as the list answers it: never its credential. */
 export type ListedCustomMcpServer = typeof ListedRowSchema.Type;
 
-/** One server an add writes: its row id, which its credential's seal binds, and what it holds. */
 export interface NewCustomMcpServer {
   readonly id: string;
   readonly userId: string;
@@ -53,7 +39,6 @@ export interface NewCustomMcpServer {
   readonly sealed: SealedCustomMcpCredential | undefined;
   readonly tools: unknown;
   readonly at: Date;
-  /** The OAuth sign-in it begins as it is added, which waits on the browser from `at`. */
   readonly state?: string;
 }
 
@@ -72,7 +57,6 @@ const HeldRowSchema = Schema.Struct({
   stateIssuedAt: Schema.NullOr(InstantColumnSchema),
 });
 
-/** One server as the service reaches it: its row and its credential, sealed. */
 export interface HeldCustomMcpServer {
   readonly id: string;
   readonly userId: string;
@@ -81,7 +65,6 @@ export interface HeldCustomMcpServer {
   readonly auth: CustomMcpAuth;
   readonly status: CustomMcpStatus;
   readonly sealed: SealedCustomMcpCredential | undefined;
-  /** When the OAuth sign-in under way began; none when none is. */
   readonly stateIssuedAt: Date | undefined;
 }
 
@@ -281,19 +264,12 @@ const deleteRow = SqlSchema.findAll({
     ),
 });
 
-/** The member's servers in name order, none with its credential. */
 export function listCustomMcpServers(
   userId: string,
 ): CustomMcpEffect<readonly ListedCustomMcpServer[]> {
   return findListed(userId);
 }
 
-/**
- * The server added for its member, answering false where they already keep
- * one of its name. A server that is no draft replaces a draft of its name an
- * agent left, in the same transaction, so the draft is never lost without
- * the server standing in its place.
- */
 export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = added;
 
@@ -317,12 +293,10 @@ export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<b
   );
 }
 
-/** The member's server of that name removed, answering whether one stood. */
 export function removeCustomMcpServer(userId: string, name: string): CustomMcpEffect<boolean> {
   return Effect.map(deleteRow({ userId, name }), (rows) => rows.length > 0);
 }
 
-/** The member's server of that name, its credential sealed; none where they keep none of that name. */
 export function readCustomMcpServer(
   userId: string,
   name: string,
@@ -332,7 +306,6 @@ export function readCustomMcpServer(
   );
 }
 
-/** The server whose OAuth sign-in carries this state; none where no sign-in under way does. */
 export function readCustomMcpSignIn(
   state: string,
 ): CustomMcpEffect<HeldCustomMcpServer | undefined> {
@@ -341,19 +314,12 @@ export function readCustomMcpSignIn(
   );
 }
 
-/** One OAuth sign-in to a member's server: its state, what its row then seals, and when. */
 export interface CustomMcpSignIn {
   readonly state: string;
   readonly sealed: SealedCustomMcpCredential;
   readonly at: Date;
 }
 
-/**
- * An OAuth sign-in begun again on the member's server of that row, its
- * credential sealed under that row's id: one waiting on its first sign-in
- * or one whose grant expired, never one that is connected. Answers whether
- * such a server stood.
- */
 export function beginCustomMcpSignIn(
   userId: string,
   id: string,
@@ -364,11 +330,6 @@ export function beginCustomMcpSignIn(
   return Effect.map(beginRow({ id, userId, ...rest, ...sealed }), (rows) => rows.length > 0);
 }
 
-/**
- * The sign-in under way on that row completed: its grant sealed, the tools
- * its server then listed, and the server connected. Answers false where
- * that sign-in no longer stands, ended, completed, or begun again since.
- */
 export function completeCustomMcpSignIn(
   id: string,
   signIn: CustomMcpSignIn & { readonly tools: unknown },
@@ -378,7 +339,6 @@ export function completeCustomMcpSignIn(
   return Effect.map(completeRow({ id, ...rest, ...sealed }), (rows) => rows.length > 0);
 }
 
-/** The sign-in that carries this state ended, so its callback settles it no more. */
 export function endCustomMcpSignIn(state: string): CustomMcpEffect<void> {
   return endRow(state);
 }
@@ -388,7 +348,6 @@ const ConnectedRowSchema = Schema.Struct({
   tools: Schema.Unknown,
 });
 
-/** One server an agent may be handed: connected, its credential sealed, and the tools it last listed. */
 export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
   readonly tools: unknown;
 }
@@ -412,7 +371,6 @@ const findConnected = SqlSchema.findAll({
     ),
 });
 
-/** The row still connected and holding the credential a call read, so a write after the call never lands on a newer sign-in's. */
 function sameConnection(id: string, read: string | null) {
   return and(
     eq(server.id, id),
@@ -469,14 +427,12 @@ function connectedOf(row: typeof ConnectedRowSchema.Type): ConnectedCustomMcpSer
   return { ...heldOf(held), tools };
 }
 
-/** The member's connected servers in name order, each an agent of theirs may be handed. */
 export function listConnectedCustomMcpServers(
   userId: string,
 ): CustomMcpEffect<readonly ConnectedCustomMcpServer[]> {
   return Effect.map(findConnected({ userId }), (rows) => rows.map(connectedOf));
 }
 
-/** The member's connected server of that name; none where they keep none connected. */
 export function readConnectedCustomMcpServer(
   userId: string,
   name: string,
@@ -486,7 +442,6 @@ export function readConnectedCustomMcpServer(
   );
 }
 
-/** One write after a call to a connected server: the row, and the credential the call read from it, which the write requires still stand. */
 export interface CustomMcpConnection {
   readonly id: string;
   readonly sealed: SealedCustomMcpCredential | undefined;
@@ -496,7 +451,6 @@ function readOf(connection: CustomMcpConnection) {
   return { id: connection.id, read: connection.sealed?.sealedCredential ?? null };
 }
 
-/** The tools a server listed during a call, kept for the agents it is handed, unless its member connected it again since. */
 export function keepCustomMcpTools(
   connection: CustomMcpConnection,
   kept: { readonly tools: unknown; readonly at: Date },
@@ -504,7 +458,6 @@ export function keepCustomMcpTools(
   return keepTools({ ...readOf(connection), ...kept });
 }
 
-/** A connected OAuth server's grant, refreshed, sealed again, unless another call refreshed it or its member signed in again since. */
 export function keepCustomMcpGrant(
   connection: CustomMcpConnection,
   sealed: SealedCustomMcpCredential,
@@ -513,7 +466,6 @@ export function keepCustomMcpGrant(
   return keepGrant({ ...readOf(connection), at, ...sealed });
 }
 
-/** A connected OAuth server whose grant no longer refreshes, which no agent is handed until its member signs in again; unless its grant changed since it was read. */
 export function expireCustomMcpServer(
   connection: CustomMcpConnection,
   at: Date,
