@@ -126,10 +126,12 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - waitForAnimationToEnd:

@@ -109,11 +109,13 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
       refuseWrites: "true"
       holdNotices: "true"
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Write the invite reminder email."

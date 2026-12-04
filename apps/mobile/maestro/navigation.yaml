@@ -8,6 +8,7 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000

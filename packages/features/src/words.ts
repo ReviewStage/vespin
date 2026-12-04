@@ -213,4 +213,9 @@ export const SIGN_IN_FAILURE_WORDS = {
   [SIGN_IN_FAILURE.UNFINISHED]: "Sign-in didn't finish. Try again.",
 } as const satisfies Record<SignInFailure, string>;
 
+export const CHIEF_OF_STAFF_WORDS = {
+  MESSAGE: "Message Chief of Staff",
+  ASK_TO_START: "Ask your Chief of Staff to start work.",
+} as const;
+
 export const PATH_OPENS = { TASK: "Open task", AGENT: "Open agent" } as const;

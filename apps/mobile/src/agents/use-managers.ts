@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   managerCreateRefusalWords,
   messageFailureWords,
@@ -20,16 +21,23 @@ import {
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
-import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  chiefOfStaffOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, type MessageFaces } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -73,6 +81,36 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   );
 
   return { managers, read: window.status !== WINDOW_READ.READING };
+}
+
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
+export interface ChiefOfStaffRead {
+  readonly agent: ListedAgent | undefined;
+  readonly read: boolean;
+}
+
+export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
+  const window = useAgentWindowRead(
+    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
+  );
+
+  const held = windowRows(window);
+  const read = window.status !== WINDOW_READ.READING;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useMemo(
+    () => ({
+      agent:
+        workspaceId === undefined || readerId === undefined
+          ? undefined
+          : chiefOfStaffOf(held, workspaceId, readerId),
+      read,
+    }),
+    [held, read, workspaceId, readerId],
+  );
 }
 
 export function useMarkManagerRead(): (agentId: string) => void {
