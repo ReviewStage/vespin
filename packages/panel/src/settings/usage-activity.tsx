@@ -82,7 +82,7 @@ function NoActivityRow(): React.JSX.Element {
 function TotalsSection({ answer }: { answer: BillingActivityAnswer }): React.JSX.Element {
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_ACTIVITY)}
+      {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
       caption={WORDS.caption(formatMonth(answer.month))}
     >
       <SettingsRow label={WORDS.AGENTS_STARTED}>
@@ -114,7 +114,7 @@ function MembersSection({
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_ACTIVITY_MEMBERS)}
+      {...settingsSectionHead(SECTION.USAGE_ACTIVITY_MEMBERS)}
       caption={WORDS.membersCaption(formatMonth(answer.month))}
     >
       {rows.length === 0 ? (
@@ -137,7 +137,7 @@ function RepositoriesSection({ answer }: { answer: BillingActivityAnswer }): Rea
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_ACTIVITY_REPOSITORIES)}
+      {...settingsSectionHead(SECTION.USAGE_ACTIVITY_REPOSITORIES)}
       caption={WORDS.repositoriesCaption(formatMonth(answer.month))}
     >
       {rows.length === 0 ? (
@@ -168,7 +168,7 @@ export function UsageActivitySections({
 
   if (activity.data === undefined && activity.isError) {
     return (
-      <SettingsSection {...settingsSectionHead(SECTION.BILLING_ACTIVITY)}>
+      <SettingsSection {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}>
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}

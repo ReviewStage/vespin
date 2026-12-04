@@ -77,8 +77,12 @@ function workspaceShown(input: SettingsSearchInput): boolean {
   return input.workspace !== undefined;
 }
 
+function workspaceManaged(input: SettingsSearchInput): boolean {
+  return input.workspace !== undefined && managesWorkspace(input.workspace);
+}
+
 function billingShown(input: SettingsSearchInput): boolean {
-  return billingOn(input) && input.workspace !== undefined && managesWorkspace(input.workspace);
+  return billingOn(input) && workspaceManaged(input);
 }
 
 function ownBillingShown(input: SettingsSearchInput): boolean {
@@ -98,16 +102,16 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
+  USAGE_TOKENS: SETTINGS_SEARCH_ROW.USAGE_TOKENS,
+  USAGE_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_TOKEN_MEMBERS,
+  USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
+  USAGE_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_MEMBERS,
+  USAGE_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_REPOSITORIES,
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
   BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
   BILLING_DAILY: SETTINGS_SEARCH_ROW.BILLING_DAILY,
   BILLING_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_REPOSITORIES,
   BILLING_AGENTS: SETTINGS_SEARCH_ROW.BILLING_AGENTS,
-  BILLING_TOKENS: SETTINGS_SEARCH_ROW.BILLING_TOKENS,
-  BILLING_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_TOKEN_MEMBERS,
-  BILLING_ACTIVITY: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY,
-  BILLING_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_MEMBERS,
-  BILLING_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_REPOSITORIES,
   BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
@@ -191,6 +195,41 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
   },
+  [SECTION.USAGE_TOKENS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Tokens by model",
+    words: "usage tokens by model models input output cached turns llm ai this month",
+    drawn: workspaceShown,
+  },
+  [SECTION.USAGE_TOKEN_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Tokens by member",
+    words: "usage tokens by member members people team who input output turns",
+    drawn: workspaceManaged,
+  },
+  [SECTION.USAGE_ACTIVITY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Activity",
+    words: "usage activity agents started pull requests merged prs shipped work output this month",
+    drawn: workspaceShown,
+  },
+  [SECTION.USAGE_ACTIVITY_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Activity by member",
+    words: "usage activity by member members people agents started pull requests merged prs",
+    drawn: workspaceManaged,
+  },
+  [SECTION.USAGE_ACTIVITY_REPOSITORIES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Activity by repository",
+    words: "usage activity by repository repositories repo agents started pull requests merged prs",
+    drawn: workspaceShown,
+  },
   [SECTION.BILLING_USAGE]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
@@ -217,44 +256,6 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.BILLING,
     head: "Top agents",
     words: "billing usage top agents most costly expensive agent cost spend sessions minutes",
-    drawn: billingOn,
-  },
-  [SECTION.BILLING_TOKENS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.BILLING,
-    head: "Tokens by model",
-    words:
-      "billing tokens by model models input output cached turns list price estimate llm ai usage",
-    drawn: billingOn,
-  },
-  [SECTION.BILLING_TOKEN_MEMBERS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.BILLING,
-    head: "Tokens by member",
-    words: "billing tokens by member members people input output turns list price estimate usage",
-    drawn: billingShown,
-  },
-  [SECTION.BILLING_ACTIVITY]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.BILLING,
-    head: "Activity",
-    words:
-      "billing activity agents started pull requests merged prs shipped work output this month",
-    drawn: billingOn,
-  },
-  [SECTION.BILLING_ACTIVITY_MEMBERS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.BILLING,
-    head: "Activity by member",
-    words: "billing activity by member members people agents started pull requests merged prs",
-    drawn: billingShown,
-  },
-  [SECTION.BILLING_ACTIVITY_REPOSITORIES]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.BILLING,
-    head: "Activity by repository",
-    words:
-      "billing activity by repository repositories repo agents started pull requests merged prs",
     drawn: billingOn,
   },
   [SECTION.BILLING_MEMBERS]: {

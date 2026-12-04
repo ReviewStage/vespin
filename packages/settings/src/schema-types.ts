@@ -17,6 +17,7 @@ export const SETTINGS_PAGE = {
   MCP: "mcp",
   SKILLS: "skills",
   WORKSPACE: "workspace",
+  USAGE: "usage",
   BILLING: "billing",
   ENVIRONMENT: "environment",
   THIS_MAC: "this-mac",

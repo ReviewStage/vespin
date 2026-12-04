@@ -39,6 +39,7 @@ import { settingsRowsInput, shownWorkspace } from "./settings-rows.js";
 import { WindowShortcutSections } from "./shortcuts-page.js";
 import { SkillsPage } from "./skills-page.js";
 import { UpdatesSection } from "./updates.js";
+import { UsagePage } from "./usage-page.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
 import { useSettingsWrites } from "./writes.js";
 
@@ -127,6 +128,8 @@ export function SettingsPanel({
           onSubChange={onSubChange}
         />
       ) : null}
+
+      {view === SETTINGS_VIEW.USAGE && signedIn && shown ? <UsagePage workspace={shown} /> : null}
 
       {view === SETTINGS_VIEW.BILLING && billing && shown ? (
         <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />

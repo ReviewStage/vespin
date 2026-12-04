@@ -6,6 +6,7 @@ import type {
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
 import {
@@ -143,6 +144,7 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_ACCOUNT, { page: SETTINGS_VIEW.ACCOUNT }],
   [RUN_PROFILE.SETTINGS_PREFERENCES, { page: SETTINGS_VIEW.PREFERENCES }],
   [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.ACME }],
+  [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
@@ -697,6 +699,28 @@ function stagedDailyUsage(month: string, through: number, scale: number) {
   });
 }
 
+const STAGED_BILLING_STATUS: BillingStatusAnswer = {
+  live: true,
+  setUp: false,
+  blocked: false,
+  usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
+  includedMicroUsd: 10_000_000,
+  owedMicroUsd: 2_400_000,
+};
+
+function stagedBillingDaily(month: string): BillingDailyUsageAnswer {
+  return {
+    live: true,
+    month,
+    months: ["2026-10", "2026-09", "2026-08"],
+    generatedAt: NOW,
+    days:
+      month === "2026-10"
+        ? stagedDailyUsage(month, NOW, 1)
+        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
+  };
+}
+
 function stagedAgent(
   index: number,
   title: string,
@@ -1041,14 +1065,7 @@ const ANSWERS: StagedAnswers = {
     ),
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
-  [ACT_KIND.WORKSPACE_BILLING_STATUS]: () => ({
-    live: true,
-    setUp: false,
-    blocked: false,
-    usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
-    includedMicroUsd: 10_000_000,
-    owedMicroUsd: 2_400_000,
-  }),
+  [ACT_KIND.WORKSPACE_BILLING_STATUS]: () => STAGED_BILLING_STATUS,
   [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
     live: true,
     members: [
@@ -1058,16 +1075,7 @@ const ANSWERS: StagedAnswers = {
       { userId: null, amountMicroUsd: 250_000 },
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => ({
-    live: true,
-    month,
-    months: ["2026-10", "2026-09", "2026-08"],
-    generatedAt: NOW,
-    days:
-      month === "2026-10"
-        ? stagedDailyUsage(month, NOW, 1)
-        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
-  }),
+  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => stagedBillingDaily(month),
   [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
     month,
     repositories: [
@@ -1618,6 +1626,10 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
+    [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.ACME]: { rows: STAGED_BILLING_STATUS } },
+    [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
+      [WORKSPACE.ACME]: { rows: stagedBillingDaily("2026-10") },
+    },
   };
 }
 
