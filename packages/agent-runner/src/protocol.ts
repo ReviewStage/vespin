@@ -538,8 +538,8 @@ export const AGY_INTEGRATION_NAME_CHARS = 24_000;
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
 const AgyToolListingSchema = Schema.Struct({
-  reads: Schema.Array(Schema.String),
-  others: Schema.Array(Schema.String),
+  names: Schema.Array(Schema.String),
+  readOnly: Schema.Array(Schema.String),
 });
 
 export type AgyToolListing = typeof AgyToolListingSchema.Type;

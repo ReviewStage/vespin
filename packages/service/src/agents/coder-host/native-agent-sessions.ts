@@ -157,11 +157,9 @@ const nativeIntegrations = (userId: string, agent: Agent, origin: string) =>
   );
 
 function listingOf(tools: readonly McpToolSchema[]): AgyToolListing {
-  const reads = (tool: McpToolSchema) => tool.annotations?.readOnlyHint === true;
-
   return {
-    reads: tools.filter(reads).map((tool) => tool.name),
-    others: tools.filter((tool) => !reads(tool)).map((tool) => tool.name),
+    names: tools.map((tool) => tool.name),
+    readOnly: tools.flatMap((tool) => (tool.annotations?.readOnlyHint === true ? [tool.name] : [])),
   };
 }
 
@@ -171,22 +169,21 @@ const agyToolLists = (userId: string, agent: Agent, integrations: readonly Integ
     const standing = yield* standingOfAgent(Option.some(agent));
 
     const listed = yield* Effect.forEach(
-      integrations,
+      integrations.filter(({ name }) => name !== MCP_SERVER),
       ({ name }) =>
         Effect.map(listConnectionTools(admitted, name), (tools) => [name, tools] as const),
       { concurrency: "unbounded" },
     );
 
     const ours: AgyToolListing = {
-      reads: [],
-      others: offeredTools(standing).map((tool) => tool.name),
+      names: offeredTools(standing).map((tool) => tool.name),
+      readOnly: [],
     };
 
-    const handed = listed.flatMap(([name, tools]) =>
-      tools.length === 0 ? [] : [[name, listingOf(tools)] as const],
-    );
-
-    return Object.fromEntries([[MCP_SERVER, ours] as const, ...handed]);
+    return Object.fromEntries([
+      [MCP_SERVER, ours] as const,
+      ...listed.map(([name, tools]) => [name, listingOf(tools)] as const),
+    ]);
   });
 
 export function nativeAgentSessionsLayer(

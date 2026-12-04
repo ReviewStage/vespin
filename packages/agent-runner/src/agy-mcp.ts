@@ -137,17 +137,21 @@ function nameCharsOf(name: string): number {
   return name.length + 1;
 }
 
-function namesOf(listing: AgyToolListing): readonly string[] {
-  return [...listing.reads, ...listing.others];
-}
-
 function agyNamesInKeepOrder(server: string, listing: AgyToolListing): readonly string[] {
-  const ordered = namesOf(listing);
+  const { names } = listing;
+
   const { shown } = namedForAgy(
     server,
-    ordered.map((name) => ({ name })),
+    names.map((name) => ({ name })),
     new Map(),
   );
+
+  const reads = new Set(listing.readOnly);
+
+  const ordered = [
+    ...names.filter((name) => reads.has(name)),
+    ...names.filter((name) => !reads.has(name)),
+  ];
 
   return ordered.flatMap((name) => (shown.has(name) ? [agyToolNameOf(server, name)] : []));
 }
@@ -172,7 +176,7 @@ export function agyToolPlanOf(
   const ours = listed.find(([server]) => server.name === MCP_SERVER);
   const answering: readonly string[] = Object.values(AGY_EAGER_TOOL);
 
-  const eager = namesOf(ours?.[1] ?? { reads: [], others: [] }).flatMap((name) =>
+  const eager = (ours?.[1]?.names ?? []).flatMap((name) =>
     answering.includes(name) ? [agyToolNameOf(MCP_SERVER, name)] : [],
   );
 
@@ -186,7 +190,7 @@ export function agyToolPlanOf(
         : [
             {
               server,
-              of: namesOf(listing).length,
+              of: listing.names.length,
               names: agyNamesInKeepOrder(server.name, listing),
             },
           ],
@@ -233,7 +237,10 @@ export const agyToolPlanFor = Effect.fn("agent-runner/agyMcp/agyToolPlanFor")(fu
   servers: readonly McpServer[],
   lists: Readonly<Record<string, AgyToolListing>>,
 ) {
-  const listed = servers.map((server) => [server, lists[server.name]] as const);
+  const listed = servers.map(
+    (server) =>
+      [server, Object.hasOwn(lists, server.name) ? lists[server.name] : undefined] as const,
+  );
 
   const plan = agyToolPlanOf(listed);
 

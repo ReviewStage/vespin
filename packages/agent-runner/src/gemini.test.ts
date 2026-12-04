@@ -70,7 +70,7 @@ const CONFIG: GeminiConfig = {
   eventsUrl: EVENTS_URL,
   mcpUrl: MCP_URL,
   mcpToolTimeoutSeconds: 800,
-  toolLists: { team: { reads: [], others: ["chat_send", "read_slack"] } },
+  toolLists: { team: { names: ["chat_send", "read_slack"], readOnly: [] } },
 };
 
 const LINE = {
@@ -418,7 +418,7 @@ it.effect.each([
 
     yield* write({
       ...CONFIG,
-      toolLists: { team: { reads: [], others: tools.map((tool) => tool.name) } },
+      toolLists: { team: { names: tools.map((tool) => tool.name), readOnly: [] } },
     });
     yield* write(message("Still there?", LINE.FIRST));
 

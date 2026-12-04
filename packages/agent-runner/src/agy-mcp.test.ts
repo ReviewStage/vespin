@@ -8,6 +8,7 @@ import { Effect, Fiber, Redacted } from "effect";
 import {
   AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
+  agyToolPlanFor,
   agyToolPlanOf,
   agyTrimNoteOf,
   relayListedMarkOf,
@@ -244,13 +245,13 @@ const SERVERS = mcpServersOf({
   })),
 });
 
-function listing(names: readonly string[], reads: readonly string[] = []) {
-  return { reads, others: names };
+function listing(names: readonly string[], readOnly: readonly string[] = []) {
+  return { names, readOnly };
 }
 
 it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
   const bigTools = Array.from(
-    { length: 2_499 },
+    { length: 2_500 },
     (_, index) => `tool_${String(index).padStart(5, "0")}`,
   );
 
@@ -294,3 +295,18 @@ it("declares only our answering tools upfront and hands agy the integrations' to
 
   assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
 });
+
+it.effect(
+  "reads a server the launch was handed no listing for as unlisted, whatever its name",
+  () =>
+    Effect.gen(function* () {
+      const servers = mcpServersOf({
+        mcpUrl: SERVER,
+        integrations: [{ name: "constructor", url: `${SERVER}/integrations/constructor` }],
+      });
+
+      const plan = yield* agyToolPlanFor(servers, { team: listing(["chat_send"]) });
+
+      assert.deepEqual(plan?.unlisted, ["constructor"]);
+    }),
+);
