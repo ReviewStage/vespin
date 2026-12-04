@@ -1174,7 +1174,13 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           before.activityToken,
         );
         yield* endLiveActivityOnPhone(other, phone);
-        yield* recordLiveActivityRefreshDue(other, before.pushDeviceId, new Date(1_000));
+        assert.equal(
+          yield* recordLiveActivityRefreshDue(other, before.pushDeviceId, {
+            read: before.refreshDueAt,
+            dueAt: new Date(1_000),
+          }),
+          false,
+        );
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
       }),

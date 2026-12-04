@@ -29,7 +29,7 @@ import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { cutText } from "@repo/wire";
-import { Cause, Clock, Context, Data, Duration, Effect, Option } from "effect";
+import { Cause, Clock, Context, Duration, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   DUE_CHECK_ACTED,
@@ -84,8 +84,6 @@ interface LiveActivityNext {
 }
 
 const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false };
-
-class LiveActivityNotDelivered extends Data.TaggedError("LiveActivityNotDelivered") {}
 
 const START_ALERT_BODY = "Started working.";
 
@@ -265,17 +263,22 @@ function standsOn(phone: LiveActivityPhone, now: number): boolean {
   );
 }
 
-// Note that an activity with no token of its own yet is due at the rotation too, because a token may come before it; past the rotation, it is due at the end of its lifetime.
-function standingDue(activity: ActivityRead, cutAt: number | null, now: number): LiveActivityNext {
-  if (activity.startedAt === null) return NOTHING_DUE;
+function activityEnds(activity: ActivityRead & { readonly startedAt: Date }, now: number): number {
   const started = activity.startedAt.getTime();
+
+  if (!confirmed(activity)) return started + Duration.toMillis(LIVE_ACTIVITY_PUSH.START_HOLD);
   const rotation = started + Duration.toMillis(LIVE_ACTIVITY_PUSH.ROTATE_AFTER);
 
-  const ends = !confirmed({ ...activity, startedAt: activity.startedAt })
-    ? started + Duration.toMillis(LIVE_ACTIVITY_PUSH.START_HOLD)
-    : activity.activityToken !== null || rotation > now
-      ? rotation
-      : started + Duration.toMillis(LIVE_ACTIVITY_PUSH.LIFETIME);
+  if (activity.activityToken !== null) return rotation;
+
+  if (rotation > now) return rotation;
+
+  return started + Duration.toMillis(LIVE_ACTIVITY_PUSH.LIFETIME);
+}
+
+function standingDue(activity: ActivityRead, cutAt: number | null, now: number): LiveActivityNext {
+  if (activity.startedAt === null) return NOTHING_DUE;
+  const ends = activityEnds({ ...activity, startedAt: activity.startedAt }, now);
 
   return { dueAt: cutAt === null ? ends : Math.min(ends, cutAt), failed: false };
 }
@@ -284,13 +287,23 @@ function failedAt(now: number): LiveActivityNext {
   return { dueAt: now + Duration.toMillis(LIVE_ACTIVITY_PUSH.RETRY_AFTER), failed: true };
 }
 
-function earliest(nexts: readonly LiveActivityNext[]): LiveActivityNext {
-  const due = nexts.flatMap((next) => (next.dueAt === null ? [] : [next.dueAt]));
+function earliestOf(dueTimes: readonly (number | null)[]): number | null {
+  const due = dueTimes.filter((dueAt) => dueAt !== null);
 
+  return due.length === 0 ? null : Math.min(...due);
+}
+
+function earliest(nexts: readonly LiveActivityNext[]): LiveActivityNext {
   return {
-    dueAt: due.length === 0 ? null : Math.min(...due),
+    dueAt: earliestOf(nexts.map((next) => next.dueAt)),
     failed: nexts.some((next) => next.failed),
   };
+}
+
+function retryKept(next: LiveActivityNext, stored: number | null, now: number): number | null {
+  if (!next.failed || stored === null || next.dueAt === null) return next.dueAt;
+
+  return stored > now && stored <= next.dueAt ? stored : next.dueAt;
 }
 
 function sendTo(
@@ -532,40 +545,46 @@ function refreshPhone(
   });
 }
 
+interface RefreshedActivity {
+  readonly dueAt: number | null;
+  readonly moved: boolean;
+  readonly wasDue: number | null;
+}
+
+const NOTHING_REFRESHED: RefreshedActivity = { dueAt: null, moved: false, wasDue: null };
+
 function refreshedOn(
   userId: string,
   phone: LiveActivityPhone,
   shown: ShownState,
   cause: LiveActivityCause,
   now: number,
-): Effect.Effect<
-  LiveActivityNext & { readonly moved: boolean },
-  StoreFailure,
-  DatabaseServices | ApnsSender
-> {
+): Effect.Effect<Omit<RefreshedActivity, "wasDue">, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
     const refreshed = phone.notify !== PUSH_NOTIFY.NEVER || phone.startedAt !== null;
     const next = refreshed ? yield* refreshPhone(userId, phone, shown, cause, now) : NOTHING_DUE;
-    const moved = (phone.refreshDueAt?.getTime() ?? null) !== next.dueAt;
+    const stored = phone.refreshDueAt?.getTime() ?? null;
+    const dueAt = retryKept(next, stored, now);
 
-    if (moved) {
-      const dueAt = next.dueAt === null ? null : new Date(next.dueAt);
-      yield* recordLiveActivityRefreshDue(userId, phone.pushDeviceId, dueAt);
-    }
+    if (stored === dueAt) return { dueAt, moved: false };
 
-    return { ...next, moved };
+    const moved = yield* recordLiveActivityRefreshDue(userId, phone.pushDeviceId, {
+      read: phone.refreshDueAt,
+      dueAt: dueAt === null ? null : new Date(dueAt),
+    });
+
+    return { dueAt, moved };
   });
 }
 
-// Note that each phone's next refresh is kept on its row, for the reconcile to find a timer that was lost, and that the member's earliest is what is armed.
 function refreshedLiveActivity(
   userId: string,
   cause: LiveActivityCause,
-): Effect.Effect<LiveActivityNext & { readonly moved: boolean }, StoreFailure, DatabaseServices> {
+): Effect.Effect<RefreshedActivity, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = yield* Effect.serviceOption(ApnsSender);
 
-    if (Option.isNone(sender)) return { ...NOTHING_DUE, moved: false };
+    if (Option.isNone(sender)) return NOTHING_REFRESHED;
     const phones = yield* listLiveActivityPhones(userId);
 
     const waiting = phones.some(
@@ -575,7 +594,7 @@ function refreshedLiveActivity(
         phone.refreshDueAt !== null,
     );
 
-    if (!waiting) return { ...NOTHING_DUE, moved: false };
+    if (!waiting) return NOTHING_REFRESHED;
     const now = yield* Clock.currentTimeMillis;
     const shown = yield* shownStateOf(userId, now);
 
@@ -583,11 +602,14 @@ function refreshedLiveActivity(
       refreshedOn(userId, phone, shown, cause, now),
     ).pipe(Effect.provideService(ApnsSender, sender.value));
 
-    return { ...earliest(nexts), moved: nexts.some((next) => next.moved) };
+    return {
+      dueAt: earliestOf(nexts.map((next) => next.dueAt)),
+      moved: nexts.some((next) => next.moved),
+      wasDue: earliestOf(phones.map((phone) => phone.refreshDueAt?.getTime() ?? null)),
+    };
   });
 }
 
-// Note that the timer is armed outside any transaction the caller stands in, since the pushes it follows are already out.
 const armedFor = (userId: string, dueAt: number) =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
     armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }).pipe(
@@ -597,23 +619,26 @@ const armedFor = (userId: string, dueAt: number) =>
     ),
   );
 
+function refreshedAndArmed(
+  userId: string,
+  cause: LiveActivityCause,
+): Effect.Effect<RefreshedActivity, StoreFailure, DatabaseServices> {
+  return Effect.tap(refreshedLiveActivity(userId, cause), (next) =>
+    next.moved && next.dueAt !== null ? armedFor(userId, next.dueAt) : Effect.void,
+  );
+}
+
 export function refreshLiveActivity(
   userId: string,
   cause: LiveActivityCause,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const next = yield* refreshedLiveActivity(userId, cause);
-
-    if (next.moved && next.dueAt !== null) yield* armedFor(userId, next.dueAt);
-  });
+  return Effect.asVoid(refreshedAndArmed(userId, cause));
 }
 
 export const liveActivityDueCheck: DueCheckHandler = {
   handle: (userId, dueAt) =>
     Effect.gen(function* () {
       const next = yield* refreshedLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE);
-
-      if (next.failed) return yield* new LiveActivityNotDelivered();
 
       if (next.dueAt === null) return DUE_CHECK_SETTLED;
 
@@ -629,24 +654,15 @@ export function refreshLiveActivities(
   late?: LateCatches,
 ): Effect.Effect<number, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const standing = yield* listLiveActivityMembers(LIVE_ACTIVITY_PUSH.SWEEP_BATCH);
+    const members = yield* listLiveActivityMembers(LIVE_ACTIVITY_PUSH.SWEEP_BATCH);
     const read = yield* Clock.currentTimeMillis;
-
-    const dueOf = new Map<string, number>();
-
-    for (const { userId, refreshDueAt } of standing) {
-      if (refreshDueAt === null) continue;
-      dueOf.set(userId, Math.min(dueOf.get(userId) ?? Infinity, refreshDueAt.getTime()));
-    }
-
-    late?.add(lateAmong(dueOf.values(), read));
-    const members = [...new Set(standing.map((row) => row.userId))];
     const until = read + Duration.toMillis(LIVE_ACTIVITY_PUSH.SWEEP_BUDGET);
 
     const refreshed = (userId: string) =>
       Effect.gen(function* () {
         if ((yield* Clock.currentTimeMillis) >= until) return;
-        yield* refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        const { wasDue } = yield* refreshedAndArmed(userId, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        late?.add(lateAmong(wasDue === null ? [] : [wasDue], read));
       }).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)

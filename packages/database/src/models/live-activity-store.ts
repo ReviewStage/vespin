@@ -59,13 +59,6 @@ const SeenManagerSchema = Schema.Struct({
 
 export type SeenManager = typeof SeenManagerSchema.Type;
 
-const StandingMemberSchema = Schema.Struct({
-  userId: Schema.String,
-  refreshDueAt: Schema.NullOr(InstantColumnSchema),
-});
-
-export type StandingMember = typeof StandingMemberSchema.Type;
-
 export interface OverdueMember {
   readonly userId: string;
   readonly dueAt: Date;
@@ -308,7 +301,7 @@ const findOwnActivities = SqlSchema.findAll({
 
 const takeStandingMembers = SqlSchema.findAll({
   Request: Schema.Struct({ limit: Schema.Int, now: Schema.Date }),
-  Result: StandingMemberSchema,
+  Result: Schema.Struct({ userId: Schema.String }),
   execute: ({ limit, now }) =>
     Database.use((db) =>
       db
@@ -333,15 +326,29 @@ const takeStandingMembers = SqlSchema.findAll({
             ),
           ),
         )
-        .returning({ userId: pushDevice.userId, refreshDueAt: liveActivity.refreshDueAt }),
+        .returning({ userId: pushDevice.userId }),
     ),
 });
 
-const updateOwnRefreshDue = SqlSchema.void({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, dueAt: Schema.NullOr(Schema.Date) }),
-  execute: ({ userId, pushDeviceId, dueAt }) =>
+const updateOwnRefreshDue = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...OwnRowSchema.fields,
+    read: Schema.NullOr(Schema.Date),
+    dueAt: Schema.NullOr(Schema.Date),
+  }),
+  Result: ClaimedRowSchema,
+  execute: ({ userId, pushDeviceId, read, dueAt }) =>
     Database.use((db) =>
-      db.update(liveActivity).set({ refreshDueAt: dueAt }).where(ownRow(userId, pushDeviceId)),
+      db
+        .update(liveActivity)
+        .set({ refreshDueAt: dueAt })
+        .where(
+          and(
+            ownRow(userId, pushDeviceId),
+            read === null ? isNull(liveActivity.refreshDueAt) : eq(liveActivity.refreshDueAt, read),
+          ),
+        )
+        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
     ),
 });
 
@@ -593,18 +600,23 @@ export function readAgentManagers(
   });
 }
 
-export function listLiveActivityMembers(
-  limit: number,
-): LiveActivityEffect<readonly StandingMember[]> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => takeStandingMembers({ limit, now }));
+export function listLiveActivityMembers(limit: number): LiveActivityEffect<readonly string[]> {
+  return Effect.gen(function* () {
+    const rows = yield* takeStandingMembers({ limit, now: yield* DateTime.nowAsDate });
+
+    return [...new Set(rows.map((row) => row.userId))];
+  });
 }
 
 export function recordLiveActivityRefreshDue(
   userId: string,
   pushDeviceId: string,
-  dueAt: Date | null,
-): LiveActivityEffect<void> {
-  return updateOwnRefreshDue({ userId, pushDeviceId, dueAt });
+  due: { readonly read: Date | null; readonly dueAt: Date | null },
+): LiveActivityEffect<boolean> {
+  return Effect.map(
+    updateOwnRefreshDue({ userId, pushDeviceId, ...due }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function listOverdueLiveActivityMembers(

@@ -20,7 +20,7 @@ import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { APNS_LIVE_ACTIVITY_EVENT } from "./apns.js";
+import { APNS_DELIVERY, APNS_LIVE_ACTIVITY_EVENT, type ApnsDelivery } from "./apns.js";
 import {
   LIVE_ACTIVITY_CAUSE,
   liveActivityDueCheck,
@@ -148,6 +148,31 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         [APNS_LIVE_ACTIVITY_EVENT.START, 1],
         [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
       ]);
+    }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, sender.layer)));
+  });
+
+  it.effect("while Apple keeps failing, a member's retries do not pile up", () => {
+    let delivery: ApnsDelivery = APNS_DELIVERY.DELIVERED;
+    const sender = recordingApnsSender(() => delivery);
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      yield* runningAgent(owner, "First agent");
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* runningAgent(owner, "Second agent");
+      delivery = APNS_DELIVERY.FAILED;
+
+      const refreshedLater = Effect.andThen(
+        TestClock.adjust(Duration.seconds(45)),
+        refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE),
+      );
+
+      for (let refresh = 0; refresh < 12; refresh += 1) yield* refreshedLater;
+      const lastMinute = sender.sent.length;
+      yield* TestClock.adjust(Duration.minutes(1));
+      assert.equal(sender.sent.length - lastMinute, 1);
     }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, sender.layer)));
   });
 
