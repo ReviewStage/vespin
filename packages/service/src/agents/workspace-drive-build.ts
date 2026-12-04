@@ -22,22 +22,18 @@ import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import {
-  firewallSessionOf,
-  handoverWarned,
-  WORKSPACE_TO_AGENT,
-} from "./machine/sandbox-checkout.js";
+import type { RepositoryCredential } from "./github-credential.js";
+import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
   type CopyOutcome,
   copiesStarted,
+  copyCredentialsWritten,
   copyProgress,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import type { RepositoryCredential } from "./sandbox-firewall.js";
-import { sandboxFirewall } from "./sandbox-firewall.js";
 import {
   connectedRepositories,
   credentialsOf,
@@ -240,12 +236,14 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
   } satisfies DriveBuilder;
 });
 
-const credentialsWritten = (builder: DriveBuilder, credentials: readonly RepositoryCredential[]) =>
-  Effect.flatMap(Sandbox, (api) =>
-    sandboxFirewall(api).write(firewallSessionOf(runningOf(builder), builder.ownerId), {
-      clones: credentials,
-    }),
-  );
+const cloneCredentials = (
+  reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
+): readonly RepositoryCredential[] =>
+  reached.map(({ token }) => ({
+    token: token.bearer.token,
+    fullName: token.repository.fullName,
+    access: token.access,
+  }));
 
 const failuresRecorded = (
   workspaceId: string,
@@ -283,14 +281,6 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   );
 
   if (reached.length === 0) return null;
-  yield* credentialsWritten(
-    builder,
-    reached.map(({ token }) => ({
-      token: token.bearer.token,
-      fullName: token.repository.fullName,
-      access: token.access,
-    })),
-  );
 
   const copies = reached.map(
     ({ each, token }): DriveCopyRepository => ({
@@ -303,7 +293,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   );
 
   const run = `${builder.mark}-${round}`;
-  yield* copiesStarted(yield* Sandbox, runningOf(builder), run, copies);
+  yield* copiesStarted(yield* Sandbox, runningOf(builder), run, copies, cloneCredentials(reached));
   const now = (yield* DateTime.nowAsDate).getTime();
 
   return {
@@ -359,14 +349,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
 
   if (renewed) {
     const { reached } = yield* credentialsOf(builder.workspaceId, round.copies);
-    yield* credentialsWritten(
-      builder,
-      reached.map(({ token }) => ({
-        token: token.bearer.token,
-        fullName: token.repository.fullName,
-        access: token.access,
-      })),
-    );
+    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
   }
 
   const progress = yield* copyProgress(api, runningOf(builder), round.run);
@@ -408,16 +391,7 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (wor
   if (standing === undefined) return;
 
   if (UP_STATUSES.has(standing.status) && standing.running !== undefined) {
-    const place = { name, running: standing.running };
-    const owner = yield* workspaceDriveOwner(workspaceId);
-
-    if (Option.isSome(owner)) {
-      yield* sandboxFirewall(api)
-        .write(firewallSessionOf(place, owner.value.userId), {})
-        .pipe(Effect.ignore);
-    }
-
-    yield* api.stop(place);
+    yield* api.stop({ name, running: standing.running });
   }
 
   yield* api.delete(name);

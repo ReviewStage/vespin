@@ -1,7 +1,0 @@
--- Expand step of dropping "sandbox_firewall", where a runner's launch kept its sealed placeholder swaps: nothing this
--- deployment runs reads or writes it, since a sandbox's credentials now go into it as plain environment values and
--- its GitHub token as files in the agent's home, and no sandbox has a network policy. This migration takes no lock
--- and changes nothing.
--- Note that the table itself stays one deployment longer, because a build migrates while the deployment before it
--- still serves and keeps each launch's swaps in it; a later release's migration drops it
--- (apps/web/server/README.md, "Dropping a column ... takes two deployments").

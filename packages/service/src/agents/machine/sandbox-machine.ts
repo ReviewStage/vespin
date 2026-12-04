@@ -953,7 +953,6 @@ export function sandboxMachine(
     });
 
   const openedCheckout = (
-    target: ConversationTarget,
     agent: Agent,
     sessionId: string,
     repositoryRead: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
@@ -1081,7 +1080,6 @@ export function sandboxMachine(
         const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
           [
             openedCheckout(
-              ask.target,
               agent,
               ask.session,
               ask.repositoryToken,
