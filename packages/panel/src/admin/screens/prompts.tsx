@@ -1,13 +1,3 @@
-/**
- * prompts.tsx -- the Prompts screen: the prompts this deploy hands a model, each with its size and its sections' sizes.
- *
- * Every figure is the deploy's code (the catalog read). The coding agent's
- * instructions are measured as a sandbox agent on a repository is handed
- * them, every workspace experiment off and a placeholder repository and task
- * in place of a member's, so the size is the template's. Prompts stay in git
- * and go through review; nothing here edits one.
- */
-
 import type {
   AdminCatalog,
   AdminCatalogPrompt,
@@ -32,16 +22,13 @@ import {
   useCatalogDetail,
 } from "./catalog-page.js";
 
-/** What the page holds, said once over it. */
 const PROMPTS_NOTE =
   "The prompts this deploy hands a model, read from the code that holds them; press one for its whole text. The coding agent's are measured for a sandbox agent on a repository with every workspace experiment off. Prompts a module keeps private, such as the title writer's, are not listed.";
 
-/** How many rows the table's skeleton stands. */
 const SKELETON_ROWS = 4;
 
 const characters = (count: number) => `${formatCount(count)} characters`;
 
-/** What a prompt's text before its first heading is called. */
 const PREAMBLE_LABEL = "Before the first heading";
 
 const promptColumn = createDataTableColumnHelper<AdminCatalogPrompt>();
@@ -88,7 +75,6 @@ const SECTION_COLUMNS = sectionColumn.columns([
   }),
 ]);
 
-/** A prompt's detail as its dialog shows it: its source, its size, then its whole text. */
 function promptDetail(prompt: AdminCatalogPrompt): CatalogDetail {
   return {
     title: prompt.label,

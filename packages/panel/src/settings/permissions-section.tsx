@@ -27,11 +27,9 @@ function microphoneStanding(status: MicrophoneStatus): PermissionStanding {
 export function PermissionsSection({
   notifications,
   microphone,
-  computerUse,
 }: {
   notifications: NotificationsControl;
   microphone?: MicrophoneControl | undefined;
-  computerUse: boolean;
 }): React.JSX.Element {
   const standing = microphone === undefined ? undefined : microphoneStanding(microphone.status);
 
@@ -64,7 +62,7 @@ export function PermissionsSection({
           onOpenSettings={microphone.onOpenSettings}
         />
       )}
-      {computerUse ? <ComputerUsePermissionRows /> : null}
+      <ComputerUsePermissionRows />
     </SettingsSection>
   );
 }

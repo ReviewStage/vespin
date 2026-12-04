@@ -5,12 +5,12 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Where the invoice's tax rounds"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000016"
 - extendedWaitUntil:
     visible: ".*withdrew this.*"
     timeout: 5000

@@ -9,24 +9,6 @@ import { afterEach, test } from "vitest";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps, markdownStep, TaskBox } from "./markdown.js";
 import { forgetMarkdownTrees } from "./markdown-trees.js";
 
-/**
- * markdown.test.ts -- the one renderer as a place meets it: a note draws its
- * headings as paragraphs, its pictures as their words, and raw HTML as text, a block of it its own paragraph;
- * a document draws real headings and no root of its own; a line draws its
- * inline Markdown and its blocks' words as one run with no root; a
- * transcript's line draws its blocks' words on one line; a step a place
- * hands in draws with the values it was handed, however many places hand
- * the same step; a note follows a new address rewriter; words drawn again
- * draw as they first did, through an address rewriter too, from the tree
- * kept until the trees are forgotten; a task box a
- * reader may tick is named by its item, asks with its item's place, and
- * flips back when the change is not saved; and one a reader may not tick is
- * the same box, read-only; a box drawn from HTML asks by its place among the
- * boxes; a quote opening on an alert's marker reads as that alert; and a
- * link a transcript's hardening refuses is drawn as its words alone.
- * Synthetic words.
- */
-
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -40,14 +22,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** The markup some words draw as. */
 function markup(props: MarkdownProps): string {
   return renderToStaticMarkup(createElement(Markdown, props));
 }
 
 type DrawnResult = { container: HTMLElement; root: Root };
 
-/** Words drawn into the page, with the root that redraws them. */
 function drawn(props: MarkdownProps): DrawnResult {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -57,7 +37,6 @@ function drawn(props: MarkdownProps): DrawnResult {
   return { container, root };
 }
 
-/** A step that writes what a function it closes over answers on every paragraph, as a place's drawer would be read. */
 function stamp(answer: () => string) {
   return (tree: { children: { type: string; properties?: Properties }[] }) => {
     for (const child of tree.children) {
@@ -149,7 +128,6 @@ test("a note follows a new address rewriter for the same words", () => {
 });
 
 test("words drawn again draw as they first did, their addresses rewritten once, in a note and a transcript", () => {
-  // Note that a note draws the link's address and a transcript the picture's.
   const words = "[the spec](https://example.com/spec) ![a plan](https://example.com/a.png)";
   const urlTransform = (url: string) => `${url}?seen`;
 

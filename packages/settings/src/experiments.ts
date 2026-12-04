@@ -2,14 +2,13 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
-  COMPUTER_USE: "computer-use",
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   CURSOR: "cursor",
-  INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -23,6 +22,7 @@ export type GraduatedWorkspaceExperiment =
 
 const GRADUATED_ACCOUNT_EXPERIMENT = {
   SKILLS: "skills",
+  INBOX_FEED: "inbox-feed",
 } as const;
 
 type GraduatedAccountExperiment =
@@ -31,6 +31,7 @@ type GraduatedAccountExperiment =
 export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
   {
     [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
+    [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
   };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
@@ -54,6 +55,15 @@ export interface ExperimentEntry {
 
 export const EXPERIMENTS = [
   {
+    key: EXPERIMENT.CUSTOM_MCP_SERVERS,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: true,
+    name: "Custom MCP servers",
+    detail: "Add any remote MCP server as your own integration, for your agents to use.",
+    owner: "Charles",
+    since: "2026-12-03",
+  },
+  {
     key: EXPERIMENT.GEMINI,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
@@ -71,16 +81,6 @@ export const EXPERIMENTS = [
       "Move an agent to another provider's model; it continues in a new session that carries the chat so far.",
     owner: "Charles",
     since: "2026-12-01",
-  },
-  {
-    key: EXPERIMENT.INBOX_FEED,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Inbox feed",
-    detail:
-      "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
-    owner: "Dean",
-    since: "2026-11-28",
   },
   {
     key: EXPERIMENT.CURSOR,
@@ -118,16 +118,6 @@ export const EXPERIMENTS = [
       "Rewinding or editing a message can also put the agent's files back to how they stood before it.",
     owner: "Dean",
     since: "2026-11-10",
-  },
-  {
-    key: EXPERIMENT.COMPUTER_USE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Computer use",
-    detail:
-      "Let agents see and use the apps you allow on your Mac, in the background, while you keep working.",
-    owner: "Dean",
-    since: "2026-11-09",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

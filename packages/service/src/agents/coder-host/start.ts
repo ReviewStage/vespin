@@ -662,7 +662,9 @@ const machineOfStart = Effect.fnUntraced(function* (
 
   if (place.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD;
 
-  const { deviceId } = yield* ownDeviceOf(userId, place.deviceId);
+  const { deviceId, paused } = yield* ownDeviceOf(userId, place.deviceId);
+
+  if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
   return { asked: { machine: AGENT_MACHINE.DEVICE, deviceId } };
 });
@@ -675,6 +677,7 @@ const ownDeviceOf = Effect.fnUntraced(function* (
     readonly machine: typeof AGENT_MACHINE.DEVICE;
     readonly deviceId: string;
     readonly name: string;
+    readonly paused: boolean;
   },
   HostedRefusal,
   DatabaseServices
@@ -705,7 +708,12 @@ const ownDeviceOf = Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.DEVICE_REMOVED);
   }
 
-  return { machine: AGENT_MACHINE.DEVICE, deviceId: device.id, name: device.name };
+  return {
+    machine: AGENT_MACHINE.DEVICE,
+    deviceId: device.id,
+    name: device.name,
+    paused: device.agentsPausedAt !== null,
+  };
 });
 
 const keptPick = (userId: string, ask: Pick<StartAsk, "runsOn" | "byTool" | "automationOrigin">) =>

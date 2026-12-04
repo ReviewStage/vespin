@@ -28,8 +28,10 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { presentSecret } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
+  HOSTED_REFUSAL_STATUS,
   type HostedRefusal,
   hostedJsonResponse,
   hostedNotFoundRoute,
@@ -363,6 +365,20 @@ function inboundOf(payload: UnparsedWireValue, retried: boolean) {
   return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
 }
 
+const REFUSAL_STATUS: ReadonlyMap<string, number> = new Map(Object.entries(HOSTED_REFUSAL_STATUS));
+
+const RefusalSchema = Schema.Struct({ error: Schema.String });
+
+function settledRefusal(error: string): boolean {
+  const status = REFUSAL_STATUS.get(error);
+
+  return (
+    status !== undefined &&
+    status < HOSTED_HTTP_STATUS.INTERNAL_ERROR &&
+    status !== HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS
+  );
+}
+
 const actOnInbound = (message: InboundMessage) =>
   Effect.suspend(() => inboundOf(message.payload, message.retried).work ?? Effect.void);
 
@@ -439,6 +455,15 @@ export function slackInboundHandler(
         }
 
         yield* actOnInbound(decoded.value).pipe(
+          Effect.catch((failure) => {
+            const refusal = Schema.decodeUnknownOption(RefusalSchema)(failure);
+
+            return Option.isSome(refusal) && settledRefusal(refusal.value.error)
+              ? Effect.logWarning("a Slack request was refused; it is not acted on again", {
+                  refusal: refusal.value.error,
+                })
+              : Effect.fail(failure);
+          }),
           Effect.tapCause((cause) =>
             Effect.logWarning("a Slack request will be acted on again", {
               failure: causeKind(cause),

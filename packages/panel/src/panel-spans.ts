@@ -10,15 +10,11 @@ export const PANEL_SPAN = {
   WINDOW_FIRST_USABLE: "window.first_usable",
   KEYSTROKE_COMPOSER: "keystroke.composer",
   KEYSTROKE_COMMAND_PALETTE: "keystroke.command_palette",
-  INBOX_OPEN: "inbox.open",
-  INBOX_ITEM_OPEN: "inbox.item_open",
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
   ROW_PRESS: "press.row",
 } as const;
 
 type PanelSpanName = (typeof PANEL_SPAN)[keyof typeof PANEL_SPAN];
-
-type PressSpanName = typeof PANEL_SPAN.INBOX_OPEN | typeof PANEL_SPAN.INBOX_ITEM_OPEN;
 
 type WindowSpanName = typeof PANEL_SPAN.WINDOW_FIRST_PAINT | typeof PANEL_SPAN.WINDOW_FIRST_USABLE;
 
@@ -80,8 +76,6 @@ const PRESSES_AWAITED = 8;
 let recorder: PanelSpanRecorder | undefined;
 
 let windowStart: { readonly at: number; readonly ended: Set<WindowSpanName> } | undefined;
-
-const begun = new Map<PressSpanName, number>();
 
 const timedBoxes = new Map<Element, KeystrokeSpanName>();
 
@@ -292,26 +286,6 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
 
 export function recordPanelSpan(span: PanelSpan): void {
   recorder?.(span);
-}
-
-export function beginPanelSpan(name: PressSpanName): void {
-  if (recorder === undefined) return;
-  begun.set(name, Date.now());
-}
-
-export function endPanelSpan(
-  name: PressSpanName,
-  attributes: PanelSpan["attributes"] = () => ({}),
-): void {
-  const startedAt = begun.get(name);
-
-  if (startedAt === undefined) return;
-  begun.delete(name);
-  recordPanelSpan({ name, startedAt, endedAt: Date.now(), attributes });
-}
-
-export function leavePanelSpan(name: PressSpanName): void {
-  begun.delete(name);
 }
 
 export function markWindowStart(at: number = Date.now()): void {

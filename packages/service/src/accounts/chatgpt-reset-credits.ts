@@ -118,7 +118,6 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
       subscriptionId,
     ),
   );
-  // Note that the usage is read before the waiting turns go on, since their launch chooses the plan by it, waiting a bounded time so a slow read never holds them.
   yield* readWithinWait(rereadPlanUsage(userId, ring, plan));
   const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));
   yield* hostedStoreOrUnavailable(handWaitedTurnsOn(released));

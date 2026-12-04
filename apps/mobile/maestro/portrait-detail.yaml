@@ -10,7 +10,7 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -18,7 +18,7 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertVisible: "Recorded the invite flow"
+      - assertVisible: "Release manager"
       - assertVisible: "Show Sidebar"
       - assertNotVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox-list
@@ -26,14 +26,14 @@ onFlowComplete:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertNotVisible: "Recorded the invite flow"
+      - assertNotVisible: "Release manager"
       - assertVisible: "No item selected"
       - assertVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox
       - tapOn: "Show Sidebar"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Recorded the invite flow"
+      - assertVisible: "Release manager"
       - assertNotVisible: "Mark as unread"
       - tapOn:
           point: "85%, 50%"

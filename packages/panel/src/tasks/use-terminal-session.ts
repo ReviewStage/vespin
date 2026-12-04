@@ -324,22 +324,6 @@ function mintedTab(
   return tabOf(kind, agentId, made);
 }
 
-export function useCloudTerminalTab(): (agentId: string) => ShellTab {
-  const { held } = useContext(TerminalsContext);
-  const account = useWindowAccount();
-
-  return useCallback(
-    (agentId) => {
-      const newest = held.of(account, TERMINAL_KIND.CLOUD, agentId).at(-1);
-
-      return newest === undefined
-        ? mintedTab(held, account, TERMINAL_KIND.CLOUD, agentId)
-        : tabOf(TERMINAL_KIND.CLOUD, agentId, newest);
-    },
-    [held, account],
-  );
-}
-
 export function useTerminalTabSession(
   tab: ShellTab,
   shown: boolean,

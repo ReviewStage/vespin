@@ -1,7 +1,3 @@
-/**
- * workspace-billing.test.ts -- where each workspace is billed, over a real dialect: the first Metronome customer recorded stands, its contract is recorded on it, a read answers only the workspaces it names, and a Stripe customer blocks and unblocks its own workspace alone. Synthetic accounts, workspaces, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

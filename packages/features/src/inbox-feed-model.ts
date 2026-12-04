@@ -668,11 +668,6 @@ export function feedOrder<Entry extends FeedStanding>(
   return { order: { keys: keptPlaces(ordered, held.keys, moved), due }, entries: ordered };
 }
 
-/**
- * The keys of `ordered` with each of `held` that it no longer holds kept at
- * its place, after the held key before it, so a thread whose read is on its
- * way again lands back where it stood rather than as one newly arrived.
- */
 function keptPlaces(
   ordered: readonly FeedStanding[],
   held: readonly string[],
@@ -711,15 +706,9 @@ export const FEED_SECTION = {
 
 type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
 
-/**
- * What the feed holds of its cards as it first laid them, until the reader
- * brings it up to date: the Inbox section each card stood in, and when each
- * card's thread last moved as it was laid.
- */
 export interface FeedLaid {
   readonly sections: ReadonlyMap<string, FeedSection>;
   readonly activity: ReadonlyMap<string, number>;
-  /** The threads the reader marked read all at once whose read is still on its way, which the Inbox leaves out until it lands or something new does. */
   readonly marked: ReadonlySet<string>;
 }
 
@@ -729,17 +718,10 @@ export const FEED_NOTHING_LAID: FeedLaid = {
   marked: new Set(),
 };
 
-/** The feed as the reader sees it now (`feedLay`). */
 export interface FeedLaidOut<Entry> {
   readonly laid: FeedLaid;
-  /** The Inbox's Needs you section, in the feed's order. */
   readonly needsYou: readonly Entry[];
-  /** The Inbox's New section, in the feed's order. */
   readonly fresh: readonly Entry[];
-  /** The keys the Inbox still holds only because it laid them so: read or answered since, which the reader sees faded. */
-  readonly kept: ReadonlySet<string>;
-  /** How many cards bringing the list up to date would move: those the Inbox keeps, and those whose thread moved since it was laid. */
-  readonly updates: number;
 }
 
 function sectionNow(entry: FeedStanding): FeedSection | undefined {
@@ -748,20 +730,9 @@ function sectionNow(entry: FeedStanding): FeedSection | undefined {
   return entry.unread ? FEED_SECTION.NEW : undefined;
 }
 
-/**
- * Lays the feed's `entries`, in its order, into the Inbox's two sections as
- * `laid` holds them. A card that comes to need the reader stands in Needs you
- * at once, so an ask is never left below; a card read or answered stays where
- * it was laid, kept, until the reader brings the list up to date and lays it
- * afresh from `FEED_NOTHING_LAID`. A card `focus` names stands in New where it
- * stands nowhere else, while the link asks for it, so a link to it always
- * lands. `view` says which list
- * the reader stands in, the Inbox or All, since only the Inbox keeps cards.
- */
 export function feedLay<Entry extends FeedStanding>(
   entries: readonly Entry[],
   laid: FeedLaid,
-  view: FeedView,
   focus?: string | undefined,
 ): FeedLaidOut<Entry> {
   const sections = new Map<string, FeedSection>();
@@ -769,8 +740,6 @@ export function feedLay<Entry extends FeedStanding>(
   const marked = new Set<string>();
   const needsYou: Entry[] = [];
   const fresh: Entry[] = [];
-  const kept = new Set<string>();
-  let moved = 0;
 
   for (const entry of entries) {
     const now = sectionNow(entry);
@@ -778,15 +747,11 @@ export function feedLay<Entry extends FeedStanding>(
     const at = known ?? entry.activityAt;
     activity.set(entry.key, at);
     const held = laid.sections.get(entry.key);
-    // Note that a thread marked read with the rest stays out while its read is on its way, and is let go once the read lands or something new does, so a thread the reader marks unread later comes in.
     const waiting = laid.marked.has(entry.key) && entry.unread && entry.activityAt <= at;
 
     if (waiting) marked.add(entry.key);
     const section = waiting ? undefined : now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
 
-    if (view === FEED_VIEW.ALL && entry.activityAt > at) moved += 1;
-
-    // Note that a card a link asks for stands in New while it is asked for, laid nowhere and counted as no update, so it leaves as the link does.
     if (section === undefined) {
       if (entry.key === focus) fresh.push(entry);
       continue;
@@ -794,22 +759,11 @@ export function feedLay<Entry extends FeedStanding>(
 
     sections.set(entry.key, section);
     (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
-
-    if (section !== now) kept.add(entry.key);
-    else if (view === FEED_VIEW.INBOX && entry.activityAt > at) moved += 1;
   }
 
-  const updates = moved + (view === FEED_VIEW.INBOX ? kept.size : 0);
-
-  return { laid: { sections, activity, marked }, needsYou, fresh, kept, updates };
+  return { laid: { sections, activity, marked }, needsYou, fresh };
 }
 
-/**
- * The feed laid as the reader has read every thread of `entries`: the Inbox
- * holds only those that ask them something, since reading clears a mention
- * and a reminder come due, and the rest stay out while their reads are on
- * their way.
- */
 export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
   return {
     sections: new Map(
@@ -824,10 +778,8 @@ export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
   };
 }
 
-/** The replies that landed on a card since the feed laid it: how many, and the first of them, which New stands over. */
 export interface FeedFresh {
   readonly count: number;
-  /** Whether more may have landed than `count`, the preview read holding only the latest replies and every one of them new. */
   readonly more: boolean;
   readonly first: { readonly id: string; readonly at: number };
 }
@@ -838,7 +790,6 @@ interface FreshMessage {
   readonly own: boolean;
 }
 
-/** The latest messages of a thread the feed reads, and whether the thread holds more than those. */
 interface FreshRead {
   readonly messages: readonly FreshMessage[];
   readonly cut: boolean;
@@ -877,13 +828,6 @@ function freshMessages<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   }
 }
 
-/**
- * The replies someone else sent on `entry` since `laid` holds it was laid:
- * none where it was not laid, as a thread that arrived since is new as a
- * whole, or where none came. A thread is read from its preview, so where
- * every message it holds came since, the count is the least that landed
- * (`more`), and New stands over the first of them the preview holds.
- */
 export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   laid: FeedLaid,
@@ -894,7 +838,6 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
   if (since === undefined || entry.activityAt <= since) return undefined;
   const { messages, cut } = freshMessages(entry, readerId);
   const landed = messages.filter((each) => each.at > since && !each.own);
-  // Note that where every message the preview holds came since, more may have come before them, so the count is the least that landed.
   const more = cut && messages.every((each) => each.at > since);
 
   const first = landed.reduce<FreshMessage | undefined>(
@@ -907,7 +850,6 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
     : { count: landed.length, more, first: { id: first.id, at: first.at } };
 }
 
-/** How many threads the Inbox's tab counts: those that need the reader or are unread. */
 export function feedInboxCount(entries: readonly FeedStanding[]): number {
   return entries.filter((entry) => sectionNow(entry) !== undefined).length;
 }

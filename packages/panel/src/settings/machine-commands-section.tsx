@@ -1,6 +1,4 @@
 import {
-  EXPERIMENT,
-  experimentOn,
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
@@ -20,8 +18,6 @@ export function MachineCommandsSection({
   notifications: NotificationsControl;
   microphone?: MicrophoneControl | undefined;
 }): React.JSX.Element {
-  const computerUse = experimentOn(view.settings.experiments, EXPERIMENT.COMPUTER_USE);
-
   const own =
     settingRowsForPage(SCHEMA_SETTINGS_PAGE.THIS_MAC, SETTING_SECTION.MAIN, view).length > 0;
 
@@ -32,11 +28,7 @@ export function MachineCommandsSection({
           <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.THIS_MAC} view={view} />
         </SettingsSection>
       ) : null}
-      <PermissionsSection
-        notifications={notifications}
-        microphone={microphone}
-        computerUse={computerUse}
-      />
+      <PermissionsSection notifications={notifications} microphone={microphone} />
     </>
   );
 }

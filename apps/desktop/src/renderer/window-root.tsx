@@ -82,7 +82,6 @@ export function mountWindow(
       return;
     }
 
-    // Note that the loading frame is lifted before the first draw is watched for, because lifting it out of the root is itself a change there.
     liftBootFrame(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     draw(

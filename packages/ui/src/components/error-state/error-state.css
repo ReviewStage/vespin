@@ -3,8 +3,6 @@
     text-overflow: ellipsis;
   }
 
-  /* Note that a narrow line folds its retry to the glyph alone, as a bar
-     short of room folds a FoldingButton, so its hint then says the words. */
   @container ui-error-state (width < 360px) {
     .ui-error-state-retry {
       --ui-fold: folded;

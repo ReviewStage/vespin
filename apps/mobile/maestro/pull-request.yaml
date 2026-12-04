@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -150,7 +151,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -200,7 +201,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Release manager"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -548,8 +549,20 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-menu
 - tapOn: "Open on GitHub"
-- extendedWaitUntil:
-    visible: "Return to Vespin"
-    timeout: 30000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Return to Vespin"
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "SafariWindow.*"
+          timeout: 30000
 - takeScreenshot: pull-request-github
 - stopApp: com.apple.mobilesafari

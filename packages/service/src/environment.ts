@@ -45,7 +45,6 @@ export function present(value: Option.Option<string>): string | undefined {
   return text(Option.getOrUndefined(value));
 }
 
-/** A secret the environment holds, trimmed; none where it is unset or blank, so no reader of it is handed an empty key. */
 export function presentSecret(
   value: Option.Option<Redacted.Redacted>,
 ): Redacted.Redacted | undefined {

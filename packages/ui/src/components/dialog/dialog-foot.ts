@@ -1,3 +1,4 @@
+import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { createContext, type RefObject, useContext } from "react";
 
 export const DIALOG_FOOT =
@@ -7,6 +8,12 @@ export const DIALOG_ANSWERS =
   "ml-auto flex shrink-0 gap-dialog-action-gap [&>.ui-button]:min-w-dialog-action";
 
 export const DialogReplayUnmasked = createContext(false);
+
+export interface DialogChordAct {
+  current: { readonly chord: ShortcutChord; readonly press: () => void } | undefined;
+}
+
+export const DialogChordContext = createContext<DialogChordAct | undefined>(undefined);
 
 export interface FootClaim {
   withdraw: () => boolean;

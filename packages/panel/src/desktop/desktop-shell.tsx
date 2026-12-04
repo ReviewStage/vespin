@@ -472,7 +472,6 @@ function usePlaceCommands(
 
   const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
 
-  // Note that ⌘N starts work where work starts, the Chief of Staff's composer, and focuses it once its chat stands.
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn

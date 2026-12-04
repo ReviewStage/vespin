@@ -1,13 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * agent-actions.test.ts -- what a Manager's actions offer: a member's Chief of
- * Staff, whose name is fixed and which is never archived or deleted, is
- * offered no Rename, Archive or Permanently delete, in its ⋯ menu or its
- * settings, and its name there reads without a press, while it may still
- * change its face. Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import {
   AGENT_KIND,
@@ -44,12 +36,10 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** Every label `groups` draws, a submenu's own label included. */
 function labelsOf(groups: readonly (readonly MenuEntry[])[]): string[] {
   return groups.flat().map((entry) => entry.label);
 }
 
-/** Draws `agent`'s actions and its settings dialog, and hands back a read of what they offer as last drawn. */
 function drawnActions(agent: typeof CHIEF): () => AgentActions {
   let actions: AgentActions | undefined;
   const agents = agentsControl();

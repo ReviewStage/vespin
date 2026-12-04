@@ -12,7 +12,6 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
-  INBOX_FEED: "inboxFeed",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -23,6 +22,8 @@ const LAUNCH_ARGUMENT = {
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
   PULL_REQUEST_CHIPS: "pullRequestChips",
+  EMPTY_TASKS: "emptyTasks",
+  NO_CHIEF_OF_STAFF: "noChiefOfStaff",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -116,11 +117,14 @@ export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
 }
 
-export function launchInboxFeed(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FEED);
+export function launchEmptyTasks(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS);
 }
 
-/** Whether a fixture launch stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128, as `pull-request-chip.yaml` asks with `-pullRequestChips true`, so no other flow's thread or feed card holds them. */
+export function launchNoChiefOfStaff(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF);
+}
+
 export function launchPullRequestChips(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS);
 }
@@ -172,7 +176,6 @@ export function launchUpdateNeeded(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.UPDATE_NEEDED);
 }
 
-/** Whether the launch opens the pill field's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
@@ -194,7 +197,6 @@ export function launchCannedDictationPower(): boolean {
   );
 }
 
-/** Whether the launch opens the share page's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchSharePage(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
 }

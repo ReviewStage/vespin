@@ -6,11 +6,11 @@ import {
 } from "@repo/database/models/agent-store";
 import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
+import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import { latestTurnsOf } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { Effect, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -62,8 +62,7 @@ export const clearedAgent = /* @__PURE__ */ Effect.fn("web/clearedAgent")(functi
       return marked;
     });
 
-    const client = yield* SqlClient.SqlClient;
-    const marked = yield* hostedStoreOrUnavailable(client.withTransaction(letGo));
+    const marked = yield* hostedStoreOrUnavailable(transactionArmingDueChecks(letGo));
 
     if (Result.isFailure(marked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   });

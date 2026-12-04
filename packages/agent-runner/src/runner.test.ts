@@ -601,7 +601,6 @@ it.effect(
       assert.equal(options.model, CONFIG.model);
       assert.equal(options.effort, CONFIG.effort);
       assert.equal(options.resume, CONFIG.resume);
-      // The prompt is never recorded, so the resumed session is handed the instructions as they stand.
       assert.deepEqual(options.systemPrompt, {
         type: "preset",
         preset: "claude_code",

@@ -28,8 +28,6 @@ function escapeMarkup(text: string): string {
 
 function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
   const { CANVAS, TILE_EDGE, TILE_SIDE, TOP, BASELINE, FONT_SIZE, PIXELS } = BAND;
-  // Note that the band is masked by the tile's own alpha, because the tile is
-  // Icon Composer's shape rather than a fixed rounded square.
   const image = `<image href="${tile.toDataURL()}" width="${CANVAS}" height="${CANVAS}"/>`;
 
   const svg = [

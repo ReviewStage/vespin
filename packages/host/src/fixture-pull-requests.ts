@@ -623,6 +623,7 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
 function laid<Part>(
@@ -719,6 +720,14 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       viewedMarks,
+    ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: laid(
+      LAID[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
+      state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
+      moves,
+      resolves,
+      () =>
+        new Map([READY, FAILING, QUEUED].map((each) => [each.number, fixtureChanges(each.number)])),
     ),
   };
 }

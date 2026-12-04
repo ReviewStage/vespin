@@ -62,7 +62,6 @@ export const installedSkillImportParamsSchema = installedSkillImportRequestSchem
 
 export const installedSkillIdParamsSchema = EffectSchema.Struct({ skillId: wireUuidSchema });
 
-/** A skill read whole as View holds it: the workspace it is kept under, and the skill. */
 export const installedSkillContentFollowParamsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   skillId: wireUuidSchema,

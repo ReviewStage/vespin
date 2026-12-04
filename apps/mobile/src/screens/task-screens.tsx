@@ -123,8 +123,10 @@ import {
 import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { provenanceText } from "@repo/features/time-format";
 import {
+  CHIEF_OF_STAFF_WORDS,
   countWords,
   NO_RESULTS_HINT,
+  noneYetWords,
   noResultsForWords,
   noSelectionWords,
   readFailedWords,
@@ -346,6 +348,7 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   COMPOSE_FLOATS,
   NewTaskFloats,
+  useChiefStartsWork,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -1449,7 +1452,6 @@ function notRead(
     );
   }
 
-  // Note that a list the phone kept is still being drawn, a moment at launch, so the list stands empty rather than saying it reads.
   if (kept) return undefined;
 
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
@@ -1521,12 +1523,6 @@ function treeEmpty(tree: TaskTree): boolean {
   return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
-/**
- * Whether the workspace's tasks have loaded once, their rows drawn or their
- * read answered, latched for that workspace. Note that it is latched rather
- * than read from the read's status, because a reconnect that fails later
- * (`READY` to `FAILED`, its rows kept) must not count as a first load again.
- */
 function useTasksFirstLoaded(workspaceId: string | undefined, loaded: boolean): boolean {
   const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined }>();
   const held = latched !== undefined && latched.workspaceId === workspaceId;
@@ -1556,6 +1552,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
+  const starts = useChiefStartsWork();
 
   const open = (id: string) => {
     if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
@@ -1565,7 +1562,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const found = listing.found;
   const workspaceId = listing.workspace?.id;
 
-  // Note that the first load narrows the list, so the tasks it lands under a reader who scrolled Unread's Managers meanwhile are the baseline, not news.
   const firstLoaded = useTasksFirstLoaded(
     workspaceId,
     read === TASKS_READ.READY || !treeEmpty(tree),
@@ -1610,6 +1606,17 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   if (unread !== undefined && APP_SIDEBAR) return unread;
 
+  const none = treeEmpty(tree) && read === TASKS_READ.READY;
+
+  const noneYet =
+    none && starts.chief !== undefined ? (
+      <EmptyState
+        title={noneYetWords(TERM.TASK)}
+        symbol={GLYPH.TASK}
+        description={CHIEF_OF_STAFF_WORDS.ASK_TO_START}
+      />
+    ) : undefined;
+
   return (
     <RowList
       look={look}
@@ -1617,7 +1624,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
-      empty={unread}
+      empty={unread ?? noneYet}
     >
       {unread === undefined ? (
         <TreeSections listing={listing} hold={hold} home={home} />
@@ -1629,9 +1636,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           )}
         </PartedSections>
       )}
-      {treeEmpty(tree) && read === TASKS_READ.READY ? (
-        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
-      ) : null}
+      {none && !starts.on ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }
@@ -2251,7 +2256,6 @@ function agentSwipes(
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
-  // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
   if (agentAtWork(agent.status)) {
     if (!offersStop(agent)) return [];
 
@@ -2652,7 +2656,6 @@ export function ManagerTaskRow({
   );
 }
 
-/** A Manager still on its way, in DMs: its face and name, at work, with nothing to open or offer until the Manager it becomes lands (`pending-managers.ts`). */
 function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
   const name = agentName(agent);
 
@@ -3030,7 +3033,6 @@ function OverviewDescription({
   const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
-  // Note that a chip naming a pull request one of the task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (section: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.TASK}

@@ -215,7 +215,6 @@ export function useMoveTaskDialog(
       ? { status: ACTION_RESULT_STATUS.ACCEPTED }
       : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED };
 
-  // Note that the question goes as Move is pressed, the task already drawn moved, and a refusal, the task back, is said in a toast.
   const moveRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_MOVE);
 
   const moveAct = useConfirmAct(

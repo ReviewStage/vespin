@@ -411,7 +411,6 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
 
-      // Note that a kept answer is an earlier session's, so it is drawn but says nothing of what came to ask: the service's first answer is still the one asks are told against.
       if (read.kept !== true) observeAsking(answer);
       const was = waiting;
 

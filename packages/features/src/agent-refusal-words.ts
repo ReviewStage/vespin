@@ -125,6 +125,8 @@ export function localAgentRefusalWords(
       return `${name} runs an older vespin-host, which can't work in a repository on its own GitHub sign-in. Update its host, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PERMISSION_MODES:
       return `${name} runs an older version of ${PRODUCT_NAME}, which would run this agent without asking. Update ${PRODUCT_NAME} on this machine to use Ask for approval, or switch this agent to Full access.`;
+    case LOCAL_AGENT_REFUSAL.PAUSED:
+      return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Machines, ${RUN_IN_CLOUD}.`;
     case undefined:
       return `${name} couldn't take this agent. Try again, ${RUN_IN_CLOUD}.`;
   }
@@ -315,7 +317,6 @@ function planPayer(payer: AgentPayer | undefined): payer is keyof typeof PLAN_PA
   return payer !== undefined && payer in PLAN_PAYER_WORDS;
 }
 
-/** The one way a signed-out plan is said, naming its provider's plan where the payer is known. */
 function planSignedOutWords(payer: AgentPayer | undefined, purpose = ""): string {
   const plan = planPayer(payer) ? PLAN_PAYER_WORDS[payer] : "plan";
 
@@ -422,7 +423,6 @@ export function startRefusalNote(
   );
 }
 
-/** A note's words where no Settings button stands beside them, so a refusal that sends the reader to Settings says so itself. */
 function wordsAlone(
   refused: RefusedCall,
   note: Failure,

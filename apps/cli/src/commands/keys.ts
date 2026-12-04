@@ -38,7 +38,6 @@ function rejectionWords(provider: ModelApiProvider, plan: boolean, why: Provider
   const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
 
   switch (why) {
-    // Note that the Gemini refusals read as the provider's own, because the CLI saves no Google key.
     case PROVIDER_KEY_REJECTION.INVALID:
     case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
     case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:

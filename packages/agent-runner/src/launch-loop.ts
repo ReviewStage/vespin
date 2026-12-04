@@ -1,7 +1,3 @@
-/**
- * launch-loop.ts -- the control loop a Cursor, Gemini, or Codex launch runs, and the watchdogs that end a stuck turn in it.
- */
-
 import { Clock, Duration, Effect, Option, Queue, Stream } from "effect";
 import type { LaunchContext, LaunchOutcome } from "./launch.js";
 import { RUNNER_CONTROL, RUNNER_END, RUNNER_WARM, type RunnerEnd } from "./protocol.js";
@@ -15,7 +11,6 @@ type LoopSignal =
   | { readonly kind: typeof LOOP_SIGNAL.LINE; readonly text: string }
   | { readonly kind: typeof LOOP_SIGNAL.INPUT_CLOSED };
 
-/** What a harness last said, and the tool calls it left under way. */
 export interface Heard {
   at: number;
   readonly calls: Set<string>;
@@ -24,7 +19,6 @@ export interface Heard {
 interface ControlLoop<Signal, E, R> {
   readonly signals: Queue.Dequeue<Signal>;
   readonly config: { readonly warmForMs?: number | undefined };
-  /** Whether the launch sits idle and warm, read before each take. */
   readonly warm: () => boolean;
   readonly take: (signal: Signal) => Effect.Effect<LaunchOutcome | undefined, E, R>;
 }
@@ -37,7 +31,6 @@ export function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
   return { end, failure };
 }
 
-/** Hands each input line to the loop as a signal, then one that says the input closed. */
 export function forwardLines(
   context: Pick<LaunchContext<unknown>, "lines">,
   signals: Queue.Enqueue<LoopSignal>,
@@ -49,10 +42,6 @@ export function forwardLines(
   );
 }
 
-/**
- * Takes signals until one ends the launch. A launch idle and warm waits out
- * its warm window at most, and ends idled once it passes with nothing heard.
- */
 export const controlLoop = Effect.fnUntraced(function* <Signal, E, R>(
   loop: ControlLoop<Signal, E, R>,
 ) {
@@ -70,11 +59,6 @@ export const controlLoop = Effect.fnUntraced(function* <Signal, E, R>(
   }
 });
 
-/**
- * Offers `silent` once the harness has said nothing for `silenceMs` with no
- * tool call under way. A call under way holds the watch off, since a long
- * command says nothing until it ends.
- */
 export const watchSilence = Effect.fnUntraced(function* <Signal>(
   heard: Heard,
   silenceMs: number,
@@ -96,7 +80,6 @@ export const watchSilence = Effect.fnUntraced(function* <Signal>(
   yield* Queue.offer(signals, silent);
 });
 
-/** Offers `unanswered` once a cancel has had `RUNNER_CONTROL.ANSWER_MS` to end the turn. */
 export function awaitCancel<Signal>(signals: Queue.Enqueue<Signal>, unanswered: Signal) {
   return Effect.sleep(Duration.millis(RUNNER_CONTROL.ANSWER_MS)).pipe(
     Effect.andThen(Queue.offer(signals, unanswered)),
@@ -104,11 +87,6 @@ export function awaitCancel<Signal>(signals: Queue.Enqueue<Signal>, unanswered: 
   );
 }
 
-/**
- * Note that a stuck-turn signal acts only on the turn it was armed for, still
- * running: a cancel the harness never answered ends the launch stopped, and a
- * silence ends it failed, unless a stop already holds the turn.
- */
 export function cancelUnanswered(turn: { current: boolean; stopping: boolean }) {
   return turn.current && turn.stopping ? ended(RUNNER_END.STOPPED) : undefined;
 }

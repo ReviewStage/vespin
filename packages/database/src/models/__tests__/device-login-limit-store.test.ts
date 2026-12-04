@@ -1,7 +1,3 @@
-/**
- * device-login-limit-store.test.ts -- a machine's own login's usage limit, read until its reset, and by its account alone.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";

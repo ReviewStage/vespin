@@ -23,6 +23,7 @@ export const QUERY_ROOT = {
   MAC_APP_ICON_ASKED: "mac-app-icon-asked",
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   INSTALLED_SKILL_DRAFT: "installed-skill-draft",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",

@@ -577,8 +577,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         assert.equal(claimed, HOSTED_HTTP_STATUS.OK);
         assert.equal(stepped, HOSTED_HTTP_STATUS.OK);
         assert.equal(repeated, HOSTED_HTTP_STATUS.OK);
-        // A ten-minute pickup from its queueing, then fetching from 5 minutes on, with a 25-minute worktree and a pickup after it;
-        // the same step reported again at 20 minutes moves nothing.
         assert.equal(yield* lapsedAt(11), 0);
         assert.equal(yield* lapsedAt(39), 0);
         assert.equal(yield* lapsedAt(41), 1);

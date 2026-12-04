@@ -17,7 +17,6 @@
   --cursor-link: var(--ui-cursor-link);
   --opacity-disabled: var(--ui-disabled-opacity);
   --opacity-unsent: var(--ui-unsent-opacity);
-  --opacity-read: var(--ui-read-opacity);
 
   --font-ui: var(--ui-font-sans);
   --text-body: var(--ui-type-body-size);

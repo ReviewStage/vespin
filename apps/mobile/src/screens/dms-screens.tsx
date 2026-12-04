@@ -90,7 +90,6 @@ function DmsRows({ dms, open }: { readonly dms: DmsShown; readonly open?: string
       look={LIST_LOOK.PLAIN}
       selected={open}
       onSelect={(id) => {
-        // Note that a Manager still on its way names no Manager yet, so it opens nothing.
         if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));
       }}

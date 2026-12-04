@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Strips code comments from the repository's files by the ranges each language's own parser reports, keeping the ones a tool reads",
+  "exports": {
+    "./rules": "./src/rules.ts",
+    "./strip": "./src/strip.ts"
+  },
   "scripts": {
     "strip": "node src/cli.ts",
     "typecheck": "tsc --project tsconfig.json"

@@ -1,6 +1,6 @@
 # Style
 
-How this repository is designed, written, and commented. The model is Redis,
+How this repository is designed and written. The model is Redis,
 taken from three sources: the Redis Manifesto, antirez's essays "Writing
 system software: code comments" (antirez.com/news/124) and "We are
 destroying software" (antirez.com/news/145), and the conventions the source
@@ -8,7 +8,8 @@ itself follows in every file. Each rule is quoted or cited from one of
 those. Where the C habit does not carry straight into TypeScript, the
 translation follows under "In TypeScript".
 
-Three parts: what we build, how a file is shaped, how it is commented.
+Three parts: what we build, how a file is shaped, and why it holds no
+comments.
 Formatting the linter handles is not repeated here.
 
 ## Part 1: Design
@@ -74,10 +75,8 @@ that are really needed."
   Redis's thin wrappers each add one fact, a default, a unit, a checked
   precondition.
 - A shape that carries the product's core state (a roster, a conversation,
-  a session) is defined in one place, with the reason for its shape and the
-  function that maintains each invariant named above it. Redis hand-writes
-  `sds`, `dict`, and `rax`, and each header opens with that essay; `rax.h`
-  draws the tree.
+  a session) is defined in one place, beside the function that maintains
+  each of its invariants.
 
 ### Do not rewrite what works, do not break what is used
 
@@ -88,8 +87,8 @@ work." "...by no longer caring about backward APIs compatibility."
   the shape of the problem more directly, and keeps its contract.
 - A wire shape, a stored row, a public function's meaning: once shipped,
   changed only with a migration and a reason.
-- A style pass is not a rewrite. It changes comments and shape, never
-  behavior, and is reviewed as such.
+- A style pass is not a rewrite. It changes shape, never behavior, and is
+  reviewed as such.
 
 ### Simple things must stay simple
 
@@ -107,22 +106,15 @@ scale down." Simple things should be simple to accomplish, in any system.
 ### Order a file for reading
 
 Every Redis file follows one order, so a reader knows where to look before
-opening it. `t_zset.c`: license, purpose line, design comment, includes,
-constants and tables, forward declarations, private helpers, public API,
-and the command handlers last, at line 3514 of 4824.
+opening it. `t_zset.c`: includes, constants and tables, forward
+declarations, private helpers, public API, and the command handlers last,
+at line 3514 of 4824.
 
-- Line one is the file naming itself: `name.ts -- one line of purpose.`
-  Then, when useful, a few lines on why it is its own file. No file is
-  silent, barrels included. Good: `packages/runtime/src/effect/single-flight.ts:2`,
-  `packages/gateway/src/protocol.ts:2`.
-- Then imports, constants and schemas, private helpers, the public
-  functions, and the entry points (route handlers, IPC handlers, React
-  components) last.
+- Imports, constants and schemas, private helpers, the public functions,
+  and the entry points (route handlers, IPC handlers, React components)
+  last.
 - Definitions before use. A forward reference gets a declaration, not a
   reordering that breaks the reading order.
-- Separate the sections of a long file with a full-width divider comment:
-  `/* ----- Sorted set API ----- */`. Redis uses them in every file over a
-  few hundred lines.
 - Fields before methods in a class.
 
 ### Name by layer, then verb
@@ -167,9 +159,8 @@ in `t_zset.c` shows all of them in 135 lines.
 - Extract a helper the moment a piece of logic has a name, even for one
   caller. `zslGetElementByRank` is a three-line wrapper; `zslAllocSize` is
   one line; `expireCommand` and its three siblings are thin wrappers over
-  one generic implementation. Every helper carries a one-sentence contract
-  comment above it: what it does, what it assumes ("rank argument needs to
-  be 1-based").
+  one generic implementation. The helper's name and types state its
+  contract: what it does and what it assumes.
 
 ### A function is read in one pass
 
@@ -224,134 +215,27 @@ command per scenario, named as a sentence: `INCR against non existing key`,
 - In TypeScript: `test("INCR against non existing key", ...)` reads the
   same way. Name the subject, then the condition, in words.
 
-## Part 3: Comments
+## Part 3: No comments
 
-antirez names nine kinds of comment and credits the readability of Redis to
-how they are used. Five matter here.
+`[check: vespin/no-comments]` The code holds no comments. Redis leans on
+comments because C gives it few other ways to say what it means; TypeScript
+gives us names, types, schemas, assertions, and tests, and each of those is
+checked on every build while a comment is not. A comment drifts from the
+code beside it, costs a reader as much as the code it restates, and is
+where a reason goes instead of into the code that would make it plain. So
+a name says what a thing is, a type or an assertion says what it holds, a
+test says what it must do, and the PR says why it changed.
 
-### Guide comments give a function its rhythm
-
-"If people regard the Redis code as readable, some part of the reason is
-because of all the guide comments." A guide comment is one line inside a
-function introducing the next few statements. It explains nothing the code
-does not. It lets a reader move through the function in steps.
-
-From `t_zset.c`, inside `zslNthInRange`:
-
-```c
-/* If everything is out of range, return early. */
-if (!zslIsInRange(zsl,range)) return NULL;
-
-/* Go forward while *OUT* of range at level of zsl->level-1. */
-x = zsl->header;
-i = zsl->level - 1;
-while (x->level[i].forward && !zslValueGteMin(...)) {
-    edge_rank += zslGetNodeSpanAtLevel(x, i);
-    x = x->level[i].forward;
-}
-/* Remember the last node which has zsl->level-1 levels and its rank. */
-last_highest_level_node = x;
-last_highest_level_rank = edge_rank;
-```
-
-Nearly half of all comment blocks in Redis are one-line guide comments
-inside a function.
-
-- Inside a function, mark each step with one line saying what the next few
-  statements do. One sentence, present tense.
-- A guide comment never carries a reason or a design note. Those go above
-  the function.
-- If a step needs more than one line to introduce, it is a function of its
-  own.
-
-### Why comments talk
-
-From `networking.c`:
-
-```c
-/* Note that we remember the linked list node where the client is stored,
- * this way removing the client in unlinkClient() will not require
- * a linear scan, but just a constant time operation. */
-c->client_list_node = listLast(server.clients);
-```
-
-- Write it as you would say it. "Note that we X, because Y." One fact per
-  sentence. Split at every semicolon or dash that joins two thoughts.
-- Plain verbs: reads, writes, refuses, decides. Not "stands", "holds level
-  with", "answers for".
-- One to three lines, directly above the statement.
-
-Not this, from an earlier `apps/desktop/src/renderer/app.tsx`:
-
-```ts
-/**
- * The settings page whatever is standing in the panel's place was begun
- * from — a key's provider row, the calendar's block under Integrations, or
- * the Feedback section on the front page — so leaving that shape ends back
- * on the page it began on. Written by each begin, because the return is a
- * fact about what was begun rather than about what was begun last: ...
- */
-```
-
-This:
-
-```ts
-// Which settings page to return to when the panel is restored. Each begin
-// writes it, so a note started from Feedback returns to Feedback. A ref,
-// because the restoring callback must stay stable.
-```
-
-### Design and teacher comments sit above the function
-
-Design comments explain the algorithm and its choices. Teacher comments
-teach the domain a reader may lack and cite the source. "Teacher comments
-are of huge value... they increase the amount of programmers that can read
-some code path." They are long because the subject is, and they sit above
-the function, never in a separate document.
-
-```c
-/* This skiplist implementation is almost a C translation of the original
- * algorithm described by William Pugh in "Skip Lists: A Probabilistic
- * Alternative to Balanced Trees", modified in three ways:
- * a) this implementation allows for repeated scores.
- * ...
-```
-
-`expire.c:56` opens `activeExpireCycle` with 38 lines on the adaptive
-algorithm. Inside the function, every comment is a one-line guide comment.
-
-- An algorithm, a state machine, a protocol, or a hazard gets as many lines
-  as it needs, above the function it describes.
-- Cite the source: a paper, an RFC, a measurement, an incident.
-- Never move a design comment out to a document. The reader is at the
-  function. Put it there.
-
-### Checklist comments name the other place
-
-"A checklist comment... tells you a set of actions to do when something is
-modified. It warns you about the way certain changes should be operated."
-
-- When changing here requires changing there, say so at both sites, by
-  file and name. "If you add an encoding, also update `zsetConvert`."
-- Prefer a checklist comment to a lint rule for a coupling that occurs once.
-  Prefer a lint rule when it occurs everywhere.
-
-### Trivial comments are the enemy
-
-A comment is trivial when "the cognitive load of reading the comment is the
-same or higher than just reading the associated code." Redis has almost
-none. This repository's variant is not the obvious kind. It is a comment
-that is correct, well reasoned, and three times longer than the code below
-it, so that reading it costs more than reading the code. The thirteen-line
-`useRef` comment above is the type, and it is the most common comment
-failure in the tree.
-
-- Do not restate what the code plainly does.
-- Do not repeat what a type or a lint rule already enforces.
-- If a comment above a variable, a branch, or a call is longer than the code
-  beneath it, the comment is wrong, not the code. Cut it to the one fact the
-  code cannot show, or move the rest above the function as a design comment.
-- A well-written trivial comment is still trivial. Quality of prose does
-  not excuse its cost.
-- "Comments don't explain what the code is doing. They explain what you
-  can't understand just from what the code does."
+- Only a comment a tool reads stays, as `tools/strip-comments/src/rules.ts`
+  lists them: TypeScript and triple-slash directives; lint and format
+  directives; test and bundler annotations (`@vitest-environment`,
+  `@__PURE__`, `@vite-ignore`, …); knip's `@public` and `@internal` tags;
+  JSDoc types in a `.js` file; markers a tool reads from the file (a
+  shebang, `# syntax=`, `# yaml-language-server:`,
+  `// swift-tools-version:`, `# turnstile:`, the boot-frame markers, a
+  pinned action's `# v1`); license notices; and `// SAFETY:` above an `as`
+  cast, which `anti-slop/require-safety-comment-for-type-assertion`
+  requires.
+- `pnpm --filter @repo/strip-comments strip <path>` removes the rest.
+  `scripts/repository-checks.sh` runs its `--check` over CSS, shell, Swift,
+  YAML, JSON, HTML, Ruby, and Python, where oxlint cannot see.

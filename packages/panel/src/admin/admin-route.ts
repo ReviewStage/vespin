@@ -1,14 +1,3 @@
-/**
- * admin-route.ts -- Admin as the router stands it: whether it stands, the view its address names, and the navigation that opens a view.
- *
- * Admin is a routed place (`panel-router.tsx`) under the workspace the
- * sidebar lists, its view read from its address alone: the Overview at
- * `/<workspace>/admin`, a section at `/admin/<section>`, and an account's, a
- * workspace's, or a day's page beneath. Each view is a step of its own, a
- * section turned from another as much as an account's, a workspace's, or a
- * day's page, so Back returns to the view shown before.
- */
-
 import { ADMIN_LINK_SECTION, type AdminLinkSection } from "@repo/features/link-grammar";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRoutedExits } from "../places/routed-exits.js";
@@ -16,15 +5,12 @@ import { useRoutedExits } from "../places/routed-exits.js";
 import { ROUTED_PLACE, useWindowPlace } from "../places/routed-places.js";
 import { ADMIN_TAB, type AdminView, adminLinkFields, adminViewOfLink } from "./routing.js";
 
-/** The Overview, where Admin opens with no view named. */
 const ADMIN_OVERVIEW: AdminView = { kind: ADMIN_TAB.DASHBOARD };
 
-/** The section a segment names; none for one naming no section. */
 function sectionOf(segment: string | undefined): AdminLinkSection | undefined {
   return Object.values(ADMIN_LINK_SECTION).find((section) => section === segment);
 }
 
-/** The navigation that stands Admin's `view` under `workspace`. */
 function navigationTo(view: AdminView, workspace: string): NavigateOptions {
   const fields = adminLinkFields(view);
 
@@ -53,18 +39,13 @@ function navigationTo(view: AdminView, workspace: string): NavigateOptions {
   return { to: "/$workspace/admin", params: { workspace } };
 }
 
-/** Admin as the router stands it: whether it takes the window, the view it stands on, and the navigation that opens and leaves it. */
 export interface AdminRoute {
   readonly open: boolean;
-  /** The view standing, or the Overview while the place does not stand. */
   readonly view: AdminView;
-  /** Opens the place on `view`, where none is named on the Overview, as a step of its own, or in the step's place where `inPlace`. */
   readonly onOpen: (view?: AdminView, inPlace?: boolean) => void;
-  /** Reads the place ahead of a press the pointer says is coming, its chunk, charts and all. */
   readonly onPreload: () => void;
 }
 
-/** The view Admin stands on as the router stands it, the Overview while it does not stand. */
 export function useAdminView(): AdminView {
   const here = useWindowPlace();
 
@@ -81,7 +62,6 @@ export function useAdminView(): AdminView {
   );
 }
 
-/** Admin as the router stands it, opened under the workspace `listedSlug` names as it is pressed, and kept standing by the window's routed stay (`places/routed-exits.ts`). */
 export function useAdminRoute(input: { listedSlug: () => string | undefined }): AdminRoute {
   const exits = useRoutedExits();
   const router = useRouter();
@@ -97,8 +77,6 @@ export function useAdminRoute(input: { listedSlug: () => string | undefined }): 
     if (workspace === undefined) return;
     const options = navigationTo(to, workspace);
 
-    // Opening the view already standing moves nothing, and keeps the place standing where the door that asked for it left
-    // the routed place first, as the Board's and the Automations pages' do (`places/routed-exits.ts`'s `stay`).
     if (open && router.buildLocation(options).href === router.history.location.href) {
       exits.stay();
 

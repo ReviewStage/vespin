@@ -39,23 +39,9 @@ import {
 } from "../testing/agents-app-support.js";
 import { queueAtTurnEnd, sendQueued } from "./coder-host/agent-queue.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/**
- * An agent's queue over the agents routes: a message queued while a turn
- * runs waits for the turn's end and opens the next turn, one at a time; a
- * member's change (add, edit, hold, reorder, delete, steer, resume) moves the
- * queue's revision and is answered with the queue; Stop and every other
- * cancel pause it; a refused hand-off keeps the message and pauses with why;
- * and any member who may message the agent may change it, every message in
- * it whoever queued it. Over the harness the agents
- * routes' tests share (`testing/agents-app.ts`). Synthetic accounts, tasks,
- * and words throughout.
- */
-
 it.layer(SUITE)("an agent's queue", (it) => {
-  /** One change to the agent's queue as its owner asks it, and the queue it answers. */
   const queueChanged = (
     ask: (request: Request) => Effect.Effect<Answer>,
     owner: string,
@@ -67,7 +53,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
       (answered) => readAnswer(agentQueueAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).queue,
     );
 
-  /** An image and a PDF a queued message may carry. */
   const SHOT = {
     name: "flow.png",
     mediaType: AGENT_ATTACHMENT_TYPE.PNG,
@@ -80,13 +65,11 @@ it.layer(SUITE)("an agent's queue", (it) => {
     data: Buffer.from("%PDF-1.4").toString("base64"),
   };
 
-  /** The names of the files the harness was last handed, in order. */
   const handedFiles = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
     receiptOf(agentSessions.sent.at(-1)?.message.message).flatMap((part) =>
       part.type === "file" ? [part.filename] : [],
     );
 
-  /** A message queued with an image behind the running turn, and held for an edit. */
   const heldWithImage = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
     Effect.gen(function* () {
       const started = yield* messagedAgent(agentSessions, { running: true });
@@ -166,11 +149,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
       }),
   );
 
-  /**
-   * An agent whose turn ran while the owner queued `texts`, then ended: a
-   * hand-off of a queued message as the runner's events route makes it (with
-   * GitHub and no network).
-   */
   const queuedBehindEndedTurn = (
     agentSessions: ReturnType<typeof fakeAgentSessions>,
     texts: readonly string[],
@@ -183,7 +161,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
           running: true,
         });
 
-      // A line of the owner's the turn never took, which its failure leaves for a resend.
       if (lost !== undefined) yield* sent(lost);
 
       for (const text of texts) {
@@ -210,14 +187,12 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
       const reach = Layer.mergeAll(github.layer, noNetwork);
 
-      /** One queued message handed on, as a hand-off does once it read the queue's head. */
       const handedOn = (message: QueuedMessageRow, to: Agent = stored) =>
         sendQueued(sessionsFor, to, message).pipe(Effect.provide(reach));
 
       return { other, handedOn, stored };
     });
 
-  /** How many times the harness was handed words holding `text`. */
   const handedCount = (agentSessions: ReturnType<typeof fakeAgentSessions>, text: string) =>
     agentSessions.sent.filter((each) => JSON.stringify(each.message.message).includes(text)).length;
 
@@ -253,12 +228,10 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
         assert.equal(refused.error, HOSTED_API_ERROR.NOT_PERMITTED);
         assert.equal(handedCount(agentSessions, "From billing"), 0);
-        // Note that the refused line hands nothing at all, the owner's line its failed turn lost among it.
         assert.equal(handedCount(agentSessions, "Owner's own words"), 1);
         yield* joinWorkspace(stored.organizationId, other);
         yield* handedOn(held, chief);
         assert.equal(handedCount(agentSessions, "From billing"), 1);
-        // Note that a send of the delivered line again, as a retry past a lapsed claim makes, reads as the repeat it is though its sender left since.
         yield* leaveWorkspace(stored.organizationId, other);
         yield* handedOn(held, chief);
         assert.equal(handedCount(agentSessions, "From billing"), 1);
@@ -273,7 +246,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
         yield* joinWorkspace(opened.task.workspaceId, opened.other);
         const { agent, ask, owner, other } = opened;
 
-        /** One change as the teammate asks it from their browser, and how it was answered. */
         const teammateAsks = (change: WireBoundaryInput) =>
           ask(
             request(AGENT_QUEUE, undefined, {
@@ -311,7 +283,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
             ["Also the docs.", other],
           ],
         );
-        // On its starter's Google AI plan, the teammate's edit is refused, since the message would go as the starter's.
         yield* recordAgentPayer(owner, agent.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
 
         const planRefused = yield* teammateAsks({

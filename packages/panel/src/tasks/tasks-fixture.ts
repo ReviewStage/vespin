@@ -66,6 +66,7 @@ import {
   openTasksView,
 } from "./open-tasks-fixture.js";
 import {
+  customMcpActAnswer,
   FIXTURE_PERSON,
   settingsActAnswer,
   settingsAppState,
@@ -97,7 +98,10 @@ const FIXTURE_FIRST: Workspace = {
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },
   personal: true,
-  experiments: [chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z")],
+  experiments: [
+    chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
+    chosen(EXPERIMENT.CUSTOM_MCP_SERVERS, true, FIXTURE_PERSON.ADA, "2026-12-03T09:00:00Z"),
+  ],
 };
 
 const FIXTURE_TEAM: Workspace = {
@@ -602,6 +606,7 @@ export function fixtureActAnswer(
     historyActAnswer(kind, payload) ??
     agentActAnswer(run.profile, kind, payload) ??
     settingsActAnswer(run.profile, kind, payload) ??
+    customMcpActAnswer(kind, payload) ??
     emptyTaskAnswer(kind)
   );
 }
