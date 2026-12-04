@@ -71,12 +71,14 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
     webPreferences: { offscreen: true, javascript: false, sandbox: true },
   });
 
+  const deadline = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+
   try {
-    const frames = on(window.webContents, "paint", {
-      signal: AbortSignal.timeout(PAINT_TIMEOUT_MS),
-    });
+    const frames = on(window.webContents, "paint", { signal: deadline.signal });
 
     await window.loadURL(page);
+    timer = setTimeout(() => deadline.abort(), PAINT_TIMEOUT_MS);
     window.webContents.invalidate();
 
     // SAFETY: Electron emits `paint` with the event, the dirty rectangle, and the frame's image.
@@ -92,6 +94,7 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
 
     throw error;
   } finally {
+    clearTimeout(timer);
     window.destroy();
   }
 }
