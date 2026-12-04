@@ -7,6 +7,15 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 120000
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      noChiefOfStaff: "true"
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - extendedWaitUntil:
     visible: "Describe the task"
