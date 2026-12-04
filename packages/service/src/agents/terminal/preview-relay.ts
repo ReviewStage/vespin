@@ -1,10 +1,11 @@
 import type { CommandAsk, DetachedCommandAsk } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
 const RELAY_MARKER = "vespin-preview-relay";
 
-export const PREVIEW_RELAY_PORT = 9402;
+export const PREVIEW_RELAY_PORT = SANDBOX_SERVICE_PORT.PREVIEW_RELAY;
 
 const LISTEN_TRIES = 30;
 

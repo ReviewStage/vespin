@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
+import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
+import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Schema } from "effect";
+import type { TestContext } from "vitest";
 import { WebSocket } from "ws";
-import { TUNNEL_BRIDGE_SOURCE, tunnelBridgePath } from "./bridge.js";
+import { TUNNEL_BRIDGE, TUNNEL_BRIDGE_SOURCE, tunnelBridgePath } from "./bridge.js";
 
 const ECHOED_BYTES = 70_000;
+
+const START_TRIES = 300;
 
 const readDataFrame = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -38,33 +44,39 @@ const echo = listening(createServer((socket) => socket.pipe(socket)));
 const freePort = Effect.scoped(listening(createHttpServer()));
 
 const answers = async (port: number): Promise<void> => {
-  while (true) {
+  for (let tries = 0; tries < START_TRIES; tries += 1) {
     const reached = await fetch(`http://127.0.0.1:${port}/`).then(
-      () => true,
+      (answer) => answer.headers.has(TUNNEL_BRIDGE.MARK_HEADER),
       () => false,
     );
 
     if (reached) return;
-    await new Promise((done) => setImmediate(done));
+    await new Promise((done) => setTimeout(done, 10));
   }
+
+  assert.fail(`the tunnel bridge never answered on ${port}`);
 };
 
-const runningBridge = Effect.gen(function* () {
-  const port = yield* freePort;
+const runningBridge = (t: TestContext) =>
+  Effect.gen(function* () {
+    const directory = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-"));
+    const script = join(directory, "tunnel-bridge.cjs");
+    writeFileSync(script, TUNNEL_BRIDGE_SOURCE);
+    const port = yield* freePort;
 
-  yield* Effect.acquireRelease(
-    Effect.sync(
-      (): ChildProcess =>
-        spawn(process.execPath, ["-e", TUNNEL_BRIDGE_SOURCE, String(port), "/"], {
-          stdio: "ignore",
-        }),
-    ),
-    (child) => Effect.sync(() => child.kill()),
-  );
-  yield* Effect.promise(() => answers(port));
+    yield* Effect.acquireRelease(
+      Effect.sync(
+        (): ChildProcess =>
+          spawn(process.execPath, [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), directory], {
+            stdio: "ignore",
+          }),
+      ),
+      (child) => Effect.sync(() => child.kill()),
+    );
+    yield* Effect.promise(() => answers(port));
 
-  return port;
-});
+    return port;
+  });
 
 const opened = (address: string) =>
   Effect.acquireRelease(
@@ -98,11 +110,11 @@ const opened = (address: string) =>
     ({ socket }) => Effect.sync(() => socket.close()),
   );
 
-it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and back", () =>
+it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and back", (t) =>
   Effect.scoped(
     Effect.gen(function* () {
       const target = yield* echo;
-      const bridge = yield* runningBridge;
+      const bridge = yield* runningBridge(t);
 
       const path = tunnelBridgePath({ kind: TUNNEL_KIND.PORT_FORWARD, port: target });
       const { socket, said } = yield* opened(`ws://127.0.0.1:${bridge}${path}`);

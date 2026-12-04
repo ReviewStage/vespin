@@ -30,7 +30,7 @@ import {
   type RepositoryCredential,
   sandboxFirewall,
 } from "../sandbox-firewall.js";
-import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
+import { onlyProxyRouted, type PortProxy, type PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
@@ -123,6 +123,7 @@ export interface AgentSandboxService {
   ) => Effect.Effect<PreviewStanding, SandboxError | PortProxyRefused>;
   readonly revivePreview: (
     sessionId: string,
+    stale: boolean,
   ) => Effect.Effect<PreviewUnready, SandboxError | PortProxyRefused>;
   readonly start: (
     sessionId: string,
@@ -255,6 +256,7 @@ function agentSandboxOver(
 
         if (running === undefined) return false;
         yield* api.run(running, STOP_RELAY);
+        yield* onlyProxyRouted(api, running.name);
         yield* api.start(running, recordingRelay(port));
 
         return true;
@@ -266,6 +268,7 @@ function agentSandboxOver(
         if (running === undefined) return;
         yield* api.run(running, STOP_RELAY);
         yield* api.run(running, FORGET_RECORD);
+        yield* onlyProxyRouted(api, running.name);
       }),
     preview: (sessionId) =>
       Effect.gen(function* () {
@@ -281,16 +284,19 @@ function agentSandboxOver(
           port: PREVIEW_RELAY_PORT,
         };
       }),
-    revivePreview: (sessionId) =>
+    revivePreview: (sessionId, stale) =>
       Effect.gen(function* () {
         const { sandbox, state, running } = yield* standing(sessionId);
 
         if (sandbox === undefined) return { kind: PREVIEW_STANDING.NONE };
 
         if (running === undefined) return { kind: PREVIEW_STANDING.WAKING, state };
-        yield* droppedPortProxy(running);
-        yield* heldPortProxy(api, running);
         const port = recordedPortOf((yield* api.run(running, READ_RECORD)).stdout);
+
+        if (stale || port !== undefined) {
+          yield* droppedPortProxy(running);
+          yield* heldPortProxy(api, running);
+        }
 
         if (port === undefined) return { kind: PREVIEW_STANDING.NONE };
         yield* api.start(running, restoringRelay());
