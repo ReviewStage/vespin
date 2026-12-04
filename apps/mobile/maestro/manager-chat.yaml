@@ -10,9 +10,13 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
-- assertVisible: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "3 replies.*"
 - assertVisible: "37 replies.*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+- assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -26,6 +30,10 @@ env:
 - takeScreenshot: manager-thread-kept
 - runFlow:
     file: subflows/leave-thread.yaml
+- scrollUntilVisible:
+    element: "37 replies.*"
+    direction: DOWN
+    timeout: 20000
 - tapOn: "37 replies.*"
 - extendedWaitUntil:
     visible: "Ship without it"
@@ -70,6 +78,10 @@ env:
 - extendedWaitUntil:
     visible: "Check-in 30: .*"
     timeout: 30000
+- scrollUntilVisible:
+    element: "9 replies.*"
+    direction: UP
+    timeout: 10000
 - assertVisible: "37 replies.*"
 - assertVisible: "9 replies.*"
 - assertNotVisible: "38 replies.*"
