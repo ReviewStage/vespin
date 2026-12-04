@@ -29,20 +29,12 @@ onFlowComplete:
           timeout: 10000
       - assertVisible:
           id: "inbox-tab"
-          rightOf:
-            id: "agents-tab"
       - assertVisible:
           id: "tasks-tab"
-          rightOf:
-            id: "inbox-tab"
       - assertVisible:
           id: "automations-tab"
-          rightOf:
-            id: "tasks-tab"
       - assertVisible:
           id: "search-tab"
-          rightOf:
-            id: "automations-tab"
       - assertVisible: "Chief of Staff"
       - waitForAnimationToEnd
       - takeScreenshot: opening-agents

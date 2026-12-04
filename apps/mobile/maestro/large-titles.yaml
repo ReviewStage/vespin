@@ -29,7 +29,7 @@ env:
           file: subflows/large-title.yaml
           env:
             TITLE: Tasks
-            FIRST: Search tasks
+            FIRST: Pinned
             SHOT: large-title-tasks
       - launchApp:
           clearState: true
