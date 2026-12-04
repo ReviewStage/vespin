@@ -115,6 +115,8 @@ env:
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
+# Note that the list settles before New task is pressed, as `new-task.yaml` says why: a press on the floating round while the launch still drew reached the app and opened nothing.
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Write the invite reminder email."
