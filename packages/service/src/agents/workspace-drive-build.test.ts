@@ -194,6 +194,37 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       }),
   );
 
+  it.effect("a build whose seed vanished opens from the base and copies every repository", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+
+      const { sandbox, services } = copyingSandbox(installation, [
+        printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nfailed\nfatal: early EOF\n`], "done"),
+      ]);
+
+      const first = yield* builderOpened(workspaceId, services);
+      const firstRound = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
+      assert.ok(firstRound !== null);
+      const firstPolled = yield* driveRoundPolled(first, firstRound).pipe(Effect.provide(services));
+      yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
+        Effect.provide(services),
+      );
+      const vanished = Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId;
+      sandbox.state.goneSnapshots.add(vanished);
+
+      const next = yield* builderOpened(workspaceId, services);
+      const nextRound = yield* driveRoundStarted(next, 1, []).pipe(Effect.provide(services));
+      assert.ok(nextRound !== null);
+
+      assert.deepEqual(sandbox.state.sandboxes.get(next.name)?.from, {
+        snapshotId: FIXTURE_BASE_SNAPSHOT,
+      });
+      assert.deepEqual(nextRound.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspaceId)));
+    }),
+  );
+
   it.effect("a copy whose process died fails each repository it had not copied, saying so", () =>
     Effect.gen(function* () {
       const installation = ownInstallation();
