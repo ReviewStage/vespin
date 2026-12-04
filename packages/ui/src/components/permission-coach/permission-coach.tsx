@@ -7,6 +7,13 @@ interface CoachRect {
   readonly height: number;
 }
 
+const COACH_SIDE = {
+  TOP: "top",
+  BOTTOM: "bottom",
+  LEFT: "left",
+  RIGHT: "right",
+} as const;
+
 const GHOST_HALF = 32;
 const GHOST_LIFT = 72;
 
@@ -14,20 +21,22 @@ function px(value: number): string {
   return `${Math.round(value)}px`;
 }
 
-function paneProperties(pane: CoachRect) {
+function spotlightProperties(spotlight: CoachRect | undefined) {
+  const shown = spotlight ?? { x: 0, y: 0, width: 0, height: 0 };
+
   return cssCustomProperties({
-    "--coach-pane-x": px(pane.x),
-    "--coach-pane-y": px(pane.y),
-    "--coach-pane-width": px(pane.width),
-    "--coach-pane-height": px(pane.height),
+    "--coach-pane-x": px(shown.x),
+    "--coach-pane-y": px(shown.y),
+    "--coach-pane-width": px(shown.width),
+    "--coach-pane-height": px(shown.height),
   });
 }
 
-function ghostProperties(icon: CoachRect, pane: CoachRect) {
-  const fromX = icon.x + icon.width / 2 - GHOST_HALF;
-  const fromY = icon.y + icon.height / 2 - GHOST_HALF;
-  const toX = pane.x + pane.width / 2 - GHOST_HALF;
-  const toY = pane.y + pane.height / 4 - GHOST_HALF;
+function ghostProperties(from: CoachRect, to: CoachRect) {
+  const fromX = from.x + from.width / 2 - GHOST_HALF;
+  const fromY = from.y + from.height / 2 - GHOST_HALF;
+  const toX = to.x + to.width / 2 - GHOST_HALF;
+  const toY = to.y + to.height / 4 - GHOST_HALF;
 
   return cssCustomProperties({
     "--coach-from-x": px(fromX),
@@ -40,38 +49,35 @@ function ghostProperties(icon: CoachRect, pane: CoachRect) {
 }
 
 export function PermissionCoachLayer({
-  pane,
-  icon,
+  dim,
+  spotlight,
+  hint,
   appIcon,
-  dragging,
-  hinting,
 }: {
-  pane: CoachRect;
-  icon: CoachRect;
+  dim: boolean;
+  spotlight?: CoachRect | undefined;
+  hint?: { readonly from: CoachRect; readonly to: CoachRect } | undefined;
   appIcon: string | undefined;
-  dragging: boolean;
-  hinting: boolean;
 }): React.JSX.Element {
   return (
-    <div className="ui-permission-coach" aria-hidden="true" style={paneProperties(pane)}>
-      {dragging ? (
+    <div className="ui-permission-coach" aria-hidden="true" style={spotlightProperties(spotlight)}>
+      {dim ? (
         <>
-          <span className="ui-permission-coach-dim" data-side="top" />
-          <span className="ui-permission-coach-dim" data-side="bottom" />
-          <span className="ui-permission-coach-dim" data-side="left" />
-          <span className="ui-permission-coach-dim" data-side="right" />
-          <span className="ui-permission-coach-ring" />
+          {Object.values(COACH_SIDE).map((side) => (
+            <span key={side} className="ui-permission-coach-dim" data-side={side} />
+          ))}
+          {spotlight === undefined ? null : <span className="ui-permission-coach-ring" />}
         </>
       ) : null}
-      {hinting && !dragging && appIcon !== undefined ? (
+      {hint === undefined || appIcon === undefined ? null : (
         <img
           className="ui-permission-coach-ghost"
           src={appIcon}
           alt=""
           draggable={false}
-          style={ghostProperties(icon, pane)}
+          style={ghostProperties(hint.from, hint.to)}
         />
-      ) : null}
+      )}
     </div>
   );
 }

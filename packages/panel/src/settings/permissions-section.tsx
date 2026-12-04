@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ACT_KIND } from "@repo/host/acts";
 import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { MICROPHONE_STATUS, type MicrophoneStatus } from "@repo/settings/microphone";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
@@ -16,6 +17,8 @@ import {
   type PermissionStanding,
   SettingsSection,
 } from "@repo/ui";
+import { useMutation } from "@tanstack/react-query";
+import { pressMutation } from "../act-mutations.js";
 import { ComputerUsePermissionRows } from "./computer-use-section.js";
 import { usePermissionArt } from "./permission-art.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -36,10 +39,9 @@ function NotificationsRow({
   notifications,
 }: {
   notifications: NotificationsControl;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const art = usePermissionArt();
-
-  if (notifications.status === NOTIFICATIONS_STATUS.UNKNOWN) return null;
+  const { mutate: askNotifications } = useMutation(pressMutation(ACT_KIND.NOTIFICATIONS_REQUEST));
 
   return (
     <PermissionRow
@@ -56,7 +58,11 @@ function NotificationsRow({
           : PERMISSION_STANDING.ASK
       }
       purpose="To tell you when an agent finishes or a command waits on you."
-      onGrant={notifications.onOpenSettings}
+      onGrant={
+        notifications.status === NOTIFICATIONS_STATUS.UNKNOWN
+          ? () => askNotifications()
+          : notifications.onOpenSettings
+      }
     />
   );
 }

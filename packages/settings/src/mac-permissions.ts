@@ -41,8 +41,7 @@ interface CoachRect {
 }
 
 export interface PermissionCoach {
-  readonly pane: CoachRect;
-  readonly icon: CoachRect;
-  readonly dragging: boolean;
-  readonly hinting: boolean;
+  readonly dim: boolean;
+  readonly spotlight?: CoachRect | undefined;
+  readonly hint?: { readonly from: CoachRect; readonly to: CoachRect } | undefined;
 }

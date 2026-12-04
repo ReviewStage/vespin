@@ -87,7 +87,11 @@ export class PermissionCoachWindow {
       if (this.#wanted !== undefined) window.showInactive();
     });
     window.webContents.on("render-process-gone", () => {
-      if (window === this.#window) this.close();
+      if (window !== this.#window) return;
+      const wanted = this.#wanted;
+      this.close();
+
+      if (wanted !== undefined) this.showOver(wanted);
     });
     void window.loadFile(this.#options.rendererHtmlPath);
 
