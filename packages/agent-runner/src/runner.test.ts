@@ -724,6 +724,54 @@ it.effect(
 );
 
 it.effect(
+  "pulls its config from the service where its env names the lines, handing a line an earlier launch left ahead of it after the config",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const linesUrl = "https://app.test/runner/lines?launch=7";
+      const pulls: { readonly after: string | null; readonly bearer: string | null }[] = [];
+
+      const pulled = [
+        { seq: 3, text: JSON.stringify(FIRST_MESSAGE) },
+        { seq: 4, text: JSON.stringify(CONFIG) },
+      ];
+
+      const layer = fakeHttpClientLayer(async (url, init) => {
+        if (!url.startsWith("https://app.test/runner/lines")) return service.respond(url, init);
+        const asked = new URL(url);
+        assert.equal(asked.searchParams.get("launch"), "7");
+        const after = Number(asked.searchParams.get("after"));
+        pulls.push({
+          after: asked.searchParams.get("after"),
+          bearer: new Headers(init.headers).get("authorization"),
+        });
+
+        const lines = pulled.filter((line) => line.seq > after);
+
+        return lines.length === 0 ? new Promise<Response>(() => {}) : Response.json({ lines });
+      });
+
+      const { cli, run } = yield* launch(
+        SHORT_TURN,
+        { ...service, layer },
+        { ...ENV, [RUNNER_ENV.LINES_URL]: linesUrl },
+      );
+
+      const exit = yield* settled(run);
+      assert.ok(Exit.isSuccess(exit));
+      assert.equal(exit.value, RUNNER_END.TURN_ENDED);
+      assert.deepEqual(
+        cli.prompts.map((prompt) => prompt.message.content),
+        [FIRST_MESSAGE.type === INPUT_LINE.MESSAGE ? FIRST_MESSAGE.content : []],
+      );
+      assert.deepEqual(pulls.slice(0, 2), [
+        { after: "0", bearer: `Bearer ${BEARER}` },
+        { after: "4", bearer: `Bearer ${BEARER}` },
+      ]);
+    }),
+);
+
+it.effect(
   "never starts the CLI without its bearer or a config line it can read, sequence numbers safe",
   () =>
     Effect.gen(function* () {
