@@ -52,6 +52,7 @@ export const managerChatReactionCountSchema = EffectSchema.Struct({
   reacted: EffectSchema.Boolean,
   emoji: EffectSchema.optionalKey(EffectSchema.String),
   by: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  byUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 });
 
 export type ManagerChatReactionCount = typeof managerChatReactionCountSchema.Type;
@@ -96,12 +97,15 @@ function reactionCount(
   reacted: boolean,
   emoji: string | undefined,
   by: readonly string[] | undefined,
+  byUserIds: readonly string[] | undefined,
 ): ManagerChatReactionCount {
   const counted: ReactionCountBuilt = { kind, count, reacted };
 
   if (emoji !== undefined && emoji !== "") counted.emoji = emoji;
 
   if (by !== undefined) counted.by = by;
+
+  if (byUserIds !== undefined) counted.byUserIds = byUserIds;
 
   return counted;
 }
@@ -119,9 +123,7 @@ function withReaction(
 
   if (count <= 0) return reactions.filter((reaction) => reaction.kind !== kind);
   const shown = held?.emoji ?? emoji;
-  const by = held?.by;
-
-  const next = reactionCount(kind, count, reacted, shown, by);
+  const next = reactionCount(kind, count, reacted, shown, held?.by, held?.byUserIds);
 
   if (held !== undefined) return reactions.map((reaction) => (reaction === held ? next : reaction));
 
@@ -218,6 +220,7 @@ export const managerChatMessageRowFields = {
   reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   reactorKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 };
 
 const managerChatThreadSummaryFields = {
@@ -362,6 +365,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
     "reactionEmoji",
     "reactorKinds",
     "reactorNames",
+    "reactorUserIds",
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
@@ -425,20 +429,27 @@ type ReactionLists =
   | "reactionsReacted"
   | "reactionEmoji"
   | "reactorKinds"
-  | "reactorNames";
+  | "reactorNames"
+  | "reactorUserIds";
+
+interface Giver {
+  readonly name: string;
+  readonly userId: string;
+}
 
 function giversOf(
   kinds: readonly string[] | undefined,
   names: readonly string[] | undefined,
-): ReadonlyMap<string, readonly string[]> | undefined {
+  userIds: readonly string[] | undefined,
+): ReadonlyMap<string, readonly Giver[]> | undefined {
   if (kinds === undefined || names === undefined) return undefined;
-  const givers = new Map<string, string[]>();
+  const givers = new Map<string, Giver[]>();
 
   kinds.forEach((kind, index) => {
     const name = names[index];
 
     if (name === undefined || name === "") return;
-    givers.set(kind, [...(givers.get(kind) ?? []), name]);
+    givers.set(kind, [...(givers.get(kind) ?? []), { name, userId: userIds?.[index] ?? "" }]);
   });
 
   return givers;
@@ -481,6 +492,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     reactionEmoji,
     reactorKinds,
     reactorNames,
+    reactorUserIds,
     replyCount,
     lastReplyAt,
     replierKinds,
@@ -506,15 +518,18 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   const message = thread === undefined ? marked : { ...marked, thread };
 
   if (reactionKinds === undefined) return message;
-  const givers = giversOf(reactorKinds, reactorNames);
+  const givers = giversOf(reactorKinds, reactorNames, reactorUserIds);
 
   const reactions = reactionKinds.map((kind, index): ManagerChatReactionCount => {
+    const given = givers === undefined ? undefined : (givers.get(kind) ?? []);
+
     return reactionCount(
       kind,
       reactionCounts?.[index] ?? 0,
       reactionsReacted?.[index] === true,
       reactionEmoji?.[index],
-      givers === undefined ? undefined : (givers.get(kind) ?? []),
+      given?.map((giver) => giver.name),
+      given?.map((giver) => giver.userId),
     );
   });
 

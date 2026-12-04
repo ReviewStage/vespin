@@ -2,15 +2,22 @@ import { formatCount } from "@repo/features/number-format";
 import type { ReactNode } from "react";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
-import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
+import { HoverCard, HoverCardHead, HoverCardList, HoverCardRow } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
+const REACTORS_WORDS = "Who reacted";
+
+export interface ReactionCardReactor {
+  readonly face: ReactNode;
+  readonly name: ReactNode;
+}
 
 export interface ReactionCardWords {
   readonly who: string;
   readonly what: string;
+  readonly reactors?: readonly ReactionCardReactor[] | undefined;
 }
 
 export interface ReactionChipProps {
@@ -28,6 +35,15 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
   return (
     <HoverCard data-reaction-card="">
       <HoverCardHead name={words.who} sub={<span>{words.what}</span>} />
+      {words.reactors === undefined || words.reactors.length === 0 ? null : (
+        <HoverCardList label={REACTORS_WORDS}>
+          {words.reactors.map((reactor, at) => (
+            <li key={at}>
+              <HoverCardRow glyph={reactor.face} label={reactor.name} />
+            </li>
+          ))}
+        </HoverCardList>
+      )}
     </HoverCard>
   );
 }
