@@ -1103,7 +1103,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func forgetRestParagraphs() {
     guard restKept != nil else { return }
     restKept = nil
-    UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    if window != nil { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
   }
 
   override var accessibilityIdentifier: String? {
@@ -1548,7 +1548,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     storage.endEditing()
     quiet = wasQuiet
     undo?.enableUndoRegistration()
-    forgetRestParagraphs()
+    restKept = nil
+    if window != nil { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
     underlined = shown
     underlinedInk = markedInk
   }
