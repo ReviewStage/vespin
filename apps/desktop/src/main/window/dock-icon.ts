@@ -83,6 +83,7 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
       painted += 1;
 
       if (painted >= PAINT_FRAMES) break;
+      window.webContents.invalidate();
     }
 
     throw new Error(`no frame held the band after ${PAINT_FRAMES} paints`);
