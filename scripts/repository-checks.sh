@@ -54,7 +54,6 @@ node --input-type=module -e '
         "app-state-reads.ts",
         "inbox-rows.ts",
         "task-list-windows.ts",
-        "task-list-kept-rows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",
         "follow-stream.ts",

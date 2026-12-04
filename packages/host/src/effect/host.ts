@@ -22,7 +22,6 @@ import type { Composer } from "../composer.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
-import type { TaskListRowsSource } from "../task-list-kept-rows.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import { layersInOrder } from "./composer.js";
 
@@ -79,7 +78,6 @@ export interface HostAssembly {
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
-  readonly taskListRows: TaskListRowsSource;
 }
 
 export class HostAssemblyTag extends Context.Service<HostAssemblyTag, HostAssembly>()(
