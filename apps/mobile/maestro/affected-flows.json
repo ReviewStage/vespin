@@ -91,6 +91,7 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
+          "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
