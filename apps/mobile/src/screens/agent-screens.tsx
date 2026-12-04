@@ -63,7 +63,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -232,7 +232,6 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
-import { releaseSplashForLanding } from "../splash.js";
 import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -723,18 +722,6 @@ export function AgentScreen() {
   );
 }
 
-function useChatLandingDrawn(held: HeldRead<unknown>): void {
-  const shown = standingHolds(held.standing);
-  const drawn = held.standing !== HELD_STANDING.NEVER;
-
-  useAppReadyCount(shown, held.standing === HELD_STANDING.KEPT);
-
-  useEffect(() => {
-    if (drawn) releaseSplashForLanding();
-  }, [drawn]);
-  useEffect(() => releaseSplashForLanding, []);
-}
-
 const AgentConversation = memo(function AgentConversation({
   id,
   suggestedBy,
@@ -858,7 +845,7 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
-  useChatLandingDrawn(chatHeld);
+  useAppReadyCount(standingHolds(chatHeld.standing), chatHeld.standing === HELD_STANDING.KEPT);
   const reacting = useChatReact(id);
 
   const askLinks = useMemo(

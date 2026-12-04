@@ -11,6 +11,7 @@ env:
             id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
           timeout: 30000
           optional: true
+      - waitForAnimationToEnd
       - repeat:
           times: 10
           while:

@@ -1,8 +1,8 @@
 import { type IosTab, iosRouteOnTab } from "@repo/features/ios-app-links";
 
-const THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
-const THREAD_ADDRESS = ["tasks", "agent", undefined, "thread", undefined] as const;
+const THREAD_ADDRESS = ["agents", undefined, "thread", undefined] as const;
 
 export type PanelThread = {
   readonly agentId: string;
@@ -43,7 +43,7 @@ function threadOfPage(page: StandingPage): PanelThread | undefined {
     parts.length === THREAD_ADDRESS.length &&
     THREAD_ADDRESS.every((part, at) => part === undefined || part === parts[at]);
 
-  const [, , agentId, , root] = parts;
+  const [, agentId, , root] = parts;
 
   if (!isThread || agentId === undefined || root === undefined) return undefined;
 

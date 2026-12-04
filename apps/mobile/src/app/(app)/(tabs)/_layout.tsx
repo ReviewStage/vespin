@@ -14,6 +14,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
+import { useOwedChiefOpening } from "../../../agents/chief-opening.js";
 import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
@@ -61,6 +62,7 @@ function useTabsKept(): readonly string[] {
   useChiefAsks();
   useQuickActionRouting(hearChiefQuickAction);
   const segments: readonly string[] = useSegments();
+  useOwedChiefOpening(segments);
   useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
   useKeepStandingTab();
 
