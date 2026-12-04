@@ -82,7 +82,6 @@ const DeviceSchema = Schema.Struct({
   setup: Schema.NullOr(deviceSetupSchema),
   setupFailure: Schema.NullOr(Schema.String),
   agentsPausedAt: Schema.NullOr(Schema.Date),
-  commandMode: Schema.NullOr(machineCommandModeSchema),
 });
 
 export type Device = typeof DeviceSchema.Type;
@@ -341,7 +340,6 @@ const findSeen = SqlSchema.findAll({
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
-          commandMode: device.commandMode,
         })
         .from(device)
         .where(
@@ -377,7 +375,6 @@ const findNamed = SqlSchema.findAll({
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
-          commandMode: device.commandMode,
         })
         .from(device)
         .where(inArray(device.id, [...ids])),

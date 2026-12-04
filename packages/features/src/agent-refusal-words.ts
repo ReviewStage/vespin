@@ -120,7 +120,7 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.SETUP_FAILED:
       return `${name} couldn't set up local agents. Try again in a few minutes, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NOT_OWNER:
-      return `${device?.name ?? "This device"} takes no agents here. ${device?.owner ?? "Its owner"} set its commands to Never, or can't see this task.`;
+      return `${device?.name ?? "This device"} can't take this agent. ${device?.owner ?? "Its owner"} can't see this task.`;
     case LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN:
       return `${name} runs an older vespin-host, which can't work in a repository on its own GitHub sign-in. Update its host, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PERMISSION_MODES:
