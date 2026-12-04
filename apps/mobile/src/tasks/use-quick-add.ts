@@ -1,6 +1,7 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
+import { type NativeStackNavigationProp, useIsFocused, useNavigation } from "expo-router";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
@@ -130,14 +131,37 @@ export function askSubTaskAdd(taskId: string): void {
   tellSubTaskAsk({ taskId, until: Date.now() + SUB_TASK_ASK_WAITS_MS });
 }
 
+const SETTLE_WAITS_MS = 700;
+
+type StackNavigation = NativeStackNavigationProp<Record<string, undefined>>;
+
 export function useSubTaskAddAsks(taskId: string, open: () => void): void {
   const asked = useSyncExternalStore(hearSubTaskAsks, subTaskAskNow, subTaskAskNow);
+  const focused = useIsFocused();
+  const navigation = useNavigation<StackNavigation>();
   const opens = useEffectEvent(open);
 
   useEffect(() => {
-    if (asked === undefined || asked.taskId !== taskId) return;
-    tellSubTaskAsk(undefined);
+    if (!focused || asked === undefined || asked.taskId !== taskId) return undefined;
+    let done = false;
 
-    if (Date.now() <= asked.until) opens();
-  }, [asked, taskId]);
+    const settle = () => {
+      if (done) return;
+      done = true;
+      tellSubTaskAsk(undefined);
+
+      if (Date.now() <= asked.until) opens();
+    };
+
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (!event.data.closing) settle();
+    });
+
+    const waited = setTimeout(settle, SETTLE_WAITS_MS);
+
+    return () => {
+      stop();
+      clearTimeout(waited);
+    };
+  }, [asked, focused, taskId, navigation]);
 }
