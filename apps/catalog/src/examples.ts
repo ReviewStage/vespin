@@ -108,6 +108,7 @@ import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
 import { PANE_PINS_EXAMPLE } from "./examples/pane-pins";
+import { PERMISSION_GUIDE_EXAMPLE } from "./examples/permission-guide";
 import { PERMISSION_ROWS_EXAMPLE } from "./examples/permission-rows";
 import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
@@ -304,6 +305,7 @@ export const EXAMPLES: readonly Example[] = [
   THUMB_STRIPS_EXAMPLE,
   PAGE_TOOLBAR_EXAMPLE,
   PANE_BARS_EXAMPLE,
+  PERMISSION_GUIDE_EXAMPLE,
   PERMISSION_ROWS_EXAMPLE,
   PICTURE_SETS_EXAMPLE,
   PICTURE_TILES_EXAMPLE,

@@ -310,6 +310,8 @@ export * from "./components/pane-pin/pane-pin.js";
 
 export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
+export * from "./components/permission-guide/permission-guide.js";
+
 export * from "./components/permission-row/permission-row.js";
 
 export * from "./components/photo-pick/photo-pick.js";

@@ -12,12 +12,9 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
@@ -77,12 +74,6 @@ export function useAgentModelPick(
   const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const runtime = agent?.runtime;
 
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
-    [agent?.workspaceId],
-  );
-
-  const { data: switchOn = false } = useQuery({ ...appStateQuery, select: experimentSelect });
   const transcript = useHeldTranscript(agentId)?.rows;
   const messages = transcript?.messages;
   const older = transcript?.before !== undefined;
@@ -99,14 +90,14 @@ export function useAgentModelPick(
   const permissionMode = agent?.permissionMode;
 
   const offered = useMemo(() => {
-    if (!switchOn || goalRunning !== false || reach === undefined) {
+    if (goalRunning !== false || reach === undefined) {
       return runtimeModels(catalog, runtime);
     }
 
     const { macProviders, paidProviders } = reach;
 
     return switchModels(catalog, runtime, { permissionMode, macProviders, paidProviders });
-  }, [switchOn, goalRunning, reach, catalog, runtime, permissionMode]);
+  }, [goalRunning, reach, catalog, runtime, permissionMode]);
 
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 

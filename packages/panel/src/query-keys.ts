@@ -18,6 +18,7 @@ export const QUERY_ROOT = {
   MENTION_AGENTS: "mention-agents",
   COMPUTER_USE_APPS: "computer-use-apps",
   COMPUTER_USE_APP_ICON: "computer-use-app-icon",
+  PERMISSION_ART: "permission-art",
   FOLLOWER_MACHINES: "follower-machines",
   MACHINE_ALLOWED_APPS: "machine-allowed-apps",
   MAC_APP_ICON_ASKED: "mac-app-icon-asked",

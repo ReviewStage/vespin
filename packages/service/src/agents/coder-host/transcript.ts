@@ -33,7 +33,6 @@ import {
   turnsBefore,
   turnsNamed,
 } from "@repo/database/models/message-reads";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -66,7 +65,6 @@ import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { turnRecordOf } from "@repo/features/turn-record";
-import { EXPERIMENT } from "@repo/settings";
 import type { ToolSet } from "ai";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
 import {
@@ -146,7 +144,7 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId" | "organizationId">;
+type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId">;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -431,10 +429,6 @@ const routingOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
 const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
   Effect.gen(function* () {
     if (own === undefined) return undefined;
-
-    if (!(yield* workspaceExperimentOn(own.organizationId, EXPERIMENT.HARNESS_SWITCH))) {
-      return undefined;
-    }
 
     if (own.machine === AGENT_MACHINE.DEVICE) {
       const mac = (yield* macOffers(target.userId)).find((each) => each.deviceId === own.deviceId);
