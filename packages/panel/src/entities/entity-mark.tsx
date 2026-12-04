@@ -177,7 +177,12 @@ const AUTOMATION_MARK: EntityMark<
 
 const SERVER_MARK: EntityMark<EntityOf<typeof ENTITY_KIND.SERVER | typeof ENTITY_KIND.TOOL>> = (
   server,
-) => <ProviderMark provider={server.provider} />;
+) =>
+  "server" in server ? (
+    <EntityGlyph kind={ENTITY_KIND.SERVER} />
+  ) : (
+    <ProviderMark provider={server.provider} />
+  );
 
 const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.PLAN]: (plan) => <PlanMark taskId={plan.taskId} />,
