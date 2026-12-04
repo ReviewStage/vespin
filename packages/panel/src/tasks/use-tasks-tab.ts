@@ -40,7 +40,6 @@ import {
   heldValue,
   taskListStanding,
 } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -83,12 +82,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import {
-  beginPanelSpan,
-  PANEL_SPAN,
-  PANEL_SPAN_ATTRIBUTE,
-  recordPanelSpan,
-} from "../panel-spans.js";
+import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
   LINK_ROUTED_PLACE,
   ON_STANDING_TASK,
@@ -114,7 +108,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -505,10 +499,6 @@ export function useTasksTab(input: {
 
   const inboxView = routedInbox.open ? routedInbox : undefined;
 
-  const timeInboxOpen = () => {
-    if (inboxView === undefined) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-  };
-
   const [inboxSingle, setInboxSingle] = useState(false);
   const agentView = input.agentView.agentId === undefined ? undefined : input.agentView;
   const navigations = useRef(0);
@@ -873,8 +863,6 @@ export function useTasksTab(input: {
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
   useHeldTerminalTabs(stagedPanel?.terminals);
 
-  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
-
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
@@ -888,7 +876,7 @@ export function useTasksTab(input: {
             pages: panelPages,
             stop: inboxChosen?.itemId,
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: inboxFeed ? true : undefined,
+            threads: true,
           }
         : {
             id: viewed.activeTaskId,
@@ -1826,7 +1814,6 @@ export function useTasksTab(input: {
       },
       () => {
         landed();
-        timeInboxOpen();
 
         if (chosen !== undefined) routedInbox.onHold(chosen);
       },
@@ -1989,7 +1976,11 @@ export function useTasksTab(input: {
       const taskId = agent?.taskId ?? null;
 
       if (taskId === null) {
-        linkArrive(() => openAgentPage(agentId, home), NOTHING);
+        const beside = { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } } as const;
+        linkArrive(
+          () => openAgentPage(agentId, home),
+          () => pressTab({ sidePanel, mainTabs, onKeys }, beside),
+        );
 
         return;
       }

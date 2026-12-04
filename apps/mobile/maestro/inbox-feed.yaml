@@ -6,7 +6,6 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
@@ -148,7 +147,6 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       landThreads: "true"
 - extendedWaitUntil:
     visible: "Needs you \\d+"

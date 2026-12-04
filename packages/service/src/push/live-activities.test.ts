@@ -27,12 +27,6 @@ import {
   refreshLiveActivity,
 } from "./live-activities.js";
 
-/**
- * A member's Live Activity, over a real store and the recording APNs sender:
- * one member's refresh never pushes another's phone. Synthetic accounts,
- * agents, and tokens throughout; the test clock is shared by the file's cases.
- */
-
 const BUNDLE_ID = "dev.vespin.ios";
 
 const openUser = Effect.gen(function* () {
@@ -44,10 +38,8 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** A token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2);
 
-/** A phone of the member's that registered its push-to-start token; the tokens. */
 const phoneOf = (userId: string) =>
   Effect.gen(function* () {
     const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
@@ -58,13 +50,11 @@ const phoneOf = (userId: string) =>
     return { phone, startToken };
   });
 
-/** Where an agent stands toward a Manager: its task's Manager, and the agent that started it. */
 interface ManagedPlace {
   readonly managerAgentId?: string;
   readonly startedByAgentId?: string;
 }
 
-/** An agent of the member's titled as given, with a turn running from now, under the Manager its place names; its id and a door to settle the turn. */
 const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;

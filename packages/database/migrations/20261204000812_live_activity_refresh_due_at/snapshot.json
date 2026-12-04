@@ -1,12 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "d4615ad5-c30f-471c-a291-33f13cae7633",
-  "prevIds": [
-    "2123ec40-7925-4175-932f-347794e93541",
-    "bd75d138-7162-438e-ae6e-0a623b6582e5",
-    "d9825020-bc51-417c-9cb7-2e8f34477df1"
-  ],
+  "id": "ebf4915a-72c0-489c-acfe-7dca6a5797cc",
+  "prevIds": ["a351cf80-cb88-42d0-b43d-8107f128a736"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -15314,7 +15310,7 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,

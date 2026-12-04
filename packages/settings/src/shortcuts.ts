@@ -2,7 +2,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { isWireString, type UnparsedWireValue } from "@repo/wire";
 import { HOST_CAPABILITY, type HostCapability } from "./capabilities.js";
 import {
-  EXPERIMENT,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
@@ -494,7 +493,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.INBOX_SHORTCUTS]: {
     label: "Inbox shortcuts",
     chord: { key: SHORTCUT_KEY.SLASH, plain: true, shift: true },
-    experiment: EXPERIMENT.INBOX_FEED,
     inbox: true,
   },
   [APP_COMMAND.SET_STATUS]: {

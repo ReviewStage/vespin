@@ -50,7 +50,6 @@ it("a link whose claims were changed, that another key signed, or that was minte
 });
 
 it("a link issued before the token code was shared still reads back", () => {
-  // Minted by the earlier per-file code, with this key and `app-page-link-v1`; its bytes must never change.
   const issued =
     "eyJzaXRlIjoiaHR0cHM6Ly92ZXNwaW4ucGFnZSIsInVzZXJJZCI6InVzZXItMSIsIm93bmVyIjp7ImtpbmQiOiJ0YXNrIiwidGFza0lkIjoiM2Y2YzFiMmEtOGQ0ZS00ZjEwLTlhN2ItNWMyZDFlMGZhMjFiIn0sInBhZ2VJZCI6IjBiNmY2YjUyLTJjMWUtNGY4ZS05YTRkLTdmMWMyZTlkNWEwMSIsInZlcnNpb24iOjIsInVudGlsIjoxNzkzNTg4NDYwMDAwfQ.Hu48UHyWq7jxJYnVHulAxHjdwOJGhHaUQuOLCcV5nV0";
 

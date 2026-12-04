@@ -743,17 +743,19 @@ export function taskReachedByJoin(userId: string): SQL {
   return taskReachedThrough(userId, membership);
 }
 
-function pageWorkspaceOf(): SQL {
-  const taskWorkspace = queryBuilder
-    .select({ organizationId: task.organizationId })
-    .from(task)
-    .where(eq(task.id, taskPageVersion.taskId));
-
-  return sql`coalesce(${taskPageVersion.workspaceId}, (${taskWorkspace}))`;
+export function pageReadableBy(userId: string): SQL {
+  return memberOfWorkspace(userId, taskPageVersion.workspaceId);
 }
 
-export function pageReadableBy(userId: string): SQL {
-  return memberOfWorkspace(userId, pageWorkspaceOf());
+export function pageRevisableIn(userId: string, workspaceId: string): SQL {
+  return and(pageReadableBy(userId), eq(taskPageVersion.workspaceId, workspaceId)) ?? sql`false`;
+}
+
+export function agentOfMemberWorkspace(userId: string, agentId: string): SQL {
+  return (
+    and(eq(agentTable.id, agentId), memberOfWorkspace(userId, agentTable.organizationId)) ??
+    sql`false`
+  );
 }
 
 export function reachableTask(userId: string, taskId: string): SQL | undefined {

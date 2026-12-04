@@ -18,7 +18,7 @@ import {
 } from "@repo/features/custom-mcp-wire";
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -220,6 +220,22 @@ const findListed = SqlSchema.findAll({
     ),
 });
 
+const deleteDraft = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
+  execute: ({ userId, name }) =>
+    Database.use((db) =>
+      db
+        .delete(server)
+        .where(
+          and(
+            eq(server.userId, userId),
+            eq(server.name, name),
+            eq(server.status, CUSTOM_MCP_STATUS.DRAFT),
+          ),
+        ),
+    ),
+});
+
 const insertRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
@@ -272,11 +288,16 @@ export function listCustomMcpServers(
   return findListed(userId);
 }
 
-/** The server added for its member, answering false where they already keep one of its name. */
+/**
+ * The server added for its member, answering false where they already keep
+ * one of its name. A server that is no draft replaces a draft of its name an
+ * agent left, in the same transaction, so the draft is never lost without
+ * the server standing in its place.
+ */
 export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = added;
 
-  return Effect.map(
+  const inserted = Effect.map(
     insertRow({
       ...row,
       state: state ?? null,
@@ -285,6 +306,14 @@ export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<b
       sealedCredential: sealed?.sealedCredential ?? null,
     }),
     (rows) => rows.length > 0,
+  );
+
+  if (added.status === CUSTOM_MCP_STATUS.DRAFT) return inserted;
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(deleteDraft({ userId: added.userId, name: added.name }), inserted),
+    ),
   );
 }
 

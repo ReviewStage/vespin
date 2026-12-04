@@ -205,9 +205,13 @@ export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
 });
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
-  function* (now: number, late?: LateCatches) {
+  function* (
+    now: number,
+    late?: LateCatches,
+    queuedFor: Duration.Duration = TURN_DELIVERY.REPUBLISH_AFTER,
+  ) {
     const queue = yield* TurnQueue;
-    const queuedBefore = new Date(now - Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER));
+    const queuedBefore = new Date(now - Duration.toMillis(queuedFor));
 
     const turns = yield* turnsAwaitingRunner(
       queuedBefore,
@@ -229,9 +233,7 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
       lateAmong(
         turns.map(
           (turn) =>
-            turn.leaseUntil.getTime() -
-            TURN_DEADLINE.PICKUP_MS +
-            Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER),
+            turn.leaseUntil.getTime() - TURN_DEADLINE.PICKUP_MS + Duration.toMillis(queuedFor),
         ),
         read,
       ),
