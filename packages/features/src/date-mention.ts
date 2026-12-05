@@ -1,7 +1,7 @@
 import { DAY_MS } from "@repo/runtime/vocabulary";
 import { SCHEMA_REFUSAL } from "@repo/wire";
 import { wireRefusal } from "@repo/wire/effect";
-import { DateTime, Option, Predicate, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { distanceText } from "./time-format.js";
 
 const LOCALE = "en-US";
@@ -673,18 +673,17 @@ export function dateToday(now: number, zone: string): string | undefined {
   return today === undefined ? undefined : isoDay(today);
 }
 
-function defaultZoneOf(formats: unknown): string | undefined {
-  if (!Predicate.hasProperty(formats, "getDefaultTimeZone")) return undefined;
-  const read = formats.getDefaultTimeZone;
-
-  if (!Predicate.isFunction(read)) return undefined;
-  const zone: unknown = read();
-
-  return typeof zone === "string" ? zone : undefined;
+interface DefaultZoneFormats {
+  readonly getDefaultTimeZone: () => string;
 }
 
 export function readerZone(): string {
-  return defaultZoneOf(Intl.DateTimeFormat) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const formats = Intl.DateTimeFormat;
+
+  if (!("getDefaultTimeZone" in formats)) return formats().resolvedOptions().timeZone;
+
+  // SAFETY: an `Intl.DateTimeFormat` that says its default zone is FormatJS's polyfill, whose `getDefaultTimeZone` is the zone a new formatter resolves to.
+  return (formats as DefaultZoneFormats).getDefaultTimeZone();
 }
 
 export const timeZoneSchema = Schema.String.check(
