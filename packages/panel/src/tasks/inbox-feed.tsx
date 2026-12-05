@@ -23,6 +23,7 @@ import {
   feedInboxCount,
   feedLaidRead,
   feedLay,
+  feedNeedsYouCount,
   feedOrder,
   feedReminderMark,
   feedUnreadCount,
@@ -1872,8 +1873,8 @@ function InboxSections({
   const needing = new Set(needsYou.map((entry) => entry.key));
   const drawnNeeds = drawn.filter((entry) => needing.has(entry.key));
   const drawnFresh = drawn.filter((entry) => !needing.has(entry.key));
-  const waiting = needsYou.filter((entry) => entry.need !== undefined).length;
-  const unread = fresh.filter((entry) => entry.unread).length;
+  const waiting = feedNeedsYouCount(needsYou);
+  const unread = feedUnreadCount(fresh);
 
   return (
     <div className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap">
