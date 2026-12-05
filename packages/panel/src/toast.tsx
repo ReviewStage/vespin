@@ -12,7 +12,7 @@ import {
   ToastStack,
   type ToastTone,
 } from "@repo/ui";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { copyThroughShell } from "./copy-feedback.js";
 import { failureOfConnection, reportShownFailure, type ShownFailure } from "./failure-report.js";
 import { usePlainLinkNames } from "./tasks/use-link-standing.js";
@@ -238,12 +238,12 @@ function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
 function NoticeToast({
   toast,
   notice,
+  chip,
 }: {
   toast: StandingToast<ToastData>;
   notice: KeptNotice;
+  chip: ToastChip | undefined;
 }): React.JSX.Element {
-  const links = usePlainLinkNames();
-  const chip = useMemo(() => noticeChip(notice, links), [notice, links]);
   const actions = useMemo(() => noticeActions(notice, toast.id), [notice, toast.id]);
 
   return (
@@ -262,13 +262,34 @@ function NoticeToast({
   );
 }
 
-function ToastCard({ toast }: { toast: StandingToast<ToastData> }): React.JSX.Element | null {
+function ChipNoticeToast({
+  toast,
+  notice,
+}: {
+  toast: StandingToast<ToastData>;
+  notice: KeptNotice;
+}): React.JSX.Element {
+  const links = usePlainLinkNames();
+  const chip = useMemo(() => noticeChip(notice, links), [notice, links]);
+
+  return <NoticeToast toast={toast} notice={notice} chip={chip} />;
+}
+
+const ToastCard = memo(function ToastCard({
+  toast,
+}: {
+  toast: StandingToast<ToastData>;
+}): React.JSX.Element | null {
   const notice = toast.data?.notice;
 
   if (notice === undefined) return null;
 
-  return <NoticeToast toast={toast} notice={notice} />;
-}
+  return notice.chip === undefined ? (
+    <NoticeToast toast={toast} notice={notice} chip={undefined} />
+  ) : (
+    <ChipNoticeToast toast={toast} notice={notice} />
+  );
+});
 
 export function ToastHost(): React.JSX.Element {
   useEffect(() => {
