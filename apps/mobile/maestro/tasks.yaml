@@ -132,10 +132,22 @@ env:
     when:
       notVisible: "No task selected"
     commands:
-      - swipe:
-          from:
-            text: "Weekly digest email"
-          direction: RIGHT
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true'}
+          commands:
+            - swipe:
+                from:
+                  text: "Weekly digest email"
+                direction: RIGHT
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                start: "14%, 15%"
+                end: "31%, 15%"
+                duration: 600
       - waitForAnimationToEnd
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
