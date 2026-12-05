@@ -13,7 +13,7 @@ import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
 
-const READS_BEFORE_ROWS = 2;
+const WRITTEN_AT_READ = 1;
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
@@ -127,7 +127,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
 );
 
 it.effect(
-  "loads every kept row in held order through async reads, a write landing between them winning",
+  "loads a kept read's keys with its own cursor and its rows as they stand, through async reads a write lands between",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped();
@@ -158,6 +158,13 @@ it.effect(
             database
               .prepare("UPDATE row SET row = ? WHERE kind = ? AND key = ?")
               .run(JSON.stringify(plan("p5", "renamed")), kind, "p5");
+            database
+              .prepare("INSERT INTO row VALUES (?, ?, ?)")
+              .run(kind, "p200", JSON.stringify(plan("p200", "kept")));
+            database
+              .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+              .run(read, "", kind, "p200", keys.length);
+            database.prepare("UPDATE cursor SET cursor = ? WHERE read = ?").run('"8"', read);
           };
 
           const waiting: LocalDatabaseConnection = {
@@ -165,7 +172,7 @@ it.effect(
             allAsync: async (sql, parameters) => {
               await Promise.resolve();
 
-              if (reads === READS_BEFORE_ROWS) writtenMeanwhile();
+              if (reads === WRITTEN_AT_READ) writtenMeanwhile();
               reads += 1;
 
               return database.prepare(sql).all(...parameters);
