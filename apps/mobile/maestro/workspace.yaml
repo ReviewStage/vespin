@@ -67,4 +67,4 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Inbox
-- assertVisible: "Release manager"
+- assertVisible: "Inbox [1-9][0-9]*"
