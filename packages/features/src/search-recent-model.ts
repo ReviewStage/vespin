@@ -9,6 +9,7 @@ export const RECENT_WORDS = {
   TITLE: "Recent",
   CLEAR: "Clear",
   CLEAR_HEARD: "Clear recent searches",
+  UNNAMED: "Reading…",
 } as const;
 
 const recentOpenedSchema = Schema.Struct({

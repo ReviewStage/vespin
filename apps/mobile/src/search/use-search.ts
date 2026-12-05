@@ -11,7 +11,12 @@ import {
   type SearchFoundKind,
   taskSearchSubject,
 } from "@repo/features/search-found-model";
-import { type RecentOpened, type RecentRow, recentRows } from "@repo/features/search-recent-model";
+import {
+  RECENT_WORDS,
+  type RecentOpened,
+  type RecentRow,
+  recentRows,
+} from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
@@ -57,7 +62,7 @@ function windowUnsettled(read: ReadWindow<unknown>): boolean {
 }
 
 function standIn(opened: RecentOpened, pending: boolean): RecentStandIn | undefined {
-  return pending && opened.name !== undefined ? { keptName: opened.name } : undefined;
+  return pending ? { keptName: opened.name ?? RECENT_WORDS.UNNAMED } : undefined;
 }
 
 export interface SearchFound {
