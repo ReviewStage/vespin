@@ -1,8 +1,12 @@
 import {
+  PRODUCT_BUILD_LAUNCH,
   PRODUCT_FIRST_ROWS,
+  PRODUCT_LANDING,
   PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
+  type ProductBuildLaunch,
+  type ProductLanding,
   type ProductLaunchSeconds,
   type ProductReadState,
   productLaunchSeconds,
@@ -16,7 +20,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
@@ -75,6 +79,26 @@ const LAUNCH_STARTED_AT = (() => {
 })();
 
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+
+const LAUNCHED_BUILD_KEY = "launchedBuild";
+
+const BUILD_LAUNCH: ProductBuildLaunch | undefined =
+  BUILD_NUMBER === undefined
+    ? undefined
+    : Settings.get(LAUNCHED_BUILD_KEY) === BUILD_NUMBER
+      ? PRODUCT_BUILD_LAUNCH.LATER
+      : PRODUCT_BUILD_LAUNCH.FIRST;
+
+let landedOn: ProductLanding | undefined;
+
+function launchMarks(landing: ProductLanding | undefined) {
+  if (BUILD_NUMBER !== undefined) Settings.set({ [LAUNCHED_BUILD_KEY]: BUILD_NUMBER });
+
+  return {
+    landing: landing ?? landedOn ?? PRODUCT_LANDING.OTHER,
+    ...(BUILD_LAUNCH === undefined ? undefined : { build_launch: BUILD_LAUNCH }),
+  };
+}
 
 function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
   const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
@@ -153,6 +177,7 @@ export function noteSignedIn(): void {
   counted = false;
   firstShownKept = undefined;
   firstShownAt = undefined;
+  landedOn = undefined;
 
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "background") leftSinceSignIn = true;
@@ -164,8 +189,16 @@ export function noteSignedIn(): void {
   };
 }
 
-export function useAppReadyCount(shown: boolean, rowsKept?: boolean): void {
+export function useAppReadyCount(
+  shown: boolean,
+  landing: ProductLanding | undefined,
+  rowsKept?: boolean,
+): void {
   const count = useHostCount();
+
+  useEffect(() => {
+    if (landing !== undefined) landedOn ??= landing;
+  }, [landing]);
 
   const splashGone = useSyncExternalStore(
     hearLaunchPhases,
@@ -316,8 +349,9 @@ export function useAppReadyCount(shown: boolean, rowsKept?: boolean): void {
       ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
       ready_after: after,
+      ...launchMarks(landing),
     });
-  }, [count, shown, active, keptRows, splashGone, rowsDrawn]);
+  }, [count, shown, landing, active, keptRows, splashGone, rowsDrawn]);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {
@@ -368,6 +402,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         inbox_read: inboxReadOf(state),
         tasks_read: tasksReadOf(state),
         workspaces_read: workspacesReadOf(state),
+        ...launchMarks(undefined),
       });
     });
   }, [signedIn, count, client]);

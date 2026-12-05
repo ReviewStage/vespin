@@ -1,5 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -1478,7 +1478,7 @@ function useInboxScreen(
     searchPlace: agent === undefined ? INBOX_SEARCH_PLACE.INBOX : undefined,
   });
 
-  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held));
+  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held), PRODUCT_LANDING.INBOX);
   const acts = useInboxActs();
   const scopes = scopeSegments(show, choose, look);
   const selecting = useInboxChoosing();
@@ -1731,7 +1731,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
+  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox), PRODUCT_LANDING.INBOX);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
