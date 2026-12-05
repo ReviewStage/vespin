@@ -381,7 +381,7 @@ function DmsStackScreen() {
 }
 
 function DmsPageScreen() {
-  const { selected, unselect } = useSplitSelection(SPLIT_TAB.DMS);
+  const { selected, unselect } = useSplitSelection(SPLIT_TAB.AGENTS);
 
   return selected === undefined ? (
     <NoAgentPage />

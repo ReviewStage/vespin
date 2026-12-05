@@ -20,7 +20,7 @@ const LIST_ASIDE: ReadonlySet<IosTab> = new Set([
   IOS_TAB.INBOX,
   IOS_TAB.TASKS,
   IOS_TAB.AUTOMATIONS,
-  IOS_TAB.DMS,
+  IOS_TAB.AGENTS,
 ]);
 
 export function listStandsAside(place: IosTab | undefined): boolean {

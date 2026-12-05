@@ -56,7 +56,7 @@ const TAB_PLACE = {
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
   [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
-  [IOS_TAB.DMS]: undefined,
+  [IOS_TAB.AGENTS]: undefined,
 } as const satisfies Record<IosTab, SidebarPlace | undefined>;
 
 function sidebarStep(opensIn: IosTab | undefined, ownRow: boolean): SidebarStep {
@@ -115,7 +115,7 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const openSettings = useOpenSettings();
-  const pickAgent = usePickInPlace(SPLIT_TAB.DMS);
+  const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { drawn, read } = useDms();
   const { refreshTasks } = useInboxActs();
   const standing = iosTabOfGroup(tabGroupOf(useSegments()));
@@ -148,7 +148,7 @@ export function AppSidebarPane() {
 
     if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return echoOpened(id);
 
-    stepSidebarAside(sidebarStep(IOS_TAB.DMS, false));
+    stepSidebarAside(sidebarStep(IOS_TAB.AGENTS, false));
     pickAgent(id);
   };
 

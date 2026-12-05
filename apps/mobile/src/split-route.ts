@@ -1,6 +1,5 @@
 import {
-  IOS_TAB,
-  iosAgentRoute,
+  IOS_AGENTS_ROUTE,
   iosRouteAgent,
   iosRouteOnTab,
   iosRouteTab,
@@ -23,7 +22,7 @@ import { useOwnTab } from "./tab-route.js";
 export const SPLIT_TAB = {
   INBOX: "/inbox",
   TASKS: "/tasks",
-  DMS: "/dms",
+  AGENTS: IOS_AGENTS_ROUTE,
 } as const;
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
@@ -31,8 +30,6 @@ export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
 function itemRoute(tab: SplitTab, id: string): string {
-  if (tab === SPLIT_TAB.DMS) return iosRouteOnTab(iosAgentRoute(id), IOS_TAB.DMS);
-
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);
 }
 
@@ -88,9 +85,9 @@ function useSplitPicked(tab: SplitTab): string | undefined {
 
 export function useShownAgent(): string | undefined {
   const pathname = usePathname();
-  const picked = useSplitPicked(SPLIT_TAB.DMS);
+  const picked = useSplitPicked(SPLIT_TAB.AGENTS);
 
-  return iosRouteAgent(pathname) ?? (pathname === SPLIT_TAB.DMS ? picked : undefined);
+  return iosRouteAgent(pathname) ?? (pathname === SPLIT_TAB.AGENTS ? picked : undefined);
 }
 
 type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
