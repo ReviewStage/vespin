@@ -5,6 +5,8 @@ export const PERSON_PAGE_WORDS = {
   WORKING: "Working now",
   AGENTS: "Agents",
   MANAGERS: "Managers",
+  AUTOMATIONS: "Automations",
+  MACHINES: "Machines",
   FORMER: "Former member",
   OUTSIDE: "Not in this workspace",
   COPY_EMAIL: "Copy email",
@@ -19,6 +21,14 @@ export const PERSON_SECTION_WORDS = {
   SHOW_TASKS: { YOURS: "Show my tasks in the sidebar", THEIRS: "Show their tasks in the sidebar" },
   NOTHING: { YOURS: "Nothing of yours here yet.", THEIRS: "Nothing of theirs here yet." },
   UNREAD: { YOURS: "Your profile could not be read.", THEIRS: "Their profile could not be read." },
+  AUTOMATIONS_UNREAD: {
+    YOURS: "Your automations could not be read.",
+    THEIRS: "Their automations could not be read.",
+  },
+  MACHINES_UNREAD: {
+    YOURS: "Your machines could not be read.",
+    THEIRS: "Their machines could not be read.",
+  },
 } as const;
 
 export function personWords(

@@ -1,7 +1,6 @@
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
-import { automationOwner } from "@repo/features/automation-list-model";
-import { AUTOMATION_SCOPE, type AutomationSummary } from "@repo/features/automation-wire";
+import type { AutomationSummary } from "@repo/features/automation-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
@@ -13,6 +12,7 @@ import {
   type PersonAgent,
   type PersonCounted,
   type PersonCounts,
+  personAutomations,
   personCounts,
   personHeld,
   personPage,
@@ -552,13 +552,7 @@ function usePersonAutomations(workspaceId: string | undefined, userId: string): 
 
   const theirs = useMemo(
     () =>
-      read === undefined || "failure" in read
-        ? []
-        : read.automations.filter(
-            (automation) =>
-              automation.creatorId === userId &&
-              automationOwner(automation) === AUTOMATION_SCOPE.WORKSPACE,
-          ),
+      read === undefined || "failure" in read ? [] : personAutomations(read.automations, userId),
     [read, userId],
   );
 
@@ -625,8 +619,6 @@ function AutomationRows({
 
   return <ListedAutomationRows automations={automations} tasks={tasks} now={now} onOpen={open} />;
 }
-
-const MACHINES_TITLE = "Machines";
 
 const MACHINE_NOUN = { one: "machine", many: "machines" } as const satisfies Noun;
 
@@ -1119,7 +1111,11 @@ function PersonColumn({
             />
           )}
           {automations.length === 0 ? null : (
-            <PersonSection title="Automations" count={automations.length} noun={AUTOMATION_NOUN}>
+            <PersonSection
+              title={PERSON_PAGE_WORDS.AUTOMATIONS}
+              count={automations.length}
+              noun={AUTOMATION_NOUN}
+            >
               <AutomationRows automations={automations} tasks={tasks} now={now} />
             </PersonSection>
           )}
@@ -1129,7 +1125,7 @@ function PersonColumn({
                 failure={unreadShown(FAILURE_SURFACE.PERSON_AUTOMATIONS_READ)}
                 onRetry={theirAutomations.onRetry}
               >
-                {`${you ? "Your" : "Their"} automations could not be read.`}
+                {personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
               </ErrorState>
             </div>
           ) : theirAutomations.reading ? (
@@ -1137,7 +1133,7 @@ function PersonColumn({
           ) : null}
           {machines.length === 0 ? null : (
             <PersonSection
-              title={MACHINES_TITLE}
+              title={PERSON_PAGE_WORDS.MACHINES}
               count={machines.length}
               noun={MACHINE_NOUN}
               fold={machinesFold}
@@ -1155,7 +1151,7 @@ function PersonColumn({
                 failure={unreadShown(FAILURE_SURFACE.PERSON_MACHINES_READ)}
                 onRetry={theirMachines.onRetry}
               >
-                {`${you ? "Your" : "Their"} machines could not be read.`}
+                {personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
               </ErrorState>
             </div>
           ) : theirMachines.reading ? (

@@ -611,7 +611,7 @@ function automationKey(automation: AutomationSummary): string {
   return automation.id;
 }
 
-function AutomationListRow({
+export function AutomationListRow({
   automation,
   workspace,
   managers,
