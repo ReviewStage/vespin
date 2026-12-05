@@ -235,11 +235,6 @@ export interface MentionSources<Row extends MentionCandidate = MentionCandidate>
   readonly pending?: ReadonlySet<MentionOfferFrom> | undefined;
 }
 
-export interface PickedMention {
-  readonly name: string;
-  readonly target: string;
-}
-
 export type MentionServer =
   | {
       readonly provider: IntegrationProvider;
