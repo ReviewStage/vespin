@@ -301,11 +301,16 @@ export function useTaskListGroupsRead<Row extends object>(
 
 const LAUNCH_SETTLED_IDLE_MS = 2000;
 
-function launchDrawn(): boolean {
+function frontStood(): boolean {
   return (
-    launchPhaseMs(LAUNCH_PHASE.INBOX) !== undefined &&
-    launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) !== undefined
+    launchPhaseMs(LAUNCH_PHASE.INBOX) !== undefined ||
+    launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined ||
+    launchPhaseMs(LAUNCH_PHASE.FRONT_FAILED) !== undefined
   );
+}
+
+function launchDrawn(): boolean {
+  return launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) !== undefined && frontStood();
 }
 
 const LAUNCH_SETTLED = { settled: false, waiting: false, hearers: new Set<() => void>() };
