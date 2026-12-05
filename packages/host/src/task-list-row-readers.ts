@@ -1,4 +1,4 @@
-import type { Collection } from "@tanstack/db";
+import type { ChangeMessage, Collection } from "@tanstack/db";
 
 export type RowHeard = () => void;
 
@@ -50,6 +50,60 @@ export function listenToRow<Row extends object>(
     if (readers.size > 0) return;
     standing.stop?.();
     standing.stop = undefined;
+  };
+}
+
+type RowMoved<Row extends object> = (change: ChangeMessage<Row, string>) => boolean;
+
+export interface AskedRows<Row extends object> {
+  readonly read: (key: string) => Row | undefined;
+  readonly listen: (heard: RowHeard) => () => void;
+}
+
+function changeSince<Row extends object>(
+  key: string,
+  was: Row | undefined,
+  now: Row | undefined,
+): ChangeMessage<Row, string> | undefined {
+  if (now === undefined) return was === undefined ? undefined : { key, type: "delete", value: was };
+
+  if (was === undefined) return { key, type: "insert", value: now };
+
+  return was === now ? undefined : { key, type: "update", value: now, previousValue: was };
+}
+
+export function askedRows<Row extends object>(
+  collection: Collection<Row, string>,
+  moved: RowMoved<Row>,
+): AskedRows<Row> {
+  const asked = new Map<string, Row | undefined>();
+
+  const movedSinceRead = (): boolean =>
+    [...asked].some(([key, was]) => {
+      const change = changeSince(key, was, collection.get(key));
+
+      return change !== undefined && moved(change);
+    });
+
+  return {
+    read: (key) => {
+      const row = collection.get(key);
+      asked.set(key, row);
+
+      return row;
+    },
+    listen: (heard) => {
+      const subscription = collection.subscribeChanges(
+        (changes) => {
+          if (changes.some((change) => asked.has(change.key) && moved(change))) heard();
+        },
+        { includeInitialState: false },
+      );
+
+      if (movedSinceRead()) heard();
+
+      return () => subscription.unsubscribe();
+    },
   };
 }
 

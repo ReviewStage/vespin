@@ -1,4 +1,5 @@
 import {
+  CUSTOM_MCP_SERVERS_GRADUATED_AT,
   GEMINI_GRADUATED_AT,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
@@ -20,6 +21,10 @@ import { InstantColumnSchema } from "./columns.js";
 const SERVED_ON = [
   { experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH, at: HARNESS_SWITCH_GRADUATED_AT },
   { experiment: GRADUATED_WORKSPACE_EXPERIMENT.GEMINI, at: GEMINI_GRADUATED_AT },
+  {
+    experiment: GRADUATED_WORKSPACE_EXPERIMENT.CUSTOM_MCP_SERVERS,
+    at: CUSTOM_MCP_SERVERS_GRADUATED_AT,
+  },
 ] as const;
 
 function servedOnEverywhere({ experiment, at }: (typeof SERVED_ON)[number]) {
@@ -51,6 +56,7 @@ export const SERVED_EXPERIMENT_ROWS = queryBuilder
   )
   .unionAll(servedOnEverywhere(SERVED_ON[0]))
   .unionAll(servedOnEverywhere(SERVED_ON[1]))
+  .unionAll(servedOnEverywhere(SERVED_ON[2]))
   .as("served_experiment");
 
 export interface WorkspaceExperimentStanding {

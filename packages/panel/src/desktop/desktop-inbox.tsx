@@ -7,7 +7,8 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { FILL_ELEMENT, Fill, TOOLBAR_CORNERS, TOOLBAR_INSET, Toolbar } from "@repo/ui";
 import { STRIP_TAB_KIND, type StripTab, type ThreadStripTab } from "@repo/ui/tab-strip-model";
-import { memo, useCallback, useMemo, useRef } from "react";
+import { Predicate } from "effect";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
@@ -21,6 +22,7 @@ import {
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import type { InboxNewThread, InboxPaneDoors } from "../tasks/inbox-pane.js";
+import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -41,11 +43,43 @@ interface DesktopInboxProps {
   phoneStart?: React.ReactNode;
 }
 
+type TasksField = TasksControl[keyof TasksControl];
+
+function sameNested(a: TasksField, b: TasksField): boolean {
+  if (a === b) return true;
+
+  if (a instanceof Map && b instanceof Map) return sameEntries(a, b);
+
+  if (a instanceof Set && b instanceof Set) return sameSet(a, b);
+
+  return Predicate.isObject(a) && Predicate.isObject(b) && sameFields(a, b);
+}
+
+function sameTasks(a: TasksControl, b: TasksControl): boolean {
+  const ours: readonly (readonly [string, TasksField])[] = Object.entries(a);
+  const theirs: ReadonlyMap<string, TasksField> = new Map(Object.entries(b));
+
+  return (
+    ours.length === theirs.size &&
+    ours.every(([key, value]) => theirs.has(key) && sameNested(value, theirs.get(key)))
+  );
+}
+
 export const DesktopInbox = memo(function DesktopInbox({
   tasks,
   room = SHELL_ROOM.WIDE,
   phoneStart = null,
 }: DesktopInboxProps): React.JSX.Element {
+  const drawn = useKept(tasks, sameTasks);
+
+  return <DrawnInbox tasks={drawn} room={room} phoneStart={phoneStart} />;
+});
+
+const DrawnInbox = memo(function DrawnInbox({
+  tasks,
+  room,
+  phoneStart,
+}: Required<DesktopInboxProps>): React.JSX.Element {
   const { groups, whole, marks, reading, failed, onRetry, named, chosen, chosenItem } =
     useInboxListing(tasks);
 
@@ -93,7 +127,13 @@ export const DesktopInbox = memo(function DesktopInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
+  const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
+
+  useLayoutEffect(() => {
+    pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
+  });
+
+  const viewThread = useCallback(({ tab, unread, mark }: ViewedThread) => {
     if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
 
     if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
@@ -102,11 +142,8 @@ export const DesktopInbox = memo(function DesktopInbox({
       openedMarks.current.set(tab.manager, byRoot);
     }
 
-    pressTab(
-      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
-      { kind: TAB_PRESS.PANEL, tab },
-    );
-  };
+    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
+  }, []);
 
   const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
     const byRoot = openedMarks.current.get(tab.manager);

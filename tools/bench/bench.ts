@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 interface Scene {
   readonly label: string;
   readonly address: string;
-  readonly setup: string | undefined;
+  readonly once: string | undefined;
+  readonly before: string | undefined;
   readonly press: string | undefined;
   readonly back: string | undefined;
 }
@@ -15,6 +16,7 @@ interface Expectation {
   readonly scene: string;
   readonly component: string;
   readonly most: number;
+  readonly drawn: boolean;
 }
 
 interface Build {
@@ -239,16 +241,17 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
   );
 }
 
-function expectationOf(flag: string): Expectation {
-  const { label, value } = labeled(flag, "expect");
+function expectationOf(flag: string, drawn: boolean): Expectation {
+  const option = drawn ? "expect-drawn" : "expect";
+  const { label, value } = labeled(flag, option);
   const at = value.lastIndexOf(":");
   const bound = value.slice(at + 1);
 
   if (at <= 0 || !WHOLE_COUNT.test(bound)) {
-    throw new Error(`--expect takes label=Component:most, not "${flag}"`);
+    throw new Error(`--${option} takes label=Component:most, not "${flag}"`);
   }
 
-  return { scene: label, component: value.slice(0, at), most: Number(bound) };
+  return { scene: label, component: value.slice(0, at), most: Number(bound), drawn };
 }
 
 function median(values: readonly number[]): number {
@@ -283,6 +286,11 @@ async function takeStep(
   step: number,
   settle: number,
 ): Promise<StepCost> {
+  if (scene.before !== undefined) {
+    await page.evaluate(scene.before);
+    await page.waitForTimeout(settle);
+  }
+
   const place =
     scene.press === undefined
       ? undefined
@@ -349,8 +357,8 @@ async function timeScene(
     });
     await page.waitForTimeout(3000);
 
-    if (scene.setup !== undefined) {
-      await page.evaluate(scene.setup);
+    if (scene.once !== undefined) {
+      await page.evaluate(scene.once);
       await page.waitForTimeout(3000);
     }
 
@@ -474,7 +482,11 @@ function heldExpectations(
       const steps = (rounds.get(build.label) ?? []).flat();
 
       const most = steps.reduce(
-        (worst, cost) => Math.max(worst, cost.namedStood.get(expectation.component) ?? 0),
+        (worst, cost) =>
+          Math.max(
+            worst,
+            (expectation.drawn ? cost.named : cost.namedStood).get(expectation.component) ?? 0,
+          ),
         0,
       );
 
@@ -482,7 +494,7 @@ function heldExpectations(
       const seen = steps.some((cost) => cost.named.has(expectation.component));
       held &&= kept;
       say(
-        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} ${expectation.drawn ? "rendered" : "re-rendered"} \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
       );
     }
   }
@@ -495,6 +507,8 @@ const { values } = parseArgs({
     build: { type: "string", multiple: true },
     scene: { type: "string", multiple: true },
     setup: { type: "string", multiple: true },
+    once: { type: "string", multiple: true },
+    before: { type: "string", multiple: true },
     press: { type: "string", multiple: true },
     back: { type: "string", multiple: true },
     rounds: { type: "string", default: "3" },
@@ -504,6 +518,7 @@ const { values } = parseArgs({
     names: { type: "string", default: "" },
     top: { type: "string", default: "0" },
     expect: { type: "string", multiple: true },
+    "expect-drawn": { type: "string", multiple: true },
     help: { type: "boolean", default: false },
   },
 });
@@ -513,7 +528,8 @@ if (values.help || values.build === undefined || values.scene === undefined) {
 
   --build    a served build: before=http://localhost:4310 (one or more)
   --scene    an address under each build: open=/app?fixture=tasks-open&scale=large&move=task&every=0
-  --setup    label=<script> run on that scene's page once it stands, a step to another place say
+  --once     label=<script> run once on that scene's page as it first stands, never again between steps
+  --before   label=<script> run before every step, untimed, then --settle waited: where each press must start
   --press    label=<selector> steps that scene by clicking the elements it matches in turn, timing each press to its paint
   --back     label=<selector> clicks the elements it matches in turn after each press, untimed, to stand the window back
   --rounds   interleaved rounds (3)      --steps   steps timed per page (20)
@@ -522,6 +538,7 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --names    comma-separated components to count per step: MainTabBars,OverviewAgents
   --top      list each build's N components rendered most per step (0)
   --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
+  --expect-drawn  label=Component:most the same, counting every render, mounts included
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
@@ -533,7 +550,15 @@ const builds = values.build.map((flag) => {
   return { label, base: value };
 });
 
-const setups = byLabel(values.setup, "setup");
+if (values.setup !== undefined) {
+  say(
+    "--setup is gone: --once runs a script once as the page stands, --before runs one before every step.",
+  );
+  process.exit(1);
+}
+
+const onces = byLabel(values.once, "once");
+const befores = byLabel(values.before, "before");
 const presses = byLabel(values.press, "press");
 const backs = byLabel(values.back, "back");
 
@@ -543,7 +568,8 @@ const scenes: Scene[] = values.scene.map((flag) => {
   return {
     label,
     address: value,
-    setup: setups.get(label),
+    once: onces.get(label),
+    before: befores.get(label),
     press: presses.get(label),
     back: backs.get(label),
   };
@@ -556,7 +582,11 @@ const options = {
 };
 
 const names = values.names.split(",").filter((name) => name !== "");
-const expectations = (values.expect ?? []).map(expectationOf);
+
+const expectations = [
+  ...(values.expect ?? []).map((flag) => expectationOf(flag, false)),
+  ...(values["expect-drawn"] ?? []).map((flag) => expectationOf(flag, true)),
+];
 
 const unknownScene = expectations.find(
   (expectation) => !scenes.some((scene) => scene.label === expectation.scene),

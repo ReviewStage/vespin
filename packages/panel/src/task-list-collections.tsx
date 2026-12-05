@@ -8,6 +8,8 @@ import {
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
+  type AskedRows,
+  askedRows,
   listenToGroups,
   listenToRow,
   type RowHeard,
@@ -234,48 +236,67 @@ export function useNamedTasksAtRest(
   }, [data, collections.tasks, typedNames, order]);
 }
 
+function failedIn(agents: Iterable<ListedAgent>): readonly ListedAgent[] {
+  const failed: ListedAgent[] = [];
+
+  for (const agent of agents) if (agent.status === AGENT_STATUS.FAILED) failed.push(agent);
+
+  return failed;
+}
+
+function sameRows(a: readonly ListedAgent[], b: readonly ListedAgent[]): boolean {
+  return a.length === b.length && a.every((agent, index) => agent === b[index]);
+}
+
 export function useFailedAgents(): readonly ListedAgent[] {
-  const collections = useTaskListCollections();
+  return useAgentsDerived(failedIn, sameRows);
+}
 
-  const { data } = useLiveQuery((q) =>
-    q
-      .from({ agent: collections.agents })
-      .where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED))
-      .select(({ agent }) => ({
-        id: agent.id,
-        taskId: agent.taskId,
-        title: agent.title,
-        model: agent.model,
-        workspaceId: agent.workspaceId,
-        settledAt: agent.settledAt,
-        archivedAt: agent.archivedAt,
-        readThrough: agent.readThrough,
-        markedUnread: agent.markedUnread,
-      })),
+function managerWorkspacesIn(agents: Iterable<ListedAgent>): ReadonlyMap<string, string> {
+  const workspaces = new Map<string, string>();
+
+  for (const agent of agents) {
+    if (agent.kind === AGENT_KIND.MANAGER) workspaces.set(agent.id, agent.workspaceId);
+  }
+
+  return workspaces;
+}
+
+function sameWorkspaces(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+  return a.size === b.size && [...a].every(([id, workspaceId]) => b.get(id) === workspaceId);
+}
+
+function useAgentsDerived<Value>(
+  derive: (agents: Iterable<ListedAgent>) => Value,
+  same: (a: Value, b: Value) => boolean,
+): Value {
+  const { agents } = useTaskListCollections();
+  const kept = useRef<{ from: object; value: Value } | undefined>(undefined);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      const subscription = agents.subscribeChanges(heard, { includeInitialState: false });
+
+      return () => subscription.unsubscribe();
+    },
+    [agents],
   );
 
-  return useMemo(
-    () =>
-      data.flatMap((row): ListedAgent[] => {
-        const agent = collections.agents.get(row.id);
+  const read = useCallback(() => {
+    const held = kept.current;
+    const now = derive(agents.values());
 
-        return agent === undefined ? [] : [agent];
-      }),
-    [data, collections.agents],
-  );
+    if (held !== undefined && held.from === agents && same(held.value, now)) return held.value;
+    kept.current = { from: agents, value: now };
+
+    return now;
+  }, [agents, derive, same]);
+
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useManagerWorkspaces(): ReadonlyMap<string, string> {
-  const collections = useTaskListCollections();
-
-  const { data } = useLiveQuery((q) =>
-    q
-      .from({ agent: collections.agents })
-      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
-      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
-  );
-
-  return useMemo(() => new Map(data.map((row) => [row.id, row.workspaceId])), [data]);
+  return useAgentsDerived(managerWorkspacesIn, sameWorkspaces);
 }
 
 interface NumberIndex {
@@ -614,78 +635,44 @@ function sameNamedAgent(a: NamedAgentRow | undefined, b: NamedAgentRow | undefin
   );
 }
 
-interface AskedRows<Row, Read> {
-  readonly read: Map<string, Read | undefined>;
-  readonly stops: Map<string, () => void>;
-  readonly pick: (row: Row | undefined) => Read | undefined;
-  readonly same: (a: Read | undefined, b: Read | undefined) => boolean;
-}
-
 const countMove = (moves: number): number => moves + 1;
 
-function followAsked<Row extends object, Read>(
-  collection: Collection<Row, string>,
-  asked: AskedRows<Row, Read>,
-  moved: RowHeard,
-): void {
-  for (const [key, read] of asked.read) {
-    if (asked.stops.has(key)) continue;
-
-    const heard = () => {
-      if (!asked.same(asked.read.get(key), asked.pick(collection.get(key)))) moved();
-    };
-
-    asked.stops.set(key, listenToRow(collection, key, heard));
-
-    if (!asked.same(asked.pick(collection.get(key)), read)) moved();
-  }
+function rowReplaced<Row extends object>(change: ChangeMessage<Row, string>): boolean {
+  return change.type !== "update" || change.previousValue !== change.value;
 }
 
-function stopFollowing(asked: Pick<AskedRows<object, unknown>, "stops">): void {
-  for (const stop of asked.stops.values()) stop();
-  asked.stops.clear();
+function namedAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
+  return (
+    change.type !== "update" ||
+    !sameNamedAgent(namedAgentOf(change.previousValue), namedAgentOf(change.value))
+  );
+}
+
+function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
+  const [moves, move] = useReducer(countMove, 0);
+
+  useEffect(() => rows.listen(move), [rows]);
+
+  return moves;
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
-  const collections = useTaskListCollections();
-
-  const asked = useRef<{
-    tasks: AskedRows<TaskSummary, TaskSummary>;
-    agents: AskedRows<ListedAgent, NamedAgentRow>;
-  }>({
-    tasks: { read: new Map(), stops: new Map(), pick: (row) => row, same: Object.is },
-    agents: { read: new Map(), stops: new Map(), pick: namedAgentOf, same: sameNamedAgent },
-  }).current;
-
-  const [moves, moved] = useReducer(countMove, 0);
-  useEffect(() => {
-    followAsked(collections.tasks, asked.tasks, moved);
-    followAsked(collections.agents, asked.agents, moved);
-  });
-  useEffect(
-    () => () => {
-      stopFollowing(asked.tasks);
-      stopFollowing(asked.agents);
-    },
-    [collections, asked],
-  );
+  const { tasks, agents } = useTaskListCollections();
+  const taskRows = useMemo(() => askedRows(tasks, rowReplaced), [tasks]);
+  const agentRows = useMemo(() => askedRows(agents, namedAgentMoved), [agents]);
+  const taskMoves = useMovesOf(taskRows);
+  const agentMoves = useMovesOf(agentRows);
 
   return useMemo(
     () => ({
       task: (taskId: string) => {
-        const row = collections.tasks.get(taskId);
-        asked.tasks.read.set(taskId, row);
+        const row = taskRows.read(taskId);
 
         return row === undefined ? undefined : renamedTask(row, typedNames);
       },
-      agent: (agentId: string) => {
-        const row = namedAgentOf(collections.agents.get(agentId));
-        asked.agents.read.set(agentId, row);
-
-        return row;
-      },
+      agent: (agentId: string) => namedAgentOf(agentRows.read(agentId)),
     }),
-    [collections, asked, typedNames, moves],
+    [taskRows, agentRows, typedNames, taskMoves, agentMoves],
   );
 }
 

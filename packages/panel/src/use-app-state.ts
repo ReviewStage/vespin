@@ -128,11 +128,21 @@ function aheadOf(client: QueryClient): DrawnAhead {
   return made;
 }
 
+function writeAppState(client: QueryClient, state: AppStateSnapshot): AppStateSnapshot | undefined {
+  const stamped = client.getQueryState(appStateQuery.queryKey)?.dataUpdatedAt;
+
+  return client.setQueryData(
+    appStateQuery.queryKey,
+    state,
+    stamped === undefined ? undefined : { updatedAt: stamped },
+  );
+}
+
 function writeHanded(client: QueryClient, state: AppStateSnapshot): void {
   const ahead = aheadOf(client);
   ahead.handed = state;
-  ahead.written = client.setQueryData(
-    appStateQuery.queryKey,
+  ahead.written = writeAppState(
+    client,
     ahead.patches.reduce((drawn, patch) => patch(drawn), state),
   );
 }
@@ -146,7 +156,7 @@ export function drawAhead(
   ahead.patches = [...ahead.patches, patch];
   const now = appStateIn(client);
 
-  if (now !== undefined) ahead.written = client.setQueryData(appStateQuery.queryKey, patch(now));
+  if (now !== undefined) ahead.written = writeAppState(client, patch(now));
 
   const done = () => {
     ahead.patches = ahead.patches.filter((each) => each !== patch);

@@ -23,7 +23,11 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT, type TranscriptNowAnswer } from "@repo/features/live-wire";
-import { joinedWindowRows, windowMessagesOf } from "@repo/features/transcript-window";
+import {
+  joinedWindowRows,
+  keptWindowMessages,
+  type WindowMessages,
+} from "@repo/features/transcript-window";
 import { MESSAGE_ROLE, type WireBoundaryInput } from "@repo/wire";
 import {
   Clock,
@@ -177,7 +181,7 @@ function canonical<Value>(value: Value): string {
   );
 }
 
-function drawnOf(rows: AgentTranscriptLiveRows): Drawn {
+function drawnOf(rows: AgentTranscriptLiveRows, windowMessagesOf: WindowMessages): Drawn {
   const seqs = rows.window.map((row) => row.seq);
   const revisions = rows.conversation.map((row) => row.revision);
   const queue = (rows.queueRevision ?? []).map((row) => row.revision);
@@ -274,6 +278,7 @@ export function transcriptFollows<Key = TranscriptKey>(
 
         if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
+        const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(
           Stream.runForEach(
             decodedLiveRows(
@@ -291,7 +296,7 @@ export function transcriptFollows<Key = TranscriptKey>(
               SubscriptionRef.set(state, {
                 kind: LIVE_STATE.STANDING,
                 digest: digestOf(decoded),
-                drawn: drawnOf(decoded),
+                drawn: drawnOf(decoded, windowMessagesOf),
               }),
           ).pipe(
             Effect.catch((broken) =>

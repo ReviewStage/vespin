@@ -4,7 +4,12 @@ import { TASK_REGION } from "@repo/features/tasks-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import type { StripTab } from "@repo/ui/tab-strip-model";
-import { type HistoryLocation, type RouterHistory, useRouter } from "@tanstack/react-router";
+import {
+  type HistoryLocation,
+  type RouterHistory,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useMemo, useSyncExternalStore } from "react";
 import { adminLinkFields, adminViewWords } from "../admin/routing.js";
 import {
@@ -646,6 +651,28 @@ function useHistoryLocation(): HistoryLocation {
   const { history } = useRouter();
 
   return useSyncExternalStore(history.subscribe, () => entryOf(history));
+}
+
+function sameRouteIds(
+  shown: readonly { readonly routeId: string }[],
+  asked: readonly { readonly routeId: string }[],
+): boolean {
+  return (
+    shown.length === asked.length &&
+    shown.every((match, at) => match.routeId === asked[at]?.routeId)
+  );
+}
+
+export function useRoutesLeft(): boolean {
+  const router = useRouter();
+
+  const shown = useRouterState({
+    select: (state) => (state.status === "pending" ? state.matches : undefined),
+  });
+
+  const { pathname } = useHistoryLocation();
+
+  return shown !== undefined && !sameRouteIds(shown, matchesAt(router, pathname));
 }
 
 export interface WindowPlace {

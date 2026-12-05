@@ -144,6 +144,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -225,6 +226,8 @@ import { useRemind } from "./inbox-remind.js";
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
+
+const INBOX_FEED_OPTIONS = { title: INBOX_TITLE, headerLargeTitleEnabled: true };
 
 const READING_THREAD = readingWords("the thread");
 
@@ -1076,6 +1079,24 @@ type InboxHeld = {
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
+function useSteadyMarkAll(markAll: () => void, disabled: boolean): BarAction {
+  const latest = useRef(markAll);
+
+  useLayoutEffect(() => {
+    latest.current = markAll;
+  });
+
+  return useMemo(
+    () => ({
+      label: MARK_ALL_READ,
+      symbol: GLYPH.MARK_ALL_READ,
+      disabled,
+      onPress: () => latest.current(),
+    }),
+    [disabled],
+  );
+}
+
 function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const { view, chooseView } = held.feedView;
   const shown = useInboxFeed(view, held.agent);
@@ -1134,12 +1155,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
     })),
   };
 
-  const markAllAct: BarAction = {
-    label: MARK_ALL_READ,
-    symbol: GLYPH.MARK_ALL_READ,
-    disabled: shown.unread.length === 0,
-    onPress: markAll,
-  };
+  const markAllAct = useSteadyMarkAll(markAll, shown.unread.length === 0);
 
   return { shown, markAllAct, scopes, view, chooseView, refresh: acts.refresh };
 }
@@ -1303,16 +1319,17 @@ function useFeedPush(
   };
 }
 
-function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
+const InboxFeedBar = memo(function InboxFeedBar({
+  markAllAct,
+}: {
+  readonly markAllAct: BarAction;
+}) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
-  const open = useFeedPush(screen);
-  const { markAllAct } = screen;
 
   return (
     <>
-      <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
+      <Stack.Screen options={INBOX_FEED_OPTIONS} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
@@ -1325,6 +1342,17 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
           {markAllAct.label}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
+    </>
+  );
+});
+
+function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const open = useFeedPush(screen);
+
+  return (
+    <>
+      <InboxFeedBar markAllAct={screen.markAllAct} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1452,17 +1480,35 @@ function AgentFeedStack({
   readonly agentId: string;
   readonly views?: ManagerViews | undefined;
 }) {
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const { name, face, harness } = useAgentLabel(agentId);
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen, STAYS_PAGE.PAGE);
-  const { markAllAct } = screen;
 
   useOpenDrawnCount(PRODUCT_SURFACE.INBOX, screen.shown.entries.length > 0);
 
   return (
     <>
-      <Stack.Screen options={{ title: name, headerLargeTitleEnabled: false }} />
+      <AgentFeedBar agentId={agentId} views={views} markAllAct={screen.markAllAct} />
+      <Screen>{feedView(screen, held, open)}</Screen>
+    </>
+  );
+}
+
+const AgentFeedBar = memo(function AgentFeedBar({
+  agentId,
+  views,
+  markAllAct,
+}: {
+  readonly agentId: string;
+  readonly views: ManagerViews | undefined;
+  readonly markAllAct: BarAction;
+}) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const { name, face, harness } = useAgentLabel(agentId);
+  const options = useMemo(() => ({ title: name, headerLargeTitleEnabled: false }), [name]);
+
+  return (
+    <>
+      <Stack.Screen options={options} />
       <StackSubtitle
         words={INBOX_TITLE}
         leading={regular}
@@ -1483,10 +1529,9 @@ function AgentFeedStack({
           </Stack.Toolbar.View>
         )}
       </Stack.Toolbar>
-      <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
-}
+});
 
 export function AgentInboxList({
   id,

@@ -31,9 +31,9 @@ import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
+import { useChosenInbox } from "./inbox-groups.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
-import { useChosenInbox } from "./use-inbox.js";
 import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
 export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;

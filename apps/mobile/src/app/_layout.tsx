@@ -13,13 +13,13 @@ import {
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { HostProvider } from "../host/host-provider.js";
 import { launchHoldsNotices } from "../host/launch-arguments.js";
-import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
+import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
@@ -151,12 +151,16 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   );
 }
 
+function ChipMarks({ children }: { readonly children: ReactNode }) {
+  return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
+}
+
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
 
   return (
     <KeepingProvider keeping={useKeeping()}>
-      <ChipMarkProvider markOf={useChipMarks()}>
+      <ChipMarks>
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
@@ -170,7 +174,7 @@ function KeptScreens() {
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>
-      </ChipMarkProvider>
+      </ChipMarks>
     </KeepingProvider>
   );
 }
@@ -184,7 +188,7 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <HostProvider>
-        <InboxAttentionProvider>
+        <InboxGroupsProvider>
           <FailureNoticeProvider held={launchHoldsNotices()}>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
@@ -192,7 +196,7 @@ function RootLayout() {
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </FailureNoticeProvider>
-        </InboxAttentionProvider>
+        </InboxGroupsProvider>
       </HostProvider>
     </ThemeProvider>
   );

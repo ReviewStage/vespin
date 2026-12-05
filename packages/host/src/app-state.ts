@@ -1205,8 +1205,36 @@ function levelsMoved(
   );
 }
 
-function keysMoved(entry: HostReadSliceEntry, before: Keyed, after: Keyed): KeyMoved[] {
-  return levelsMoved(entry, READ_KEY_DEPTH[entry.keys], [], before, after);
+const MOVED_BETWEEN = new WeakMap<
+  HostReadSliceEntry,
+  WeakMap<Keyed, WeakMap<Keyed, readonly KeyMoved[]>>
+>();
+
+function movedOnce(
+  entry: HostReadSliceEntry,
+  before: Keyed,
+  after: Keyed,
+  moved: () => readonly KeyMoved[],
+): readonly KeyMoved[] {
+  const ofEntry =
+    MOVED_BETWEEN.get(entry) ?? new WeakMap<Keyed, WeakMap<Keyed, readonly KeyMoved[]>>();
+
+  const since = ofEntry.get(before) ?? new WeakMap<Keyed, readonly KeyMoved[]>();
+  const kept = since.get(after);
+
+  if (kept !== undefined) return kept;
+  const now = moved();
+  since.set(after, now);
+  ofEntry.set(before, since);
+  MOVED_BETWEEN.set(entry, ofEntry);
+
+  return now;
+}
+
+function keysMoved(entry: HostReadSliceEntry, before: Keyed, after: Keyed): readonly KeyMoved[] {
+  return movedOnce(entry, before, after, () =>
+    levelsMoved(entry, READ_KEY_DEPTH[entry.keys], [], before, after),
+  );
 }
 
 function valueLaid(entry: HostReadSliceEntry, held: HeldValue, move: KeyMoved): HeldValue {
@@ -1415,12 +1443,26 @@ export function taskListDelivery(
 
   if (sent === next) return undefined;
   // SAFETY: the task list's parts are its lists of rows, which `TASK_LIST_ENTRY` keys by part.
-  const moved = idsMoved(TASK_LIST_ENTRY, [], sent as Keyed, next as Keyed);
+  const [before, after] = [sent as Keyed, next as Keyed];
+
+  const moved = movedOnce(TASK_LIST_ENTRY, before, after, () =>
+    idsMoved(TASK_LIST_ENTRY, [], before, after),
+  );
 
   return moved.length === 0 ? undefined : { version, moved };
 }
 
 export type AppStateRead = AppStateSnapshot & { readonly taskList?: TaskListParts };
+
+export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
+  return {
+    ...state,
+    [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
+    [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+  };
+}
 
 export function withAppStateDelivery(
   held: AppStateSnapshot,

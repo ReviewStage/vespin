@@ -10,8 +10,9 @@ import {
   useRouter,
 } from "expo-router";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
-import { SPLIT_TAB } from "../split-route.js";
+import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useChiefOfStaff } from "./use-managers.js";
@@ -118,12 +119,20 @@ export function useChiefAsks(): void {
   const router = useRouter();
   const onTab = useOnTab();
   const pathname = usePathname();
+  const shownAgent = useShownAgent();
+  const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { chief, none } = useWorkspaceChief();
   const asked = owed;
 
   const open = useEffectEvent((chiefId: string, ask: ChiefAsk) => {
     laid.set(chiefId, joined(laid.get(chiefId), ask));
     tell();
+
+    if (APP_SIDEBAR) {
+      if (shownAgent !== chiefId) pickAgent(chiefId);
+
+      return showPickedPage();
+    }
 
     if (iosRouteAgent(pathname) !== chiefId) router.push(onTab(iosAgentRoute(chiefId)));
     showPickedPage();

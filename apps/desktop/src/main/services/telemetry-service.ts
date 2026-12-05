@@ -1,3 +1,5 @@
+import { PerformanceObserver, constants as perfConstants, performance } from "node:perf_hooks";
+import { getHeapStatistics } from "node:v8";
 import { Worker } from "node:worker_threads";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
@@ -23,7 +25,15 @@ import { sharesUsageData } from "@repo/host/app-state";
 import type { AppStateStore } from "@repo/host/client";
 import type { EffectDesktopService } from "@repo/host/desktop-service";
 import type { ReportAttributes } from "@repo/host/effect";
-import { MainSleeps, type MainStall, stallClockMs } from "@repo/host/main-stall";
+import {
+  type CollectedWithin,
+  MainCollections,
+  MainSleeps,
+  type MainStall,
+  STALL_HELD_BY,
+  stallClockMs,
+  stallHeldBy,
+} from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/electron/main";
@@ -40,6 +50,8 @@ import type { DesktopConfig } from "./desktop-config";
 import { mainLoopStalls, mainLoopTick, mainTicks, startMainLoopStalls } from "./main-loop-stalls";
 
 const CRASH_REPORT_FLUSH_MS = 2_000;
+
+const STALL_GC_SETTLE_MS = 250;
 
 const SpanStatus = Data.taggedEnum<Tracer.SpanStatus>();
 
@@ -248,19 +260,29 @@ function reportCpuSummary(summary: CpuSummary, appVersion: string): void {
   });
 }
 
-function reportMainStall(stall: MainStall, appVersion: string, workingAgents: number): void {
+function reportMainStall(
+  stall: MainStall,
+  collected: CollectedWithin,
+  appVersion: string,
+  workingAgents: number,
+): void {
+  const heldBy = stallHeldBy(stall, collected);
+
   Sentry.metrics.distribution("desktop.main.stall", stall.durationMs, {
     unit: "millisecond",
     attributes: {
       "agents.working": workingAgents,
       "app.version": appVersion,
       "os.arch": process.arch,
+      "stall.held_by": heldBy,
     },
   });
 
   const frames = stall.frames ?? [];
 
   if (frames.length === 0 || frames.some((frame) => frame.function === mainLoopTick.name)) return;
+  const heap = getHeapStatistics();
+  const memory = process.memoryUsage();
 
   Sentry.captureEvent({
     level: "warning",
@@ -268,18 +290,58 @@ function reportMainStall(stall: MainStall, appVersion: string, workingAgents: nu
       values: [
         {
           type: "MainProcessStall",
-          value: "The main process stopped answering",
+          value: `The main process stopped answering, held by ${heldBy}`,
           stacktrace: { frames: [...frames] },
           mechanism: { type: "auto.electron.main.stall", handled: true, synthetic: true },
         },
       ],
     },
-    contexts: { stall: { duration_ms: stall.durationMs } },
+    fingerprint:
+      heldBy === STALL_HELD_BY.SCRIPT ? ["{{ default }}"] : ["main-process-stall", heldBy],
+    tags: { "stall.held_by": heldBy },
+    contexts: {
+      stall: {
+        duration_ms: stall.durationMs,
+        held_by: heldBy,
+        pause_wait_ms: stall.pauseWaitMs,
+        frame_count: frames.length,
+        gc_ms: collected.gcMs,
+        major_gc_ms: collected.majorGcMs,
+        heap_used_bytes: heap.used_heap_size,
+        heap_total_bytes: heap.total_heap_size,
+        heap_limit_bytes: heap.heap_size_limit,
+        rss_bytes: memory.rss,
+        external_bytes: memory.external,
+        array_buffers_bytes: memory.arrayBuffers,
+      },
+    },
   });
 }
 
+function watchCollections(collections: MainCollections): PerformanceObserver {
+  const observer = new PerformanceObserver((list) => {
+    const offset = stallClockMs() - performance.now();
+
+    for (const entry of list.getEntries()) {
+      const detail: unknown = "detail" in entry ? entry.detail : undefined;
+
+      collections.collected({
+        startedAt: entry.startTime + offset,
+        durationMs: entry.duration,
+        major:
+          Predicate.hasProperty(detail, "kind") &&
+          detail.kind === perfConstants.NODE_PERFORMANCE_GC_MAJOR,
+      });
+    }
+  });
+
+  observer.observe({ entryTypes: ["gc"] });
+
+  return observer;
+}
+
 function watchMainStalls(
-  report: (stall: MainStall) => void,
+  report: (stall: MainStall, collected: CollectedWithin) => void,
   scope: Scope.Scope,
 ): Effect.Effect<void> {
   return Effect.suspend(() => {
@@ -289,24 +351,40 @@ function watchMainStalls(
     });
 
     const sleeps = new MainSleeps();
+    const collections = new MainCollections();
+    const observer = watchCollections(collections);
     const suspended = () => sleeps.suspended(stallClockMs());
     const resumed = () => sleeps.resumed(stallClockMs());
 
     powerMonitor.on("suspend", suspended);
     powerMonitor.on("resume", resumed);
     worker.unref();
+    const settling = new Map<MainStall, NodeJS.Timeout>();
+
+    const settled = (stall: MainStall) => {
+      settling.delete(stall);
+      report(stall, collections.within(stall));
+    };
+
     worker.on("message", (stall: MainStall) => {
-      if (!sleeps.sleptWithin(stall)) report(stall);
+      if (sleeps.sleptWithin(stall)) return;
+      settling.set(stall, setTimeout(() => settled(stall), STALL_GC_SETTLE_MS).unref());
     });
     worker.on("error", () => undefined);
 
     return Scope.addFinalizer(
       scope,
-      Effect.promise(() => {
+      Effect.promise(async () => {
+        await worker.terminate();
+
+        for (const [stall, timer] of settling) {
+          clearTimeout(timer);
+          settled(stall);
+        }
+
+        observer.disconnect();
         powerMonitor.removeListener("suspend", suspended);
         powerMonitor.removeListener("resume", resumed);
-
-        return worker.terminate();
       }),
     );
   });
@@ -365,7 +443,13 @@ export function createTelemetryService(
         Effect.andThen(
           config.runMode.sendsNetwork
             ? watchMainStalls(
-                (stall) => reportMainStall(stall, config.appVersion, dependencies.workingAgents()),
+                (stall, collected) =>
+                  reportMainStall(
+                    stall,
+                    collected,
+                    config.appVersion,
+                    dependencies.workingAgents(),
+                  ),
                 sampling,
               )
             : Effect.void,

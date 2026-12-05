@@ -46,6 +46,14 @@ appId: dev.vespin.ios
     arguments:
       authServer: stub
 - extendedWaitUntil:
+    visible: "Agents|No agent selected"
+    timeout: 30000
+- assertNotVisible: "Sign in to Vespin"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"

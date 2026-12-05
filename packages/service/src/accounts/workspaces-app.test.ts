@@ -1374,6 +1374,7 @@ it.effect(
           }));
 
         const expected = [
+          { experiment: "custom-mcp-servers", on: true, changedBy: undefined },
           { experiment: "gemini", on: true, changedBy: undefined },
           {
             experiment: "harness-switch",

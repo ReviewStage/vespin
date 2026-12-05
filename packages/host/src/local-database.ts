@@ -169,16 +169,22 @@ const decodeStoredRows = Schema.decodeUnknownSync(Schema.Array(storedRowSchema))
 
 export type LocalDatabaseValue = null | number | bigint | string | Uint8Array;
 
-export interface LocalDatabaseStatement {
+export type LocalDatabaseRow = Readonly<Record<string, LocalDatabaseValue>>;
+
+interface LocalDatabaseStatement {
   readonly run: (...parameters: readonly LocalDatabaseValue[]) => void;
-  readonly all: (
-    ...parameters: readonly LocalDatabaseValue[]
-  ) => readonly Readonly<Record<string, LocalDatabaseValue>>[];
+  readonly all: (...parameters: readonly LocalDatabaseValue[]) => readonly LocalDatabaseRow[];
 }
 
 export interface LocalDatabaseConnection {
   readonly exec: (sql: string) => void;
   readonly prepare: (sql: string) => LocalDatabaseStatement;
+  readonly allAsync?:
+    | ((
+        sql: string,
+        parameters: readonly LocalDatabaseValue[],
+      ) => Promise<readonly LocalDatabaseRow[]>)
+    | undefined;
   readonly close: () => void;
 }
 

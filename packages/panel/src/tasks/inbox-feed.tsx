@@ -123,6 +123,7 @@ import {
   useNearView,
   useNewAbove,
 } from "@repo/ui";
+import { afterPaint } from "@repo/ui/after-paint";
 import {
   Conversation,
   ConversationContent,
@@ -146,6 +147,7 @@ import {
   Fragment,
   memo,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -161,7 +163,7 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
-import { useFindOpen } from "../find-in-tab.js";
+import { useFindOpen, useFindWait } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -207,6 +209,8 @@ import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
+import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
+import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
 import {
   ChatMessageAsk,
@@ -534,6 +538,20 @@ function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => voi
 
 const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
 
+const EarlierOpenContext = createContext<Set<string> | undefined>(undefined);
+
+function useEarlierOpen(itemId: string, allReplies: boolean): [boolean, () => void] {
+  const opened = useContext(EarlierOpenContext);
+  const [open, setOpen] = useState(() => allReplies || opened?.has(itemId) === true);
+
+  const openUp = () => {
+    opened?.add(itemId);
+    setOpen(true);
+  };
+
+  return [open, openUp];
+}
+
 function useShownReplies<Reply extends ShownReply>(
   key: string,
   ready: boolean,
@@ -687,78 +705,9 @@ interface ItemHeld {
   readonly agentId: string;
 }
 
-interface ItemInboxes {
-  readonly get: (itemId: string) => TaskInboxControl | undefined;
-  readonly set: (itemId: string, control: TaskInboxControl) => void;
-  readonly letGo: (itemId: string, control: TaskInboxControl) => void;
-  readonly subscribe: (itemId: string, heard: () => void) => () => void;
-  readonly claim: (itemId: string, held: ItemHeld) => () => void;
-}
+type FeedItemInboxes = ItemInboxes<TaskInboxControl, ItemHeld>;
 
-function itemInboxes(
-  onClaimed: (
-    change: (was: ReadonlyMap<string, ItemHeld>) => ReadonlyMap<string, ItemHeld>,
-  ) => void,
-): ItemInboxes {
-  const held = new Map<string, TaskInboxControl>();
-  const ears = new Map<string, Set<() => void>>();
-  const claims = new Map<string, number>();
-
-  const tell = (itemId: string) => {
-    for (const heard of ears.get(itemId) ?? []) heard();
-  };
-
-  return {
-    get: (itemId) => held.get(itemId),
-    set: (itemId, control) => {
-      if (held.get(itemId) === control) return;
-      held.set(itemId, control);
-      tell(itemId);
-    },
-    letGo: (itemId, control) => {
-      if (held.get(itemId) !== control) return;
-      held.delete(itemId);
-      tell(itemId);
-    },
-    subscribe: (itemId, heard) => {
-      const heardHere = ears.get(itemId) ?? new Set();
-      heardHere.add(heard);
-      ears.set(itemId, heardHere);
-
-      return () => {
-        heardHere.delete(heard);
-
-        if (heardHere.size === 0) ears.delete(itemId);
-      };
-    },
-    claim: (itemId, at) => {
-      const count = claims.get(itemId) ?? 0;
-      claims.set(itemId, count + 1);
-
-      if (count === 0) onClaimed((was) => new Map(was).set(itemId, at));
-
-      return () => {
-        const left = (claims.get(itemId) ?? 1) - 1;
-
-        if (left > 0) {
-          claims.set(itemId, left);
-
-          return;
-        }
-
-        claims.delete(itemId);
-        onClaimed((was) => {
-          const next = new Map(was);
-          next.delete(itemId);
-
-          return next;
-        });
-      };
-    },
-  };
-}
-
-const ItemInboxesContext = createContext<ItemInboxes | undefined>(undefined);
+const ItemInboxesContext = createContext<FeedItemInboxes | undefined>(undefined);
 
 function ItemInboxHost({
   inboxes,
@@ -767,13 +716,13 @@ function ItemInboxHost({
   readerId,
   agents,
 }: {
-  inboxes: ItemInboxes;
+  inboxes: FeedItemInboxes;
   itemId: string;
   held: ItemHeld;
   readerId: string | undefined;
   agents: AgentsControl;
 }): null {
-  const inbox = useTaskInbox(itemInboxInput(held, readerId, agents));
+  const inbox = useKeptWhile(useTaskInbox(itemInboxInput(held, readerId, agents)), sameFields);
   const sending = inbox.sending.has(itemId) || inbox.queuedOn.has(itemId);
   const heldNow = useRef(held);
   heldNow.current = held;
@@ -794,6 +743,12 @@ function ItemInboxHost({
 
 const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
 
+function sameItemHeld(one: ItemHeld, other: ItemHeld): boolean {
+  return (
+    one.agentId === other.agentId && holderTask(one.holder)?.id === holderTask(other.holder)?.id
+  );
+}
+
 export function FeedThreadsProvider({
   readerId,
   agents,
@@ -806,7 +761,16 @@ export function FeedThreadsProvider({
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
-  const [inboxes] = useState(() => itemInboxes(setClaimed));
+
+  const [inboxes] = useState(() =>
+    itemInboxes<TaskInboxControl, ItemHeld>(setClaimed, sameItemHeld),
+  );
+
+  useLayoutEffect(() => {
+    inboxes.show();
+
+    return () => inboxes.hide();
+  }, [inboxes]);
 
   const naming = useMemo(
     () => ({ typedNames: tasks.typedNames, models: agents.models }),
@@ -857,7 +821,7 @@ interface TaskThreadProps {
 function HeldTaskThread({
   inboxes,
   ...props
-}: TaskThreadProps & { inboxes: ItemInboxes }): React.JSX.Element {
+}: TaskThreadProps & { inboxes: FeedItemInboxes }): React.JSX.Element {
   const itemId = props.row.id;
   const { boxed } = props;
   const held = useRef<ItemHeld>({ holder: props.holder, agentId: props.row.agentId });
@@ -956,7 +920,7 @@ function TaskThreadBody({
   );
 
   const item = newerItem(held, whole);
-  const [earlierOpen, setEarlierOpen] = useState(allReplies);
+  const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
@@ -1105,7 +1069,7 @@ function TaskThreadBody({
         <div ref={scope} className="contents">
           {root === undefined ? null : message(root)}
           {earlier.length === 0 ? <ThreadOlderLine older={older} /> : null}
-          <EarlierFold count={earlier.length} onOpen={() => setEarlierOpen(true)} />
+          <EarlierFold count={earlier.length} onOpen={openEarlier} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
               {each.id === newId ? <NewRule lands={allReplies} /> : null}
@@ -1812,28 +1776,48 @@ function FeedEntryCard({
   }
 }
 
+const OPEN_WITHIN = '[aria-expanded="true"]';
+
+function cardHeld(card: HTMLElement): boolean {
+  return card.contains(document.activeElement) || card.querySelector(OPEN_WITHIN) !== null;
+}
+
+const FeedFindAllContext = createContext(false);
+
 const FeedSlot = memo(function FeedSlot({
   entry,
   whole,
   doors,
+  kept,
+  farHeights,
   onNear,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
+  kept: boolean;
+  farHeights: Map<string, number>;
   onNear: (() => void) | undefined;
 }): React.JSX.Element {
-  const [place, { near }] = useNearView();
+  const [place, { near, height }] = useNearView(cardHeld, farHeights.get(entry.key));
   const viewed = useViewedCard(entry.key);
   const placed = useMemo(() => joinRefs(place, viewed), [place, viewed]);
+  const current = useCurrentCard(entry.key);
+  const findAll = useContext(FeedFindAllContext);
+  const drawn = near || height === undefined || kept || current || findAll;
 
   useEffect(() => {
     if (near) onNear?.();
   }, [near, onNear]);
 
+  useEffect(() => {
+    if (near) farHeights.delete(entry.key);
+    else if (height !== undefined) farHeights.set(entry.key, height);
+  }, [near, height, farHeights, entry.key]);
+
   return (
-    <div ref={placed} data-place-key={entry.key}>
-      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} />
+    <div ref={placed} data-place-key={entry.key} style={drawn ? undefined : { height }}>
+      {drawn ? <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} /> : null}
     </div>
   );
 });
@@ -2311,6 +2295,7 @@ interface FeedSession {
   order: FeedOrder | undefined;
   laid: FeedLaid;
   readonly seen: Map<string, number>;
+  readonly farHeights: Map<string, number>;
 }
 
 const sessionsByReader = new Map<string | undefined, Map<string | undefined, FeedSession>>();
@@ -2327,6 +2312,7 @@ function holderSession(readerId: string | undefined, holderId: string | undefine
     order: undefined,
     laid: FEED_NOTHING_LAID,
     seen: new Map(),
+    farHeights: new Map(),
   };
 
   byHolder.set(holderId, session);
@@ -2561,6 +2547,20 @@ function OpenedFeed({
   const [newLines] = useState(newLineHolds);
   const [reminders] = useState(heldReminders);
   const [shownReplies] = useState(shownHolds);
+  const [earlierOpened] = useState(() => new Set<string>());
+  const finding = useFindOpen();
+  const [findAll, setFindAll] = useState(false);
+  useFindWait(finding && !findAll);
+
+  useEffect(() => {
+    if (!finding) {
+      startTransition(() => setFindAll(false));
+
+      return undefined;
+    }
+
+    return afterPaint(() => startTransition(() => setFindAll(true)));
+  }, [finding]);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -2740,6 +2740,8 @@ function OpenedFeed({
       entry={entry}
       whole={whole}
       doors={doors}
+      kept={entry.key === focusKey}
+      farHeights={session.farHeights}
       onNear={
         entry.key !== lastDrawn ? undefined : drawn.length < cards.length ? nextPage : olderThreads
       }
@@ -2820,24 +2822,28 @@ function OpenedFeed({
                 <NewLinesContext.Provider value={newLines}>
                   <HeldRemindersContext.Provider value={reminders}>
                     <ShownRepliesContext.Provider value={shownReplies}>
-                      <CurrentCardContext.Provider value={triage.current}>
-                        <KeysAsideContext.Provider value={keysAside}>
-                          <FreshRepliesContext.Provider value={fresh}>
-                            <PlaceNamesContext.Provider value={placeNamed}>
-                              {inbox ? (
-                                <InboxSections
-                                  drawn={drawn}
-                                  needsYou={laidOut.needsYou}
-                                  fresh={laidOut.fresh}
-                                  slot={slot}
-                                />
-                              ) : (
-                                <FeedCards>{drawn.map(slot)}</FeedCards>
-                              )}
-                            </PlaceNamesContext.Provider>
-                          </FreshRepliesContext.Provider>
-                        </KeysAsideContext.Provider>
-                      </CurrentCardContext.Provider>
+                      <EarlierOpenContext.Provider value={earlierOpened}>
+                        <FeedFindAllContext.Provider value={findAll}>
+                          <CurrentCardContext.Provider value={triage.current}>
+                            <KeysAsideContext.Provider value={keysAside}>
+                              <FreshRepliesContext.Provider value={fresh}>
+                                <PlaceNamesContext.Provider value={placeNamed}>
+                                  {inbox ? (
+                                    <InboxSections
+                                      drawn={drawn}
+                                      needsYou={laidOut.needsYou}
+                                      fresh={laidOut.fresh}
+                                      slot={slot}
+                                    />
+                                  ) : (
+                                    <FeedCards>{drawn.map(slot)}</FeedCards>
+                                  )}
+                                </PlaceNamesContext.Provider>
+                              </FreshRepliesContext.Provider>
+                            </KeysAsideContext.Provider>
+                          </CurrentCardContext.Provider>
+                        </FeedFindAllContext.Provider>
+                      </EarlierOpenContext.Provider>
                     </ShownRepliesContext.Provider>
                   </HeldRemindersContext.Provider>
                 </NewLinesContext.Provider>
