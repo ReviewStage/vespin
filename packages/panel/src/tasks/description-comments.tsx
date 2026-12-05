@@ -870,7 +870,7 @@ function CommentEditField({
       className="comment-field comment-editing"
       data-variant={REPLY_VARIANT.EDIT}
       beforeSend={
-        <Button variant={BUTTON_VARIANT.QUIET} size={BUTTON_SIZE.COMPACT} onClick={onCancel}>
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
           <ReplayUnmask>{COMMENT_WORDS.CANCEL}</ReplayUnmask>
         </Button>
       }
@@ -1150,11 +1150,7 @@ function ReplyField({
 
   const other =
     review === undefined || holds ? undefined : (
-      <Button
-        size={BUTTON_SIZE.COMPACT}
-        disabled={words.trim() === "" || files.reading || unsent.length > 0}
-        onClick={hold}
-      >
+      <Button disabled={words.trim() === "" || files.reading || unsent.length > 0} onClick={hold}>
         <ReplayUnmask>{PAGE_REVIEW_WORDS.START}</ReplayUnmask>
       </Button>
     );
