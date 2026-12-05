@@ -4,7 +4,7 @@ import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { COMMAND_GONE, type SandboxError } from "./vocabulary.js";
+import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
 const SECRET = "fixture-secret-env-value-0123456789";
@@ -119,6 +119,18 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
 
     assert.equal(stale._tag, "SandboxGone");
+  }),
+);
+
+it.effect("a get of a stopped sandbox reads it as stopped without resuming it", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+
+    const read = yield* memory.service.get(NAME);
+
+    assert.equal(read?.status, SANDBOX_STATUS.STOPPED);
+    assert.deepEqual(memory.state.resumed, []);
   }),
 );
 
