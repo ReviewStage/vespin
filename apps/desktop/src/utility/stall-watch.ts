@@ -26,7 +26,11 @@ let stalled: { readonly since: number; readonly count: number } | undefined;
 
 let caught: readonly StallFrame[] | undefined;
 
-let pausedAt = Number.NEGATIVE_INFINITY;
+let pauseAskedAt: number | undefined;
+
+let pauseWaitMs: number | undefined;
+
+let stackedAt = Number.NEGATIVE_INFINITY;
 
 function waitForStall(): void {
   let ticked = stallClockMs();
@@ -41,11 +45,9 @@ function waitForStall(): void {
 
   stalled = { since: ticked, count: Atomics.load(ticks, 0) };
   caught = undefined;
-
-  if (stallClockMs() - pausedAt >= MAIN_STALL.STACK_GAP_MS) {
-    pausedAt = stallClockMs();
-    session.post("Debugger.pause");
-  }
+  pauseWaitMs = undefined;
+  pauseAskedAt = stallClockMs();
+  session.post("Debugger.pause");
 
   waitForTick();
 }
@@ -66,9 +68,11 @@ function waitForTick(): void {
     endedAt,
     durationMs: endedAt - stalled.since - tickMs,
     frames: caught,
+    pauseWaitMs,
   };
 
   stalled = undefined;
+  pauseAskedAt = undefined;
   parentPort?.postMessage(stall);
   setImmediate(waitForStall);
 }
@@ -80,9 +84,18 @@ session.on("Debugger.scriptParsed", ({ params }) => {
 });
 
 session.on("Debugger.paused", ({ params }) => {
+  const pausedAt = stallClockMs();
   const stillStalled = stalled !== undefined && Atomics.load(ticks, 0) === stalled.count;
 
-  if (stillStalled) caught = stallFrames(params.callFrames, scripts);
+  if (stillStalled && pauseAskedAt !== undefined) {
+    pauseWaitMs = pausedAt - pauseAskedAt;
+    pauseAskedAt = undefined;
+
+    if (pausedAt - stackedAt >= MAIN_STALL.STACK_GAP_MS) {
+      stackedAt = pausedAt;
+      caught = stallFrames(params.callFrames, scripts);
+    }
+  }
 
   session.post("Debugger.resume");
 });
