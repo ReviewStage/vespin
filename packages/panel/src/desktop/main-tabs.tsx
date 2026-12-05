@@ -493,6 +493,22 @@ export function newAgentStarts(
   ];
 }
 
+export function showAgentsColumn(
+  main: MainTabsControl,
+  agents: Pick<AgentsControl, "start" | "onNewDraft">,
+  onChoose: (tab: MainTab) => void,
+): void {
+  if (main.returnTab !== undefined) {
+    onChoose(main.returnTab);
+
+    return;
+  }
+
+  const [start] = newAgentStarts(main, agents);
+
+  if (start !== undefined && start.disabled !== true) start.onSelect();
+}
+
 function NewAgentButton({
   start,
   asked,
