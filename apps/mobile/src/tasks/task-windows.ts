@@ -9,18 +9,21 @@ import type {
   TaskStatus,
   TaskSummary,
 } from "@repo/features/task-wire";
-import { type ReadWindow, windowRows } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
 import {
   type AgentWindow,
   agentWindowWhere,
+  parentOfTask,
   TASK_WINDOW,
   type TaskWindow,
+  taskOfAgent,
+  taskOfPullRequest,
   taskWindowWhere,
 } from "@repo/host/task-list-windows";
-import { inArray } from "@tanstack/react-db";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
   useTaskListCollections,
+  useTaskListGroupsRead,
   useTaskListHoldsAny,
   useTaskListRow,
   useTaskListRowsOf,
@@ -30,6 +33,24 @@ import { useWindow } from "../host/use-window.js";
 const NO_IDS: readonly string[] = [];
 
 const NO_ROWS: readonly never[] = [];
+
+function byCodeUnit(one: string, other: string): number {
+  if (one === other) return 0;
+
+  return one < other ? -1 : 1;
+}
+
+function newestTaskFirst(one: TaskSummary, other: TaskSummary): number {
+  return other.createdAt - one.createdAt || byCodeUnit(other.id, one.id);
+}
+
+function oldestAgentFirst(one: ListedAgent, other: ListedAgent): number {
+  return one.createdAt - other.createdAt || byCodeUnit(one.id, other.id);
+}
+
+function byAgentOfPullRequest(one: ListedPullRequest, other: ListedPullRequest): number {
+  return byCodeUnit(one.agentId, other.agentId);
+}
 
 function useCopiedTasks(window: TaskWindow | undefined): ReadWindow<TaskSummary> {
   const { tasks } = useTaskListCollections();
@@ -109,57 +130,61 @@ export function useRecentTasks(reading = true): readonly TaskSummary[] {
   return windowRows(useRecentTasksRead(reading));
 }
 
+export function useTaskChildrenOf(parentIds: readonly string[]): readonly TaskSummary[] {
+  const { tasks } = useTaskListCollections();
+
+  return windowRows(useTaskListGroupsRead(tasks, parentOfTask, parentIds, newestTaskFirst));
+}
+
+export function useAgentsOnTasksRead(
+  taskIds: readonly string[],
+  archived: boolean,
+): ReadWindow<ListedAgent> {
+  const { agents } = useTaskListCollections();
+  const read = useTaskListGroupsRead(agents, taskOfAgent, taskIds, oldestAgentFirst);
+
+  return useMemo(
+    () =>
+      archived || read.status !== WINDOW_READ.ROWS
+        ? read
+        : { ...read, rows: read.rows.filter((agent) => agent.archivedAt === undefined) },
+    [read, archived],
+  );
+}
+
+export function useAgentsOnTasks(
+  taskIds: readonly string[],
+  archived: boolean,
+): readonly ListedAgent[] {
+  return windowRows(useAgentsOnTasksRead(taskIds, archived));
+}
+
 export function useTaskPullRequestsOf(taskIds: readonly string[]): readonly TaskPullRequests[] {
   const { taskPullRequests } = useTaskListCollections();
-  const ids = taskIds.length === 0 ? NO_IDS : taskIds;
 
-  return windowRows(
-    useWindow((q) =>
-      ids.length === 0
-        ? undefined
-        : q
-            .from({ listed: taskPullRequests })
-            .where(({ listed }) => inArray(listed.taskId, [...ids])),
-    ),
-  );
+  return useTaskListRowsOf(taskPullRequests, taskIds);
 }
 
 export function useAgentPullRequestsOf(agentIds: readonly string[]): readonly ListedPullRequest[] {
   const { agentPullRequests } = useTaskListCollections();
-  const ids = agentIds.length === 0 ? NO_IDS : agentIds;
 
-  return windowRows(
-    useWindow((q) =>
-      ids.length === 0
-        ? undefined
-        : q
-            .from({ listed: agentPullRequests })
-            .where(({ listed }) => inArray(listed.agentId, [...ids])),
-    ),
-  );
+  return useTaskListRowsOf(agentPullRequests, agentIds);
 }
 
 export function useAgentPullRequestsOnTasks(
   taskIds: readonly string[],
 ): readonly ListedPullRequest[] {
   const { agentPullRequests } = useTaskListCollections();
-  const ids = taskIds.length === 0 ? NO_IDS : taskIds;
 
   return windowRows(
-    useWindow((q) =>
-      ids.length === 0
-        ? undefined
-        : q
-            .from({ listed: agentPullRequests })
-            .where(({ listed }) => inArray(listed.taskId, [...ids])),
-    ),
+    useTaskListGroupsRead(agentPullRequests, taskOfPullRequest, taskIds, byAgentOfPullRequest),
   );
 }
 
 export function useTaskPullRequestsRow(taskId: string | undefined): TaskPullRequests | undefined {
-  return useTaskPullRequestsOf(taskId === undefined ? NO_IDS : [taskId]).find(
-    (listed) => listed.taskId === taskId,
-  );
+  const { taskPullRequests } = useTaskListCollections();
+
+  return useTaskListRow(taskPullRequests, taskId);
 }
 
 export function useTaskAgentPullRequests(
@@ -178,9 +203,9 @@ export function useTaskAgentPullRequests(
 }
 
 export function useAgentPullRequestRow(agentId: string | undefined): ListedPullRequest | undefined {
-  return useAgentPullRequestsOf(agentId === undefined ? NO_IDS : [agentId]).find(
-    (listed) => listed.agentId === agentId,
-  );
+  const { agentPullRequests } = useTaskListCollections();
+
+  return useTaskListRow(agentPullRequests, agentId);
 }
 
 export function useAgentPullRequestLines(agentId: string | undefined): readonly AgentPullRequest[] {

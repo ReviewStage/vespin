@@ -1,5 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import { TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
+import { type ListedPullRequest, TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
 import {
   and,
   eq,
@@ -16,7 +16,6 @@ import {
 export const TASK_WINDOW = {
   OPEN: "open",
   UNSETTLED: "unsettled",
-  CHILDREN: "children",
   IDS: "ids",
   NUMBERS: "numbers",
   PAGE: "page",
@@ -34,7 +33,6 @@ export type TaskWindow =
       readonly workspaceId: string;
       readonly ids: readonly string[];
     }
-  | { readonly kind: typeof TASK_WINDOW.CHILDREN; readonly parentIds: readonly string[] }
   | { readonly kind: typeof TASK_WINDOW.IDS; readonly ids: readonly string[] }
   | { readonly kind: typeof TASK_WINDOW.NUMBERS; readonly numbers: readonly number[] }
   | {
@@ -61,7 +59,6 @@ export type TaskWindow =
   | { readonly kind: typeof TASK_WINDOW.WORKSPACE; readonly workspaceId: string | undefined };
 
 export const AGENT_WINDOW = {
-  ON_TASKS: "on-tasks",
   IDS: "ids",
   STARTED_BY_AGENT: "started-by-agent",
   STARTED_BY_MEMBER: "started-by-member",
@@ -70,11 +67,6 @@ export const AGENT_WINDOW = {
 } as const;
 
 export type AgentWindow =
-  | {
-      readonly kind: typeof AGENT_WINDOW.ON_TASKS;
-      readonly taskIds: readonly string[];
-      readonly archived: boolean;
-    }
   | { readonly kind: typeof AGENT_WINDOW.IDS; readonly ids: readonly string[] }
   | { readonly kind: typeof AGENT_WINDOW.STARTED_BY_AGENT; readonly agentId: string }
   | {
@@ -90,6 +82,18 @@ export type AgentWindow =
   | { readonly kind: typeof AGENT_WINDOW.MANAGERS; readonly workspaceId: string };
 
 const EVERY_ROW: IR.BasicExpression<boolean> = eq(true, true);
+
+export function parentOfTask(task: TaskSummary): string | undefined {
+  return task.parentTaskId;
+}
+
+export function taskOfAgent(agent: ListedAgent): string | null {
+  return agent.taskId;
+}
+
+export function taskOfPullRequest(listed: ListedPullRequest): string {
+  return listed.taskId;
+}
 
 function inWorkspace(
   workspaceId: string | undefined,
@@ -119,8 +123,6 @@ export function taskWindowWhere(
           ? taskOpen(task)
           : or(inArray(task.id, [...window.ids]), taskOpen(task)),
       );
-    case TASK_WINDOW.CHILDREN:
-      return inArray(task.parentTaskId, [...window.parentIds]);
     case TASK_WINDOW.IDS:
       return inArray(task.id, [...window.ids]);
     case TASK_WINDOW.NUMBERS:
@@ -164,10 +166,6 @@ export function agentWindowWhere(
   const unarchived = isUndefined(agent.archivedAt);
 
   switch (window.kind) {
-    case AGENT_WINDOW.ON_TASKS:
-      return window.archived
-        ? inArray(agent.taskId, [...window.taskIds])
-        : and(inArray(agent.taskId, [...window.taskIds]), unarchived);
     case AGENT_WINDOW.IDS:
       return inArray(agent.id, [...window.ids]);
     case AGENT_WINDOW.STARTED_BY_AGENT:
