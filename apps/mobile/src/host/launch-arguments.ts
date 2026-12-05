@@ -41,7 +41,15 @@ const LAUNCH_ARGUMENT = {
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
 
-type LaunchValues = Partial<Record<LaunchArgument, unknown>>;
+const LaunchValueSchema = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+
+type LaunchValue = typeof LaunchValueSchema.Type;
+
+type LaunchValues = Partial<Record<LaunchArgument, LaunchValue>>;
+
+const decodeLaunchValue = Schema.decodeUnknownOption(LaunchValueSchema);
+
+const decodeKeptLaunch = Schema.decodeUnknownOption(Schema.Record(Schema.String, LaunchValueSchema));
 
 const KEPT_FIXTURE_LAUNCH = "keptFixtureLaunch";
 
@@ -81,8 +89,9 @@ function passedLaunch(): LaunchValues {
   const passed: LaunchValues = {};
 
   for (const name of Object.values(LAUNCH_ARGUMENT)) {
-    const value: unknown = Settings.get(name);
-    if (value !== undefined && value !== null) passed[name] = value;
+    const value = decodeLaunchValue(Settings.get(name));
+
+    if (Option.isSome(value)) passed[name] = value.value;
   }
 
   return passed;
@@ -92,15 +101,21 @@ function launchValues(): LaunchValues {
   const passed = passedLaunch();
 
   if (buildReleased()) return passed;
+
   if (Object.keys(passed).length > 0) {
     Settings.set({ [KEPT_FIXTURE_LAUNCH]: namesFixture(passed) ? passed : null });
+
     return passed;
   }
-  const kept: unknown = Settings.get(KEPT_FIXTURE_LAUNCH);
+
+  const kept: LaunchValues = Option.getOrElse(
+    decodeKeptLaunch(Settings.get(KEPT_FIXTURE_LAUNCH)),
+    () => ({}),
+  );
 
   Settings.set({ [KEPT_FIXTURE_LAUNCH]: null });
 
-  return Predicate.isRecord(kept) && namesFixture(kept) ? kept : passed;
+  return namesFixture(kept) ? kept : passed;
 }
 
 const LAUNCH = launchValues();
