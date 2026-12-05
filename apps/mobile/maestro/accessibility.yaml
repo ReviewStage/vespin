@@ -244,8 +244,18 @@ env:
       MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- scrollUntilVisible:
-    element: "Integrations"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Integrations"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Integrations"
 - tapOn: "Integrations"
 - waitForAnimationToEnd:
     timeout: 5000
