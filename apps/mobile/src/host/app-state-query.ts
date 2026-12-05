@@ -5,9 +5,15 @@ import {
   followAppStateOver,
   shareAppState,
 } from "@repo/host/app-state-reads";
-import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
+import {
+  type TaskListCollections,
+  type TaskListFrames,
+  type TaskListLanding,
+  taskListFollowing,
+} from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { noteDelivered } from "../launch-phases.js";
+import { AppState } from "react-native";
+import { LAUNCH_PHASE, noteDelivered, noteLaunchPhase } from "../launch-phases.js";
 
 const APP_STATE_KEY = "app-state";
 
@@ -25,16 +31,44 @@ export const appStateQuery = queryOptions({
   retry: false,
 });
 
+export interface TaskListLandingFollow {
+  readonly read: () => TaskListLanding | undefined;
+  readonly listen: (heard: () => void) => () => void;
+}
+
 export interface FollowedAppStateInto extends FollowedAppState {
   readonly taskList: TaskListCollections;
+  readonly taskListLanding: TaskListLandingFollow;
   readonly indexTaskList: () => void;
 }
+
+const TASK_LIST_FRAMES: TaskListFrames = {
+  next: (run) => {
+    if (AppState.currentState === "active") requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  },
+  now: () => Date.now(),
+  clock: () => performance.now(),
+};
 
 export function followAppStateInto(
   bridge: AppStateBridgeReads,
   client: QueryClient,
 ): FollowedAppStateInto {
-  const taskList = taskListFollowing();
+  const taskList = taskListFollowing(TASK_LIST_FRAMES);
+
+  let sliced = false;
+
+  const stopHearingLanding = taskList.listenToLanding(() => {
+    if (taskList.landing() !== undefined) {
+      sliced = true;
+      noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_FIRST);
+
+      return;
+    }
+
+    if (sliced) noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_LANDED);
+  });
 
   const followed = followAppStateOver(
     bridge,
@@ -58,8 +92,10 @@ export function followAppStateInto(
   return {
     ...followed,
     taskList: taskList.collections,
+    taskListLanding: { read: taskList.landing, listen: taskList.listenToLanding },
     indexTaskList: taskList.index,
     stop: () => {
+      stopHearingLanding();
       followed.stop();
       taskList.stop();
     },

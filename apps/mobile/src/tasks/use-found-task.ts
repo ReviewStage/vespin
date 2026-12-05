@@ -7,7 +7,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
-import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { useTaskListStanding } from "./task-live.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -87,7 +88,12 @@ function unlistedFound(
   return { taskId, standing };
 }
 
-export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
+interface TasksNamed {
+  readonly held: readonly HeldTaskNamed[];
+  readonly known: boolean;
+}
+
+function useTasksNamed(named: string | undefined): TasksNamed {
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
 
@@ -107,22 +113,35 @@ export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskN
     number === undefined ? undefined : { kind: TASK_WINDOW.NUMBERS, numbers: [number] },
   );
 
-  const settled = read.status === WINDOW_READ.ROWS && read.settled ? read.rows : undefined;
+  const rows = read.status === WINDOW_READ.ROWS ? read.rows : undefined;
 
-  const data = useMemo(
+  const known =
+    number === undefined ||
+    read.status === WINDOW_READ.FAILED ||
+    (read.status === WINDOW_READ.ROWS && read.settled);
+
+  const byNumber = useMemo(
     () =>
-      settled === undefined
+      rows === undefined
         ? NONE_NAMED
-        : settled.map((task) => ({ id: task.id, workspaceId: task.workspaceId })),
-    [settled],
+        : rows
+            .filter((task) => task.number === number)
+            .map((task) => ({ id: task.id, workspaceId: task.workspaceId })),
+    [rows, number],
   );
 
-  return number === undefined ? heldById : data;
+  const held = number === undefined ? heldById : byNumber;
+
+  return useMemo(() => ({ held, known }), [held, known]);
+}
+
+export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
+  return useTasksNamed(named).held;
 }
 
 export function useFoundTask(named: string | undefined, workspace: string | undefined): FoundTask {
   const acts = useHostActs();
-  const held = useHeldTasksNamed(named);
+  const { held, known } = useTasksNamed(named);
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
@@ -150,7 +169,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
           throw new Error(FIND_UNANSWERED);
         },
       ),
-    enabled: finds,
+    enabled: finds && known,
     retry: FIND_RETRIES,
   });
 
@@ -166,10 +185,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
     ),
   );
 
-  const { data: list = HELD_STANDING.NEVER } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks),
-  });
+  const list = useTaskListStanding();
 
   if (named === undefined) return NOT_FOUND;
 

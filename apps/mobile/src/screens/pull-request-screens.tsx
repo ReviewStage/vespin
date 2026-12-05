@@ -86,13 +86,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS, VERB } from "@repo/features/words";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  HELD_STANDING,
-  type HeldStanding,
-  heldValue,
-  taskListStanding,
-} from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   askForName,
   BAR_PRESS_LOOK,
@@ -139,12 +133,10 @@ import {
   WordsRow,
   WriteNoteRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
@@ -175,6 +167,7 @@ import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useTaskListStanding } from "../tasks/task-live.js";
 import { useAgentPullRequestLines } from "../tasks/task-windows.js";
 
 const MENU_WORDS = {
@@ -783,16 +776,12 @@ export function PullRequestScreen() {
   return <PullRequestPage pullRequest={key} agentId={agent} />;
 }
 
-function selectListStanding(state: AppStateSnapshot): HeldStanding {
-  return taskListStanding(state.tasks);
-}
-
 export function AgentPullRequestScreen() {
   const { id = "", number = "" } = useLocalSearchParams<{ id: string; number: string }>();
   const pulled = Number(number);
   const { agent, settled } = useShownAgentRead(id);
   const lines = useAgentPullRequestLines(id);
-  const { data: listStanding } = useQuery({ ...appStateQuery, select: selectListStanding });
+  const listStanding = useTaskListStanding();
   const live = listStanding === HELD_STANDING.LIVE;
   const numbered = lines.filter((each) => each.number === pulled);
   const named = numbered.length === 1 || live;

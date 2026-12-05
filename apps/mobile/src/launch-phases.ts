@@ -21,6 +21,8 @@ export const LAUNCH_PHASE = {
   GATE_AGENTS: "gateAgents",
   GATE_OPEN: "gateOpen",
   INBOX: "inbox",
+  TASK_LIST_FIRST: "taskListFirst",
+  TASK_LIST_LANDED: "taskListLanded",
 } as const;
 
 export type LaunchPhase = (typeof LAUNCH_PHASE)[keyof typeof LAUNCH_PHASE];
@@ -61,6 +63,8 @@ export function noteHostStarting(): void {
   reached.delete(LAUNCH_PHASE.GATE_WORKSPACES);
   reached.delete(LAUNCH_PHASE.GATE_AGENTS);
   reached.delete(LAUNCH_PHASE.GATE_OPEN);
+  reached.delete(LAUNCH_PHASE.TASK_LIST_FIRST);
+  reached.delete(LAUNCH_PHASE.TASK_LIST_LANDED);
 }
 
 export function noteDelivered(): void {

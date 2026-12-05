@@ -12,6 +12,7 @@ import {
   or,
   type Ref,
 } from "@tanstack/db";
+import type { TaskListLanding } from "./task-list-following.js";
 
 export const TASK_WINDOW = {
   OPEN: "open",
@@ -191,4 +192,43 @@ export function agentWindowWhere(
         unarchived,
       );
   }
+}
+
+export function taskWindowLanded(window: TaskWindow, landing: TaskListLanding): boolean {
+  const landed = (ids: readonly string[]) => ids.every(landing.holdsTask);
+
+  switch (window.kind) {
+    case TASK_WINDOW.OPEN:
+      return true;
+    case TASK_WINDOW.RECENT:
+    case TASK_WINDOW.LIVE:
+      return window.since >= landing.standingSince;
+    case TASK_WINDOW.IDS:
+    case TASK_WINDOW.UNSETTLED:
+      return landed(window.ids);
+    case TASK_WINDOW.PAGE:
+      return landing.standingTasks.has(window.taskId) && landed(window.related);
+    case TASK_WINDOW.NUMBERS:
+    case TASK_WINDOW.PERSON:
+    case TASK_WINDOW.ABOUT_AGENT:
+    case TASK_WINDOW.WORKSPACE:
+      return false;
+  }
+}
+
+export function agentWindowLanded(window: AgentWindow, landing: TaskListLanding): boolean {
+  switch (window.kind) {
+    case AGENT_WINDOW.IDS:
+      return window.ids.every(landing.holdsAgent);
+    case AGENT_WINDOW.STARTED_BY_AGENT:
+    case AGENT_WINDOW.STARTED_BY_MEMBER:
+    case AGENT_WINDOW.MANAGERS:
+      return true;
+    case AGENT_WINDOW.WORKSPACE:
+      return !window.archived;
+  }
+}
+
+export function groupsLanded(groups: readonly string[], landing: TaskListLanding): boolean {
+  return groups.every((group) => landing.standingTasks.has(group));
 }
