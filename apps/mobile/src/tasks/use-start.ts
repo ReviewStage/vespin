@@ -137,7 +137,7 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-export function useModelPick(seed?: ModelChoice): ModelPick {
+export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();

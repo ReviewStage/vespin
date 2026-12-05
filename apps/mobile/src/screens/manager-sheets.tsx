@@ -194,7 +194,7 @@ export function NewManagerScreen() {
   const leave = useCloseSheet();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick();
+  const model = useModelPick(workspace?.id);
 
   const create = useCreateManager(workspace?.id, (agentId) =>
     router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.DMS)),
