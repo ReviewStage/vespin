@@ -70,13 +70,10 @@ const TURN_FINISHED_BODY = "Your agent finished.";
 
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
-const TASKLESS_THREAD_PUSH_API_VERSION = 9;
-
 interface MemberNotification {
   readonly pushType: typeof APNS_PUSH_TYPE.ALERT | typeof APNS_PUSH_TYPE.BACKGROUND;
   readonly payload: ApnsPayload;
   readonly collapseId?: string;
-  readonly minApiVersion?: number;
 }
 
 type HoldSubject =
@@ -143,15 +140,6 @@ function actionsOf(message: InboxMessage) {
   };
 }
 
-function readsNotification(device: PushDevice, notification: MemberNotification): boolean {
-  const { minApiVersion } = notification;
-
-  return (
-    minApiVersion === undefined ||
-    (device.apiVersion !== null && device.apiVersion >= minApiVersion)
-  );
-}
-
 function sendToDevices(
   userId: string,
   devices: readonly PushDevice[],
@@ -161,11 +149,10 @@ function sendToDevices(
     const sender = yield* Effect.serviceOption(ApnsSender);
 
     if (Option.isNone(sender) || devices.length === 0) return;
-    const composed = compose(yield* inboxWaitingCount(userId, yield* Clock.currentTimeMillis));
-    const { minApiVersion: _gate, ...notification } = composed;
+    const notification = compose(yield* inboxWaitingCount(userId, yield* Clock.currentTimeMillis));
 
     yield* Effect.forEach(
-      devices.filter((device) => readsNotification(device, composed)),
+      devices,
       ({ token, environment, bundleId }) =>
         sender.value.send({ ...notification, device: { token, environment, bundleId } }),
       { discard: true },
@@ -273,7 +260,6 @@ function threadPostNotification(
   return (badge) => ({
     pushType: APNS_PUSH_TYPE.ALERT,
     collapseId: item.id,
-    ...(taskId === null ? { minApiVersion: TASKLESS_THREAD_PUSH_API_VERSION } : undefined),
     payload: withMarkdown(
       {
         aps: {
