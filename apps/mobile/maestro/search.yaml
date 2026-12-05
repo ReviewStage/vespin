@@ -170,25 +170,17 @@ onFlowComplete:
     text: "Ledger rounding"
     above: "Fix ledger rounding"
 - takeScreenshot: search-scope-agents
+- tapOn:
+    id: "All"
+- waitForAnimationToEnd
 - tapOn: "rounding"
 - eraseText
 - inputText: "machine"
-- repeat:
-    times: 4
-    while:
-      notVisible:
-        id: "Settings"
-    commands:
-      - swipe:
-          from:
-            id: "Agents"
-          direction: LEFT
-      - waitForAnimationToEnd
-- tapOn:
-    id: "Settings"
+- scrollUntilVisible:
+    element: "Machines"
+    direction: DOWN
 - waitForAnimationToEnd
-- assertVisible: "Machines"
-- takeScreenshot: search-scope-settings
+- takeScreenshot: search-settings-found
 - tapOn: "Machines"
 - extendedWaitUntil:
     visible: "Ada's MacBook Pro"
