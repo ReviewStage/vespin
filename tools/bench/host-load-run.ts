@@ -108,7 +108,32 @@ const { values: flags } = parseArgs({
   },
 });
 
-const seconds = (name: keyof typeof flags) => Number(flags[name]) * SECOND;
+type NumberFlag = Exclude<keyof typeof flags, "snapshots" | "out">;
+
+function refused(name: string, wants: string): never {
+  throw new Error(`host-load: --${name} must be ${wants}`);
+}
+
+function seconds(name: NumberFlag): number {
+  const text = flags[name];
+  const value = Number(text);
+
+  if (text.trim() === "" || !Number.isFinite(value) || value < 0) {
+    refused(name, `a number of seconds of at least 0, not "${text}"`);
+  }
+
+  return value * SECOND;
+}
+
+function counted(name: NumberFlag, least = 0): number {
+  const text = flags[name];
+
+  if (!/^\d+$/u.test(text) || Number(text) < least) {
+    refused(name, `a whole number of at least ${least}, not "${text}"`);
+  }
+
+  return Number(text);
+}
 
 const PLAN = {
   settleMs: seconds("settle"),
@@ -117,17 +142,25 @@ const PLAN = {
   windowsAtMs: seconds("windows-at"),
   sampleAtMs: seconds("settle") + seconds("sample-at"),
   sampleForMs: seconds("sample-for"),
-  windows: Number(flags.windows),
-  samplingInterval: Number(flags["sample-interval"]),
+  windows: counted("windows", 1),
+  samplingInterval: counted("sample-interval", 1),
 } as const;
 
+if (seconds("sample-at") + PLAN.sampleForMs > PLAN.loadMs) {
+  refused("sample-at", "a time that, with --sample-for, ends within --load");
+}
+
+if (PLAN.windowsAtMs >= PLAN.settleMs + PLAN.loadMs + PLAN.tailMs) {
+  refused("windows-at", "a time before the run ends at --settle + --load + --tail");
+}
+
 const SERVICE: ServiceOptions = {
-  transcripts: Number(flags.transcripts),
-  streaming: Number(flags.streaming),
-  minMessages: Number(flags["min-messages"]),
-  maxMessages: Number(flags["max-messages"]),
-  inboxItems: Number(flags["inbox-items"]),
-  managerThreads: Number(flags["manager-threads"]),
+  transcripts: counted("transcripts"),
+  streaming: counted("streaming"),
+  minMessages: counted("min-messages"),
+  maxMessages: counted("max-messages"),
+  inboxItems: counted("inbox-items"),
+  managerThreads: counted("manager-threads"),
 };
 
 const round = (value: number, places = 1) => Math.round(value * 10 ** places) / 10 ** places;
@@ -603,6 +636,7 @@ const WINDOW_FACTS = { fullScreen: false } as const;
 
 const program = Effect.gen(function* () {
   const service = startService();
+  yield* Effect.addFinalizer(() => Effect.promise(() => service.stop()));
   const followed = yield* Effect.promise(() => service.ready);
   const stateRoot = mkdtempSync(path.join(tmpdir(), "host-load-"));
   yield* Effect.addFinalizer(() =>
@@ -657,9 +691,9 @@ const program = Effect.gen(function* () {
   const pushes = new WindowPushes<string>();
   const open = new Set<string>();
 
-  const lastPushed = new Map<
+  const awaitingFirst = new Map<
     string,
-    { document: AppStateSnapshot; taskList: ReturnType<AppStateStore["taskList"]> }
+    Map<number, { document: AppStateSnapshot; taskList: ReturnType<AppStateStore["taskList"]> }>
   >();
 
   const publish = () =>
@@ -668,7 +702,7 @@ const program = Effect.gen(function* () {
 
       for (const window of open) {
         const document = { ...state.snapshot(), window: WINDOW_FACTS };
-        lastPushed.set(window, { document, taskList });
+        awaitingFirst.get(window)?.set(document.version, { document, taskList });
         pushes.pushState(window, document, taskList);
       }
     });
@@ -710,6 +744,7 @@ const program = Effect.gen(function* () {
     };
 
     firstDraws.push(draw);
+    awaitingFirst.set(window, new Map());
     open.add(window);
 
     for await (const event of pushes.stream(window, aborts.signal)) {
@@ -725,7 +760,8 @@ const program = Effect.gen(function* () {
       if (event.push !== PUSH.APP_STATE) continue;
 
       if (draw.firstPush === undefined) {
-        const pushed = lastPushed.get(window);
+        const pushed = awaitingFirst.get(window)?.get(event.payload.version);
+        awaitingFirst.delete(window);
         const replayStarted = performance.now();
 
         if (pushed !== undefined) {
@@ -811,7 +847,6 @@ const program = Effect.gen(function* () {
   const counts = yield* Effect.promise(() => service.counts());
   aborts.abort();
   yield* Effect.promise(() => windowsOpen);
-  yield* Effect.promise(() => service.stop());
   const held = state.snapshot();
 
   return {

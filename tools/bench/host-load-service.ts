@@ -23,8 +23,9 @@ import { TASK_LIST_READ } from "../../packages/features/src/task-list-live.js";
 import { TASK_PRIORITY, TASK_STATUS } from "../../packages/features/src/task-wire.js";
 import { VIEW_CHOICES_READ } from "../../packages/features/src/view-choice-live.js";
 import { WORKSPACES_READ } from "../../packages/features/src/workspace-live.js";
+import { WORKSPACE_ROLE } from "../../packages/features/src/workspace-wire.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
-import { MESSAGE_ROLE, type WireRecord } from "../../packages/wire/src/index.js";
+import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "../../packages/wire/src/index.js";
 import {
   SERVICE_HEARS,
   SERVICE_SAYS,
@@ -374,14 +375,22 @@ class Transcript {
   after(cursor: string): string {
     const [seq = "0", revision = "0"] = cursor.split(":");
 
-    const moved = this.messages
-      .filter((said) => said.seq > Number(seq) || said.at > Number(revision))
-      .slice(0, AGENT_BOUNDS.MESSAGES_PAGE);
+    const matched = this.messages.filter(
+      (said) => said.seq > Number(seq) || said.at > Number(revision),
+    );
+
+    const moved = matched.slice(0, AGENT_BOUNDS.MESSAGES_PAGE);
+    const last = moved.at(-1);
+
+    const through =
+      matched.length > moved.length && last !== undefined
+        ? `${last.seq}:${Math.max(Number(revision), ...moved.map((said) => said.at))}`
+        : this.#cursor();
 
     return JSON.stringify({
       ...this.#standing(),
       messages: moved.map((said) => this.#message(said)),
-      cursor: this.#cursor(),
+      cursor: through,
       holds: false,
     });
   }
@@ -433,9 +442,11 @@ class Transcript {
     return encoded(AGENT_TRANSCRIPT_READ, {
       url: LIVE_POLL_URL,
       queries: {
-        turns: sealed("turns", [{ status: "running", rows: 1, stopped: 0, changedAt: NOW }], {
-          digest,
-        }),
+        turns: sealed(
+          "turns",
+          [{ status: TURN_STATUS.RUNNING, rows: 1, stopped: 0, changedAt: NOW }],
+          { digest },
+        ),
         conversation: sealed(
           "conversation",
           [{ id: this.conversationId, title: `Transcript ${this.index}`, revision: this.revision }],
@@ -674,7 +685,7 @@ const WORKSPACE_ROWS = [
   { id: WORKSPACE_OWN, name: "Dana", slug: "dana", own: true, personal: true },
 ].map((workspace) => ({
   ...workspace,
-  role: "owner",
+  role: WORKSPACE_ROLE.OWNER,
   memberCount: 3,
   photoVersion: null,
   ownerImage: null,
@@ -723,7 +734,9 @@ checked(MANAGER_THREADS_READ, threadsAnswer(), {
 });
 
 for (const transcript of transcripts.values()) {
-  checked(AGENT_TRANSCRIPT_READ, transcript.live(CURSOR_START), { window: WINDOW });
+  checked(AGENT_TRANSCRIPT_READ, transcript.live(CURSOR_START), {
+    window: Math.min(WINDOW, transcript.messages.length),
+  });
 }
 
 const counts = new Map<string, number>();
