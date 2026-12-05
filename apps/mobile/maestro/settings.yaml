@@ -17,7 +17,60 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Ada Lovelace"
+- assertVisible: "Account"
 - takeScreenshot: settings
+- runFlow:
+    when:
+      notVisible: "Search settings"
+    commands:
+      - runFlow:
+          when:
+            visible: "Search"
+          commands:
+            - tapOn: "Search"
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 55%"
+                duration: 800
+      - waitForAnimationToEnd
+- tapOn: "Search settings"
+- inputText: "usage"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-billing"
+- assertNotVisible:
+    id: "settings-cloud-environment"
+- takeScreenshot: settings-search
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Clear text"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-billing"
+    centerElement: true
+- tapOn:
+    id: "settings-billing"
+- waitForAnimationToEnd
+- assertVisible: "Included usage left"
+- assertVisible: "Manage billing"
+- takeScreenshot: settings-billing
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "This device"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
@@ -41,11 +94,42 @@ env:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-- scrollUntilVisible:
-    element: "Send feedback"
-- assertVisible: "What's new"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+- tapOn:
+    id: "settings-about"
 - waitForAnimationToEnd
+- assertVisible: "What's new"
+- assertVisible: "Send feedback"
 - takeScreenshot: settings-about
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 70%"
+                duration: 800
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
@@ -137,8 +221,10 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
 - waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
