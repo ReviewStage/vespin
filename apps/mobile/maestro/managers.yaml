@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -102,6 +103,13 @@ env:
           text: "Pin"
           below: "Hide agents"
           above: "Copy link"
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Pinned, 3"
+            DIRECTION: UP
       - extendedWaitUntil:
           visible: "Pinned, 3"
           timeout: 10000
