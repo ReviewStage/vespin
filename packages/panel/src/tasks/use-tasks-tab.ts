@@ -1746,25 +1746,28 @@ export function useTasksTab(input: {
 
   const menus = useTaskMenus({ activeTaskId: viewed.activeTaskId, select, showTask });
 
-  const liveTab = (tab: MainTab) => {
+  const liveOnTask = (taskId: string, tab: MainTab) => {
     if (isOverviewTab(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) return true;
     const row = listCollections.agents.get(tab.agent);
 
-    return row !== undefined && row.archivedAt === undefined;
+    return row !== undefined && row.taskId === taskId && row.archivedAt === undefined;
   };
 
   const showColumnTab = (taskId: string, tab: MainTab) => {
     showTask(taskId);
 
     if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
-    mainTabs.onShow(taskId, tab, liveTab(tab));
+    mainTabs.onShow(taskId, tab, liveOnTask(taskId, tab));
     onKeys(COLUMN.MAIN);
   };
 
   const showOwnedTab = (taskId: string, tab: SidePanelTab) => {
     const owner = sidePanel.ownerOf(taskId, tab);
 
-    if (owner !== undefined) mainTabs.onShow(taskId, agentTab(owner), liveTab(agentTab(owner)));
+    if (owner !== undefined) {
+      mainTabs.onShow(taskId, agentTab(owner), liveOnTask(taskId, agentTab(owner)));
+    }
+
     sidePanel.onShow(taskId, tab);
   };
 
