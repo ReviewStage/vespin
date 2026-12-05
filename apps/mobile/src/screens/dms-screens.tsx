@@ -2,6 +2,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
@@ -32,7 +33,7 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 import { Stack, usePathname, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
@@ -326,14 +327,25 @@ export function AgentListSections() {
   );
 }
 
+function agentsEmpty(shows: ListShows): ReactElement | undefined {
+  if (shows === LIST_SHOWS.ROWS) return undefined;
+
+  if (shows === LIST_SHOWS.READING)
+    return <EmptyState title={AGENTS_WORDS.READING} symbol={GLYPH.DMS} loading />;
+
+  return (
+    <EmptyState title={AGENTS_WORDS.NONE} symbol={GLYPH.DMS} description={AGENTS_WORDS.NONE_HINT} />
+  );
+}
+
 function DmsRows() {
   const dms = useDms();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
   const { drawn, read } = dms;
-  const empty = drawn.length === 0;
-  useTabDrawnCount(PRODUCT_SURFACE.DMS, !empty);
+  const shows = listShows(drawn.length > 0, read);
+  useTabDrawnCount(PRODUCT_SURFACE.DMS, shows === LIST_SHOWS.ROWS);
 
   return (
     <RowList
@@ -343,21 +355,9 @@ function DmsRows() {
         router.push(onOwnTab(iosAgentRoute(id)));
       }}
       onRefresh={refreshTasks}
-      empty={
-        empty ? (
-          read ? (
-            <EmptyState
-              title={AGENTS_WORDS.NONE}
-              symbol={GLYPH.DMS}
-              description={AGENTS_WORDS.NONE_HINT}
-            />
-          ) : (
-            <EmptyState title={AGENTS_WORDS.READING} symbol={GLYPH.DMS} loading />
-          )
-        ) : undefined
-      }
+      empty={agentsEmpty(shows)}
     >
-      {read || !empty ? <AgentListSections /> : null}
+      {shows === LIST_SHOWS.READING ? null : <AgentListSections />}
     </RowList>
   );
 }
