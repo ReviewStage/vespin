@@ -48,7 +48,7 @@ import { appPlatform } from "../app-platform.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
-import { appStateQuery, selectCapability, selectPortForwarding } from "../use-app-state.js";
+import { selectCapability, selectPortForwarding, useAppStateSlice } from "../use-app-state.js";
 import { linkPressOf } from "./use-open-link.js";
 
 const OFF: PortForwardingAnswer = { on: false, running: false, ports: [] };
@@ -183,11 +183,8 @@ type UseForwardingResult = {
 };
 
 function useForwarding(agent: Pick<AgentSummary, "id" | "machine">): UseForwardingResult {
-  const capable =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.PORT_FORWARDS) }).data ===
-    true;
-
-  const forwarding = useQuery({ ...appStateQuery, select: selectPortForwarding }).data;
+  const capable = useAppStateSlice(selectCapability(HOST_CAPABILITY.PORT_FORWARDS)) === true;
+  const forwarding = useAppStateSlice(selectPortForwarding);
   const cloud = agent.machine !== AGENT_MACHINE.DEVICE;
 
   return {
@@ -234,12 +231,13 @@ function agentPortsQuery(agentId: string, reading: boolean) {
   });
 }
 
-function agentSharedPortQuery(agentId: string, drawn: boolean, open: boolean) {
+function agentSharedPortQuery(agentId: string, drawn: boolean, reading: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_SHARED_PORT, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_PORT_SHARED, { agentId }),
     enabled: drawn,
-    refetchInterval: open ? PORTS_LOOK_EVERY_MS : false,
+    staleTime: Infinity,
+    refetchInterval: reading ? PORTS_LOOK_EVERY_MS : false,
     retry: false,
   });
 }
@@ -278,15 +276,10 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
 }
 
-function useHostedPorts(
-  agentId: string,
-  asked: boolean,
-  reading: boolean,
-  open: boolean,
-): PlugPorts {
+function useHostedPorts(agentId: string, asked: boolean, reading: boolean): PlugPorts {
   const queryClient = useQueryClient();
   const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
-  const linked = useQuery(agentSharedPortQuery(agentId, asked, asked && open)).data;
+  const linked = useQuery(agentSharedPortQuery(agentId, asked, asked && reading)).data;
   const hosted = hostedPorts(listed, linked);
   const read = listed === undefined || "failure" in listed ? undefined : listed;
 
@@ -323,7 +316,7 @@ function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
   const reading = open || (offered && turnUnderWay(agent));
-  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading, open);
+  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }
