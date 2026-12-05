@@ -5,6 +5,7 @@ import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandb
 import { createAgent } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -15,7 +16,6 @@ import {
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { agentCopyEnded, agentCopyPolled, agentCopyStarted } from "./agent-repository-copy.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 
 const SESSION = "sbs_copy_fixture";
 

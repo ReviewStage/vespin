@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { namespacedSandbox, Sandbox } from "@repo/sandbox";
-import { namespacedSandboxSessions, SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
@@ -55,18 +54,4 @@ export function deploymentSandboxLayer<E, R>(
     Sandbox,
     Effect.map(Sandbox, (sandbox) => namespacedSandbox(sandbox, namespace)),
   ).pipe(Layer.provide(sandboxes));
-}
-
-export function deploymentSandboxSessionsLayer<E, R>(
-  sessions: Layer.Layer<SandboxSessions, E, R>,
-  environment: Readonly<Record<string, string | undefined>>,
-): Layer.Layer<SandboxSessions, E, R> {
-  const namespace = deploymentSandboxNamespace(environment);
-
-  if (namespace === undefined) return sessions;
-
-  return Layer.effect(
-    SandboxSessions,
-    Effect.map(SandboxSessions, (read) => namespacedSandboxSessions(read, namespace)),
-  ).pipe(Layer.provide(sessions));
 }

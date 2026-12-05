@@ -4,8 +4,8 @@ import { workspaceScheduledAutomations } from "@repo/database/models/automation-
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Effect, Option } from "effect";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agents/agent-sandbox-open.js";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
 import {
   deletedWithWorkspace,
@@ -13,7 +13,6 @@ import {
   type SessionSandbox,
   type WorkspaceSeedLeft,
 } from "../agents/session-sandboxes.js";
-import { workspaceSeedBuilderName } from "../agents/workspace-drive.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
@@ -52,7 +51,6 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
         savedAs: instances.get(sessionId)?.snapshotId ?? undefined,
       })),
       seed: {
-        builder: workspaceSeedBuilderName(organizationId),
         snapshotId: Option.getOrUndefined(Option.map(seed, (each) => each.snapshotId)),
       },
       devices: agents.flatMap(({ userId, agentId, deviceId }) =>

@@ -20,7 +20,6 @@ import {
 } from "@repo/database/models/agent-runner-record";
 import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
-import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -51,9 +50,7 @@ import {
   Predicate,
   Redacted,
   Result,
-  Tracer,
 } from "effect";
-import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
@@ -144,7 +141,7 @@ import {
   phoneVideoOf,
   phoneVideoUploadAsk,
 } from "./phone-video.js";
-import { repositorySandboxOver, runUnder, type SandboxRunner } from "./sandbox-checkout.js";
+import { repositorySandboxOver, type SandboxRunner } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
@@ -294,8 +291,6 @@ const workspaceVcpusOf = (
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
 const HOME_NOT_WRITTEN = "the agent's home files could not be written";
-
-const OWNER_NOT_RECORDED = "the sandbox's workspace could not be recorded";
 
 const READ_EXIT = { NO_FILE: 3 } as const;
 
@@ -852,60 +847,34 @@ export function sandboxMachine(
   ) =>
     Effect.gen(function* () {
       const context = yield* Effect.context<DatabaseServices>();
-      const parent = yield* Effect.serviceOption(Tracer.ParentSpan);
       const later = yield* Effect.serviceOption(AfterResponse);
-      let refused: CheckoutRefused | undefined;
-      const vcpus = yield* workspaceVcpusOf(agent);
-      const sandboxName = yield* settledSandboxName(sessionId, agent.id);
 
-      yield* recordSandboxOwner({
-        sandboxName,
-        organizationId: agent.organizationId,
+      const { sandbox, created } = yield* openAgentSandbox({
+        sessionId,
         agentId: agent.id,
-        userId: agent.userId,
-        createdAt: yield* DateTime.nowAsDate,
-      }).pipe(
-        Effect.andThen(bookSandboxUsageCheck(sandboxName)),
-        Effect.mapError(
-          () => new SandboxUnavailable({ retryable: true, detail: OWNER_NOT_RECORDED }),
-        ),
-      );
+        tags: agentSandboxTags(sessionId, agent),
+        vcpus: yield* workspaceVcpusOf(agent),
+        ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
+        ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
+      }).pipe(Effect.provideService(Sandbox, api));
 
-      const { sandbox, created } = yield* openAgentSandbox(
-        {
-          sessionId,
-          name: sandboxName,
-          tags: agentSandboxTags(sessionId, agent),
-          vcpus,
-          ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
-          ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
-        },
-        checkout === undefined
-          ? undefined
-          : (opened) =>
-              runUnder(
-                run,
-                parent,
-                checkedOutIn(context, later, checkout, attempt.from, runningOf(opened)).pipe(
-                  Effect.tapError((failure) =>
-                    Effect.sync(() => {
-                      refused = failure;
-                    }),
-                  ),
-                ),
-              ),
-      ).pipe(
-        Effect.provideService(Sandbox, api),
-        Effect.mapError((failure) => refused ?? failure),
-      );
+      const opened = runningOf(sandbox);
+
+      if (created) {
+        yield* recordedSandboxBooting(agent.id, opened.name);
+
+        if (checkout !== undefined) {
+          yield* checkedOutIn(context, later, checkout, attempt.from, opened);
+        }
+      }
 
       yield* recordedSandboxOpen(
         agent.id,
-        sandboxName,
+        opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      return { ...runningOf(sandbox), created, from: attempt.from };
+      return { ...opened, created, from: attempt.from };
     });
 
   const openedFromFirst = (

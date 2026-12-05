@@ -1,13 +1,33 @@
 import { vercel } from "@computesdk/vercel";
-import { Duration } from "effect";
-import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
+import { Duration, Layer } from "effect";
+import { computeSandbox } from "../compute-sandbox.js";
+import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
 import { SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
-export const SANDBOX_PROVIDER = vercel(
-  Object.assign(deploymentCredential(), {
-    timeout: Duration.toMillis(SANDBOX_UNEXTENDED_LIFETIME),
-    ports: [SANDBOX_ROUTED_PORT],
-    daemonSsePort: false as const,
-  }),
-);
+const SANDBOX_PROVIDERS = {
+  vercel: {
+    open: () =>
+      vercel(
+        Object.assign(deploymentCredential(), {
+          timeout: Duration.toMillis(SANDBOX_UNEXTENDED_LIFETIME),
+          ports: [SANDBOX_ROUTED_PORT],
+          daemonSsePort: false as const,
+        }),
+      ),
+    lifetime: SANDBOX_UNEXTENDED_LIFETIME,
+  },
+} as const;
+
+export type SandboxProviderKey = keyof typeof SANDBOX_PROVIDERS;
+
+export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
+
+export function activeSandboxLayer(): Layer.Layer<Sandbox> {
+  const entry: (typeof SANDBOX_PROVIDERS)[SandboxProviderKey] =
+    SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER];
+
+  return Layer.sync(Sandbox, () =>
+    computeSandbox(entry.open(), { name: ACTIVE_SANDBOX_PROVIDER, lifetime: entry.lifetime }),
+  );
+}

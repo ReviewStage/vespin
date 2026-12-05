@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type BaseDriveWorkspace,
   baseDriveWorkspaceOfInstallation,
@@ -16,11 +16,11 @@ import {
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 
 const WORKSPACE_DRIVE = {
@@ -73,10 +73,8 @@ export function reportedBroken(
   );
 }
 
-export function workspaceSeedBuilderName(workspaceId: string): string {
-  const digest = createHash("sha256").update(workspaceId).update("\0").digest("hex");
-
-  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${digest.slice(0, 32)}`;
+export function mintedSeedBuilderName(): string {
+  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${randomUUID().replaceAll("-", "")}`;
 }
 
 export interface SeedStanding {

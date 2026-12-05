@@ -1,11 +1,7 @@
-import { computeSandboxLayer } from "@repo/sandbox";
-import { SANDBOX_PROVIDER } from "@repo/sandbox/provider";
+import { activeSandboxLayer } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
-import {
-  deploymentSandboxLayer,
-  deploymentSandboxSessionsLayer,
-} from "@repo/service/agents/deployment-sandboxes";
+import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { AfterResponse } from "@repo/service/http/after-response";
@@ -23,8 +19,8 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
 });
 
 const sandboxLayer = Layer.merge(
-  deploymentSandboxLayer(computeSandboxLayer(SANDBOX_PROVIDER), process.env),
-  deploymentSandboxSessionsLayer(vercelSandboxSessionsLayer, process.env),
+  deploymentSandboxLayer(activeSandboxLayer(), process.env),
+  vercelSandboxSessionsLayer,
 );
 
 const driveBuildsLayer =
