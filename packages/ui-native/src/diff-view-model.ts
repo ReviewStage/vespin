@@ -1,5 +1,6 @@
 import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
+import { patchLines, threadsOnPath } from "@repo/features/diff-threads";
 import { countWords, TERM } from "@repo/features/words";
 
 const DRAWN_ROW = {
@@ -72,38 +73,29 @@ export function drawnDiff(
   const newLines: number[] = [];
   const lines: string[] = [];
   const placedThreads = new Map<number, ReviewThread>();
-  const own = threads.filter((thread) => thread.path === path && thread.comments.length > 0);
+
+  const { placed, above } =
+    path === undefined
+      ? { placed: [], above: [] }
+      : threadsOnPath(threads, path, patchLines(patch));
 
   const onOld = new Map<number, ReviewThread[]>();
   const onNew = new Map<number, ReviewThread[]>();
-  const shown = new Set<ReviewThread>();
 
-  for (const thread of own) {
-    if (thread.line === null || thread.outdated) continue;
+  for (const { thread, line } of placed) {
     const bySide = thread.side === DIFF_SIDE.LEFT ? onOld : onNew;
-    bySide.set(thread.line, [...(bySide.get(thread.line) ?? []), thread]);
+    bySide.set(line, [...(bySide.get(line) ?? []), thread]);
   }
 
-  for (const hunk of hunks) {
-    for (const row of hunk.rows) {
-      for (const thread of [
-        ...(row.oldLine === undefined ? [] : (onOld.get(row.oldLine) ?? [])),
-        ...(row.newLine === undefined ? [] : (onNew.get(row.newLine) ?? [])),
-      ]) {
-        shown.add(thread);
-      }
-    }
-  }
-
-  const pushThread = (thread: ReviewThread) => {
+  const pushThread = (thread: ReviewThread, onLine: boolean) => {
     placedThreads.set(kinds.length, thread);
     kinds.push(DRAWN_ROW.THREAD);
     oldLines.push(NO_LINE);
     newLines.push(NO_LINE);
-    lines.push(threadWords(thread, shown.has(thread)));
+    lines.push(threadWords(thread, onLine));
   };
 
-  for (const thread of own) if (!shown.has(thread)) pushThread(thread);
+  for (const { thread } of above) pushThread(thread, false);
 
   for (const hunk of hunks) {
     kinds.push(DRAWN_ROW.HUNK);
@@ -126,7 +118,7 @@ export function drawnDiff(
           : (onNew.get(row.newLine) ?? [])),
       ];
 
-      for (const thread of under) pushThread(thread);
+      for (const thread of under) pushThread(thread, true);
     }
   }
 
