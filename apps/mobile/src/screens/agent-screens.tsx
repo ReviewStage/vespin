@@ -236,6 +236,7 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { useSplashKept } from "../splash.js";
 import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -788,6 +789,7 @@ const AgentConversation = memo(function AgentConversation({
 }) {
   rigAgentDrawn("page");
   useRigAgentLoad();
+  const splashGo = useSplashKept();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
@@ -1603,6 +1605,7 @@ const AgentConversation = memo(function AgentConversation({
           <AgentTranscript
             items={endRows}
             onRowsShown={showRows}
+            onDrawn={splashGo}
             reveal={reveal}
             head={null}
             empty={{
