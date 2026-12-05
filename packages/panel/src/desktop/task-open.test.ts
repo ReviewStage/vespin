@@ -6,6 +6,7 @@ import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agen
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
@@ -200,9 +201,10 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-function mountTab(tasks: typeof LISTED = LISTED) {
+function mountTab(listed: typeof LISTED = LISTED) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
+  let tasks = listed;
 
   function Probe() {
     const placeLeave = usePlaceLeave();
@@ -240,11 +242,16 @@ function mountTab(tasks: typeof LISTED = LISTED) {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+  const draw = () => root.render(windowRouter().provide(withQueryClient(createElement(Probe))));
+  act(draw);
 
   return {
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+    list: (next: typeof LISTED) => {
+      tasks = next;
+      act(draw);
+    },
   };
 }
 
@@ -342,4 +349,44 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
 
   assert.equal(tab.control().sidePanel.open, true);
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
+});
+
+test("a link to a task's page opened from elsewhere opens the page beside the task, off its details", async () => {
+  const pageId = "4c6e8a0b-2d4f-4a6b-8c0d-1e3f5a7b9c2d";
+
+  const page = {
+    id: pageId,
+    title: "Alert funnel",
+    version: 1,
+    at: 1,
+    shownBy: { kind: PAGE_SHOWER.AGENT, agentId: AGENT.id },
+  };
+
+  handState(
+    {},
+    {
+      tasks: LISTED,
+      [LIVE_READ.PAGES]: {
+        [PAGE_OWNER.TASK]: { alerts: { rows: [page] } },
+        [PAGE_OWNER.AGENT]: {},
+      },
+    },
+  );
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab();
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: ACME.slug,
+      place: { kind: LINK_DESTINATION.PAGE, taskId: "alerts", pageId },
+    }),
+  );
+  await settle();
+  tab.list({ ...LISTED, activeTaskId: "alerts" });
+  await settle();
+
+  assert.equal(tab.control().sidePanel.open, true);
+  assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
+  assert.notEqual(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW, "the details hide the panel");
 });

@@ -73,6 +73,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
+import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
@@ -921,6 +922,20 @@ export function useTasksTab(input: {
     );
   }, [agentPageAsked, ownAgentId, sidePanel, mainTabs, onKeys]);
 
+  const [besideAsked, setBesideAsked] = useState<string | undefined>(undefined);
+
+  const drawnTaskId =
+    ownAgentId === undefined && inboxView === undefined ? viewed.activeTaskId : undefined;
+
+  useEffect(() => {
+    if (besideAsked === undefined || besideAsked !== drawnTaskId) return;
+    setBesideAsked(undefined);
+
+    if (input.room !== SHELL_ROOM.NARROW && isOverviewTab(mainTabs.tab)) {
+      showAgentsColumn(mainTabs, agents, mainTabs.onChoose);
+    }
+  }, [besideAsked, drawnTaskId, input.room, mainTabs, agents]);
+
   const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
 
   const pinLabels = useMemo(
@@ -1759,6 +1774,8 @@ export function useTasksTab(input: {
   };
 
   const linkPanelTab = (place: TaskTabPlace, tab: SidePanelTab) => {
+    setBesideAsked(place.taskId);
+
     if (onTasksTab(place, standingTask()) === ON_STANDING_TASK.BESIDE) {
       pressTab({ sidePanel, mainTabs, onKeys }, { kind: TAB_PRESS.PANEL, tab });
     } else showPanelTab(place.taskId, tab);
