@@ -102,6 +102,7 @@ const macToolsOf = (target: ConversationTarget) =>
         name: machine.name,
         owner: machine.owner,
         online: machine.online,
+        takesCommands: row !== undefined && row.commandMode !== null,
         commandMode: row?.commandMode ?? null,
         computer: computerUseOf(row?.computerUse ?? null),
       };
