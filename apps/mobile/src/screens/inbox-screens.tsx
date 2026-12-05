@@ -1,5 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -181,6 +181,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -235,7 +236,6 @@ import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -263,7 +263,7 @@ import {
 import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
@@ -889,7 +889,7 @@ function agentLabelOf(agent: ListedAgent | undefined): {
     : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
 }
 
-function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
+export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
   return agentLabelOf(useAgentRow(agentId));
 }
 
@@ -1456,15 +1456,6 @@ type InboxHeld = {
   readonly feedView: FeedViewChoice;
 };
 
-function useInboxLandingDrawn(listed: boolean, held: HeldStanding): void {
-  const drawn = listed || held !== HELD_STANDING.NEVER;
-
-  useEffect(() => {
-    if (drawn) releaseSplashForLanding();
-  }, [drawn]);
-  useEffect(() => releaseSplashForLanding, []);
-}
-
 function useInboxScreen(
   { agent, search, setSearch, remind, scope }: InboxHeld,
   look: ScopeLook,
@@ -1487,8 +1478,7 @@ function useInboxScreen(
     searchPlace: agent === undefined ? INBOX_SEARCH_PLACE.INBOX : undefined,
   });
 
-  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held));
-  useInboxLandingDrawn(listing.listed.length > 0, listing.held);
+  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held), PRODUCT_LANDING.INBOX);
   const acts = useInboxActs();
   const scopes = scopeSegments(show, choose, look);
   const selecting = useInboxChoosing();
@@ -1547,7 +1537,14 @@ type InboxHeading = {
   readonly harness: ModelProvider | undefined;
 };
 
-function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
+function InboxStackList({
+  heading,
+  views,
+  ...held
+}: InboxHeld & {
+  readonly heading?: InboxHeading;
+  readonly views?: ManagerViews | undefined;
+}) {
   const router = useRouter();
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -1642,6 +1639,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
         ) : (
           stackBarMenu(menu, rail)
         )}
+        {choosing !== undefined || views === undefined ? null : (
+          <Stack.Toolbar.View hidesSharedBackground>
+            <ManagerViewsSwitch views={views} />
+          </Stack.Toolbar.View>
+        )}
       </Stack.Toolbar>
       {choosing === undefined ? null : (
         <Stack.Toolbar placement="bottom">
@@ -1729,8 +1731,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
-  useInboxLandingDrawn(shown.held > 0, shown.inbox);
+  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox), PRODUCT_LANDING.INBOX);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -2085,17 +2086,28 @@ function useInboxHeld(agent?: string): InboxHeld {
   return { agent, search, setSearch, remind, scope, feedView };
 }
 
-export function AgentInboxScreen() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+export function AgentInboxList({
+  id,
+  views,
+}: {
+  readonly id: string;
+  readonly views?: ManagerViews | undefined;
+}) {
   const held = useInboxHeld(id);
   const { name, face, harness } = useAgentLabel(id);
 
   return (
     <>
-      <InboxStackList {...held} heading={{ title: name, face, harness }} />
+      <InboxStackList {...held} heading={{ title: name, face, harness }} views={views} />
       {held.remind.sheet}
     </>
   );
+}
+
+export function AgentInboxScreen() {
+  const { id = "" } = useLocalSearchParams<{ id: string }>();
+
+  return <AgentInboxList id={id} />;
 }
 
 const InboxHeldContext = createContext<InboxHeld | undefined>(undefined);

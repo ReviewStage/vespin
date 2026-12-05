@@ -65,7 +65,7 @@ const PLACE_WORDS = {
   [SIDEBAR_PLACE.CALL]: IOS_PLACE_WORDS.CALL,
   [SIDEBAR_PLACE.SEARCH]: IOS_PLACE_WORDS.SEARCH,
   [SIDEBAR_PLACE.INBOX]: IOS_PLACE_WORDS.INBOX,
-  [SIDEBAR_PLACE.DMS]: IOS_PLACE_WORDS.DMS,
+  [SIDEBAR_PLACE.DMS]: IOS_PLACE_WORDS.AGENTS,
   [SIDEBAR_PLACE.TASKS]: IOS_PLACE_WORDS.TASKS,
   [SIDEBAR_PLACE.AUTOMATIONS]: IOS_PLACE_WORDS.AUTOMATIONS,
 } as const satisfies Record<SidebarPlace, string>;
@@ -91,7 +91,7 @@ const TAB_PLACE = {
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
   [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
-  [IOS_TAB.DMS]: SIDEBAR_PLACE.DMS,
+  [IOS_TAB.AGENTS]: SIDEBAR_PLACE.DMS,
 } as const satisfies Record<IosTab, SidebarPlace>;
 
 function useSidebarHere(): string | undefined {
@@ -137,7 +137,7 @@ export function AppSidebarPane() {
       case SIDEBAR_PLACE.INBOX:
         return router.navigate("/inbox");
       case SIDEBAR_PLACE.DMS:
-        return router.navigate("/dms");
+        return router.navigate("/agents");
       case SIDEBAR_PLACE.TASKS:
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:

@@ -56,6 +56,7 @@ import type { SkillOption } from "@repo/features/skill-mention";
 import { TASK_TREE_ENTRY, type TaskSummary, type TaskTreeAnswer } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { managersFirst } from "@repo/features/workspace-managers-model";
 import {
   type Workspace,
   type WorkspaceMachine,
@@ -1251,7 +1252,10 @@ export function useMentionPicker({
             tasks: taskRowsOffered,
             pages: pagesOffered,
             agents: agentRows(
-              offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+              managersFirst(
+                offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+                (agent) => agent.summary,
+              ),
               agentPlace,
               slug,
             ),

@@ -1,5 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
+import {
+  createAutomationCommitted,
+  updateAutomationCommitted,
+} from "@repo/database/models/automation-store";
 import {
   type ChiefOfStaffChoice,
   ensureChiefOfStaff,
@@ -9,6 +14,15 @@ import {
 } from "@repo/database/models/chief-of-staff";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { readSchedule, SCHEDULE_PRESET } from "@repo/features/automation-schedule";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_SCOPE,
+  AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
   AGENT_DEFAULT_CHOICE,
@@ -18,8 +32,9 @@ import {
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { Duration, Effect, Option, Schedule } from "effect";
+import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { AutomationCadence } from "../automations/automation-cadence.js";
 import { providerModelOf } from "../providers/model-catalog.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
@@ -29,6 +44,17 @@ import type { TypedTurn } from "./sessions/agent-sessions.js";
 const MAKE_RETRY = {
   TIMES: 3,
   FIRST: Duration.millis(100),
+} as const;
+
+const CHECK_IN = {
+  NAME: "Weekday check-in",
+  CRON: SCHEDULE_PRESET.WEEKDAYS,
+  FALLBACK_ZONE: "UTC",
+  PROMPT: [
+    "It's your weekday check-in.",
+    `Look over your tasks and agents (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`): what finished, what is stuck or failed, and what waits on the person you serve.`,
+    "Message them in your chat only when something changed since your last check-in or needs their call. When nothing did, send nothing.",
+  ].join("\n"),
 } as const;
 
 const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
@@ -94,6 +120,58 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
     }),
   );
 
+const checkInZone = (userId: string, now: Date) =>
+  Effect.map(readAccountTimeZone(userId), (stored) =>
+    Option.match(stored, {
+      onNone: () => CHECK_IN.FALLBACK_ZONE,
+      onSome: (timezone) =>
+        Result.isSuccess(readSchedule({ cron: CHECK_IN.CRON, timezone }, now))
+          ? timezone
+          : CHECK_IN.FALLBACK_ZONE,
+    }),
+  );
+
+const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
+  membership: WorkspaceMembership,
+  agentId: string,
+) {
+  const { userId, workspaceId } = membership;
+  const now = new Date(yield* Clock.currentTimeMillis);
+  const timezone = yield* checkInZone(userId, now);
+  const trigger = { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: CHECK_IN.CRON, timezone };
+
+  const made = yield* createAutomationCommitted(userId, {
+    organizationId: workspaceId,
+    repositories: [],
+    name: CHECK_IN.NAME,
+    trigger,
+    action: { kind: AUTOMATION_ACTION.AGENT, prompt: CHECK_IN.PROMPT },
+    guards: AUTOMATION_DEFAULT_GUARDS,
+    nextRunAt: Result.getOrNull(readSchedule(trigger, now)),
+    webhookSecretHash: null,
+    scope: AUTOMATION_SCOPE.PERSONAL,
+    targetKind: AUTOMATION_TARGET.SAME_AGENT,
+    targetAgentId: agentId,
+    slackDelivery: false,
+  });
+
+  if (Option.isNone(made)) return;
+  const { automation } = made.value;
+  const cadence = yield* AutomationCadence;
+
+  yield* cadence.keep(automation).pipe(
+    Effect.retry({ schedule: Schedule.exponential(MAKE_RETRY.FIRST), times: MAKE_RETRY.TIMES }),
+    Effect.catch((failure) =>
+      Effect.andThen(
+        Effect.logWarning(
+          `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
+        ),
+        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+      ),
+    ),
+  );
+});
+
 export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
 
 export function chiefOfStaffEnsured(
@@ -105,7 +183,12 @@ export function chiefOfStaffEnsured(
     Effect.flatMap(madeChiefOfStaff(membership), (made) =>
       Option.isNone(made)
         ? Effect.void
-        : introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+        : Effect.andThen(
+            catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
+              Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
+            ),
+            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+          ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
   );

@@ -8,6 +8,10 @@ env:
       notifications: allow
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -158,6 +162,10 @@ env:
     stopApp: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -212,6 +220,10 @@ env:
     stopApp: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000

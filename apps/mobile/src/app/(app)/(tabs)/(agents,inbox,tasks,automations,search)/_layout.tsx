@@ -5,11 +5,11 @@ import { OwnTabContext } from "../../../../tab-route.js";
 import { TabStack } from "../../../../tab-stack.js";
 
 export const unstable_settings = {
+  agents: { anchor: "agents" },
   inbox: { anchor: "inbox" },
   tasks: { anchor: "tasks" },
-  search: { anchor: "search" },
   automations: { anchor: "automations" },
-  dms: { anchor: "dms" },
+  search: { anchor: "search" },
 };
 
 export default function TabStackLayout() {

@@ -161,7 +161,7 @@ export function useSuggestionLooks(
 
         if (view.sendTo !== null) {
           router.push({
-            pathname: onTab("/tasks/agent/[id]"),
+            pathname: onTab("/agents/[id]"),
             params: { id: view.sendTo.id, ...params },
           });
         }

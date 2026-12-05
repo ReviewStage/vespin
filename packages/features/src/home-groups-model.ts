@@ -6,8 +6,6 @@ import { managerChatUnread } from "./workspace-managers-model.js";
 
 export const UNREAD_HEAD = "Unread";
 
-export const AUTOMATIONS_ROW = "Automations";
-
 export const ADD_TASK = "Add task";
 
 type HomeManager = Pick<

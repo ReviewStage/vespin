@@ -24,6 +24,7 @@ const OPENING_FIELDS = [
   "mainTabs",
   "sidePanel",
   "agents",
+  "tabKeys",
 ] as const satisfies readonly (keyof TasksControl)[];
 
 type OpeningField = (typeof OPENING_FIELDS)[number];

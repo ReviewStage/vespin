@@ -7,12 +7,12 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Chief of Staff"
     timeout: 120000
 - runFlow:
     file: ../subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     when:
       notVisible: "Search tasks"

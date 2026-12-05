@@ -22,7 +22,7 @@ env:
     timeout: 15000
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "At a glance"
+    visible: "Pull requests(, \\d+)?"
     timeout: 10000
 - runFlow:
     file: subflows/open-row.yaml

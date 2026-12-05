@@ -90,7 +90,7 @@ export type ComputerHelperAnswer =
   | { readonly outcome: ComputerOutcome }
   | { readonly recording: ComputerHelperRecording }
   | { readonly described: ComputerApp; readonly pid?: number }
-  | { readonly permissions: ComputerPermissions }
+  | { readonly permissions: ComputerPermissions; readonly restarting?: true }
   | { readonly failure: string; readonly message: string };
 
 export interface ComputerUseHelperSeam {
@@ -152,6 +152,7 @@ const helperLineSchema = Schema.fromJsonString(
       screen_recording: Schema.Boolean,
       accessibility: Schema.Boolean,
       full_disk_access: Schema.optionalKey(Schema.Boolean),
+      restarting: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({
       id: Schema.Number,
@@ -232,6 +233,7 @@ function answerOf(line: HelperLine): ComputerHelperAnswer {
         accessibility: line.accessibility,
         fullDiskAccess: line.full_disk_access ?? false,
       },
+      ...(line.restarting === true ? { restarting: true } : undefined),
     };
   }
 
@@ -346,7 +348,14 @@ export function computerUseHelperProcess(
           Duration.millis(left),
         ).pipe(Effect.onInterrupt(() => ended(current)));
 
-        if (Option.isSome(answer) && Option.isSome(answer.value)) return answer.value.value;
+        if (Option.isSome(answer) && Option.isSome(answer.value)) {
+          const answered = answer.value.value;
+
+          if ("restarting" in answered) yield* ended(current);
+
+          return answered;
+        }
+
         yield* ended(current);
 
         return failed(

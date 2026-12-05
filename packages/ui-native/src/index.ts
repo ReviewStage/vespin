@@ -48,6 +48,7 @@ export {
   BAR_PRESS_LOOK,
   type BarPress,
   type BarPressLook,
+  BarScopes,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,

@@ -12,6 +12,10 @@ env:
             fixture: inbox
             longLists: "true"
       - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
+      - runFlow:
           file: subflows/large-title.yaml
           env:
             TITLE: Inbox
@@ -20,17 +24,21 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - runFlow:
           file: subflows/large-title.yaml
           env:
-            TITLE: Home
-            FIRST: Automations
-            SHOT: large-title-home
+            TITLE: Tasks
+            FIRST: Pinned
+            SHOT: large-title-tasks
       - launchApp:
           clearState: true
           arguments:
             fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
       - runFlow:
           file: subflows/large-title.yaml
           env:

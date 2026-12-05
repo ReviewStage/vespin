@@ -113,11 +113,34 @@ private func fullDiskAccessHeld() -> Bool {
     return true
 }
 
+private let SCREEN_RECORDING_PROBE = "--probe-screen-recording"
+
+private func screenRecordingProbed() -> Bool {
+    let probe = Process()
+    probe.executableURL = Bundle.main.executableURL
+    probe.arguments = [SCREEN_RECORDING_PROBE]
+    let answer = Pipe()
+    probe.standardOutput = answer
+    guard (try? probe.run()) != nil else { return false }
+    probe.waitUntilExit()
+    let said = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    return said.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+}
+
+nonisolated(unsafe) private var restartAfterAnswer = false
+
 private func permissions() -> [String: Any] {
-    [
-        "screen_recording": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted(),
+    let cached = CGPreflightScreenCaptureAccess()
+    let screenRecording = cached || screenRecordingProbed()
+    var answer: [String: Any] = [
+        "screen_recording": screenRecording, "accessibility": AXIsProcessTrusted(),
         "full_disk_access": fullDiskAccessHeld(),
     ]
+    if screenRecording, !cached {
+        restartAfterAnswer = true
+        answer["restarting"] = true
+    }
+    return answer
 }
 
 private func requireAccessibility() throws {
@@ -1794,6 +1817,10 @@ private func handle(_ line: String) async -> [String: Any] {
 @main
 struct ComputerUse {
     static func main() {
+        if CommandLine.arguments.contains(SCREEN_RECORDING_PROBE) {
+            print(CGPreflightScreenCaptureAccess() ? "1" : "0")
+            exit(0)
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Thread.detachNewThread {
@@ -1805,6 +1832,7 @@ struct ComputerUse {
                     answered.signal()
                 }
                 answered.wait()
+                if restartAfterAnswer { exit(0) }
             }
             exit(0)
         }
