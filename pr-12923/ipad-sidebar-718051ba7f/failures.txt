@@ -1,0 +1,38 @@
+ipad-sidebar.yaml on main 718051ba7fab3909336a2087b1488881e577cab0 (descends from #12923 175eb5426d)
+Rig iPad Pro 11 M5 (iOS 27.2), FLOATING_TABS=true, simulator-screenshots.sh --flows ipad-sidebar
+
+Archive step (Fix ledger rounding archived from its sidebar row, then 'No agent selected' visible, then takeScreenshot ipad-sidebar-agent-archived): COMPLETED in run1 and run2, light and dark.
+
+Flow result: FAILED in run1 and run2, light and dark, at the later block added by #12964 (after takeScreenshot ipad-sidebar-chief-ask): subflows/tree-row.yaml ROW="Release manager".
+
+== run1 Maestro lines
+[Failed] ipad-sidebar (4m 10s) (Assertion is false: "Release manager", id: task-row is visible)
+error: the flows failed on Rig iPad Pro 11 M5 ipadsb in light; its output is under ~/vespin-mini-rig/out/ipadsb/run1/rig-ipad-pro-11-m5-ipadsb/light
+[Failed] ipad-sidebar (3m 57s) (Assertion is false: "Release manager", id: task-row is visible)
+error: the flows failed on Rig iPad Pro 11 M5 ipadsb in dark; its output is under ~/vespin-mini-rig/out/ipadsb/run1/rig-ipad-pro-11-m5-ipadsb/dark
+== run2 Maestro lines
+[Failed] ipad-sidebar (3m 55s) (Assertion is false: "Release manager", id: task-row is visible)
+error: the flows failed on Rig iPad Pro 11 M5 ipadsb in light; its output is under ~/vespin-mini-rig/out/ipadsb/run2/rig-ipad-pro-11-m5-ipadsb/light
+[Failed] ipad-sidebar (3m 56s) (Assertion is false: "Release manager", id: task-row is visible)
+error: the flows failed on Rig iPad Pro 11 M5 ipadsb in dark; its output is under ~/vespin-mini-rig/out/ipadsb/run2/rig-ipad-pro-11-m5-ipadsb/dark
+
+== run1 light failed commands (commands.json)
+step 3 runFlowCommand: {"commands": [{"launchAppCommand": {"appId": "dev.vespin.ios", "clearState": true, "launchArguments": {"fixture": "inbox"}, "optional": false}}, {"assertConditionCommand": {"condition": {"visible": {" -> Assertion is false: "Release manager", id: task-row is visible
+step 158 runFlowCommand: {"commands": [{"defineVariablesCommand": {"env": {"ROW": "Release manager"}, "optional": false}}, {"applyConfigurationCommand": {"config": {"appId": "dev.vespin.ios"}, "optional": false}}, {"defineVar -> Assertion is false: "Release manager", id: task-row is visible
+step 215 runFlowCommand: {"commands": [{"assertConditionCommand": {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false}}], "condition": {"scriptCo -> Assertion is false: "Release manager", id: task-row is visible
+step 216 assertConditionCommand: {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false} -> Assertion is false: "Release manager", id: task-row is visible
+== run1 dark failed commands (commands.json)
+step 3 runFlowCommand: {"commands": [{"launchAppCommand": {"appId": "dev.vespin.ios", "clearState": true, "launchArguments": {"fixture": "inbox"}, "optional": false}}, {"assertConditionCommand": {"condition": {"visible": {" -> Assertion is false: "Release manager", id: task-row is visible
+step 158 runFlowCommand: {"commands": [{"defineVariablesCommand": {"env": {"ROW": "Release manager"}, "optional": false}}, {"applyConfigurationCommand": {"config": {"appId": "dev.vespin.ios"}, "optional": false}}, {"defineVar -> Assertion is false: "Release manager", id: task-row is visible
+step 215 runFlowCommand: {"commands": [{"assertConditionCommand": {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false}}], "condition": {"scriptCo -> Assertion is false: "Release manager", id: task-row is visible
+step 216 assertConditionCommand: {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false} -> Assertion is false: "Release manager", id: task-row is visible
+== run2 light failed commands (commands.json)
+step 3 runFlowCommand: {"commands": [{"launchAppCommand": {"appId": "dev.vespin.ios", "clearState": true, "launchArguments": {"fixture": "inbox"}, "optional": false}}, {"assertConditionCommand": {"condition": {"visible": {" -> Assertion is false: "Release manager", id: task-row is visible
+step 158 runFlowCommand: {"commands": [{"defineVariablesCommand": {"env": {"ROW": "Release manager"}, "optional": false}}, {"applyConfigurationCommand": {"config": {"appId": "dev.vespin.ios"}, "optional": false}}, {"defineVar -> Assertion is false: "Release manager", id: task-row is visible
+step 215 runFlowCommand: {"commands": [{"assertConditionCommand": {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false}}], "condition": {"scriptCo -> Assertion is false: "Release manager", id: task-row is visible
+step 216 assertConditionCommand: {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false} -> Assertion is false: "Release manager", id: task-row is visible
+== run2 dark failed commands (commands.json)
+step 3 runFlowCommand: {"commands": [{"launchAppCommand": {"appId": "dev.vespin.ios", "clearState": true, "launchArguments": {"fixture": "inbox"}, "optional": false}}, {"assertConditionCommand": {"condition": {"visible": {" -> Assertion is false: "Release manager", id: task-row is visible
+step 158 runFlowCommand: {"commands": [{"defineVariablesCommand": {"env": {"ROW": "Release manager"}, "optional": false}}, {"applyConfigurationCommand": {"config": {"appId": "dev.vespin.ios"}, "optional": false}}, {"defineVar -> Assertion is false: "Release manager", id: task-row is visible
+step 215 runFlowCommand: {"commands": [{"assertConditionCommand": {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false}}], "condition": {"scriptCo -> Assertion is false: "Release manager", id: task-row is visible
+step 216 assertConditionCommand: {"condition": {"visible": {"textRegex": "${ROW}", "idRegex": "${ROW_ID}", "optional": false}}, "timeout": "5000", "optional": false} -> Assertion is false: "Release manager", id: task-row is visible
