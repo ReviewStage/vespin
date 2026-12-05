@@ -40,42 +40,63 @@ it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   }),
 );
 
-it.effect("a detached command keeps its user, folder, and env, and reads back its end", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox();
-    const opened = yield* memory.service.create(CREATE_ASK);
+it.effect(
+  "a command's env reaches it through a file it deletes, never its argv or job files, and a detached one reads back its end",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const opened = yield* memory.service.create(CREATE_ASK);
 
-    const commandId = yield* memory.service.start(opened, {
-      command: "node",
-      args: ["runner.js", "it's quoted"],
-      cwd: "/home/agent/work",
-      env: { TOKEN: SECRET, HOME: "/home/agent" },
-      user: "agent",
-    });
+      const commandId = yield* memory.service.start(opened, {
+        command: "node",
+        args: ["runner.js", "it's quoted"],
+        cwd: "/home/agent/work",
+        env: { TOKEN: SECRET, HOME: "/home/agent" },
+        user: "agent",
+      });
 
-    assert.deepEqual(memory.state.commands.at(-1)?.ask, {
-      command: "node",
-      args: ["runner.js", "it's quoted"],
-      cwd: "/home/agent/work",
-      env: { TOKEN: SECRET, HOME: "/home/agent" },
-      user: "agent",
-    });
+      assert.deepEqual(memory.state.commands.at(-1)?.ask, {
+        command: "node",
+        args: ["runner.js", "it's quoted"],
+        cwd: "/home/agent/work",
+        env: { TOKEN: SECRET, HOME: "/home/agent" },
+        user: "agent",
+      });
 
-    const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
-    yield* TestClock.adjust(Duration.seconds(3));
-    assert.equal(yield* Fiber.join(waiting), null);
+      yield* memory.service.run(opened, {
+        command: "git",
+        args: ["fetch"],
+        env: { TOKEN: SECRET },
+      });
 
-    const ran = memory.state.commands.find((each) => each.id === commandId);
-    assert.ok(ran !== undefined);
-    ran.stderr = `failed with ${SECRET}\nwas sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123\n`;
-    memory.exited(commandId, 3);
+      assert.deepEqual(memory.state.commands.at(-1)?.ask, {
+        command: "git",
+        args: ["fetch"],
+        env: { TOKEN: SECRET },
+      });
 
-    assert.equal(yield* memory.service.commandExit(opened, commandId), 3);
-    assert.equal(
-      yield* memory.service.commandStderrTail(opened, commandId, [SECRET]),
-      "failed with [redacted] was [redacted]",
-    );
-  }),
+      assert.deepEqual(
+        memory.state.sent.filter((sent) => sent.includes(SECRET)),
+        [],
+      );
+
+      assert.deepEqual(memory.state.files, []);
+
+      const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
+      yield* TestClock.adjust(Duration.seconds(3));
+      assert.equal(yield* Fiber.join(waiting), null);
+
+      const ran = memory.state.commands.find((each) => each.id === commandId);
+      assert.ok(ran !== undefined);
+      ran.stderr = `failed with ${SECRET}\nwas sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123\n`;
+      memory.exited(commandId, 3);
+
+      assert.equal(yield* memory.service.commandExit(opened, commandId), 3);
+      assert.equal(
+        yield* memory.service.commandStderrTail(opened, commandId, [SECRET]),
+        "failed with [redacted] was [redacted]",
+      );
+    }),
 );
 
 it.effect("a target from before the sandbox stopped finds it gone once it runs again", () =>

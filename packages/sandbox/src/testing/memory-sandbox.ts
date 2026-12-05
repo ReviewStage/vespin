@@ -8,6 +8,7 @@ import {
   type MemorySandboxRecord,
   type MemorySandboxState,
   memoryProvider,
+  memorySessionStart,
 } from "./memory-provider.js";
 
 export interface MemorySandbox {
@@ -16,7 +17,7 @@ export interface MemorySandbox {
   readonly service: SandboxService;
   readonly provider: Provider;
   readonly stand: (
-    sandbox: Partial<MemorySandboxRecord> & { readonly name: string },
+    sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
   ) => MemorySandboxRecord;
   readonly exited: (commandId: string, code: number) => void;
 }
@@ -33,12 +34,13 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     deleted: [],
     resumed: [],
     touched: [],
+    sent: [],
+    started: { last: 0 },
   };
 
   const clock = { now: () => Date.now() };
   const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
   const service = computeSandbox(provider);
-  let stood = 0;
 
   return {
     layer: Layer.effect(
@@ -55,20 +57,20 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     service,
     provider,
     stand: (sandbox) => {
-      stood += 1;
+      const createdAt = memorySessionStart(state, sandbox.createdAt ?? clock.now());
 
       const record: MemorySandboxRecord = {
         status: SANDBOX_STATUS.RUNNING,
-        running: `stood_${stood}`,
         tags: {},
         snapshotId: undefined,
         persistent: true,
-        createdAt: 0,
         from: { blank: true },
         vcpus: undefined,
         env: {},
         expiresAt: undefined,
         ...sandbox,
+        createdAt,
+        running: String(createdAt),
       };
 
       state.sandboxes.set(record.name, record);

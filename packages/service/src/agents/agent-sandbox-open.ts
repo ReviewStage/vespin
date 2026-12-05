@@ -21,7 +21,6 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
-  UP_STATUSES,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
@@ -499,7 +498,7 @@ export const putAwaySandbox = (
         if (!kept) return yield* deletedSnapshotOrLogged(api, savedAs);
         const standing = yield* restore(api.get(place.name));
 
-        if (standing !== undefined && !UP_STATUSES.has(standing.status)) {
+        if (standing !== undefined && (standing.running ?? place.running) === place.running) {
           yield* restore(api.delete(place.name));
         }
 
