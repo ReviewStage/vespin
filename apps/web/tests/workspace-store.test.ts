@@ -35,6 +35,7 @@ import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 const GRADUATED_SERVED = [
+  { experiment: "custom-mcp-servers", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
   { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
   { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
 ];
@@ -185,6 +186,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             changedBy: changedBy?.name,
           })),
           [
+            { experiment: "custom-mcp-servers", on: true, changedBy: undefined },
             { experiment: "gemini", on: true, changedBy: undefined },
             {
               experiment: "harness-switch",
