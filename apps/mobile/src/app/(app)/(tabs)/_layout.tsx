@@ -1,10 +1,18 @@
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import { CallAccessory, FailureNoticeColumn, GLYPH, useColors } from "@repo/ui-native";
+import {
+  CallAccessory,
+  FailureNoticeColumn,
+  GLYPH,
+  type HeldValue,
+  heldValue,
+  useColors,
+  useHeldValue,
+} from "@repo/ui-native";
 import { useQuickActionRouting } from "expo-quick-actions/router";
 import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useOwedChiefOpening } from "../../../agents/chief-opening.js";
@@ -33,7 +41,7 @@ export default function TabsLayout() {
   return APP_SIDEBAR ? <PlacesSlot /> : <AppTabs />;
 }
 
-function useTabsKept(): readonly string[] {
+function TabsKept() {
   useKeepInboxShown(useInboxShown());
   useMemberPicturesFollow();
   useAccountFiles();
@@ -45,11 +53,19 @@ function useTabsKept(): readonly string[] {
   useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
   useKeepStandingTab();
 
-  return segments;
+  return null;
+}
+
+function InboxBadgeCounted({ into }: { readonly into: HeldValue<number> }) {
+  const waiting = useInboxTabBadge();
+
+  useLayoutEffect(() => into.set(waiting), [into, waiting]);
+
+  return null;
 }
 
 function PlacesSlot() {
-  const segments = useTabsKept();
+  const segments: readonly string[] = useSegments();
   const inboxShown = useInboxShown();
   const router = useRouter();
   const onInbox = iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.INBOX;
@@ -59,85 +75,92 @@ function PlacesSlot() {
   }, [inboxShown, onInbox, router]);
 
   return (
-    <FailureNoticeColumn>
-      <Slot />
-    </FailureNoticeColumn>
+    <>
+      <FailureNoticeColumn>
+        <Slot />
+      </FailureNoticeColumn>
+      <TabsKept />
+    </>
   );
 }
 
 function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
-  const waiting = useInboxTabBadge();
+  const [inboxBadge] = useState(() => heldValue(0));
+  const waiting = useHeldValue(inboxBadge);
   const unreadAgents = useDmsBadge();
-  useTabsKept();
   const pathname = usePathname();
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;
 
   return (
-    <NativeTabs
-      minimizeBehavior="onScrollDown"
-      sidebarAdaptable
-      tintColor={colors.ACCENT}
-      badgeBackgroundColor={colors.ATTENTION_FILL}
-      badgeTextColor={colors.ON_ACCENT}
-    >
-      {calling ? (
-        <NativeTabs.BottomAccessory>
-          <CallWayBack shown={shownAgent} />
-        </NativeTabs.BottomAccessory>
-      ) : null}
-      <NativeTabs.Trigger
-        name="(agents)"
-        accessibilityLabel={IOS_PLACE_WORDS.AGENTS}
-        testID="agents-tab"
+    <>
+      <NativeTabs
+        minimizeBehavior="onScrollDown"
+        sidebarAdaptable
+        tintColor={colors.ACCENT}
+        badgeBackgroundColor={colors.ATTENTION_FILL}
+        badgeTextColor={colors.ON_ACCENT}
       >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AGENTS}</NativeTabs.Trigger.Label>
-        {unreadAgents === 0 ? null : (
-          <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
-        )}
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(inbox)"
-        hidden={!inboxShown}
-        accessibilityLabel={IOS_PLACE_WORDS.INBOX}
-        testID="inbox-tab"
-      >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
-        {waiting === 0 ? null : (
-          <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
-        )}
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(tasks)"
-        accessibilityLabel={IOS_PLACE_WORDS.TASKS}
-        testID="tasks-tab"
-      >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(automations)"
-        accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
-        testID="automations-tab"
-      >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.AUTOMATION} />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AUTOMATIONS}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(search)"
-        role="search"
-        disableAutomaticSearchActivation
-        prominent
-        accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
-        testID="search-tab"
-      >
-        <NativeTabs.Trigger.Icon sf="magnifyingglass" />
-        <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.SEARCH}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+        {calling ? (
+          <NativeTabs.BottomAccessory>
+            <CallWayBack shown={shownAgent} />
+          </NativeTabs.BottomAccessory>
+        ) : null}
+        <NativeTabs.Trigger
+          name="(agents)"
+          accessibilityLabel={IOS_PLACE_WORDS.AGENTS}
+          testID="agents-tab"
+        >
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AGENTS}</NativeTabs.Trigger.Label>
+          {unreadAgents === 0 ? null : (
+            <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
+          )}
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name="(inbox)"
+          hidden={!inboxShown}
+          accessibilityLabel={IOS_PLACE_WORDS.INBOX}
+          testID="inbox-tab"
+        >
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
+          {waiting === 0 ? null : (
+            <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
+          )}
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name="(tasks)"
+          accessibilityLabel={IOS_PLACE_WORDS.TASKS}
+          testID="tasks-tab"
+        >
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name="(automations)"
+          accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
+          testID="automations-tab"
+        >
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.AUTOMATION} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AUTOMATIONS}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name="(search)"
+          role="search"
+          disableAutomaticSearchActivation
+          prominent
+          accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
+          testID="search-tab"
+        >
+          <NativeTabs.Trigger.Icon sf="magnifyingglass" />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.SEARCH}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+      <TabsKept />
+      <InboxBadgeCounted into={inboxBadge} />
+    </>
   );
 }
