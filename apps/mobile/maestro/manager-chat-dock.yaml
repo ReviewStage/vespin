@@ -45,7 +45,25 @@ onFlowComplete:
 - assertVisible: "space"
 
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
     file: subflows/back.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - extendedWaitUntil:
+          visible: "Search tasks"
+          timeout: 20000
+      - assertNotVisible: "Chat line 6 keeps.*"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
 - runFlow:
     file: subflows/open-row.yaml
     env:
