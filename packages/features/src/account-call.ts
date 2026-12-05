@@ -61,7 +61,7 @@ export const CALL_FAULT = {
   NETWORK: "network",
 } as const;
 
-type CallFault = (typeof CALL_FAULT)[keyof typeof CALL_FAULT];
+export type CallFault = (typeof CALL_FAULT)[keyof typeof CALL_FAULT];
 
 interface CallResponse {
   response: Response;

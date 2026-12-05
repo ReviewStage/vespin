@@ -29,7 +29,12 @@ import {
 } from "@repo/wire/ui-messages";
 import { wellFormedText } from "@repo/wire/well-formed";
 import { Option, Schema } from "effect";
-import { NATIVE_ENDING, NATIVE_MOMENT, type NativeMoment } from "./native-moments.js";
+import {
+  NATIVE_ENDING,
+  NATIVE_MOMENT,
+  type NativeEnding,
+  type NativeMoment,
+} from "./native-moments.js";
 
 export const FAILURE_CHARS = 300;
 
@@ -170,7 +175,7 @@ const ENDING_OF_RUNNER_END = {
   [RUNNER_END.INPUT_CLOSED]: NATIVE_ENDING.FAILED,
   [RUNNER_END.FAILED]: NATIVE_ENDING.FAILED,
   [RUNNER_END.IDLED]: NATIVE_ENDING.DONE,
-} as const satisfies Record<RunnerEnd, (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING]>;
+} as const satisfies Record<RunnerEnd, NativeEnding>;
 
 const QUIET_ENDS: ReadonlySet<RunnerEnd> = new Set([
   RUNNER_END.TURN_ENDED,

@@ -15,6 +15,8 @@ export const TYPE_ROLE = {
   WRITER: "body",
 } as const;
 
+export type TypeRole = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
+
 export const MONOSPACE_FONT = "Geist Mono";
 
 export const LINE_HEIGHT_SCALE = 1.193;

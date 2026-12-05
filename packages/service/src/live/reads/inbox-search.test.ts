@@ -13,7 +13,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_SEARCH_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { LIVE_USER_QUERY } from "@repo/features/live-wire";
@@ -36,7 +36,7 @@ const openUser = Effect.gen(function* () {
 const openAgent = (
   userId: string,
   on: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
-  githubAccess: (typeof GITHUB_ACCESS)[keyof typeof GITHUB_ACCESS] = GITHUB_ACCESS.APP,
+  githubAccess: GitHubAccess = GITHUB_ACCESS.APP,
 ) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {

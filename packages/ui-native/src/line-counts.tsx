@@ -17,7 +17,7 @@ import type { InkedWords } from "./interactions.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 
 const LINE_SIGN = {
   ADDED: "+",
@@ -56,7 +56,7 @@ export function LineCounts({
   readonly additions: number;
   readonly deletions: number;
   readonly hidesNone?: boolean | undefined;
-  readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE] | undefined;
+  readonly textStyle?: TypeRole | undefined;
   readonly heard?: boolean | undefined;
 }) {
   const colors = useColors();

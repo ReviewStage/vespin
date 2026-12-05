@@ -1,6 +1,6 @@
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
-import { TASKS_READ } from "./tasks-view.js";
+import { TASKS_READ, type TasksRead } from "./tasks-view.js";
 
 export function agentGoneFacts(cause: FailureFacts | undefined): FailureFacts {
   return { ...cause, _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: AGENT_CALL_FAILURE.NOT_FOUND };
@@ -20,8 +20,6 @@ export const SHOWN_AGENT = {
 
 export type ShownAgentStanding = (typeof SHOWN_AGENT)[keyof typeof SHOWN_AGENT];
 
-type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
-
 export interface OwnAgentRead<Agent> {
   readonly asked: boolean;
   readonly running: boolean;
@@ -38,7 +36,7 @@ export interface ShownAgentReading<Agent> {
 
 export function shownAgentRead<Agent>(
   listed: Agent | undefined,
-  list: TasksReadStatus,
+  list: TasksRead,
   own: OwnAgentRead<Agent>,
 ): ShownAgentReading<Agent> {
   const agent = listed ?? own.agent;

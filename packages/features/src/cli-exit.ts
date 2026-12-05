@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 
-import { CALL_FAULT } from "./account-call.js";
+import { CALL_FAULT, type CallFault } from "./account-call.js";
 import { AGENT_STATUS, type AgentStatus } from "./agent-wire.js";
 import type { HostedFailure } from "./hosted-link.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -29,7 +29,7 @@ export function cliExitOfStatus(status: number): CliExit {
   return CLI_EXIT.OK;
 }
 
-export function cliExitOfFault(fault: (typeof CALL_FAULT)[keyof typeof CALL_FAULT]): CliExit {
+export function cliExitOfFault(fault: CallFault): CliExit {
   return fault === CALL_FAULT.NETWORK ? CLI_EXIT.UNAVAILABLE : CLI_EXIT.AUTH;
 }
 

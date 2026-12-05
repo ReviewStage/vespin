@@ -8,11 +8,12 @@ import {
   memberSearchSubject,
   rankedBySearch,
   SEARCH_FOUND_KIND,
+  type SearchFoundKind,
   taskSearchSubject,
 } from "@repo/features/search-found-model";
 import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { TASKS_READ } from "@repo/features/tasks-view";
+import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -43,8 +44,6 @@ import {
 import { useRecentOpened } from "./recent-opened.js";
 
 const NO_IDS: readonly string[] = [];
-
-type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
 const TASKS_STILL_READING: ReadonlySet<TasksRead> = new Set([TASKS_READ.IDLE, TASKS_READ.READING]);
 
@@ -218,7 +217,7 @@ export function useSearchRecent(): SearchRecent {
   const reading = useWholeListRead();
 
   const recentIds = useMemo(() => {
-    const ofKind = (kind: (typeof SEARCH_FOUND_KIND)[keyof typeof SEARCH_FOUND_KIND]) =>
+    const ofKind = (kind: SearchFoundKind) =>
       kept.flatMap((opened) => (opened.kind === kind ? [opened.id] : []));
 
     return { tasks: ofKind(SEARCH_FOUND_KIND.TASKS), agents: ofKind(SEARCH_FOUND_KIND.AGENTS) };

@@ -7,6 +7,8 @@ export const CONVERSATION_KIND = {
   AGENT: "agent",
 } as const;
 
+export type ConversationKind = (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND];
+
 export const CONVERSATION_RUNTIME = {
   RETIRED: "eve",
   ...RUNNER_HARNESS,

@@ -76,7 +76,7 @@ import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -111,7 +111,7 @@ export function ToneGlyph({
 }: {
   readonly glyph: Glyph;
   readonly tone: StatusTone;
-  readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
+  readonly textStyle?: TypeRole;
   readonly hidden?: boolean;
 }) {
   const colors = useColors();
