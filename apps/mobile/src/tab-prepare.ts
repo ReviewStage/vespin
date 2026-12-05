@@ -6,6 +6,8 @@ const PREPARE_IDLE_TIMEOUT_MS = 1_000;
 
 const UNSETTLED_PREPARE_MS = 15_000;
 
+const UNSTOOD_PREPARE_MS = 60_000;
+
 const waiting: (() => boolean)[] = [];
 
 let preparing = false;
@@ -46,20 +48,27 @@ function queuePrepare(prepare: () => boolean): () => void {
 function useLaunchDrawn(): boolean {
   const settled = useLaunchSettled();
 
-  const rowsDrawn = useSyncExternalStore(
+  const frontStood = useSyncExternalStore(
     hearLaunchPhases,
-    () => launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined,
+    () =>
+      launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined ||
+      launchPhaseMs(LAUNCH_PHASE.FRONT_FAILED) !== undefined,
   );
 
   const [waited, wait] = useState(false);
+  const [gaveUp, giveUp] = useState(false);
 
   useEffect(() => {
     const lapse = setTimeout(() => wait(true), UNSETTLED_PREPARE_MS);
+    const stall = setTimeout(() => giveUp(true), UNSTOOD_PREPARE_MS);
 
-    return () => clearTimeout(lapse);
+    return () => {
+      clearTimeout(lapse);
+      clearTimeout(stall);
+    };
   }, []);
 
-  return (settled && rowsDrawn) || waited;
+  return (frontStood && (settled || waited)) || gaveUp;
 }
 
 export function useTabPrepared(shown: boolean) {
