@@ -14,6 +14,7 @@ private enum ModifierName {
   static let sideMargins = "vespinSideMargins"
   static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
+  static let keepsPlace = "vespinKeepsPlace"
   static let floatingFieldRoom = "vespinFloatingFieldRoom"
   static let keepsFieldInView = "vespinKeepsFieldInView"
   static let dragLink = "vespinDragLink"
@@ -26,7 +27,7 @@ private enum ModifierName {
   static let rowTime = RowTimeModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
+    keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
   ]
 }
 
@@ -69,6 +70,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.keepsPlace) { params, appContext, _ in
+        return try KeepsPlaceModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
         return try FloatingFieldRoomModifier(from: params, appContext: appContext)
@@ -962,6 +966,116 @@ private final class HoldsPlaceView: UIView {
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
     NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
+  }
+}
+
+internal struct KeepsPlaceModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(KeepsPlaceProbe())
+  }
+}
+
+private struct KeepsPlaceProbe: UIViewRepresentable {
+  func makeUIView(context: Context) -> KeepsPlaceView {
+    KeepsPlaceView()
+  }
+
+  func updateUIView(_ view: KeepsPlaceView, context: Context) {
+    view.watch()
+  }
+}
+
+private final class KeepsPlaceView: UIView {
+  private weak var list: UICollectionView?
+  private var offsetWatch: NSKeyValueObservation?
+  private var kept: CGFloat?
+  private var moving = false
+  private var settling = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    offsetWatch?.invalidate()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watch()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    watch()
+    keep()
+  }
+
+  func watch() {
+    guard window != nil, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion else { return }
+    let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
+    guard found.count == 1, let found = found.first, found !== list else { return }
+    offsetWatch?.invalidate()
+    list = found
+    kept = nil
+    offsetWatch = found.observe(\.contentOffset) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.keep() }
+    }
+    keep()
+  }
+
+  private func transition() -> (any UIViewControllerTransitionCoordinator)? {
+    var responder: UIResponder? = next
+    while let current = responder {
+      if let controller = current as? UIViewController, controller.parent is UINavigationController {
+        return controller.transitionCoordinator
+      }
+      responder = current.next
+    }
+    return nil
+  }
+
+  private func keep() {
+    guard !moving, let list else { return }
+    let touched = list.isTracking || list.isDragging || list.isDecelerating
+    guard !touched, let coordinator = transition() else {
+      kept = list.contentOffset.y
+      return
+    }
+    settle(after: coordinator)
+    restore(list)
+  }
+
+  private func settle(after coordinator: any UIViewControllerTransitionCoordinator) {
+    guard !settling else { return }
+    settling = true
+    let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.settling = false
+        if let list = self.list { self.restore(list) }
+      }
+    }
+    if !queued { settling = false }
+  }
+
+  private func restore(_ list: UICollectionView) {
+    guard let kept else { return }
+    let top = -list.adjustedContentInset.top
+    let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let placed = min(max(kept, top), bottom)
+    let moved = placed - list.contentOffset.y
+    guard abs(moved) > 0.5 else { return }
+    moving = true
+    list.contentOffset.y = placed
+    moving = false
+    NSLog("[Vespin] keepsPlace restored the offset %.1f pt", moved)
   }
 }
 
