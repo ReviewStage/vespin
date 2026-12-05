@@ -74,6 +74,90 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.54.0 — 2026-12-05
+
+### Work on any teammate's agent
+
+Everyone in a workspace can now message, steer, stop, switch, continue, or
+fork any agent they can see, a teammate's included. Pick a teammate's Mac in
+the Machine picker to start an agent there, and edit or run any of the
+workspace's automations.
+
+[#12758](https://github.com/ReviewStage/vespin/pull/12758),
+[#12779](https://github.com/ReviewStage/vespin/pull/12779),
+[#12777](https://github.com/ReviewStage/vespin/pull/12777),
+[#12782](https://github.com/ReviewStage/vespin/pull/12782),
+[#12707](https://github.com/ReviewStage/vespin/pull/12707)
+
+### Improvements
+
+- Switching tasks and agents, and going back to the Inbox, now feel quicker
+  ([#12902](https://github.com/ReviewStage/vespin/pull/12902),
+  [#12897](https://github.com/ReviewStage/vespin/pull/12897),
+  [#12900](https://github.com/ReviewStage/vespin/pull/12900),
+  [#12905](https://github.com/ReviewStage/vespin/pull/12905),
+  [#12918](https://github.com/ReviewStage/vespin/pull/12918),
+  [#12924](https://github.com/ReviewStage/vespin/pull/12924),
+  [#12960](https://github.com/ReviewStage/vespin/pull/12960),
+  [#12966](https://github.com/ReviewStage/vespin/pull/12966),
+  [#13007](https://github.com/ReviewStage/vespin/pull/13007),
+  [#12959](https://github.com/ReviewStage/vespin/pull/12959),
+  [#12954](https://github.com/ReviewStage/vespin/pull/12954),
+  [#12967](https://github.com/ReviewStage/vespin/pull/12967),
+  [#12968](https://github.com/ReviewStage/vespin/pull/12968),
+  [#12972](https://github.com/ReviewStage/vespin/pull/12972),
+  [#13023](https://github.com/ReviewStage/vespin/pull/13023))
+- Big workspaces now open and keep up faster, with less memory
+  ([#12995](https://github.com/ReviewStage/vespin/pull/12995),
+  [#10890](https://github.com/ReviewStage/vespin/pull/10890),
+  [#12916](https://github.com/ReviewStage/vespin/pull/12916),
+  [#12984](https://github.com/ReviewStage/vespin/pull/12984),
+  [#12986](https://github.com/ReviewStage/vespin/pull/12986),
+  [#12990](https://github.com/ReviewStage/vespin/pull/12990),
+  [#12991](https://github.com/ReviewStage/vespin/pull/12991),
+  [#12992](https://github.com/ReviewStage/vespin/pull/12992),
+  [#12994](https://github.com/ReviewStage/vespin/pull/12994),
+  [#13011](https://github.com/ReviewStage/vespin/pull/13011))
+- A new Chief of Staff now checks in each weekday morning, only when
+  something needs you
+  ([#12882](https://github.com/ReviewStage/vespin/pull/12882),
+  [#12880](https://github.com/ReviewStage/vespin/pull/12880))
+- Your Chief of Staff and Managers now lead the @ list, however busy the
+  workspace
+  ([#12883](https://github.com/ReviewStage/vespin/pull/12883),
+  [#12887](https://github.com/ReviewStage/vespin/pull/12887))
+- The Mac permissions guide now stays beside System Settings, moves where
+  you drag it, and covers Notifications
+  ([#12894](https://github.com/ReviewStage/vespin/pull/12894),
+  [#12896](https://github.com/ReviewStage/vespin/pull/12896))
+- Connect an agent and Settings › Agents now read with less clutter
+  ([#12876](https://github.com/ReviewStage/vespin/pull/12876))
+
+### Fixes
+
+- Fixed page links in the Inbox and chats opening the task but not the page
+  ([#12881](https://github.com/ReviewStage/vespin/pull/12881),
+  [#12886](https://github.com/ReviewStage/vespin/pull/12886))
+- Fixed Screen Recording staying ungranted in the permissions guide after
+  you allowed it ([#12894](https://github.com/ReviewStage/vespin/pull/12894))
+- Fixed "Couldn't mark this task as read" toasts piling up
+  ([#12921](https://github.com/ReviewStage/vespin/pull/12921))
+- Fixed Cancel and Discard looking smaller than Send in review boxes
+  ([#12877](https://github.com/ReviewStage/vespin/pull/12877))
+- Fixed agents calling a headless host offline instead of saying it takes no
+  commands ([#12890](https://github.com/ReviewStage/vespin/pull/12890))
+- Fixed cloud agents' environment variable values showing in their
+  sandbox's command records
+  ([#12878](https://github.com/ReviewStage/vespin/pull/12878))
+
+### Misc
+
+- Updated Codex to 0.174.0 and the Claude Agent SDK to 0.3.336
+  ([#12930](https://github.com/ReviewStage/vespin/pull/12930),
+  [#12929](https://github.com/ReviewStage/vespin/pull/12929))
+- Updated dependencies to close this week's security advisories
+  ([#12926](https://github.com/ReviewStage/vespin/pull/12926))
+
 ## 0.53.0 — 2026-12-04
 
 ### Gemini for everyone
