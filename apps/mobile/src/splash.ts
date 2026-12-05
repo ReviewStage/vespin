@@ -1,10 +1,21 @@
 import { hide, preventAutoHideAsync, setOptions } from "expo-splash-screen";
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { LAUNCH_PHASE, noteLaunchPhase } from "./launch-phases.js";
+import { launchFixtureProfile } from "./host/launch-arguments.js";
+import { LAUNCH_PHASE, noteLaunchPhase, sinceLaunch } from "./launch-phases.js";
 
 const SPLASH_FADE_MS = 200;
 
 const SPLASH_KEPT_MOST_MS = 3000;
+
+const SPLASH_WENT = {
+  LANDED: "landed",
+  CAPPED: "capped",
+  FAILED: "failed",
+} as const;
+
+type SplashWent = (typeof SPLASH_WENT)[keyof typeof SPLASH_WENT];
+
+const WENT_TOLD = launchFixtureProfile() !== undefined;
 
 let released = false;
 
@@ -16,11 +27,29 @@ function saidOnConsole(cause: Error): void {
   console.error("The splash could not be held.", cause);
 }
 
-function keptNothing(): void {}
+function tellWent(went: SplashWent): void {
+  if (!WENT_TOLD) return;
+  const ms = sinceLaunch();
+  console.error(`Launch splash ${went} at ${ms === undefined ? "unknown" : Math.round(ms)} ms`);
+}
+
+function letSplashGo(went: SplashWent): void {
+  if (released) return;
+  released = true;
+  tellWent(went);
+  noteLaunchPhase(LAUNCH_PHASE.SCREENS);
+  hide();
+}
 
 function releaseIfFree(): void {
-  if (keeping === 0) releaseSplash();
+  if (keeping === 0) letSplashGo(SPLASH_WENT.LANDED);
 }
+
+function releaseCapped(): void {
+  letSplashGo(SPLASH_WENT.CAPPED);
+}
+
+function keptNothing(): void {}
 
 function keepSplash(): () => void {
   if (released) return keptNothing;
@@ -42,16 +71,13 @@ export function holdSplash(): void {
 }
 
 export function releaseSplash(): void {
-  if (released) return;
-  released = true;
-  noteLaunchPhase(LAUNCH_PHASE.SCREENS);
-  hide();
+  letSplashGo(SPLASH_WENT.FAILED);
 }
 
 export function releaseSplashAfterFrame(): () => void {
   stood = true;
   const frame = requestAnimationFrame(releaseIfFree);
-  const most = setTimeout(releaseSplash, SPLASH_KEPT_MOST_MS);
+  const most = setTimeout(releaseCapped, SPLASH_KEPT_MOST_MS);
 
   return () => {
     stood = false;

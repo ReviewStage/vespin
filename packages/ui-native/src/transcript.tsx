@@ -2944,8 +2944,8 @@ export function AgentTranscript({
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
     else holdOpened();
 
-    setPlaced(itemsNow.current.length > 0);
-  }, [holdOpened]);
+    setPlaced(hasRows);
+  }, [holdOpened, hasRows]);
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
