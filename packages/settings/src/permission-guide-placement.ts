@@ -1,4 +1,4 @@
-import { type GuidedPermission, MAC_PERMISSION } from "@repo/settings/mac-permissions";
+import { type GuidedPermission, MAC_PERMISSION } from "./mac-permissions.js";
 
 const GUIDE_GAP = 12;
 
