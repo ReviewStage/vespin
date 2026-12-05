@@ -10,7 +10,7 @@ export {
   type CommandLinkOutcome,
 } from "./app-host-command.js";
 
-export { CURSOR_LOGIN_EXIT, cursorLogin } from "./cursor-login.js";
+export { cursorLogin } from "./cursor-login.js";
 
 export { HOST_DAEMON_END, hostDaemon, hostRefusedRest } from "./host-daemon.js";
 
