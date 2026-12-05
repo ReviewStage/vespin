@@ -16,6 +16,7 @@ import {
   listRowInsets,
   listRowSeparator,
   listStyle,
+  onAppear,
   onDisappear,
   onGeometryChange,
   overlay,
@@ -31,13 +32,16 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  createContext,
   type ReactElement,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -102,6 +106,23 @@ const PLAIN_ROW = [
   listRowSeparator("hidden"),
   listRowBackground("clear"),
 ];
+
+interface ShownFeet {
+  opening: boolean;
+  readonly rows: Set<string>;
+}
+
+const ShownFeetContext = createContext<ShownFeet | undefined>(undefined);
+
+function useShownFeet(drawn: boolean): ShownFeet {
+  const [feet] = useState<ShownFeet>(() => ({ opening: true, rows: new Set() }));
+
+  useEffect(() => {
+    if (drawn) feet.opening = false;
+  }, [feet, drawn]);
+
+  return feet;
+}
 
 function FeedRow({
   swipes,
@@ -257,6 +278,7 @@ export function FeedList<Entry>({
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
   const shown = empty === undefined || empty === null;
+  const feet = useShownFeet(shown && keys.length > 0);
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
 
@@ -274,18 +296,20 @@ export function FeedList<Entry>({
       const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
-        <RecycledRow value={key}>
-          {onAtEnd !== undefined && key === lastKey ? (
-            <RunEnd key={key} onAtEnd={onAtEnd}>
-              {drawn}
-            </RunEnd>
-          ) : (
-            drawn
-          )}
-        </RecycledRow>
+        <ShownFeetContext value={feet}>
+          <RecycledRow value={key}>
+            {onAtEnd !== undefined && key === lastKey ? (
+              <RunEnd key={key} onAtEnd={onAtEnd}>
+                {drawn}
+              </RunEnd>
+            ) : (
+              drawn
+            )}
+          </RecycledRow>
+        </ShownFeetContext>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey, feet],
   );
 
   return (
@@ -503,13 +527,14 @@ export function FeedCard({
   readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   readonly onOpenThread: () => void;
-  readonly foot?: ReactNode | undefined;
+  readonly foot?: ((shown: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
+  const row = useRecycledRow();
 
   const body = [
     padding({ top: SPACE.ROW }),
@@ -563,11 +588,7 @@ export function FeedCard({
               ))}
             </VStack>
           ))}
-          {foot === undefined ? null : (
-            <HStack modifiers={[padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE })]}>
-              {foot}
-            </HStack>
-          )}
+          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
         </VStack>
       </MessageWashProvider>
     </VStack>
@@ -612,6 +633,31 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
         : [],
     [watched, viewport],
   );
+}
+
+function footShown(feet: ShownFeet | undefined, row: string | undefined): boolean {
+  if (feet === undefined) return false;
+
+  return feet.opening || (row !== undefined && feet.rows.has(row));
+}
+
+function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
+  const feet = useContext(ShownFeetContext);
+  const row = useRecycledRow();
+  const [shown, show] = useState(() => footShown(feet, row));
+
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+      onAppear(() => {
+        if (row !== undefined) feet?.rows.add(row);
+        show(true);
+      }),
+    ],
+    [feet, row],
+  );
+
+  return <HStack modifiers={modifiers}>{foot(shown)}</HStack>;
 }
 
 export function FeedReplyPress({

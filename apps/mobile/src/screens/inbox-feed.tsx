@@ -64,6 +64,7 @@ import {
   ASK_GLYPH,
   type ChatCardPicture,
   chatCardPictures,
+  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   FeedCard,
   FeedList,
@@ -74,6 +75,7 @@ import {
   FeedReplyPress,
   type FeedSwipes,
   feedCardBody,
+  feedFootOf,
   GLYPH,
   type ListScopes,
   type MarkdownWordPicture,
@@ -149,11 +151,13 @@ function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
 }
 
 function FeedFootSlot({
+  shown,
   ask,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
+  readonly shown: boolean;
   readonly ask: FootAsk;
   readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
@@ -161,7 +165,7 @@ function FeedFootSlot({
 }) {
   const press = feedCardPress(ask, onOpenThread);
 
-  return elsewhere ? press : box(press);
+  return feedFootOf({ shown, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
 
 function TaskCardBox({
@@ -586,15 +590,16 @@ function TaskThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={
+        foot={(shown) => (
           <FeedFootSlot
+            shown={shown}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
             box={(press) => (
               <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
             )}
           />
-        }
+        )}
         drawing={drawing}
       />
     </PicturesProvider>
@@ -1043,8 +1048,9 @@ function ManagerThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={
+        foot={(shown) => (
           <FeedFootSlot
+            shown={shown}
             ask={ask}
             elsewhere={elsewhere}
             onOpenThread={open}
@@ -1069,7 +1075,7 @@ function ManagerThreadCard({
               )
             }
           />
-        }
+        )}
         drawing={drawing}
       />
     </PicturesProvider>
