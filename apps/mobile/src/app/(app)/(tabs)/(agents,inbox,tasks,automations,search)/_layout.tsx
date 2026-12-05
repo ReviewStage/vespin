@@ -1,6 +1,7 @@
 import { iosTabOfGroup } from "@repo/features/ios-app-links";
 import { FailureNoticeBars, FrozenWhenHidden } from "@repo/ui-native";
 import { useIsFocused, useRoute } from "expo-router";
+import { RouterKeptWhileHidden } from "../../../../router-kept-while-hidden.js";
 import { useTabPrepared } from "../../../../tab-prepare.js";
 import { OwnTabContext, useTabSelected } from "../../../../tab-route.js";
 import { TabStack } from "../../../../tab-stack.js";
@@ -22,9 +23,11 @@ export default function TabStackLayout() {
   return (
     <OwnTabContext value={iosTabOfGroup(name)}>
       <FailureNoticeBars inFront={shown} />
-      <FrozenWhenHidden shown={selected} prepared={prepared} onPrepared={onPrepared}>
-        <TabStack />
-      </FrozenWhenHidden>
+      <RouterKeptWhileHidden hidden={!selected}>
+        <FrozenWhenHidden shown={selected} prepared={prepared} onPrepared={onPrepared}>
+          <TabStack />
+        </FrozenWhenHidden>
+      </RouterKeptWhileHidden>
     </OwnTabContext>
   );
 }

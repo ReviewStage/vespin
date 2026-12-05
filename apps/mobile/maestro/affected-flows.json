@@ -202,6 +202,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
         "apps/mobile/maestro/tabs-frozen-keep.yaml"
@@ -214,7 +215,8 @@
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation"
+        "tab-bar-conversation",
+        "settings-skills"
       ]
     },
     {
