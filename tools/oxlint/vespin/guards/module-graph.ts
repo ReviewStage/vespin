@@ -52,7 +52,7 @@ function moduleRecord(file: string, source: string): ModuleRecord {
 export function resolveRelative(from: string, specifier: string): string | undefined {
   if (!specifier.startsWith(".")) return undefined;
   const base = path.resolve(path.dirname(from), specifier.replace(/\.js$/u, ""));
-  return [`${base}.tsx`, `${base}.ts`, path.join(base, "index.ts")].find((candidate) =>
+  return [`${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")].find((candidate) =>
     existsSync(candidate),
   );
 }
