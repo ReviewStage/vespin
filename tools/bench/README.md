@@ -181,8 +181,14 @@ these does:
   node tools/bench/bench.ts --build after=http://localhost:4311 \
     --scene "back=$STAGE" --press 'back=.sidebar-places > button:first-child' \
     --back 'back=section[aria-label="Inbox"] button.ui-inline-ref' \
-    --warm 3 --steps 10 --settle 400 --rounds 3
+    --warm 3 --steps 10 --settle 400 --rounds 3 \
+    --expect back=FeedEntryCard:5 --expect-drawn back=AgentComposer:15
   ```
+
+  Back shows the kept Inbox as it stood: its near cards redraw a few times
+  and its reply boxes stand rather than mount again. Before #12972, the same
+  Back rendered `FeedEntryCard` 10 times and `AgentComposer` 17 times a
+  step, and the run above failed.
 
 - **`--before label=<script>`:** runs before every step, untimed, and waits
   `--settle`, where standing the window back takes more than one press:
