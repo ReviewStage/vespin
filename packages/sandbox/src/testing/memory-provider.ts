@@ -542,6 +542,23 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return ran(record, command, options);
   };
 
+  const resumed = (record: MemorySandboxRecord) => {
+    refused(MEMORY_CALL.RESUME, record.name);
+
+    if (record.status === SANDBOX_STATUS.RUNNING) return record;
+
+    if (record.snapshotId !== undefined && state.goneSnapshots.has(record.snapshotId)) {
+      throw refusal(ANSWER.GONE, "snapshot not found");
+    }
+
+    record.status = SANDBOX_STATUS.RUNNING;
+    record.createdAt = memorySessionStart(state, now());
+    record.running = String(record.createdAt);
+    state.resumed.push({ name: record.name, running: record.running });
+
+    return record;
+  };
+
   const infoOf = (handle: MemoryHandle): InstanceInfo => {
     const record = recordOf(handle);
 
@@ -610,19 +627,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
         pause: async (handle) => stop(upOf(handle)),
         resume: async (handle) => {
-          const record = recordOf(handle);
-          refused(MEMORY_CALL.RESUME, record.name);
-
-          if (record.status === SANDBOX_STATUS.RUNNING) return;
-
-          if (record.snapshotId !== undefined && state.goneSnapshots.has(record.snapshotId)) {
-            throw refusal(ANSWER.GONE, "snapshot not found");
-          }
-
-          record.status = SANDBOX_STATUS.RUNNING;
-          record.createdAt = memorySessionStart(state, now());
-          record.running = String(record.createdAt);
-          state.resumed.push({ name: record.name, running: record.running });
+          resumed(recordOf(handle));
         },
         extendLifetime: async (handle, ms) => {
           const record = upOf(handle);
@@ -631,7 +636,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         },
         lifetime: {},
         filesystem: {
-          readFile: async (handle, path) => filesOf(upOf(handle)).get(path) ?? "",
+          readFile: async (handle, path) => filesOf(resumed(recordOf(handle))).get(path) ?? "",
           writeFile: async (handle, path, content) => {
             filesOf(upOf(handle)).set(path, content);
           },
