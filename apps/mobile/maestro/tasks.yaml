@@ -145,13 +145,9 @@ env:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
-            - scrollUntilVisible:
-                element: "Weekly digest email"
-                direction: UP
-                centerElement: true
             - swipe:
-                start: "12%, 50%"
-                end: "28%, 50%"
+                start: "12%, 42%"
+                end: "28%, 42%"
                 duration: 600
       - runFlow:
           when:
@@ -162,6 +158,11 @@ env:
                 end: "31%, 15%"
                 duration: 600
       - waitForAnimationToEnd
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true' || SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Unpin"
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
       - waitForAnimationToEnd
