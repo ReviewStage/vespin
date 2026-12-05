@@ -8,10 +8,10 @@ env:
     when:
       true: ${SIDE_RAIL == 'true'}
       notVisible: "(?-i:Settings)"
-    commands:
-      - scrollUntilVisible:
-          element: "(?-i:Settings)"
-          direction: DOWN
+    file: scroll-in.yaml
+    env:
+      ELEMENT: "(?-i:Settings)"
+      PARTIAL: "true"
 - runFlow:
     when:
       true: ${SIDE_RAIL != 'true' && MENU_SCROLLS != 'true'}
