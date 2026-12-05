@@ -297,7 +297,7 @@ export interface TasksControl {
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
   tabKeys: ColumnKeys | undefined;
   onTabKeys: (column: Column) => void;
-  onTabKeysTaken: (ask: number) => void;
+  takeTabKeys: (ask: number) => boolean;
   onShowSource: (taskId: string, source: RevisionSource) => void;
   onShowTask: (taskId: string) => void;
   onShowMention: (mention: DescriptionMention) => void;
@@ -906,7 +906,7 @@ export function useTasksTab(input: {
 
   usePinnedTabTasks(sidePanel.pins, listCollections.tasks);
 
-  const { keys: tabKeys, onKeys, onKeysTaken } = useColumnKeys();
+  const { keys: tabKeys, onKeys, takeKeys } = useColumnKeys();
 
   const [agentPageAsked, setAgentPageAsked] = useState<
     { readonly agentId: string; readonly pageId: string } | undefined
@@ -2751,7 +2751,7 @@ export function useTasksTab(input: {
     onShowPanelTab: (taskId, tab, over) => arriveAt(taskId, () => showPanelTab(taskId, tab), over),
     tabKeys,
     onTabKeys: onKeys,
-    onTabKeysTaken: onKeysTaken,
+    takeTabKeys: takeKeys,
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,

@@ -485,7 +485,7 @@ function OwnAgentPage({
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
-  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const area = useRef<HTMLDivElement | null>(null);
 
   const holdArea = useCallback(
