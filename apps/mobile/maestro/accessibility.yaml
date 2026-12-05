@@ -230,11 +230,22 @@ env:
     timeout: 5000
 - runFlow:
     when:
-      true: ${SIDE_RAIL != 'true'}
+      true: ${SIDE_RAIL != 'true' && FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
           element: "Machines"
           centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Machines"
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
+          duration: 800
+      - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
@@ -267,11 +278,22 @@ env:
     timeout: 5000
 - runFlow:
     when:
-      true: ${SIDE_RAIL != 'true'}
+      true: ${SIDE_RAIL != 'true' && FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
           element: "Integrations"
           centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Integrations"
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
+          duration: 800
+      - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
