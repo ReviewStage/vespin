@@ -36,7 +36,7 @@ import {
   type ShownAgentStanding,
   shownAgentRead,
 } from "@repo/features/shown-agent-read";
-import { TASKS_READ } from "@repo/features/tasks-view";
+import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -87,8 +87,6 @@ const MEDIA_KEPT = 24;
 
 const SENT_FILE_PREFIX = "sent";
 
-type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
-
 export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
   readonly standing: ShownAgentStanding;
@@ -108,7 +106,7 @@ function refused(what: string): (cause: unknown) => void {
   return (error) => console.error(`${what} did not land.`, error);
 }
 
-function selectTasksListStatus(state: AppStateSnapshot): TasksReadStatus {
+function selectTasksListStatus(state: AppStateSnapshot): TasksRead {
   return state.tasks.listStatus;
 }
 

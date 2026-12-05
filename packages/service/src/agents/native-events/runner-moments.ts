@@ -29,7 +29,12 @@ import {
 } from "@repo/wire/ui-messages";
 import { wellFormedText } from "@repo/wire/well-formed";
 import { Option, Schema } from "effect";
-import { NATIVE_ENDING, NATIVE_MOMENT, type NativeMoment } from "./native-moments.js";
+import {
+  NATIVE_ENDING,
+  NATIVE_MOMENT,
+  type NativeEnding,
+  type NativeMoment,
+} from "./native-moments.js";
 
 export const FAILURE_CHARS = 300;
 
@@ -170,7 +175,7 @@ const ENDING_OF_RUNNER_END = {
   [RUNNER_END.INPUT_CLOSED]: NATIVE_ENDING.FAILED,
   [RUNNER_END.FAILED]: NATIVE_ENDING.FAILED,
   [RUNNER_END.IDLED]: NATIVE_ENDING.DONE,
-} as const satisfies Record<RunnerEnd, (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING]>;
+} as const satisfies Record<RunnerEnd, NativeEnding>;
 
 const QUIET_ENDS: ReadonlySet<RunnerEnd> = new Set([
   RUNNER_END.TURN_ENDED,
@@ -335,6 +340,20 @@ export function toolAnswerSettlement(answer: ToolAnswer, isError: boolean): Tool
   const pictures = answer.workspaceTool ? undefined : answer.pictures;
 
   return pictures === undefined || pictures.length === 0 ? settled : { ...settled, pictures };
+}
+
+export function withOpenCallsSettled(
+  moments: readonly NativeMoment[],
+  unanswered: string,
+): readonly NativeMoment[] {
+  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return moments;
+
+  const settlement = toolAnswerSettlement(
+    { workspaceTool: false, text: unanswered, output: unanswered },
+    true,
+  );
+
+  return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
 }
 
 export function usageLimitSettlement(agent: UsageLimitAgent): ToolCallSettlement {

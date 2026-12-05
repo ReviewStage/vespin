@@ -57,22 +57,11 @@ import { useParentTask } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
+import { PRIORITY_ROWS, STATUS_ROWS } from "./standing-rows.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
 import { useManagerChoices } from "./workspace-managers.js";
 
 export const TASK_CARD_STANDING = "task-card-standing flex flex-wrap items-center gap-tight-gap";
-
-export const STATUS_ROWS: readonly MenuRow[] = TASK_STATUS_ORDER.map((status) => ({
-  id: status,
-  label: TASK_STATUS_WORDS[status],
-  icon: <TaskStatusMark status={status} />,
-}));
-
-export const PRIORITY_ROWS: readonly MenuRow[] = TASK_PRIORITY_ORDER.map((priority) => ({
-  id: priority,
-  label: TASK_PRIORITY_WORDS[priority],
-  icon: <TaskPriorityMark priority={priority} />,
-}));
 
 function statusOf(id: string): TaskStatus | undefined {
   return TASK_STATUS_ORDER.find((status) => status === id);

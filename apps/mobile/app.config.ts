@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -40,6 +41,7 @@ import {
   withAppDelegate,
   withDangerousMod,
   withXcodeProject,
+  type XcodeProject,
 } from "expo/config-plugins";
 
 const EMBEDDED_WEIGHTS = ["400Regular", "500Medium", "600SemiBold", "700Bold"] as const;
@@ -185,6 +187,11 @@ type AppExtension = {
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
   readonly FRAMEWORKS?: readonly string[];
+  readonly REACT_NATIVE?: {
+    readonly ENTRY: string;
+    readonly EXCLUDED_EXPO_MODULES: readonly string[];
+    readonly COMMUNITY_MODULES: readonly string[];
+  };
 };
 
 const EXTENSION_SWIFT_VERSION = "5.0";
@@ -194,6 +201,15 @@ const ASSET_CATALOG_INFO = { info: { author: "xcode", version: 1 } };
 const extensionPlistName = (extension: AppExtension) => `${extension.TARGET}-Info.plist`;
 const extensionEntitlementsName = (extension: AppExtension) => `${extension.TARGET}.entitlements`;
 const extensionCatalogName = (extension: AppExtension) => `${extension.TARGET}.xcassets`;
+
+const extensionTargetKey = (project: XcodeProject, extension: AppExtension): string => {
+  const key: string | null =
+    project.findTargetKey(extension.TARGET) ?? project.findTargetKey(`"${extension.TARGET}"`);
+
+  if (key === null) throw new Error(`the Xcode project holds no ${extension.TARGET} target`);
+
+  return key;
+};
 
 const INBOX_WIDGET_SNAPSHOT: ExtensionFile = {
   FROM: "live-activity",
@@ -295,10 +311,10 @@ const SHARE_EXTENSION: AppExtension = {
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.ShareExtension`,
   SOURCES: [
     { FROM: "share-extension", NAME: "ShareViewController.swift" },
-    { FROM: "share-extension", NAME: "ShareSheet.swift" },
     { FROM: "share-extension", NAME: "SharedItems.swift" },
     { FROM: "share-extension", NAME: "AppGroupFiles.swift" },
-    { FROM: "share-extension", NAME: "ShareSend.swift" },
+    { FROM: "share-extension", NAME: "ShareGate.swift" },
+    { FROM: "share-extension", NAME: "ShareDependencyProvider.m" },
     { FROM: "modules/share-token/ios", NAME: "ShareToken.swift" },
   ],
   EXTENSION_POINT: "com.apple.share-services",
@@ -310,21 +326,56 @@ const SHARE_EXTENSION: AppExtension = {
       NSExtensionActivationSupportsImageWithMaxCount: 4,
     },
   },
-  COLORS: {
-    AccentColor: "ACCENT",
-    Text: "TEXT",
-    DangerText: "DANGER_TEXT",
-    ChipHover: "CHIP_HOVER",
-    Sidebar: "SIDEBAR",
-    Raised: "OVERLAY",
-  },
-  SYMBOLS: ["X"],
   ENTITLEMENTS: {
     ...APP_GROUP_ENTITLEMENTS,
     [KEYCHAIN_GROUPS_ENTITLEMENT]: [SHARE_KEYCHAIN_GROUP],
   },
   INFO: { CFBundleDisplayName: "Vespin", [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP },
+  REACT_NATIVE: {
+    ENTRY: "share.ts",
+    EXCLUDED_EXPO_MODULES: [
+      "expo-dev-client",
+      "expo-dev-launcher",
+      "expo-dev-menu",
+      "expo-updates",
+      "expo-router",
+      "expo-notifications",
+      "expo-task-manager",
+      "unimodules-app-loader",
+      "expo-sqlite",
+      "expo-quick-actions",
+      "expo-splash-screen",
+      "expo-status-bar",
+      "expo-audio",
+      "expo-media-library",
+      "expo-image-picker",
+      "expo-image-manipulator",
+      "expo-file-system",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-linking",
+      "expo-clipboard",
+      "expo-application",
+      "expo-glass-effect",
+      "@expo/dom-webview",
+      "crash-reports",
+      "live-activity",
+      "system-activity",
+      "voice-audio",
+      "menu-commands",
+      "picture-viewer",
+      "quick-look",
+      "rich-pasteboard",
+      "share-token",
+      "diff-view",
+      "app-returns",
+      "expo-video",
+    ],
+    COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],
+  },
 };
+
+const SHARE_EXTENSION_MODULE = "share-extension";
 
 const BUILD_NUMBER = process.env.VESPIN_IOS_BUILD_NUMBER ?? "1";
 
@@ -499,7 +550,12 @@ const writeSymbolSet = (catalog: string, name: string, svg: string) => {
   writeFileSync(join(symbolSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 };
 
-const extensionPlist = (extension: AppExtension, version: string, build: string) =>
+const extensionPlist = (
+  extension: AppExtension,
+  version: string,
+  build: string,
+  fabricComponents: Readonly<Record<string, string>> | undefined,
+) =>
   plist.build({
     CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
     CFBundleDisplayName: extension.TARGET,
@@ -522,8 +578,159 @@ const extensionPlist = (extension: AppExtension, version: string, build: string)
     ...(extension.ENTITLEMENTS?.[APP_GROUPS_ENTITLEMENT] === undefined
       ? undefined
       : { [APP_GROUP_PLIST_KEY]: APP_GROUP }),
+    ...(fabricComponents === undefined
+      ? undefined
+      : { [FABRIC_COMPONENTS_PLIST_KEY]: fabricComponents }),
     ...extension.INFO,
   });
+
+const FABRIC_COMPONENTS_PLIST_KEY = "VespinFabricComponents";
+
+type LinkedModule = { readonly root: string };
+
+type CodegenConfig = {
+  readonly type?: string;
+  readonly ios?: { readonly componentProvider?: Readonly<Record<string, string>> };
+};
+
+const linkedFabricComponents = (
+  projectRoot: string,
+  modules: readonly string[],
+): Readonly<Record<string, string>> => {
+  const config = execFileSync(
+    "node",
+    [
+      "--no-warnings",
+      "--eval",
+      "require('expo/bin/autolinking')",
+      "expo-modules-autolinking",
+      "react-native-config",
+      "--json",
+      "--platform",
+      "ios",
+    ],
+    { cwd: projectRoot, encoding: "utf8" },
+  );
+
+  // SAFETY: React Native's autolinking writes its config as JSON whose dependencies are keyed by package name.
+  const linked = (JSON.parse(config) as { dependencies: Record<string, LinkedModule | undefined> })
+    .dependencies;
+
+  return Object.assign(
+    {},
+    ...modules.map((name) => {
+      const root = linked[name]?.root;
+
+      if (root === undefined) throw new Error(`${name} is not linked for the extension.`);
+
+      // SAFETY: a package.json is JSON, and only its codegen config is read.
+      const codegen = (
+        JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+          codegenConfig?: CodegenConfig;
+        }
+      ).codegenConfig;
+
+      const components = codegen?.ios?.componentProvider;
+      const draws = codegen?.type === "all" || codegen?.type === "components";
+
+      if (draws && components === undefined)
+        throw new Error(`${name} draws components but names none for the extension.`);
+
+      return components ?? {};
+    }),
+  );
+};
+
+const REACT_NATIVE_BUNDLE_PHASE = "Bundle React Native code and images";
+
+const REACT_NATIVE_BUNDLE_NAME = "share";
+
+const reactNativeBundleScript = (entry: string) =>
+  [
+    "set -e",
+    'if [[ -f "$SRCROOT/.xcode.env" ]]; then source "$SRCROOT/.xcode.env"; fi',
+    'if [[ -f "$SRCROOT/.xcode.env.local" ]]; then source "$SRCROOT/.xcode.env.local"; fi',
+    'export PROJECT_ROOT="$PROJECT_DIR"/..',
+    `export ENTRY_FILE="$PROJECT_ROOT/${entry}"`,
+    `export BUNDLE_NAME=${REACT_NATIVE_BUNDLE_NAME}`,
+    "export VESPIN_BUNDLE=share",
+    "export FORCE_BUNDLING=1",
+    "unset SKIP_BUNDLING",
+    'export CLI_PATH="$("$NODE_BINARY" --print "require.resolve(\'@expo/cli\', { paths: [require.resolve(\'expo/package.json\')] })")"',
+    'export BUNDLE_COMMAND="export:embed"',
+    "\"$(\"$NODE_BINARY\" --print \"require('path').dirname(require.resolve('react-native/package.json')) + '/scripts/react-native-xcode.sh'\")\"",
+    "",
+  ].join("\\n");
+
+const extensionPodfileTarget = (extension: AppExtension) => {
+  const native = extension.REACT_NATIVE;
+
+  if (native === undefined) return "";
+  const quoted = (names: readonly string[]) => names.map((name) => `'${name}'`).join(", ");
+
+  return `
+target '${extension.TARGET}' do
+  use_expo_modules!(exclude: [${quoted(native.EXCLUDED_EXPO_MODULES)}])
+
+  listed = list_native_modules!([
+    'node',
+    '--no-warnings',
+    '--eval',
+    'require(\\'expo/bin/autolinking\\')',
+    'expo-modules-autolinking',
+    'react-native-config',
+    '--json',
+    '--platform',
+    'ios'
+  ])
+  linked = [${quoted(native.COMMUNITY_MODULES)}]
+  listed[:ios_packages] = listed[:ios_packages].select { |package| linked.include?(package[:name]) }
+  config = link_native_modules!(listed)
+
+  use_react_native!(
+    :path => config[:reactNativePath],
+    :hermes_enabled => podfile_properties['expo.jsEngine'] == nil || podfile_properties['expo.jsEngine'] == 'hermes',
+    :app_path => "#{Pod::Config.instance.installation_root}/..",
+    :privacy_file_aggregation_enabled => podfile_properties['apple.privacyManifestAggregationEnabled'] != 'false',
+  )
+end
+`;
+};
+
+const EXTENSION_POST_INSTALL = `
+    installer.pods_project.targets.each do |target|
+      next if target.name == 'Sentry'
+      target.build_configurations.each do |configuration|
+        configuration.build_settings['APPLICATION_EXTENSION_API_ONLY'] = 'NO'
+      end
+    end
+`;
+
+const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoConfig =>
+  withDangerousMod(config, [
+    "ios",
+    (modConfig) => {
+      const podfile = join(modConfig.modRequest.platformProjectRoot, "Podfile");
+      const contents = readFileSync(podfile, "utf8");
+
+      if (extension.REACT_NATIVE === undefined || contents.includes(`target '${extension.TARGET}'`))
+        return modConfig;
+
+      const appModules = /^( *)use_expo_modules!\s*$/mu;
+      const postInstall = /react_native_post_install\([\s\S]*?\n\s*\)\n/u;
+
+      if (!appModules.test(contents) || !postInstall.test(contents))
+        throw new Error(`The Podfile has no place for ${extension.TARGET}'s pods.`);
+
+      const written = contents
+        .replace(appModules, `$1use_expo_modules!(exclude: ['${SHARE_EXTENSION_MODULE}'])`)
+        .replace(postInstall, (call) => `${call}${EXTENSION_POST_INSTALL}`);
+
+      writeFileSync(podfile, `${written.trimEnd()}\n${extensionPodfileTarget(extension)}`);
+
+      return modConfig;
+    },
+  ]);
 
 const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConfig => {
   const colors = Object.entries(extension.COLORS ?? {});
@@ -544,7 +751,12 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
   const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
 
   const catalogued =
-    colors.length > 0 || symbols.length > 0 || faces || everyLucide || images.length > 0;
+    colors.length > 0 ||
+    symbols.length > 0 ||
+    faces ||
+    everyLucide ||
+    images.length > 0 ||
+    extension.REACT_NATIVE !== undefined;
 
   const written = withDangerousMod(config, [
     "ios",
@@ -557,7 +769,14 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
         copyFileSync(join(projectRoot, file.FROM, file.NAME), join(folder, copiedName(file)));
       writeFileSync(
         join(folder, extensionPlistName(extension)),
-        extensionPlist(extension, modConfig.version ?? "1.0", modConfig.ios?.buildNumber ?? "1"),
+        extensionPlist(
+          extension,
+          modConfig.version ?? "1.0",
+          modConfig.ios?.buildNumber ?? "1",
+          extension.REACT_NATIVE === undefined
+            ? undefined
+            : linkedFabricComponents(projectRoot, extension.REACT_NATIVE.COMMUNITY_MODULES),
+        ),
       );
 
       if (extension.ENTITLEMENTS !== undefined)
@@ -594,6 +813,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       for (const set of images)
         writeImageSet(join(folder, extensionCatalogName(extension)), set, projectRoot);
 
+      if (extension.REACT_NATIVE !== undefined)
+        await writeImageCatalog(join(folder, extensionCatalogName(extension)), projectRoot);
+
       return modConfig;
     },
   ]);
@@ -629,11 +851,24 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       project.addBuildPhase(resources, "PBXResourcesBuildPhase", "Resources", target.uuid);
       project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
     } else {
-      const target = project.findTargetKey(extension.TARGET);
+      const target = extensionTargetKey(project, extension);
       const group = project.findPBXGroupKey({ name: extension.TARGET });
 
       for (const source of sources)
         if (!project.hasFile(source)) project.addSourceFile(source, { target }, group);
+    }
+
+    if (extension.REACT_NATIVE !== undefined) {
+      const target = extensionTargetKey(project, extension);
+
+      const phases: readonly { readonly comment?: string }[] =
+        project.pbxNativeTargetSection()[target]?.buildPhases ?? [];
+
+      if (!phases.some(({ comment }) => comment === REACT_NATIVE_BUNDLE_PHASE))
+        project.addBuildPhase([], "PBXShellScriptBuildPhase", REACT_NATIVE_BUNDLE_PHASE, target, {
+          shellPath: "/bin/sh",
+          shellScript: reactNativeBundleScript(extension.REACT_NATIVE.ENTRY),
+        });
     }
 
     // SAFETY: the Xcode project's build configuration section is an object keyed by configuration id.
@@ -653,6 +888,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: '"$(inherited) APP_EXTENSION"',
         SWIFT_VERSION: EXTENSION_SWIFT_VERSION,
         TARGETED_DEVICE_FAMILY: '"1,2"',
+        ...(extension.REACT_NATIVE === undefined
+          ? undefined
+          : { ENABLE_USER_SCRIPT_SANDBOXING: "NO", CLANG_ENABLE_OBJC_ARC: "YES" }),
         ...(entitlements.length === 0
           ? undefined
           : { CODE_SIGN_ENTITLEMENTS: `${extension.TARGET}/${entitlements[0]}` }),
@@ -802,109 +1040,114 @@ const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projec
   writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 };
 
+async function writeImageCatalog(catalog: string, projectRoot: string): Promise<void> {
+  for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
+
+  const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
+  mkdirSync(marksFolder, { recursive: true });
+
+  writeFileSync(
+    join(marksFolder, "Contents.json"),
+    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+  );
+
+  const marks = join(projectRoot, INTEGRATION_MARKS);
+
+  const providers = readdirSync(marks)
+    .filter((file) => file.endsWith(".svg") && !file.endsWith("-dark.svg"))
+    .map((file) => basename(file, ".svg"));
+
+  for (const name of providers) {
+    const imageSet = join(marksFolder, `${name}.imageset`);
+    mkdirSync(imageSet, { recursive: true });
+    const light = readFileSync(join(marks, `${name}.svg`), "utf8");
+    const darkFile = join(marks, `${name}-dark.svg`);
+    const dark = existsSync(darkFile) ? readFileSync(darkFile, "utf8") : undefined;
+
+    writeFileSync(join(imageSet, `${name}.svg`), light);
+
+    if (dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), dark);
+
+    const contents = {
+      images: [
+        { filename: `${name}.svg`, idiom: "universal" },
+        ...(dark === undefined
+          ? []
+          : [
+              {
+                appearances: [{ appearance: "luminosity", value: "dark" }],
+                filename: `${name}-dark.svg`,
+                idiom: "universal",
+              },
+            ]),
+      ],
+      info: { author: "xcode", version: 1 },
+      properties: {
+        "preserves-vector-representation": true,
+        "template-rendering-intent":
+          dark === undefined && light.includes("currentColor") ? "template" : "original",
+      },
+    };
+
+    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+  }
+
+  const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
+  mkdirSync(typesFolder, { recursive: true });
+
+  writeFileSync(
+    join(typesFolder, "Contents.json"),
+    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+  );
+
+  for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
+    const imageSet = join(typesFolder, `${type}.imageset`);
+    mkdirSync(imageSet, { recursive: true });
+    writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
+    writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
+
+    const contents = {
+      images: [
+        { filename: `${type}.svg`, idiom: "universal" },
+        {
+          appearances: [{ appearance: "luminosity", value: "dark" }],
+          filename: `${type}-dark.svg`,
+          idiom: "universal",
+        },
+      ],
+      info: { author: "xcode", version: 1 },
+      properties: {
+        "preserves-vector-representation": true,
+        "template-rendering-intent": "original",
+      },
+    };
+
+    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+  }
+
+  writeManagerFaces(catalog, projectRoot);
+
+  const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
+
+  for (const { name, svg } of [
+    ...LUCIDE_SYMBOL_TEMPLATES,
+    ...(await everyLucideSymbol(named)),
+    ...TASK_STATUS_SYMBOL_TEMPLATES,
+    ...TASK_PRIORITY_SYMBOL_TEMPLATES,
+    PRODUCT_MARK_SYMBOL_TEMPLATE,
+  ])
+    writeSymbolSet(catalog, name, svg);
+}
+
 const withImageSets = (config: ExpoConfig): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
     async (modConfig) => {
       const { projectRoot } = modConfig.modRequest;
-      const catalog = join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets");
-
-      for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
-
-      const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
-      mkdirSync(marksFolder, { recursive: true });
-
-      writeFileSync(
-        join(marksFolder, "Contents.json"),
-        `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+      await writeImageCatalog(
+        join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets"),
+        projectRoot,
       );
-
-      const marks = join(projectRoot, INTEGRATION_MARKS);
-
-      const providers = readdirSync(marks)
-        .filter((file) => file.endsWith(".svg") && !file.endsWith("-dark.svg"))
-        .map((file) => basename(file, ".svg"));
-
-      for (const name of providers) {
-        const imageSet = join(marksFolder, `${name}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-        const light = readFileSync(join(marks, `${name}.svg`), "utf8");
-        const darkFile = join(marks, `${name}-dark.svg`);
-        const dark = existsSync(darkFile) ? readFileSync(darkFile, "utf8") : undefined;
-
-        writeFileSync(join(imageSet, `${name}.svg`), light);
-
-        if (dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), dark);
-
-        const contents = {
-          images: [
-            { filename: `${name}.svg`, idiom: "universal" },
-            ...(dark === undefined
-              ? []
-              : [
-                  {
-                    appearances: [{ appearance: "luminosity", value: "dark" }],
-                    filename: `${name}-dark.svg`,
-                    idiom: "universal",
-                  },
-                ]),
-          ],
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent":
-              dark === undefined && light.includes("currentColor") ? "template" : "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
-
-      const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
-      mkdirSync(typesFolder, { recursive: true });
-
-      writeFileSync(
-        join(typesFolder, "Contents.json"),
-        `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
-      );
-
-      for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
-        const imageSet = join(typesFolder, `${type}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-        writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
-        writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
-
-        const contents = {
-          images: [
-            { filename: `${type}.svg`, idiom: "universal" },
-            {
-              appearances: [{ appearance: "luminosity", value: "dark" }],
-              filename: `${type}-dark.svg`,
-              idiom: "universal",
-            },
-          ],
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent": "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
-
-      writeManagerFaces(catalog, projectRoot);
-
-      const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
-
-      for (const { name, svg } of [
-        ...LUCIDE_SYMBOL_TEMPLATES,
-        ...(await everyLucideSymbol(named)),
-        ...TASK_STATUS_SYMBOL_TEMPLATES,
-        ...TASK_PRIORITY_SYMBOL_TEMPLATES,
-        PRODUCT_MARK_SYMBOL_TEMPLATE,
-      ])
-        writeSymbolSet(catalog, name, svg);
 
       return modConfig;
     },
@@ -1011,7 +1254,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
 
 const config = (context?: ConfigContext): ExpoConfig =>
   [NOTIFICATION_SERVICE, NOTIFICATION_CONTENT, LIVE_ACTIVITY, SHARE_EXTENSION].reduce(
-    withAppExtension,
+    (built, extension) => withExtensionPods(withAppExtension(built, extension), extension),
     withCrashReportsLaunch(
       withLiveActivityIntents(withMarketingIcon(withImageSets(baseConfig(context)))),
     ),

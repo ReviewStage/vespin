@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import {
   FIXTURE_DESTINATIONS,
@@ -18,6 +19,7 @@ export function SharePageScreen() {
 
   return (
     <SharePage
+      Bar={StackShareBar}
       destinations={FIXTURE_DESTINATIONS}
       words={words}
       onWords={setWords}

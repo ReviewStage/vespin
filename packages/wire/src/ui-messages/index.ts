@@ -1,10 +1,6 @@
 export * from "./agent-moved.js";
 
-export * from "./client-parts.js";
-
 export * from "./compacted.js";
-
-export * from "./compaction.js";
 
 export * from "./connection-lost.js";
 

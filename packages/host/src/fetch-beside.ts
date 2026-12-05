@@ -29,6 +29,18 @@ export function fetchedKind<Rows>(): FetchedKind<Rows> {
   return { key: (row) => row.key, drawn: () => undefined };
 }
 
+function heldAfter<Rows>(
+  held: AppHostRead<Rows>,
+  changes: readonly FetchedChange<Rows>[],
+): AppHostRead<Rows> {
+  const { rows } = held;
+
+  if (rows === undefined) return held;
+  const changed = changes.reduce<Rows>((was, change) => change(was), rows);
+
+  return changed === rows ? held : { ...held, rows: changed };
+}
+
 function drawnSlice<Rows>(
   slice: FetchedSlice<Rows>,
   standing: readonly FetchedChange<Rows>[],
@@ -36,13 +48,7 @@ function drawnSlice<Rows>(
   if (standing.length === 0) return slice;
 
   return Object.fromEntries(
-    Object.entries(slice).map(([key, held]): [string, AppHostRead<Rows>] => {
-      const { rows } = held;
-
-      if (rows === undefined) return [key, held];
-
-      return [key, { ...held, rows: standing.reduce<Rows>((was, change) => change(was), rows) }];
-    }),
+    Object.entries(slice).map(([key, held]) => [key, heldAfter(held, standing)]),
   );
 }
 
@@ -80,6 +86,23 @@ export interface KeyedChange<Rows> {
   readonly change: FetchedChange<Rows>;
 }
 
+export function drawnByKey<Rows>(
+  slice: FetchedSlice<Rows>,
+  standing: readonly KeyedChange<Rows>[],
+): FetchedSlice<Rows> {
+  if (standing.length === 0) return slice;
+
+  return Object.fromEntries(
+    Object.entries(slice).map(([key, held]) => [
+      key,
+      heldAfter(
+        held,
+        standing.flatMap((each) => (each.key === key ? [each.change] : [])),
+      ),
+    ]),
+  );
+}
+
 export type KeyedFetchedKind<Rows> = RowKind<UnheldRow, KeyedChange<Rows>>;
 
 export type KeyedFetchedWrite<Rows, Input, Answer> = WriteDeclaration<
@@ -103,26 +126,7 @@ export function besidePoolByKey<Rows>(
     let standing: () => readonly KeyedChange<Rows>[] = () => [];
 
     const toldNow = () => {
-      if (told === undefined) return;
-      const changes = standing();
-
-      if (changes.length === 0) {
-        tell(told);
-
-        return;
-      }
-
-      tell(
-        Object.fromEntries(
-          Object.entries(told).map(([key, held]): [string, AppHostRead<Rows>] => [
-            key,
-            drawnSlice(
-              { [key]: held },
-              changes.filter((each) => each.key === key).map((each) => each.change),
-            )[key] ?? held,
-          ]),
-        ),
-      );
+      if (told !== undefined) tell(drawnByKey(told, standing()));
     };
 
     const writes = yield* pool.stand(kind, {

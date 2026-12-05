@@ -66,7 +66,6 @@ function repository(assets: Assets) {
 
   const script = (request: SentToGitHub): Response | undefined => {
     const path = decodeURIComponent(new URL(request.url).pathname);
-    // SAFETY: the client sends every body of these routes as one JSON object, whose fields the suite reads as `SentBody` names them.
     const asked: SentBody = request.body === "" ? {} : JSON.parse(request.body);
     const key = `${request.method} ${path}`;
 

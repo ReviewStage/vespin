@@ -29,6 +29,7 @@ export {
   isOptionalWireString,
   isRecord,
   isUnitLevel,
+  isWireArray,
   isWireBoolean,
   isWireNumber,
   isWireString,

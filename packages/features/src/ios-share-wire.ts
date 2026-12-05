@@ -101,7 +101,12 @@ export const SHARE_DRAFT_PICTURE_FILES = [
 
 export type ShareDraftPictureFile = (typeof SHARE_DRAFT_PICTURE_FILES)[number];
 
-const SHARE_DRAFT_MAX_DESTINATIONS = 50;
+const SHARE_DRAFT_MAX_DESTINATIONS =
+  SHARE_DESTINATION_BOUNDS.MANAGERS +
+  SHARE_DESTINATION_BOUNDS.THREADS +
+  SHARE_DESTINATION_BOUNDS.TASKS +
+  SHARE_DESTINATION_BOUNDS.AGENTS +
+  1;
 
 const shareDraftSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,
@@ -114,12 +119,69 @@ const shareDraftSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(SHARE_DRAFT_MAX_DESTINATIONS),
     ),
   ),
+  keys: EffectSchema.optionalKey(
+    EffectSchema.Record(EffectSchema.String, EffectSchema.String).check(
+      EffectSchema.makeFilter((keys) => Object.keys(keys).length <= SHARE_DRAFT_MAX_DESTINATIONS),
+    ),
+  ),
   keptAt: EffectSchema.Number,
 });
 
-type ShareDraft = typeof shareDraftSchema.Type;
+export type ShareDraft = typeof shareDraftSchema.Type;
 
 const decodeDraft = EffectSchema.decodeUnknownOption(EffectSchema.fromJsonString(shareDraftSchema));
+
+export function shareDraftJson(draft: ShareDraft): string {
+  return JSON.stringify(EffectSchema.encodeSync(shareDraftSchema)(draft));
+}
+
+const shareServiceSchema = EffectSchema.Struct({
+  origin: EffectSchema.String.check(
+    EffectSchema.makeFilter((origin) => {
+      if (!URL.canParse(origin)) return false;
+      const { protocol, hostname } = new URL(origin);
+
+      return protocol === "https:" || hostname === "localhost";
+    }),
+  ),
+  headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+});
+
+const shareSnapshotReadSchema = EffectSchema.Struct({
+  accountId: EffectSchema.String,
+  service: shareServiceSchema,
+  destinations: EffectSchema.optionalKey(EffectSchema.Unknown),
+});
+
+const shareDestinationsSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String,
+  chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
+  rows: EffectSchema.Array(shareDestinationSchema),
+});
+
+const decodeSnapshotRead = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(shareSnapshotReadSchema),
+);
+
+const decodeDestinations = EffectSchema.decodeUnknownOption(shareDestinationsSchema);
+
+export interface ShareSnapshotRead {
+  readonly accountId: string;
+  readonly service: ShareService;
+  readonly destinations: ShareDestinations | undefined;
+}
+
+export function shareSnapshotRead(json: string): ShareSnapshotRead | undefined {
+  const read = Option.getOrUndefined(decodeSnapshotRead(json));
+
+  if (read === undefined) return undefined;
+
+  return {
+    accountId: read.accountId,
+    service: read.service,
+    destinations: Option.getOrUndefined(decodeDestinations(read.destinations)),
+  };
+}
 
 export function shareDraftOf(json: string, accountId: string): ShareDraft | undefined {
   const read = decodeDraft(json);

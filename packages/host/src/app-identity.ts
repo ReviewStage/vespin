@@ -41,7 +41,6 @@ declare const PACKAGED_WITH_DEVELOPER_ID_SIGNING: boolean | undefined;
 
 export function buildCarriesDeveloperIdSigning(): boolean {
   try {
-    // SAFETY: esbuild replaces this free identifier on packaged builds.
     return PACKAGED_WITH_DEVELOPER_ID_SIGNING === true;
   } catch {
     return false;

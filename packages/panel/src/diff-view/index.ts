@@ -367,9 +367,6 @@ function sharedOptions(drawn: DiffLook) {
 
 function highlightWorkerText(): string | undefined {
   try {
-    // SAFETY: esbuild replaces this free identifier when it bundles the
-    // renderer; a run that never went through the bundler has no such
-    // global, and reading one throws rather than answering undefined.
     return DIFF_HIGHLIGHT_WORKER;
   } catch {
     return undefined;

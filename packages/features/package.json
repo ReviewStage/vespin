@@ -125,6 +125,7 @@
     "./ios-menu-commands": "./src/ios-menu-commands.js",
     "./ios-place-words": "./src/ios-place-words.js",
     "./ios-share-destinations": "./src/ios-share-destinations.js",
+    "./ios-share-extension": "./src/ios-share-extension.js",
     "./ios-share-page-model": "./src/ios-share-page-model.js",
     "./ios-share-send": "./src/ios-share-send.js",
     "./ios-share-wire": "./src/ios-share-wire.js",
@@ -485,7 +486,7 @@
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
-    "undici": "8.14.0",
+    "undici": "8.14.1",
     "ws": "catalog:"
   },
   "devDependencies": {

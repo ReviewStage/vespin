@@ -6,8 +6,9 @@ import {
   type RenderTask,
   TextLayer,
 } from "pdfjs-dist";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
+import { joinRefs } from "../../join-refs.js";
 import { useNearView } from "../../near-view.js";
 import { PdfPagesSkeleton } from "./pdf-pages-skeleton.js";
 import { PdfColumn, PdfSheet } from "./pdf-sheet.js";
@@ -84,13 +85,7 @@ function PdfPage({
   const [scale, setScale] = useState(1);
   const width = useWidth(sheet);
 
-  const place = useCallback(
-    (element: HTMLElement | null) => {
-      placeNear(element);
-      setSheet(element);
-    },
-    [placeNear],
-  );
+  const place = useMemo(() => joinRefs(placeNear, setSheet), [placeNear]);
 
   useEffect(() => {
     if (!view.near || canvasHolder === null || textHolder === null || width === 0) {

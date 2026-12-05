@@ -21,7 +21,7 @@ import { workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
-import { TranscriptAgent } from "./line-cards.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
 import { MachineGlyph } from "./workspace-machines.js";
 

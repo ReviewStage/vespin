@@ -4,7 +4,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { type MenuRow, TaskStatusMark } from "@repo/ui";
 import { Predicate } from "effect";
 import type { ShortcutSubject } from "../shortcut-target.js";
-import { STATUS_ROWS } from "../tasks/task-standing.js";
+import { STATUS_ROWS } from "../tasks/standing-rows.js";
 import type { StandingWrites } from "../tasks/use-standing-writes.js";
 import type { MenuAction, MenuSubmenu } from "./action-menu.js";
 

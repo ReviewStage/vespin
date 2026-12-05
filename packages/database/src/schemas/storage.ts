@@ -25,13 +25,12 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   CONVERSATION_KIND,
+  type ConversationKind,
   type ConversationRuntime,
   type MessageSender,
 } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
-
-type ConversationKind = (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND];
 
 export const conversations = pgTable(
   "conversations",

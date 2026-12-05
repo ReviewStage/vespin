@@ -1,5 +1,6 @@
 import {
   isRecord,
+  isWireArray,
   isWireNumber,
   isWireString,
   type UnparsedWireValue,
@@ -53,8 +54,8 @@ export function shownPicturesOf(
   output: UnparsedWireValue,
 ): readonly ShownPicture[] {
   const list = asPictureList(input);
-  const asked = isRecord(list) && Array.isArray(list.images) ? list.images : [];
-  const kept = isRecord(output) && Array.isArray(output.pictures) ? output.pictures : [];
+  const asked = isRecord(list) && isWireArray(list.images) ? list.images : [];
+  const kept = isRecord(output) && isWireArray(output.pictures) ? output.pictures : [];
 
   return asked.flatMap((image: WireValue, index: number) => {
     if (!isRecord(image) || !isWireString(image.path)) return [];
@@ -98,7 +99,7 @@ function calledPicture(holder: WireRecord, name: string): CalledPicture | undefi
 }
 
 function screenshotsOf(output: UnparsedWireValue): readonly CalledPicture[] {
-  if (!isRecord(output) || !Array.isArray(output.steps)) return [];
+  if (!isRecord(output) || !isWireArray(output.steps)) return [];
   const found: CalledPicture[] = [];
 
   for (const step of output.steps) {
@@ -132,7 +133,7 @@ export function recordedVideosOf(
   tool: string,
   output: UnparsedWireValue,
 ): readonly (ShownPicture & { readonly picture: KeptPicture })[] {
-  if (tool !== AGENT_TOOL.BROWSER || !isRecord(output) || !Array.isArray(output.steps)) return [];
+  if (tool !== AGENT_TOOL.BROWSER || !isRecord(output) || !isWireArray(output.steps)) return [];
   const found: (ShownPicture & { readonly picture: KeptPicture })[] = [];
 
   for (const step of output.steps) {
@@ -167,7 +168,7 @@ export function calledPicturesOf(
     }));
   }
 
-  if (!Array.isArray(output)) return [];
+  if (!isWireArray(output)) return [];
   const found: CalledPicture[] = [];
 
   for (const block of output) {

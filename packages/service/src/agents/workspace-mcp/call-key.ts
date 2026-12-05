@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { nativeCallKeyOf } from "@repo/database/models/native-call-keys";
-import { isRecord, type UnparsedWireValue, type WireBoundaryInput } from "@repo/wire";
+import { isRecord, isWireArray, type UnparsedWireValue, type WireBoundaryInput } from "@repo/wire";
 import type { Effect } from "effect";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
 const NATIVE_CALL_KEY_WINDOW_MS = 10 * 60_000;
 
 function ordered(value: UnparsedWireValue): WireBoundaryInput {
-  if (Array.isArray(value)) return value.map(ordered);
+  if (isWireArray(value)) return value.map(ordered);
 
   if (!isRecord(value)) return value;
 

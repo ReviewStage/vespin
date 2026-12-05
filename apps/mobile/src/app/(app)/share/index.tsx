@@ -18,6 +18,22 @@ function draftDestinations(param: string | undefined): readonly string[] {
   }
 }
 
+function draftKeys(param: string | undefined): ReadonlyMap<string, string> {
+  if (param === undefined) return new Map();
+
+  try {
+    const read: unknown = JSON.parse(param);
+
+    if (!Predicate.isObject(read) || Array.isArray(read)) return new Map();
+
+    return new Map(
+      Object.entries(read).flatMap(([to, key]) => (Predicate.isString(key) ? [[to, key]] : [])),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
 function heldUris(param: string | undefined): readonly string[] | undefined {
   if (param === undefined) return undefined;
 
@@ -34,11 +50,12 @@ function heldUris(param: string | undefined): readonly string[] | undefined {
 }
 
 export default function ShareRoute() {
-  const { prompt, destinations, pictures, uris } = useLocalSearchParams<{
+  const { prompt, destinations, pictures, uris, keys } = useLocalSearchParams<{
     prompt?: string;
     destinations?: string;
     pictures?: string;
     uris?: string;
+    keys?: string;
   }>();
 
   return (
@@ -47,6 +64,7 @@ export default function ShareRoute() {
         prompt: prompt ?? "",
         destinations: draftDestinations(destinations),
         pictures: draftPictures(pictures) ?? heldUris(uris),
+        keys: draftKeys(keys),
       }}
     />
   );

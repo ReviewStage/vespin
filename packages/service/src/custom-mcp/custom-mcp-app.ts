@@ -12,7 +12,7 @@ import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type InstallCallbackSeams, signedInAs } from "../auth/install-initiator.js";
 import type { HostedEnvironment } from "../environment.js";
-import { hostedNotFoundRoute } from "../http/http-effect.js";
+import { hostedNotFoundRoute, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
@@ -35,7 +35,7 @@ function landed(status: IntegrationLandingStatus): HttpServerResponse.HttpServer
 const browserAccountOf = (seams: InstallCallbackSeams, request: Request, state: string | null) =>
   Effect.gen(function* () {
     if (state === null) return undefined;
-    const row = yield* readCustomMcpSignIn(state);
+    const row = yield* hostedStoreOrUnavailable(readCustomMcpSignIn(state));
 
     if (row === undefined) return undefined;
 

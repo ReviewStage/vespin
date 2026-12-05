@@ -48,8 +48,8 @@ import { standingsOf } from "../agents/coder-host/stop.js";
 import {
   recordServerEvent,
   SERVER_AUTOMATION_CHANGE_ACTION,
-  type SERVER_AUTOMATION_SOURCE,
   SERVER_EVENT,
+  type ServerAutomationSource,
 } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
@@ -388,7 +388,7 @@ export interface AutomationWritten {
 export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   made: typeof automationCreateRequestSchema.Type,
-  source: (typeof SERVER_AUTOMATION_SOURCE)[keyof typeof SERVER_AUTOMATION_SOURCE],
+  source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | null,
 ): Effect.fn.Return<
   AutomationWritten,
@@ -473,7 +473,7 @@ const takenOverAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   standing: Automation,
   asked: typeof automationChangeRequestSchema.Type,
-  source: (typeof SERVER_AUTOMATION_SOURCE)[keyof typeof SERVER_AUTOMATION_SOURCE],
+  source: ServerAutomationSource,
 ) {
   if (Object.keys(asked).length > 1) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const written = yield* hostedStoreOrUnavailable(takeOverAutomationCommitted(userId, standing.id));
@@ -497,7 +497,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   standing: Automation,
   asked: typeof automationChangeRequestSchema.Type,
-  source: (typeof SERVER_AUTOMATION_SOURCE)[keyof typeof SERVER_AUTOMATION_SOURCE],
+  source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | undefined,
 ): Effect.fn.Return<
   AutomationWritten,
@@ -539,7 +539,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 export const removeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   standing: Automation,
-  source: (typeof SERVER_AUTOMATION_SOURCE)[keyof typeof SERVER_AUTOMATION_SOURCE],
+  source: ServerAutomationSource,
 ): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
   const deleted = yield* hostedStoreOrUnavailable(deleteAutomationCommitted(userId, standing.id));
 

@@ -1,33 +1,177 @@
-import SwiftUI
+import React
+import ReactAppDependencyProvider
 import UIKit
 
-private let padSheetHeight: CGFloat = 480
+internal import Expo
+internal import VespinShareExtension
 
-final class ShareViewController: UIViewController {
+private let padSheetHeight: CGFloat = 640
+
+private let appearanceChanged = Notification.Name("RCTUserInterfaceStyleDidChangeNotification")
+private let appearanceTraitsKey = "traitCollection"
+
+private let pageModuleName = "ShareExtension"
+
+private let bundleLoadedNotice = Notification.Name("RCTInstanceDidLoadBundle")
+
+final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
+  override func sourceURL(for bridge: RCTBridge) -> URL? {
+    bundleURL()
+  }
+
+  override func bundleURL() -> URL? {
+    Bundle.main.url(forResource: "share", withExtension: "jsbundle")
+  }
+}
+
+final class ShareViewController: UIViewController, ShareExtensionHost, UISearchResultsUpdating {
+  private let gate = ShareGate()
+  private var factory: ExpoReactNativeFactory?
+  private var factoryDelegate: ShareReactDelegate?
+  private var items: Task<[String: Any], Never>?
+  private var page: UIViewController?
+  private var ended = false
+  private var bundleLoaded: NSObjectProtocol?
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    gate.start()
+    gate.phase(.controller)
     if traitCollection.userInterfaceIdiom == .pad {
       preferredContentSize = CGSize(width: preferredContentSize.width, height: padSheetHeight)
     }
-    let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-    let sheet = ShareSheet(
-      model: ShareSheetModel(snapshot: AppGroupFiles.snapshot()),
-      items: items,
-      finish: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) },
-      cancel: { [weak self] in
-        self?.extensionContext?.cancelRequest(
-          withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
-      })
-    let hosting = UIHostingController(rootView: sheet)
-    addChild(hosting)
-    hosting.view.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(hosting.view)
+    ShareExtensionBridge.host = self
+    ShareExtensionBridge.colorScheme = Self.colorScheme(of: UIScreen.main.traitCollection)
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
+      self.tellAppearance()
+    }
+    let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+    items = Task { await SharedItems.read(inputs) }
+    standPage()
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    gate.end()
+  }
+
+  private func standPage() {
+    let delegate = ShareReactDelegate()
+    let provider = (NSClassFromString("ShareDependencyProvider") as? NSObject.Type)?.init()
+    delegate.dependencyProvider = (provider as? RCTAppDependencyProvider) ?? RCTAppDependencyProvider()
+    let factory = ExpoReactNativeFactory(delegate: delegate)
+    factoryDelegate = delegate
+    self.factory = factory
+    gate.phase(.factory)
+    bundleLoaded = NotificationCenter.default.addObserver(
+      forName: bundleLoadedNotice, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.gate.phase(.bundle) }
+    }
+
+    let page = UIViewController()
+    page.view = factory.rootViewFactory.view(withModuleName: pageModuleName, initialProperties: [:])
+    gate.phase(.rootView)
+    page.view.backgroundColor = .systemBackground
+
+    let search = UISearchController(searchResultsController: nil)
+    search.searchResultsUpdater = self
+    search.obscuresBackgroundDuringPresentation = false
+    search.hidesNavigationBarDuringPresentation = false
+    page.navigationItem.searchController = search
+    page.navigationItem.hidesSearchBarWhenScrolling = false
+    page.navigationItem.preferredSearchBarPlacement = .stacked
+    page.navigationItem.largeTitleDisplayMode = .never
+    page.navigationItem.leftBarButtonItem = UIBarButtonItem(
+      systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
+    page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
+    self.page = page
+
+    let navigation = UINavigationController(rootViewController: page)
+    navigation.view.tintColor = .label
+    addChild(navigation)
+    navigation.view.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(navigation.view)
     NSLayoutConstraint.activate([
-      hosting.view.topAnchor.constraint(equalTo: view.topAnchor),
-      hosting.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      hosting.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      hosting.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      navigation.view.topAnchor.constraint(equalTo: view.topAnchor),
+      navigation.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      navigation.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      navigation.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
-    hosting.didMove(toParent: self)
+    navigation.didMove(toParent: self)
+  }
+
+  func updateSearchResults(for searchController: UISearchController) {
+    NotificationCenter.default.post(
+      name: ShareExtensionBridge.searched, object: nil,
+      userInfo: ["text": searchController.searchBar.text ?? ""])
+  }
+
+  func sharedItems() async -> [String: Any] {
+    await items?.value ?? [:]
+  }
+
+  func snapshot() -> String? {
+    AppGroupFiles.snapshot()
+  }
+
+  func accessToken() -> String? {
+    ShareToken.read()
+  }
+
+  func picture(_ address: String) -> String? {
+    SharedItems.picture(address)?.base64EncodedString()
+  }
+
+  func keepDraft(_ json: String, pictures: [String]) -> Bool {
+    let kept = pictures.compactMap(SharedItems.picture)
+    return kept.count == pictures.count && AppGroupFiles.keep(json, pictures: kept)
+  }
+
+  func setBar(title: String, search: String, close: String) {
+    page?.navigationItem.title = title
+    page?.navigationItem.searchController?.searchBar.placeholder = search
+    page?.navigationItem.leftBarButtonItem?.accessibilityLabel = close
+  }
+
+  func drawn() {
+    gate.drawn()
+    tellAppearance()
+  }
+
+  private func tellAppearance() {
+    ShareExtensionBridge.colorScheme = Self.colorScheme(of: view.traitCollection)
+    NotificationCenter.default.post(
+      name: appearanceChanged, object: self, userInfo: [appearanceTraitsKey: view.traitCollection])
+  }
+
+  private static func colorScheme(of traits: UITraitCollection) -> String {
+    traits.userInterfaceStyle == .dark ? "dark" : "light"
+  }
+
+  func finish() {
+    guard !ended else { return }
+    ended = true
+    extensionContext?.completeRequest(returningItems: nil)
+    tearDown()
+  }
+
+  private func cancel() {
+    guard !ended else { return }
+    ended = true
+    extensionContext?.cancelRequest(
+      withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+    tearDown()
+  }
+
+  private func tearDown() {
+    gate.end()
+    if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
+    items?.cancel()
+    SharedItems.removePictures()
+    page?.view = UIView()
+    factory = nil
+    factoryDelegate = nil
+    if ShareExtensionBridge.host === self { ShareExtensionBridge.host = nil }
   }
 }

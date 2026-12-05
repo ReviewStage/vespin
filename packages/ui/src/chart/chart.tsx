@@ -91,12 +91,6 @@ function singleColorVariables(config: ChartConfig): React.CSSProperties {
 }
 
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
-  // SAFETY: the interpolation below is raw CSS, so the boundary must sit here
-  // in the primitive rather than at call sites: every config funnels through
-  // this component, and a future call site feeding it anything observed would
-  // otherwise turn a key or color string into an injection point. An entry
-  // that fails validation is skipped, not thrown on, because one bad series
-  // color should cost that series its variable, not the chart its render.
   const colorConfig = Object.entries(config).filter(([key, itemConfig]) => {
     const colors = itemConfig.theme ? Object.values(itemConfig.theme) : [];
 

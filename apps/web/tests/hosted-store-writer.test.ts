@@ -11,7 +11,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { conversations } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_KIND, type ConversationKind } from "@repo/database/storage-vocabulary";
 import {
   insertConversation,
   openHostedStoreTestDatabase,
@@ -23,6 +23,7 @@ import {
   RUN_TURN_ORIGIN,
   type RunEvent,
   type RunEventBody,
+  type RunStatus,
   type RunTurnOrigin,
   TOOL_CALL_SETTLEMENT,
   type ToolCallSettlement,
@@ -106,7 +107,7 @@ const TYPED_ASK: UserMessageMetadata = {
 const writer = await database.run(storeWriter({ tools: TOOLS }));
 
 async function conversation(
-  kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND] = CONVERSATION_KIND.MAIN,
+  kind: ConversationKind = CONVERSATION_KIND.MAIN,
 ): Promise<ConversationTarget> {
   const userId = await database.createUser();
   const conversationId = await insertConversation(database.run, { userId, kind });
@@ -197,7 +198,7 @@ class Stream {
   }
 
   ended(
-    status: (typeof RUN_STATUS)[keyof typeof RUN_STATUS],
+    status: RunStatus,
     options: {
       failure?: TurnFailure;
       failureDetail?: string;

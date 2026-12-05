@@ -9,8 +9,6 @@ import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire"
 import { cutReply, MESSAGE_BLOCK, messageText } from "@repo/features/reply-quote";
 import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 
-export const BROWSER_NOTE_MAX_CHARS = 1_000;
-
 export interface BrowserNotePage {
   readonly title: string;
   readonly address: string;

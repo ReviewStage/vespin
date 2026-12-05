@@ -14,7 +14,7 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { AskNote } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";

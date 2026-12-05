@@ -696,10 +696,16 @@ export function keptLines<Line, Kept>(spec: KeptLines<Line, Kept>): AccountLines
               : spec.fromKept(kept);
           });
 
+  let last: readonly Line[] = NO_LINES;
+
   const store = createStore((): readonly Line[] => {
     void keptRevision.state;
+    const next = read(ownerStore.state, held.state);
 
-    return read(ownerStore.state, held.state);
+    if (next.length === last.length && next.every((line, at) => line === last[at])) return last;
+    last = next;
+
+    return next;
   });
 
   const set = (change: (now: readonly Line[]) => readonly Line[]): void => {

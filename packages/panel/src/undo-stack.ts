@@ -526,7 +526,7 @@ interface TakeBackRefusal {
   readonly failure: ShownFailure;
 }
 
-interface TakeBackActRefusal extends TakeBackRefusal {
+export interface TakeBackActRefusal extends TakeBackRefusal {
   readonly whole: boolean;
 }
 

@@ -1,4 +1,4 @@
-import { EXCESS_KEYS, isRecord, type UnparsedWireValue } from "@repo/wire";
+import { EXCESS_KEYS, isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Schema as EffectSchema, Result } from "effect";
 import { taskPicturesIn } from "./description-attachment-link.js";
@@ -361,7 +361,7 @@ export interface NotesRead {
 }
 
 export function readNotes(answer: UnparsedWireValue): NotesRead {
-  const values = isRecord(answer) && Array.isArray(answer.notes) ? answer.notes : [];
+  const values = isRecord(answer) && isWireArray(answer.notes) ? answer.notes : [];
 
   const notes = values.flatMap((value: UnparsedWireValue) => {
     const read = readNote(value);

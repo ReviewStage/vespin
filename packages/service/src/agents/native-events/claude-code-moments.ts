@@ -1,9 +1,5 @@
 import { type ClaudeCodeMessage, parseMcpToolName } from "@repo/agent-runner/protocol";
-import {
-  CLAUDE_CODE_TOOL,
-  claudeCodeWorkspaceTool,
-  storedToolName,
-} from "@repo/features/agent-tools";
+import { CLAUDE_CODE_TOOL, claudeCodeWorkspaceTool } from "@repo/features/agent-tools";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
 import type { ToolCallSettlement } from "@repo/features/turn-run";
@@ -301,7 +297,7 @@ function storedClaudeCodeCall(
 ): StoredClaudeCodeCallResult {
   const workspaceTool = claudeCodeWorkspaceTool(name);
 
-  if (workspaceTool !== undefined) return { name: storedToolName(workspaceTool), input };
+  if (workspaceTool !== undefined) return { name: workspaceTool, input };
 
   const mcp = parseMcpToolName(name);
 

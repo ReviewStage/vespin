@@ -21,7 +21,6 @@ import {
   GLYPH,
   GlassDock,
   type Glyph,
-  glyphSymbol,
   LEAD_COLUMN,
   LIST_LOOK,
   ListRow,
@@ -32,10 +31,8 @@ import {
   Screen,
   TaskRow,
   THREAD_ROW_LOOK,
-  useColors,
-} from "@repo/ui-native";
-import { Stack } from "expo-router";
-import { useMemo, useState } from "react";
+} from "@repo/ui-native/share-sheet";
+import { type ComponentType, useMemo, useState } from "react";
 
 export const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
@@ -54,50 +51,6 @@ interface Ticked {
   readonly id: string;
   readonly name: string;
   readonly glyph: Glyph;
-}
-
-function ShareBar({
-  onSearch,
-  onCancel,
-}: {
-  readonly onSearch: (words: string) => void;
-  readonly onCancel: () => void;
-}) {
-  const colors = useColors();
-
-  const options = useMemo(
-    () => ({
-      headerShown: true,
-      title: SHARE_PAGE_WORDS.TITLE,
-      headerTintColor: colors.TEXT,
-      headerShadowVisible: false,
-      contentStyle: { backgroundColor: colors.GROUND },
-    }),
-    [colors],
-  );
-
-  return (
-    <>
-      <Stack.Screen options={options}>
-        <Stack.SearchBar
-          placeholder={SHARE_PAGE_WORDS.SEARCH}
-          placement="stacked"
-          allowToolbarIntegration={false}
-          onChangeText={(event) => onSearch(event.nativeEvent.text)}
-          onCancelButtonPress={() => onSearch("")}
-        />
-      </Stack.Screen>
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={SHARE_PAGE_WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {SHARE_PAGE_WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
-  );
 }
 
 const NO_ROWS: readonly ShareDestination[] = [];
@@ -177,25 +130,40 @@ function ToChip({
   );
 }
 
+export interface SharePageBarProps {
+  readonly onSearch: (words: string) => void;
+  readonly onCancel: () => void;
+}
+
 export interface SharePageProps {
+  readonly Bar: ComponentType<SharePageBarProps>;
   readonly destinations: ShareDestinations | undefined;
   readonly words: string;
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
   readonly holdsPictures: boolean;
   readonly initialTicked?: readonly string[] | undefined;
+  readonly held?: boolean | undefined;
   readonly note?: string | undefined;
-  readonly onSend: (to: readonly string[], words: string) => boolean;
+  readonly onSend: (
+    to: readonly string[],
+    words: string,
+    leftTicked: (places: readonly string[]) => void,
+  ) => boolean;
   readonly onCancel: () => void;
 }
 
 export function SharePage(props: SharePageProps) {
-  const { destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
+  const { Bar, destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>(props.initialTicked ?? []);
 
-  const togglePick = (id: string) =>
-    setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+  const pickable = props.held !== true;
+
+  const togglePick = (id: string) => {
+    if (pickable)
+      setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+  };
 
   const rows = destinations?.rows ?? NO_ROWS;
   const chief = destinations?.chief;
@@ -215,13 +183,13 @@ export function SharePage(props: SharePageProps) {
       : [{ id, name: shareDestinationName(row), glyph: KIND_GLYPH[row.kind] }];
   });
 
-  const held = ticked.length === 0;
+  const held = ticked.length === 0 || props.held === true;
 
   const nothingFound = searching && sections.kinds.length === 0;
 
   return (
     <>
-      <ShareBar onSearch={setSearch} onCancel={onCancel} />
+      <Bar onSearch={setSearch} onCancel={onCancel} />
       <GlassDock
         bar={
           <Composer
@@ -233,11 +201,20 @@ export function SharePage(props: SharePageProps) {
             head={note === undefined ? undefined : <AskNote words={note} />}
             sendable={!held && holdsPictures}
             sendHeld={held}
-            onSend={(sent) => onSend(chosen, sent)}
+            editable={props.held !== true}
+            onSend={(sent) => {
+              const to = chosen;
+
+              return onSend(to, sent, (left) =>
+                setChosen((now) => now.filter((id) => !to.includes(id) || left.includes(id))),
+              );
+            }}
             tools={
               <ToChip
                 ticked={ticked}
-                onUntick={(id) => setChosen((now) => now.filter((each) => each !== id))}
+                onUntick={(id) => {
+                  if (pickable) setChosen((now) => now.filter((each) => each !== id));
+                }}
               />
             }
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}

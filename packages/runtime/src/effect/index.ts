@@ -21,13 +21,6 @@ export { onOwnFiber } from "./own-fiber.js";
 
 export { type ReportedAttributes, reportUnexpected } from "./reported-failure.js";
 
-export {
-  type SerialQueue,
-  type SerialQueueOptions,
-  type SerialWork,
-  serialQueue,
-} from "./serial-queue.js";
-
 export { singleFlightEffect } from "./single-flight.js";
 
-export { scheduleOnce, scheduleRepeat } from "./timers.js";
+export { scheduleOnce } from "./timers.js";

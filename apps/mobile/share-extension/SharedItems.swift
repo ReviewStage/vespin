@@ -2,29 +2,22 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-struct SharedPicture: Identifiable {
-  let id = UUID()
-  let jpeg: Data
-  let preview: CGImage?
-}
-
-struct SharedPictures {
-  let kept: [SharedPicture]
-  let leftOut: Int
-}
-
 enum SharedItems {
   private static let maxImageBytes = 1_500_000
   private static let maxBytes = 3_000_000
   static let maxPictures = 4
   private static let encodings: [(side: Int, quality: Double)] = [(2048, 0.7), (1600, 0.6), (1200, 0.5)]
-  private static let previewSide = 240
+  private static let folder = FileManager.default.temporaryDirectory
+    .appendingPathComponent("shared-pictures", isDirectory: true)
+  private static let leftAfter: TimeInterval = 60 * 60
 
-  static func words(of items: [NSExtensionItem]) async -> String {
+  static func read(_ items: [NSExtensionItem]) async -> [String: Any] {
     var texts: [String] = []
     var links: [String] = []
+    var title: String?
     for item in items {
       if let content = item.attributedContentText?.string { texts.append(content) }
+      if title == nil, let named = item.attributedTitle?.string, !named.isEmpty { title = named }
       for provider in item.attachments ?? [] {
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
           let url = await load(URL.self, from: provider, as: .url), !url.isFileURL
@@ -38,29 +31,59 @@ enum SharedItems {
         }
       }
     }
-    let kept = unique(texts.map(trimmed)) + unique(links).filter { link in
-      !texts.contains { $0.contains(link) }
-    }
-    return kept.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    let (pictures, leftOut) = await pictures(of: items)
+    var read: [String: Any] = ["texts": texts, "links": links, "pictures": pictures, "leftOut": leftOut]
+    if let title { read["title"] = title }
+    return read
   }
 
-  static func pictures(of items: [NSExtensionItem]) async -> SharedPictures {
-    var kept: [SharedPicture] = []
+  private static func pictures(of items: [NSExtensionItem]) async -> ([String], Int) {
+    removeLeftOver()
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var kept: [String] = []
     var leftOut = 0
     var bytes = 0
     for provider in items.flatMap({ $0.attachments ?? [] })
     where provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-      guard kept.count < maxPictures, let data = await data(from: provider, as: .image),
+      guard !Task.isCancelled, kept.count < maxPictures,
+        let data = await data(from: provider, as: .image),
         let source = CGImageSourceCreateWithData(data as CFData, nil),
         let jpeg = jpeg(source), bytes + jpeg.count <= maxBytes
       else {
         leftOut += 1
         continue
       }
+      let file = folder.appendingPathComponent("\(UUID().uuidString).jpg")
+      guard (try? jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
+        leftOut += 1
+        continue
+      }
       bytes += jpeg.count
-      kept.append(SharedPicture(jpeg: jpeg, preview: scaled(source, side: previewSide)))
+      kept.append(file.absoluteString)
     }
-    return SharedPictures(kept: kept, leftOut: leftOut)
+    return (kept, leftOut)
+  }
+
+  static func picture(_ address: String) -> Data? {
+    guard let named = URL(string: address), named.isFileURL else { return nil }
+    let file = named.standardizedFileURL
+    guard file.deletingLastPathComponent().path == folder.standardizedFileURL.path else { return nil }
+    return try? Data(contentsOf: file)
+  }
+
+  static func removePictures() {
+    try? FileManager.default.removeItem(at: folder)
+  }
+
+  private static func removeLeftOver() {
+    let files = FileManager.default
+    let left = (try? files.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+    let before = Date().addingTimeInterval(-leftAfter)
+    for file in left {
+      let made = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
+      if let made, made < before { try? files.removeItem(at: file) }
+    }
   }
 
   private static func scaled(_ source: CGImageSource, side: Int) -> CGImage? {
@@ -103,14 +126,5 @@ enum SharedItems {
         continuation.resume(returning: item as? Value)
       }
     }
-  }
-
-  private static func trimmed(_ text: String) -> String {
-    text.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  private static func unique(_ values: [String]) -> [String] {
-    var seen = Set<String>()
-    return values.filter { seen.insert($0).inserted }
   }
 }

@@ -4,7 +4,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Result } from "effect";
 import { localAgentTool } from "../local-agent-tools.js";
 
-export const CURSOR_LOGIN_EXIT = {
+const CURSOR_LOGIN_EXIT = {
   SIGNED_IN: 0,
   FAILED: 1,
   NO_CURSOR: 2,

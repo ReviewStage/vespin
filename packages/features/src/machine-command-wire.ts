@@ -505,8 +505,6 @@ const macAppIconResultSchema = EffectSchema.Struct({
   }),
 });
 
-export type MacAppIconResult = typeof macAppIconResultSchema.Type;
-
 export const machineCommandResultSchema = EffectSchema.Union([
   macShellResultSchema,
   macComputerResultSchema,

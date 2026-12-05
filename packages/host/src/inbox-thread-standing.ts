@@ -1,5 +1,5 @@
 import type { InboxItemHome } from "@repo/features/inbox-wire";
-import { TASKS_READ } from "@repo/features/tasks-view";
+import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { INBOX_FEED, type InboxFeed } from "./app-state-reads.js";
 
 export const HOME_READ = {
@@ -8,8 +8,6 @@ export const HOME_READ = {
 } as const;
 
 export type HomeRead = InboxItemHome | (typeof HOME_READ)[keyof typeof HOME_READ];
-
-type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
 export interface ThreadFeedReads {
   readonly feed: InboxFeed;

@@ -3,8 +3,8 @@ import { WORKED_SEPARATOR } from "@repo/features/time-format";
 import { countWords, TERM } from "@repo/features/words";
 import { CountParts, linesCount, TextButton, Tooltip } from "@repo/ui";
 import { createContext, useContext } from "react";
-import { TranscriptAgent } from "./line-cards.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 
 const OPEN_TURN_CHANGES = "Open turn changes";
 

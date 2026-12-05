@@ -15,7 +15,7 @@ import { inboxHoldingsWithOlder, selectInboxHeldBeyondFeed } from "@repo/host/ap
 import { useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useInboxView } from "../inbox-route.js";
+import { useInboxChosen } from "../inbox-route.js";
 import {
   type TaskListRows,
   useNamedTask,
@@ -82,7 +82,7 @@ export function onTask(listed: InboxListed<InboxAnyHolder>): InboxListed | undef
 }
 
 export function useInboxListing(tasks: TasksControl) {
-  const { chosen: asked } = useInboxView(tasks);
+  const asked = useInboxChosen(tasks);
   const { inboxTasks } = useListedInbox(tasks);
   const listedTasks = useTaskListRows();
   const inboxWaiting = useInboxWaitingTasks();

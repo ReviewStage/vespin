@@ -93,6 +93,9 @@ export const SERVER_AUTOMATION_SOURCE = {
   AGENT: SERVER_AGENT_STARTER.AGENT,
 } as const;
 
+export type ServerAutomationSource =
+  (typeof SERVER_AUTOMATION_SOURCE)[keyof typeof SERVER_AUTOMATION_SOURCE];
+
 export const SERVER_MEMORY_KEEPER = {
   MEMBER: SERVER_AGENT_STARTER.MEMBER,
   AGENT: SERVER_AGENT_STARTER.AGENT,
@@ -684,8 +687,6 @@ function recordServerEventOf<Name extends ServerEventName, E, R>(
             if (Option.isNone(read)) return Effect.void;
             const { actor, properties } = read.value;
 
-            // SAFETY: `properties` is typed as this `name`'s own entry above;
-            // the union `ServerEvent` widens the pairing TypeScript cannot follow.
             return analytics.value.capture({
               name,
               userId: actor.userId,

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 const NEAR_MARGIN = "100% 0px";
 
@@ -26,15 +26,16 @@ function standsNear(box: DOMRect, root: HTMLElement | null): boolean {
   return box.bottom >= shown.top - room && box.top <= shown.bottom + room;
 }
 
-export function useNearView(): [(element: HTMLElement | null) => void, NearView] {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-
+export function useNearView(): [
+  (element: HTMLElement | null) => (() => void) | undefined,
+  NearView,
+] {
   const [view, setView] = useState<NearView>(() => ({
     near: typeof IntersectionObserver === "undefined",
     height: undefined,
   }));
 
-  useLayoutEffect(() => {
+  const place = useCallback((element: HTMLElement | null) => {
     if (element === null || typeof IntersectionObserver === "undefined") return undefined;
     const root = scrollerOf(element);
 
@@ -57,8 +58,7 @@ export function useNearView(): [(element: HTMLElement | null) => void, NearView]
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [element]);
-  const place = useCallback((next: HTMLElement | null) => setElement(next), []);
+  }, []);
 
   return [place, view];
 }
