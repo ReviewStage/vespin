@@ -137,15 +137,18 @@ export function useRowMoveKeys(
 ): UseRowMoveKeysResult {
   const [list, setList] = useState<HTMLElement | null>(null);
   const [held, setHeld] = useState(false);
+  const movable = move !== undefined;
   useEffect(() => {
-    if (list === null) return;
+    if (list === null || !movable) return undefined;
 
     const ownTarget = (target: EventTarget | null) =>
       target instanceof Element && target.closest(`[${MOVE_LIST}]`) === list;
 
+    const holds = (target: EventTarget | null) =>
+      ownTarget(target) && !(target instanceof Element && target.matches(TYPING));
+
     const focusIn = (event: FocusEvent) => {
-      if (!ownTarget(event.target)) return;
-      setHeld(!(event.target instanceof Element && event.target.matches(TYPING)));
+      if (ownTarget(event.target)) setHeld(holds(event.target));
     };
 
     const focusOut = (event: FocusEvent) => {
@@ -154,12 +157,14 @@ export function useRowMoveKeys(
 
     list.addEventListener("focusin", focusIn);
     list.addEventListener("focusout", focusOut);
+    setHeld(holds(document.activeElement));
 
     return () => {
       list.removeEventListener("focusin", focusIn);
       list.removeEventListener("focusout", focusOut);
+      setHeld(false);
     };
-  }, [list]);
+  }, [list, movable]);
 
   const step = (by: -1 | 1) => {
     const control = document.activeElement;
