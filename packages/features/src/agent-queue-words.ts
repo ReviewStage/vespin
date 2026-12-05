@@ -31,16 +31,12 @@ export const QUEUE_REFUSED_WORDS: Readonly<Partial<Record<AgentQueueChange["chan
   [QUEUE_CHANGE.RESUME]: "Could not resume the queue.",
 };
 
-export const STARTER_ONLY_WORDS =
-  "only the member who started an agent can message it where it runs on their own Mac or GitHub token, or on a plan only they write to";
-
 export const QUEUE_LEFT_WORDS = "It already left the queue.";
 
 const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   ["agent-plan-limit-reached", "your plan's usage limit was reached"],
   ["agent-credential-missing", "the agent's credential is missing"],
   ["agent-retired", "the agent's session has ended"],
-  ["not-permitted", STARTER_ONLY_WORDS],
   ["unavailable", "Could not reach the agent"],
 ]);
 

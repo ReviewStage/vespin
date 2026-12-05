@@ -70,6 +70,9 @@
 @import "./components/split-button/split-button.css";
 @import "./components/tabs/tabs.css";
 @import "./components/settings-row/settings-row.css";
+@import "./components/permission-row/permission-row.css";
+@import "./components/permission-guide/permission-guide.css";
+@import "./components/permission-coach/permission-coach.css";
 @import "./components/settings-ordered-rows/settings-ordered-rows.css";
 @import "./components/auth-page/auth-page.css";
 @import "./components/glyph-slot/glyph-slot.css";

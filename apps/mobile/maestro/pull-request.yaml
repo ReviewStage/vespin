@@ -163,7 +163,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -213,7 +213,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml

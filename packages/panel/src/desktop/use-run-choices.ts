@@ -1,23 +1,13 @@
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-
-function inWorkspace(
-  models: readonly CatalogModel[] | undefined,
-  geminiOn: boolean,
-): readonly CatalogModel[] | undefined {
-  return models === undefined ? undefined : modelsInWorkspace(models, geminiOn);
-}
 
 export interface RunChoices {
   readonly models: readonly CatalogModel[] | undefined;
@@ -74,12 +64,8 @@ export function useRunChoices(input: {
     if (searching) void searchAgain();
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
-  const read = offered.data?.models;
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-  const models = useMemo(() => inWorkspace(read, geminiOn), [read, geminiOn]);
-
   return {
-    models,
+    models: offered.data?.models,
     modelsFailed: offered.isError,
     readModels,
     defaultChoice: drawnDefault.choice,

@@ -17,12 +17,7 @@ import { accountProviderKey } from "@repo/database/schemas/account-provider-key"
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import {
-  DEVICE_LAYOUT,
-  experimentInTestWorkspace,
-  getTestDB,
-  startTask,
-} from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -37,7 +32,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
@@ -399,10 +393,6 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const task = yield* startTask(userId, { name: "Teammate invitations" });
 
-    if (harness === CONVERSATION_RUNTIME.GEMINI) {
-      yield* experimentInTestWorkspace(userId, EXPERIMENT.GEMINI);
-    }
-
     const started = yield* createAgent(userId, {
       taskId: task.id,
       idempotencyKey: randomUUID(),
@@ -430,6 +420,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       picturesUrl: `${RIG_ORIGIN}/api/agents/runner-pictures`,
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
+      agyToolLists: () => Effect.succeed({}),
       instructions: () => Effect.succeed("You are a Vespin coding agent."),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
@@ -632,7 +623,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 
   it.effect(
-    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is, and a teammate's line its starter's plan no longer admits is not handed on",
+    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -673,21 +664,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           [onKey.payer, onPlan.payer],
           [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
         );
-
-        const teammates = yield* limitedTurn((agent) =>
-          Effect.gen(function* () {
-            const teammate = `user-${randomUUID()}`;
-            yield* Effect.flatMap(Database, (db) =>
-              db
-                .insert(user)
-                .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` }),
-            );
-
-            return yield* writtenLine(agent, "Fix the invitations.", teammate);
-          }),
-        );
-
-        assert.equal(teammates.relaunched, false);
       }),
   );
 });

@@ -112,16 +112,11 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
 
-export interface HarnessesDrawn {
-  readonly cursor: boolean;
-  readonly gemini: boolean;
-}
-
-export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvider[] {
+export function harnessesDrawn(cursor: boolean): readonly CredentialProvider[] {
   return [
     ...HARNESSES,
-    ...(drawn.cursor ? [PROVIDER_KEY_PROVIDER.CURSOR] : []),
-    ...(drawn.gemini ? [PROVIDER_KEY_PROVIDER.GOOGLE] : []),
+    ...(cursor ? [PROVIDER_KEY_PROVIDER.CURSOR] : []),
+    PROVIDER_KEY_PROVIDER.GOOGLE,
   ];
 }
 

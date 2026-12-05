@@ -4,7 +4,7 @@ export const MAINTENANCE_SWEEP_PATH = "/api/maintenance/sweep";
 
 export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
-export const WORKSPACE_DRIVE_CLEANUP_PATH = "/api/maintenance/workspace-drives";
+export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives";
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 

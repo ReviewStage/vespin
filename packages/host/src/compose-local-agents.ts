@@ -732,7 +732,9 @@ export function composeLocalAgents(
             );
 
             for (const place of agentPlaces(layout)) {
-              yield* fileSystem.remove(place, { recursive: true, force: true });
+              yield* fileSystem
+                .remove(place, { recursive: true, force: true })
+                .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void));
             }
 
             const linked = Option.flatMap(link, (text) =>
@@ -795,8 +797,12 @@ export function composeLocalAgents(
             yield* folderRemoved(layout);
             yield* forgetOwnedAgent(kernel.stateRoot, agentId);
           }).pipe(
-            Effect.catch(() =>
-              Effect.sync(() => report(`a local agent's folder could not be removed: ${agentId}`)),
+            Effect.catch((error) =>
+              Effect.sync(() =>
+                report(`a local agent's folder could not be removed: ${agentId}`, {
+                  reason: error.reason._tag,
+                }),
+              ),
             ),
           );
 

@@ -8,6 +8,7 @@ import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.
 const computerPermissionsSchema = EffectSchema.Struct({
   screenRecording: EffectSchema.Boolean,
   accessibility: EffectSchema.Boolean,
+  fullDiskAccess: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 const computerUseStatusSchema = EffectSchema.Struct({
@@ -54,13 +55,6 @@ export const MACHINE_COMMAND_ACTS = declaredActs({
     input: EffectSchema.Struct({ app: EffectSchema.String }),
     output: EffectSchema.Struct({ iconPng: EffectSchema.optionalKey(EffectSchema.String) }),
     refusal: "Could not draw that app's icon.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-  }),
-  COMPUTER_USE_ASK_PERMISSIONS: hostAct({
-    input: EffectSchema.Struct({}),
-    output: computerPermissionsSchema,
-    refusal: "Could not ask macOS for computer use's permissions.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),

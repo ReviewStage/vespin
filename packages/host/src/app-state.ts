@@ -97,6 +97,7 @@ import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { PermissionCoach } from "@repo/settings/mac-permissions";
 import type { MicrophoneRoute, MicrophoneStatus } from "@repo/settings/microphone";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
@@ -126,6 +127,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_LONG: "inbox-manager-long",
   INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_MANAGER_APART: "inbox-manager-apart",
+  INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_ASKS: "inbox-asks",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
@@ -177,7 +179,6 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
-  readsThreadsApart?: boolean;
 }
 
 export interface AppAudioSlice {
@@ -821,6 +822,7 @@ export interface AppState {
   portForwarding: PortForwarding;
   mirrors: MirrorStandings;
   voiceCall: StandingCall | null;
+  permissionCoach: PermissionCoach | null;
 }
 
 export interface AppWindowFacts {

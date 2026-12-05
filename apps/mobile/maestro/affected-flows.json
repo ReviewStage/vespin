@@ -48,6 +48,7 @@
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/manager-chat.yaml",
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/message-reminder.yaml",
@@ -96,6 +97,7 @@
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/description-blank.yaml",
+          "apps/mobile/maestro/description-comment.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/lists-new-above.yaml",
@@ -560,13 +562,20 @@
       "paths": [
         "apps/mobile/src/agents/use-managers.ts",
         "apps/mobile/src/agents/manager-sort.ts",
+        "packages/host/src/fixture-manager-top.ts",
         "apps/mobile/src/screens/manager-",
         "apps/mobile/src/app/(app)/new-manager/",
         "apps/mobile/src/app/(app)/manager-settings/",
         "packages/ui-native/src/manager-face",
         "packages/ui-native/src/channel-row.tsx"
       ],
-      "flows": ["managers", "manager-thread", "manager-chat-dock", "manager-thread-apart"]
+      "flows": [
+        "managers",
+        "manager-chat",
+        "manager-thread",
+        "manager-chat-dock",
+        "manager-thread-apart"
+      ]
     },
     {
       "paths": [

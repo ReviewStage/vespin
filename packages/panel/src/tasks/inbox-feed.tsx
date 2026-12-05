@@ -26,6 +26,7 @@ import {
   feedOrder,
   feedReminderMark,
   feedUnreadCount,
+  INBOX_FEED_WORDS,
   inboxFeedEntries,
   itemMessageReminder,
   type MessageReminder,
@@ -107,6 +108,7 @@ import {
   NewItemsPill,
   NewMessagesRule,
   QuietWords,
+  SCROLL_ANCHOR,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -237,12 +239,7 @@ import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
 export const FEED_WORDS = {
-  LIST: "Show",
-  NEEDS_YOU: "Needs you",
-  NEW: "New",
-  INBOX: "Inbox",
-  ALL: "All",
-  AGENT_FAILED: "Agent failed",
+  ...INBOX_FEED_WORDS,
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
@@ -2670,6 +2667,7 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing: list,
     holding: centering,
+    anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
       from,
       onKeep: (place) => {

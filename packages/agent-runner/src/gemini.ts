@@ -1209,7 +1209,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  const plan = yield* agyToolPlanFor(servers, bearer);
+  const plan = yield* agyToolPlanFor(servers, config.toolLists);
 
   if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 

@@ -14,7 +14,6 @@ import {
   setProviderKeyForAgents,
   setSubscriptionLabel,
 } from "@repo/database/models/provider-key-store";
-import { experimentOnInAnyWorkspaceOf } from "@repo/database/models/workspace-experiment-store";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
@@ -48,7 +47,7 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
-import { geminiOfferedTo, readsGemini } from "../providers/gemini-models.js";
+import { readsGemini } from "../providers/gemini-models.js";
 import {
   checkFastAccess,
   checkProviderKey,
@@ -220,12 +219,6 @@ function geminiPlanAnswerOf(outcome: GeminiPlanLoginOutcome): GeminiPlanLoginPol
   }
 }
 
-const geminiOffered = (userId: string) =>
-  Effect.flatMap(
-    hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI)),
-    (on) => (on ? Effect.void : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)),
-  );
-
 function subscriptionRefusalOf(
   provider: ProviderKeyProvider,
   kind: Exclude<ProviderKeyKind, typeof PROVIDER_KEY_KIND.API_KEY>,
@@ -270,10 +263,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      if (
-        provider === PROVIDER_KEY_PROVIDER.GOOGLE &&
-        !(yield* geminiOfferedTo(userId, context.request))
-      ) {
+      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE && !readsGemini(context.request)) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
@@ -501,7 +491,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context, input }) {
       const { userId } = context;
-      yield* geminiOffered(userId);
 
       if (seams.agentImageReference === undefined) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
@@ -520,7 +509,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {
       const { userId, ring } = context;
-      yield* geminiOffered(userId);
 
       if (!(yield* pollBrake.check(userId))) {
         return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
@@ -549,7 +537,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     sendGeminiPlanLoginCode: keyed.sendGeminiPlanLoginCode.effect(function* ({ context, input }) {
       const { userId } = context;
-      yield* geminiOffered(userId);
 
       if (!(yield* pollBrake.check(userId))) {
         return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);

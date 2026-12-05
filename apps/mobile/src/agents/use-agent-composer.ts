@@ -41,7 +41,6 @@ import {
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -273,9 +272,7 @@ export function useAgentComposer(
       read: transcript?.word !== undefined || transcript?.failure !== undefined,
     });
 
-  const reachesQueue =
-    agent?.runtime !== undefined &&
-    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
+  const reachesQueue = agent?.runtime !== undefined;
 
   const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 

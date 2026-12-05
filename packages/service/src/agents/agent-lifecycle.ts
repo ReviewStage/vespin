@@ -14,7 +14,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById } from "./agent-reach.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
 import { clearedAgent } from "./coder-host/clear.js";
 import { rewoundAgent } from "./coder-host/rewind.js";
@@ -108,7 +108,7 @@ export const clearedAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
   id: string,
 ): Effect.fn.Return<AgentSummary, HostedRefusal, DatabaseServices> {
   const { userId, agent } = yield* reachedAgentById(account, id);
-  yield* clearedAgent(writer, userId, agent);
+  yield* clearedAgent(writer, agent);
 
   return yield* summaryOf(userId, agent);
 });
@@ -155,9 +155,9 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   id: string,
   hold?: AgentChatHold,
 ): Effect.fn.Return<void, HostedRefusal, DatabaseServices | Sandbox | HttpClient.HttpClient> {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { agent } = yield* reachedAgentById(account, id);
 
-  if (!controlsAgent(userId, agent) || agent.archivedAt !== null) return;
+  if (agent.archivedAt !== null) return;
 
   if (hold === undefined) return yield* runnerWarmed(agent);
   const { sessionId } = yield* reachedAgentSession(account, id);

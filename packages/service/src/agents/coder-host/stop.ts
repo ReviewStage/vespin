@@ -29,7 +29,6 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { admitsPlanWriter } from "../agent-reach.js";
 import {
   type AgentSessions,
   describeUnreachable,
@@ -156,8 +155,6 @@ export const stoppedTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   stop: TurnStop = {},
 ): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox> {
-  yield* admitsPlanWriter(account, agent);
-
   return yield* canceledTurn(routedSessions(account), writer, agent, stop);
 });
 

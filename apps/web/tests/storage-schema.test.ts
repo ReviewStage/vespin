@@ -125,6 +125,7 @@ const DECLARED_TABLES = [
   "reply_button",
   "runner_line",
   "sandbox_firewall",
+  "sandbox_firewall_clone",
   "sandbox_owner",
   "sandbox_terminal_lease",
   "session",

@@ -136,9 +136,7 @@ const IOS = {
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
-  GEMINI_PLAN: notYet(
-    "Gemini's plan connects from the desktop's and the web's Settings while Gemini is built behind its experiment",
-  ),
+  GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
@@ -290,27 +288,13 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: panel(
-    notYet(
-      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
-    ),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: panel(
-    notYet("iOS v1's Inbox draws the newest page of Manager threads alone"),
-  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
@@ -442,7 +426,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.COMPUTER_USE_STATUS_RETRY]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.COMPUTER_USE_APPS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.COMPUTER_USE_APP_ICON]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
-  [PORT_ACT_KIND.COMPUTER_USE_ASK_PERMISSIONS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
 
   [PORT_ACT_KIND.MAC_PHOTO_TO_JPEG]: desktopOnly(WEB.MAC_PHOTO, IOS.DESKTOP_ONLY),
 
@@ -566,8 +549,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MICROPHONE_ROUTE]: desktopOnly(WEB.MICROPHONE, IOS.DICTATION),
   [PORT_ACT_KIND.MICROPHONE_OPEN_SETTINGS]: desktopOnly(WEB.MICROPHONE, IOS.DICTATION),
   [PORT_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS]: desktopOnly(WEB.NOTIFICATIONS, IOS.NOTIFICATIONS),
-  [PORT_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
-  [PORT_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
+  [PORT_ACT_KIND.NOTIFICATIONS_REQUEST]: desktopOnly(WEB.NOTIFICATIONS, IOS.NOTIFICATIONS),
+  [PORT_ACT_KIND.PERMISSION_GUIDE_OPEN]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
+  [PORT_ACT_KIND.PERMISSION_GUIDE_CLOSE]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
+  [PORT_ACT_KIND.PERMISSION_GUIDE_DRAG]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
+  [PORT_ACT_KIND.PERMISSION_ART]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: desktopOnly(
     byDesign("Allows the host the app carries on the Mac it is on, which a tab is not"),
     byDesign("Allows the host the app carries on the Mac it is on, which a phone is not"),
@@ -656,8 +642,6 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
-  [EXPERIMENT.GEMINI]: EVERYWHERE,
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",

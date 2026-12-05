@@ -1,5 +1,6 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { sentryEsbuildPlugin } from "@sentry/esbuild-plugin";
 import { type BuildOptions, build, type Metafile } from "esbuild";
 import {
@@ -20,6 +21,7 @@ import {
   FUNCTION_BUNDLE_DIRECTORY,
   functionPublicPath,
 } from "../server/function-layout.js";
+import { workflowFunction } from "../server/workflow-bundle.js";
 import { agentImageContext, shippedBesideFunctions } from "./agent-image.js";
 
 const WEB = join(import.meta.dirname, "..");
@@ -74,7 +76,14 @@ function withSentrySourceMaps(options: BuildOptions): BuildOptions {
   };
 }
 
+const WORKFLOW_FUNCTION = {
+  FILE: "workflows/flow",
+  PATH: "api/workflows/flow.js",
+} as const;
+
 const agentImage = shippedBesideFunctions(await agentImageContext());
+
+const workflow = await workflowFunction(WEB);
 
 const task = await functionBundlePlan(WEB);
 
@@ -93,6 +102,17 @@ for (let start = 0; start < task.options.entryPoints.length; start += BUNDLES_PE
 
   metafiles.push(batch.metafile);
 }
+
+const workflowBatch = await build({
+  ...withSentrySourceMaps({
+    ...task.options,
+    entryPoints: [{ in: workflow.entry, out: WORKFLOW_FUNCTION.FILE }],
+  }),
+  metafile: true,
+  write: true,
+});
+
+metafiles.push(workflowBatch.metafile);
 
 const metafile = mergedMetafile(metafiles);
 
@@ -120,9 +140,21 @@ const shipsImage = new Set(
 
 const profilerBinary = await profilerBinaryFiles(metafile, WEB);
 
-const durationOf = new Map(
-  task.functions.map((definition) => [join(WEB, bundlePath(definition)), definition.maxDuration]),
-);
+const workflowBundle = join(WEB, FUNCTION_BUNDLE_DIRECTORY, `${WORKFLOW_FUNCTION.FILE}.js`);
+
+const durationOf = new Map([
+  ...task.functions.map(
+    (definition) => [join(WEB, bundlePath(definition)), definition.maxDuration] as const,
+  ),
+  [workflowBundle, FUNCTION_DURATION_LIMIT_SECONDS] as const,
+]);
+
+function besideBundle(bundle: string) {
+  return [
+    ...(shipsImage.has(bundle) ? agentImage : []),
+    ...[profilerBinary.get(bundle)].filter((file) => file !== undefined),
+  ];
+}
 
 for (const [file, output] of Object.entries(metafile.outputs)) {
   const maxDuration = durationOf.get(join(WEB, file));
@@ -142,14 +174,16 @@ const emitted = await emitBuildOutput({
         contents: await readFile(join(WEB, bundlePath(definition))),
         maxDuration: definition.maxDuration,
         queueTopic: definition.queueTopic,
-        files: [
-          ...(shipsImage.has(join(WEB, bundlePath(definition))) ? agentImage : []),
-          ...[profilerBinary.get(join(WEB, bundlePath(definition)))].filter(
-            (file) => file !== undefined,
-          ),
-        ],
+        files: besideBundle(join(WEB, bundlePath(definition))),
       })),
     )),
+    {
+      path: WORKFLOW_FUNCTION.PATH,
+      contents: await readFile(workflowBundle),
+      maxDuration: FUNCTION_DURATION_LIMIT_SECONDS,
+      trigger: workflow.trigger,
+      files: besideBundle(workflowBundle),
+    },
     ...(await Promise.all(
       HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
         path: fn.path,

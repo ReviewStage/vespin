@@ -236,13 +236,7 @@ import {
 import type { RunMode } from "./run-mode.js";
 import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
-import {
-  TASK_LIST_KEEPING,
-  type TaskListCollections,
-  type TaskListKinds,
-  taskListCollections,
-  taskListKinds,
-} from "./task-list-collections.js";
+import { PLAN, type TaskListCollections, taskListCollections } from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
@@ -453,7 +447,6 @@ export interface TasksDependencies {
   offlineRefused: Pick<OfflineRefused, "clear">;
   member: () => { readonly userId: string; readonly name: string } | undefined;
   recordProductEvent: RecordProductEvent;
-  taskListKinds?: TaskListKinds;
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
 }
@@ -745,7 +738,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
   const { kernel, account, client, kept } = dependencies;
-  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -1247,7 +1239,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const listed = (txid: string | undefined): Effect.Effect<void> =>
     Effect.suspend(() => confirmWrite(listWait, txid));
 
-  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, listKinds.plan);
+  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, PLAN);
 
   const listings = yield* Effect.acquireRelease(
     PubSub.unbounded<PullRequestListing>(),
@@ -1295,7 +1287,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
-        kinds: listKinds,
       }),
     );
 
@@ -2197,7 +2188,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const renamed: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksRenameParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ name }) =>
@@ -2239,7 +2230,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const stood: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksSetStandingParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ assigneeName, manager, ...standing }) =>
@@ -2309,7 +2300,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const pinned: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksPinParams, boolean> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ pinned: pin, position }) =>
@@ -2358,7 +2349,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TasksMarkReadParams,
     boolean
   > = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change:
       ({ readMark }) =>
@@ -2395,7 +2386,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const started: WriteDeclaration<PlanRow, FieldChange<PlanRow>, Start, TasksStartAnswer> = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
     send: (start, { key, waited }) =>
@@ -2471,7 +2462,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     { readonly taskId: string },
     boolean
   > = {
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: ({ taskId }) => [taskId],
     change: () => () => ROW_GONE,
     send: ({ taskId }) =>
@@ -2503,7 +2494,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     readonly answered: (task: Task) => Answer;
     readonly refused: (failure: Failure | typeof TASK_CALL_FAILURE.UNANSWERED) => Answer;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, Answer> => ({
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: declared.keys,
     change: declared.drawn,
     send: (input) =>
@@ -2627,7 +2618,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       HttpClient.HttpClient
     >;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, TasksFollowersAnswer> => ({
-    kind: listKinds.plan,
+    kind: PLAN,
     keys: (input) => [input.taskId],
     change: (input) => (row) => {
       const followers = rowFollowersOf(row);
