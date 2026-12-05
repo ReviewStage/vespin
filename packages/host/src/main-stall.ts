@@ -4,9 +4,21 @@ export const MAIN_STALL = {
   STALL_MS: 150,
   POLL_MS: 25,
   STACK_GAP_MS: 60_000,
+  PROMPT_PAUSE_MS: 20,
 } as const;
 
+export const STALL_HELD_BY = {
+  GC: "gc",
+  SCRIPT: "script",
+  NATIVE: "native",
+  UNKNOWN: "unknown",
+} as const;
+
+export type StallHeldBy = (typeof STALL_HELD_BY)[keyof typeof STALL_HELD_BY];
+
 const FRAMES_KEPT = 100;
+
+const COLLECTIONS_KEPT = 1_024;
 
 const FILE_URL = "file://";
 
@@ -32,6 +44,18 @@ export interface MainStall {
   readonly endedAt: number;
   readonly durationMs: number;
   readonly frames: readonly StallFrame[] | undefined;
+  readonly pauseWaitMs: number | undefined;
+}
+
+export interface Collection {
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly major: boolean;
+}
+
+export interface CollectedWithin {
+  readonly gcMs: number;
+  readonly majorGcMs: number;
 }
 
 function filenameOf(url: string): string {
@@ -62,6 +86,46 @@ export class MainSleeps {
 
     return this.#asleep || this.#wokeAt >= stall.startedAt;
   }
+}
+
+export class MainCollections {
+  readonly #kept: Collection[] = [];
+
+  collected(collection: Collection): void {
+    this.#kept.push(collection);
+
+    if (this.#kept.length > COLLECTIONS_KEPT) this.#kept.shift();
+  }
+
+  within(stall: Pick<MainStall, "startedAt" | "endedAt">): CollectedWithin {
+    let gcMs = 0;
+    let majorGcMs = 0;
+
+    for (const { startedAt, durationMs, major } of this.#kept) {
+      const overlap =
+        Math.min(startedAt + durationMs, stall.endedAt) - Math.max(startedAt, stall.startedAt);
+
+      if (overlap <= 0) continue;
+      gcMs += overlap;
+
+      if (major) majorGcMs += overlap;
+    }
+
+    return { gcMs, majorGcMs };
+  }
+}
+
+export function stallHeldBy(
+  stall: Pick<MainStall, "durationMs" | "pauseWaitMs">,
+  collected: CollectedWithin,
+): StallHeldBy {
+  if (collected.gcMs * 2 >= stall.durationMs) return STALL_HELD_BY.GC;
+
+  if (stall.pauseWaitMs === undefined) return STALL_HELD_BY.UNKNOWN;
+
+  return stall.pauseWaitMs <= MAIN_STALL.PROMPT_PAUSE_MS
+    ? STALL_HELD_BY.SCRIPT
+    : STALL_HELD_BY.NATIVE;
 }
 
 export function stallFrames(
