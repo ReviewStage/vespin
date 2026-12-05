@@ -41,8 +41,15 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { ArrowUpRight, GLYPH, LaptopIcon, LinkIcon, PlugIcon } from "@repo/ui/icons";
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  hashKey,
+  type QueryClient,
+  QueryObserver,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { askAct, pressAct, toastActFailure } from "../act.js";
 import { appPlatform } from "../app-platform.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -236,7 +243,6 @@ function agentSharedPortQuery(agentId: string, drawn: boolean, reading: boolean)
     queryKey: [QUERY_ROOT.AGENT_SHARED_PORT, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_PORT_SHARED, { agentId }),
     enabled: drawn,
-    staleTime: Infinity,
     refetchInterval: reading ? PORTS_LOOK_EVERY_MS : false,
     retry: false,
   });
@@ -276,21 +282,41 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
 }
 
-function useHostedPorts(
+function useSharedPort(
   agentId: string,
-  asked: boolean,
+  drawn: boolean,
   reading: boolean,
-  open: boolean,
-): PlugPorts {
+): AgentSharedPortAnswerView | undefined {
   const queryClient = useQueryClient();
-  const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
-  const linked = useQuery(agentSharedPortQuery(agentId, asked, asked && reading)).data;
+  const query = agentSharedPortQuery(agentId, drawn, reading);
+  const hash = hashKey(query.queryKey);
 
   useEffect(() => {
-    if (!asked || !open) return;
-    const { queryKey } = agentSharedPortQuery(agentId, false, false);
-    void queryClient.refetchQueries({ queryKey, exact: true });
-  }, [queryClient, agentId, asked, open]);
+    const observer = new QueryObserver(queryClient, {
+      ...agentSharedPortQuery(agentId, drawn, reading),
+      notifyOnChangeProps: [],
+    });
+
+    return observer.subscribe(() => undefined);
+  }, [queryClient, agentId, drawn, reading]);
+
+  const subscribe = useCallback(
+    (heard: () => void) =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.query.queryHash === hash) heard();
+      }),
+    [queryClient, hash],
+  );
+
+  const now = () => queryClient.getQueryData(query.queryKey);
+
+  return useSyncExternalStore(subscribe, now, now);
+}
+
+function useHostedPorts(agentId: string, asked: boolean, reading: boolean): PlugPorts {
+  const queryClient = useQueryClient();
+  const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
+  const linked = useSharedPort(agentId, asked, asked && reading);
 
   const hosted = hostedPorts(listed, linked);
   const read = listed === undefined || "failure" in listed ? undefined : listed;
@@ -328,7 +354,7 @@ function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
   const reading = open || (offered && turnUnderWay(agent));
-  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading, open);
+  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }
