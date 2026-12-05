@@ -37,17 +37,33 @@ it.layer(getTestDB())("a workspace's seed", (it) => {
       yield* recordWorkspaceSeed(workspace, seedOf("snap_second", REBUILT));
 
       assert.deepEqual(
-        yield* workspaceSeedOf(workspace),
+        yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER),
         Option.some(seedOf("snap_second", REBUILT)),
       );
-      assert.ok(Option.isNone(yield* workspaceSeedOf(other)));
+      assert.ok(Option.isNone(yield* workspaceSeedOf(other, FIXTURE_PROVIDER)));
 
       assert.equal(yield* forgetWorkspaceSeed(workspace, "snap_first"), false);
       assert.equal(yield* forgetWorkspaceSeed(other, "snap_second"), false);
-      assert.ok(Option.isSome(yield* workspaceSeedOf(workspace)));
+      assert.ok(Option.isSome(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
 
       assert.equal(yield* forgetWorkspaceSeed(workspace, "snap_second"), true);
-      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace)));
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
+    }),
+  );
+
+  it.effect("a seed another provider built is not read as the provider's own", () =>
+    Effect.gen(function* () {
+      const workspace = yield* openWorkspace(yield* openAccount);
+      yield* recordWorkspaceSeed(workspace, {
+        ...seedOf("snap_foreign", BUILT),
+        provider: "other-provider",
+      });
+
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
+      assert.equal(
+        Option.getOrUndefined(yield* workspaceSeedOf(workspace, "other-provider"))?.snapshotId,
+        "snap_foreign",
+      );
     }),
   );
 });

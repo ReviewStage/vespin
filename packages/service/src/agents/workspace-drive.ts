@@ -90,9 +90,9 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
 
 export const seedStanding = (workspaceId: string) =>
   Effect.gen(function* () {
-    const stored = yield* workspaceSeedOf(workspaceId);
+    const stored = yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER);
 
-    if (Option.isNone(stored) || stored.value.provider !== ACTIVE_SANDBOX_PROVIDER) return NO_SEED;
+    if (Option.isNone(stored)) return NO_SEED;
     const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
