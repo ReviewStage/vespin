@@ -7,15 +7,14 @@ import {
 } from "@repo/features/analytics";
 import { useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
-import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
-import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { sinceLaunch } from "./launch-phases.js";
 import { launchBeganAway } from "./launch-state.js";
+import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const LOAD_WINDOW_MS = 180_000;
 
@@ -33,8 +32,6 @@ export interface LaunchLongTask {
 }
 
 const longTasks: LaunchLongTask[] = [];
-
-const RIG_COUNT_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/launch-load.json`;
 
 let counted = false;
 
@@ -91,7 +88,7 @@ export function useLaunchLoadCount(): void {
 
       count(PRODUCT_SURFACE_EVENT.LAUNCH_LOAD, load);
 
-      if (launchBusyAccount()) new File(RIG_COUNT_FILE).writeSync(JSON.stringify(load));
+      if (launchBusyAccount()) writeRigFile(RIG_FILE.LAUNCH_LOAD, JSON.stringify(load));
     };
 
     const away = AppState.addEventListener("change", (next) => {

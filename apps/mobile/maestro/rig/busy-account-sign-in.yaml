@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -13,8 +15,18 @@ appId: dev.vespin.ios
     commands:
       - tapOn: "Don.t Allow"
 - tapOn: "Continue with GitHub"
-- tapOn:
-    id: "inbox-tab"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          id: "inbox-tab"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000

@@ -23,7 +23,6 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
-import { File, Paths } from "expo-file-system";
 import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
@@ -31,7 +30,6 @@ import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import { hostStateRootIn } from "./host/expo-file-system.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
@@ -55,6 +53,7 @@ import {
   launchFrontAt,
   launchLeftFront,
 } from "./launch-state.js";
+import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const NOT_READY_MS = 10_000;
 
@@ -76,13 +75,9 @@ let readyClaims = 0;
 
 const claimListeners = new Set<() => void>();
 
-const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
-
-const RIG_STAGES_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/launch-stages.json`;
-
 if (launchBusyAccount()) {
   hearLaunchPhases(() => {
-    new File(RIG_STAGES_FILE).writeSync(JSON.stringify(launchPhasesReached()));
+    writeRigFile(RIG_FILE.LAUNCH_STAGES, JSON.stringify(launchPhasesReached()));
   });
 }
 
@@ -263,7 +258,8 @@ function countReady(count: HostCount, ready: ReadyAt): void {
   const marks = launchMarks(landing);
 
   if (launchBusyAccount()) {
-    new File(RIG_READY_FILE).writeSync(
+    writeRigFile(
+      RIG_FILE.APP_READY,
       JSON.stringify({
         launch_ms: elapsed,
         process_ms: fromProcess,

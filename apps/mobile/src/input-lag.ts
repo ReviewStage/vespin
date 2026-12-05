@@ -7,13 +7,12 @@ import {
 } from "@repo/features/analytics";
 import type { KeyField } from "@repo/ui-native";
 import Constants from "expo-constants";
-import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { hostStateRootIn } from "./host/expo-file-system.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { hearInputs } from "./native-interactions-module.js";
+import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
 
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
@@ -23,8 +22,6 @@ const STRETCH_GAP_MS = 2000;
 const HAND_AFTER_MS = 1000;
 
 const ON_RIG = launchBusyAccount();
-
-const RIG_MARKS_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/marks.json`;
 
 const RIG_WRITE_EVERY_MS = 5000;
 
@@ -232,7 +229,7 @@ function startRig(marks: RigMarks): void {
   const watch: EventTimingInit = { type: "event", buffered: true, durationThreshold: 0 };
 
   taps.observe(watch);
-  setInterval(() => new File(RIG_MARKS_FILE).writeSync(JSON.stringify(marks)), RIG_WRITE_EVERY_MS);
+  setInterval(() => writeRigFile(RIG_FILE.MARKS, JSON.stringify(marks)), RIG_WRITE_EVERY_MS);
 }
 
 if (rig !== undefined) startRig(rig);

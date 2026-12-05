@@ -62,11 +62,19 @@ stop_driver() {
 trap 'stop_driver; stop_server; rm -rf "$seed"' EXIT
 trap 'exit 130' INT TERM
 
+floating_tabs=$(xcrun simctl list devices --json |
+    node -e '
+      const udid = process.argv[1];
+      const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const found = Object.values(devices).flat().find((device) => device.udid === udid);
+      process.stdout.write(String(/\.iPad/.test(found?.deviceTypeIdentifier ?? "")));
+    ' "$udid")
+
 echo "seeding a busy account at ${scale}x"
-pnpm --dir "$REPOSITORY" --filter @repo/busy-account seed --out "$seed" --scale "$scale"
+(cd "$REPOSITORY" && pnpm --filter @repo/busy-account seed --out "$seed" --scale "$scale")
 
 echo "signing the stub's account in"
-maestro --udid "$udid" test "$APP_DIRECTORY/maestro/rig/busy-account-sign-in.yaml" >"$output/sign-in.log" 2>&1 || {
+maestro --udid "$udid" test --env "FLOATING_TABS=$floating_tabs" "$APP_DIRECTORY/maestro/rig/busy-account-sign-in.yaml" >"$output/sign-in.log" 2>&1 || {
     echo "error: the sign-in flow failed; see $output/sign-in.log" >&2
     exit 1
 }
@@ -128,7 +136,7 @@ if ((trace)); then
     recorder=$!
 fi
 if [[ -n "$flow" ]]; then
-    maestro --udid "$udid" test "$flow" >"$output/flow.log" 2>&1 &
+    maestro --udid "$udid" test --env "FLOATING_TABS=$floating_tabs" "$flow" >"$output/flow.log" 2>&1 &
     driver=$!
 fi
 sleep "$seconds" &

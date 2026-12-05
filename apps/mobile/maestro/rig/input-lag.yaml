@@ -1,9 +1,22 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- extendedWaitUntil:
-    visible:
-      id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
-    timeout: 120000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+          timeout: 120000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "(Show|Hide) Sidebar"
+          timeout: 120000
 - runFlow:
     file: ../subflows/tab.yaml
     env:
