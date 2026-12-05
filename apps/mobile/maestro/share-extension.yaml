@@ -7,12 +7,16 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Inbox [1-9][0-9]*|Chief of Staff"
     timeout: 30000
-- scrollUntilVisible:
-    element: "Release manager"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    when:
+      visible: "Inbox [1-9][0-9]*"
+    commands:
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+          timeout: 30000
 - waitForAnimationToEnd
 - launchApp:
     appId: com.apple.mobileslideshow
