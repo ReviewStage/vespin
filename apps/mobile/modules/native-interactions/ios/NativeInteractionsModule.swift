@@ -909,8 +909,7 @@ private final class HoldsPlaceView: UIView {
   }
 
   private func placedTop(of cell: UICollectionViewCell?, at path: IndexPath?, in list: UICollectionView) -> CGFloat? {
-    let scrolling = list.isTracking || list.isDragging || list.isDecelerating
-    guard !scrolling, let path, let placed = list.collectionViewLayout.layoutAttributesForItem(at: path) else {
+    guard let path, let placed = list.collectionViewLayout.layoutAttributesForItem(at: path) else {
       return cell?.frame.minY
     }
     return placed.frame.minY
