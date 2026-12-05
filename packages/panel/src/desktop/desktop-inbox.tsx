@@ -93,7 +93,10 @@ export const DesktopInbox = memo(function DesktopInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
+  const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
+  pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
+
+  const viewThread = useCallback(({ tab, unread, mark }: ViewedThread) => {
     if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
 
     if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
@@ -102,11 +105,8 @@ export const DesktopInbox = memo(function DesktopInbox({
       openedMarks.current.set(tab.manager, byRoot);
     }
 
-    pressTab(
-      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
-      { kind: TAB_PRESS.PANEL, tab },
-    );
-  };
+    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
+  }, []);
 
   const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
     const byRoot = openedMarks.current.get(tab.manager);

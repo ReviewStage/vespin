@@ -40,6 +40,7 @@ import {
   createContext,
   type RefObject,
   useContext,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -586,8 +587,9 @@ function KeptPage({
   );
 
   const held = useRef(page);
+  const settled = useDeferredValue(shown);
 
-  if (shown) held.current = page;
+  if (shown && settled) held.current = page;
 
   return <Activity mode={shown ? "visible" : "hidden"}>{held.current}</Activity>;
 }
