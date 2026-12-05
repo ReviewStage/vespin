@@ -1,4 +1,4 @@
-import type { Collection } from "@tanstack/db";
+import type { ChangeMessage, Collection } from "@tanstack/db";
 
 export type RowHeard = () => void;
 
@@ -50,6 +50,38 @@ export function listenToRow<Row extends object>(
     if (readers.size > 0) return;
     standing.stop?.();
     standing.stop = undefined;
+  };
+}
+
+type RowMoved<Row extends object> = (change: ChangeMessage<Row, string>) => boolean;
+
+export interface AskedRows<Row extends object> {
+  readonly read: (key: string) => Row | undefined;
+  readonly listen: (heard: RowHeard) => () => void;
+}
+
+export function askedRows<Row extends object>(
+  collection: Collection<Row, string>,
+  moved: RowMoved<Row>,
+): AskedRows<Row> {
+  const asked = new Set<string>();
+
+  return {
+    read: (key) => {
+      asked.add(key);
+
+      return collection.get(key);
+    },
+    listen: (heard) => {
+      const subscription = collection.subscribeChanges(
+        (changes) => {
+          if (changes.some((change) => asked.has(change.key) && moved(change))) heard();
+        },
+        { includeInitialState: false },
+      );
+
+      return () => subscription.unsubscribe();
+    },
   };
 }
 

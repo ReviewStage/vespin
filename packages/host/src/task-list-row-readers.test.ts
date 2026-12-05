@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import type { TaskSummary } from "@repo/features/task-wire";
+import { TASK_STATUS, type TaskStatus, type TaskSummary } from "@repo/features/task-wire";
 import { test } from "vitest";
 import { taskListFollowing } from "./task-list-following.js";
-import { listenToGroups, rowKeysInGroup } from "./task-list-row-readers.js";
+import { askedRows, listenToGroups, rowKeysInGroup } from "./task-list-row-readers.js";
 import { parentOfTask } from "./task-list-windows.js";
 
-function task(id: string, parentTaskId?: string): TaskSummary {
+function task(id: string, parentTaskId?: string, status?: TaskStatus): TaskSummary {
   return {
     id,
     workspaceId: "workspace",
@@ -14,6 +14,7 @@ function task(id: string, parentTaskId?: string): TaskSummary {
     updatedAt: 1,
     repository: null,
     ...(parentTaskId !== undefined && { parentTaskId }),
+    ...(status !== undefined && { status }),
   };
 }
 
@@ -37,4 +38,35 @@ test("a group reader listening before the list is ready reads each move already 
     { touched: ["one"], underOne: ["child"], underOther: [] },
     { touched: ["one", "other"], underOne: [], underOther: ["child"] },
   ]);
+});
+
+test("a reader of asked rows hears only a row it read arriving or moving", () => {
+  const following = taskListFollowing();
+  const { tasks } = following.collections;
+
+  const marks = askedRows(
+    tasks,
+    (change) => change.type !== "update" || change.previousValue?.status !== change.value.status,
+  );
+
+  const old = task("old", undefined, TASK_STATUS.DONE);
+  let heard = 0;
+
+  marks.listen(() => {
+    heard += 1;
+  });
+  marks.read("shown");
+
+  const told = [
+    [old],
+    [old, task("shown")],
+    [old, { ...task("shown"), name: "renamed" }],
+    [old, task("shown", undefined, TASK_STATUS.DONE)],
+  ].map((rows, at) => {
+    following.write(at + 1, { tasks: rows });
+
+    return heard;
+  });
+
+  assert.deepEqual(told, [0, 1, 1, 2]);
 });
