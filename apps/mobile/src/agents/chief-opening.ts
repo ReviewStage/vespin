@@ -1,3 +1,4 @@
+import { PRODUCT_LANDING } from "@repo/features/analytics";
 import {
   IOS_AGENTS_ROUTE,
   IOS_TAB,
@@ -7,6 +8,7 @@ import {
 } from "@repo/features/ios-app-links";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { noteLanding } from "../app-ready.js";
 import { tabSegmentsOf } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useChiefOfStaff } from "./use-managers.js";
@@ -39,6 +41,8 @@ export function useChiefOpening(): string {
 
   useEffect(() => {
     owed = opening === AGENTS_LIST;
+
+    if (!owed) noteLanding(PRODUCT_LANDING.CHIEF);
   }, [opening]);
 
   return opening;
@@ -60,6 +64,7 @@ export function useOwedChiefOpening(segments: readonly string[]): void {
 
     if (chiefId === undefined) return;
     owed = false;
+    noteLanding(PRODUCT_LANDING.CHIEF);
     router.push(chiefRoute(chiefId));
   }, [listed, chiefId, router]);
 }
