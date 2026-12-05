@@ -18,8 +18,10 @@ const SETTINGS = "Settings";
 
 export const SETTINGS_ROUTE = {
   MAIN: "/settings",
+  ABOUT: "/settings/about",
   ACCOUNT: "/settings/account",
   AGENTS: "/settings/agents",
+  BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   VARIABLE_VALUE: "/variable-value",
   GITHUB: "/settings/github",
