@@ -314,6 +314,9 @@ patchedDependencies:
   '@xterm/addon-webgl@0.19.0':
     hash: eb7ce1d5d17dd47cd5da85b0dad13b1b392baa92ecdcc9a1be0273801fe96ebf
     path: patches/@xterm__addon-webgl@0.19.0.patch
+  computesdk@4.1.29:
+    hash: 60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff
+    path: patches/computesdk@4.1.29.patch
   drizzle-orm@1.0.0-rc.4:
     hash: 7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b
     path: patches/drizzle-orm@1.0.0-rc.4.patch
@@ -1588,7 +1591,7 @@ importers:
         version: 4.0.9
       computesdk:
         specifier: 'catalog:'
-        version: 4.1.29
+        version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -12858,14 +12861,14 @@ snapshots:
   '@computesdk/provider@2.1.35':
     dependencies:
       '@computesdk/cmd': 0.4.2
-      computesdk: 4.1.29
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       daemond: 0.1.11
 
   '@computesdk/vercel@1.7.67':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0
-      computesdk: 4.1.29
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       ms: 2.1.3
     transitivePeerDependencies:
       - bare-abort-controller
@@ -17599,7 +17602,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  computesdk@4.1.29:
+  computesdk@4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff):
     dependencies:
       '@benchsdk/cli': 0.9.5
       '@computesdk/cmd': 0.4.2
