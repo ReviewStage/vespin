@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+
+import assert from "node:assert/strict";
+import { act, createElement, useRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, test } from "vitest";
+import { COMPOSER_INPUT, type ComposerEditorHandle } from "../description-editor/contract.js";
+import { descriptionEditor } from "../description-editor/index.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
+import type { BoxWords } from "./box-words.js";
+import { ComposerField, ComposerPoolProvider } from "./composer-field.js";
+
+const REVIEWER = "agent-reviewer";
+
+const FIXER = "agent-fixer";
+
+const NO_SKILLS: ReadonlySet<string> = new Set();
+
+const NO_ARIA = {};
+
+interface HeldWords extends BoxWords {
+  readonly set: (words: string) => void;
+}
+
+let root: Root | undefined;
+
+let focusing = false;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  focusing = false;
+  disabled.clear();
+
+  for (const words of drafts.values()) words.set("");
+  document.body.innerHTML = "";
+});
+
+function heldWords(): HeldWords {
+  let words = "";
+  const listeners = new Set<(words: string) => void>();
+
+  return {
+    get: () => words,
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return { unsubscribe: () => listeners.delete(listener) };
+    },
+    set: (next) => {
+      words = next;
+
+      for (const listener of listeners) listener(next);
+    },
+  };
+}
+
+const drafts = new Map([
+  [REVIEWER, heldWords()],
+  [FIXER, heldWords()],
+]);
+
+const editors = new Map<string, { current: ComposerEditorHandle | undefined }>();
+
+function draftOf(owner: string): HeldWords {
+  const words = drafts.get(owner);
+  assert.ok(words);
+
+  return words;
+}
+
+const disabled = new Set<string>();
+
+function Field({ owner }: { owner: string }): React.JSX.Element {
+  const editor = useRef<ComposerEditorHandle | undefined>(undefined);
+  const room = useRef<HTMLDivElement>(null);
+  editors.set(owner, editor);
+
+  return createElement(ComposerField, {
+    module: descriptionEditor,
+    editor,
+    room,
+    words: draftOf(owner),
+    setDraft: (text: string) => draftOf(owner).set(text),
+    placeholder: "Message",
+    label: "Message to the agent",
+    input: disabled.has(owner) ? COMPOSER_INPUT.DISABLED : COMPOSER_INPUT.EDITABLE,
+    maxLength: 2000,
+    skills: NO_SKILLS,
+    aria: NO_ARIA,
+    onKey: () => false,
+    onEnter: () => undefined,
+    onPasteFiles: () => false,
+    onTrigger: () => undefined,
+    chip: () => null,
+    takesFocus: focusing,
+    owner,
+  });
+}
+
+function shown(owner: string): void {
+  act(() => {
+    root?.render(
+      withQueryClient(
+        createElement(ComposerPoolProvider, null, createElement(Field, { key: owner, owner })),
+      ),
+    );
+  });
+}
+
+function quoted(owner: string, words: string): void {
+  act(() => {
+    editors.get(owner)?.current?.insertQuote(words);
+  });
+}
+
+function undone(): void {
+  const field = document.querySelector(".agent-composer-input[contenteditable]");
+  assert.ok(field);
+
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  });
+}
+
+function fieldText(): string {
+  return document.querySelector(".agent-composer-input[contenteditable]")?.textContent ?? "";
+}
+
+test("each agent's draft and undo stay its own when the pane's field moves between agents", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  shown(REVIEWER);
+  quoted(REVIEWER, "The retry loop never backs off");
+  const reviewerDraft = draftOf(REVIEWER).get();
+  assert.match(reviewerDraft, /The retry loop never backs off/);
+
+  shown(FIXER);
+  assert.equal(fieldText(), "");
+  quoted(FIXER, "Cap the retries at five");
+  assert.match(draftOf(FIXER).get(), /Cap the retries at five/);
+  undone();
+  assert.equal(draftOf(FIXER).get(), "");
+  assert.equal(draftOf(REVIEWER).get(), reviewerDraft);
+
+  shown(REVIEWER);
+  assert.match(fieldText(), /The retry loop never backs off/);
+  undone();
+  assert.equal(draftOf(REVIEWER).get(), "");
+});
+
+test("a draft changed while its agent was away comes back with no undo of the old words", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  shown(REVIEWER);
+  quoted(REVIEWER, "Retry the upload");
+  shown(FIXER);
+  act(() => draftOf(REVIEWER).set("Sent from another window"));
+
+  shown(REVIEWER);
+  undone();
+  assert.equal(draftOf(REVIEWER).get(), "Sent from another window");
+});
+
+test("the field focuses on an agent opened from one whose field was disabled", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  focusing = true;
+  disabled.add(REVIEWER);
+
+  shown(REVIEWER);
+  shown(FIXER);
+
+  assert.equal(
+    document.activeElement,
+    document.querySelector(".agent-composer-input[contenteditable]"),
+  );
+});
