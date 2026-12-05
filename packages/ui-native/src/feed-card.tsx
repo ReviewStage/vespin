@@ -16,7 +16,6 @@ import {
   listRowInsets,
   listRowSeparator,
   listStyle,
-  onAppear,
   onDisappear,
   onGeometryChange,
   overlay,
@@ -107,21 +106,80 @@ const PLAIN_ROW = [
   listRowBackground("clear"),
 ];
 
+const FIRST_SCREEN_CARD_HEIGHT = 400;
+
 interface ShownFeet {
   opening: boolean;
-  readonly rows: Set<string>;
+  frame: number | undefined;
+  readonly heights: Map<string, number>;
+  readonly waiting: Set<() => void>;
 }
 
-const ShownFeetContext = createContext<ShownFeet | undefined>(undefined);
+interface FootPlace {
+  readonly feet: ShownFeet;
+  readonly first: boolean;
+}
 
-function useShownFeet(drawn: boolean): ShownFeet {
-  const [feet] = useState<ShownFeet>(() => ({ opening: true, rows: new Set() }));
+const FootPlaceContext = createContext<FootPlace | undefined>(undefined);
+
+function boxNextFoot(feet: ShownFeet) {
+  feet.frame = undefined;
+
+  const [next] = feet.waiting;
+
+  if (next === undefined) return;
+
+  feet.waiting.delete(next);
+  next();
+
+  if (feet.waiting.size > 0) feet.frame = requestAnimationFrame(() => boxNextFoot(feet));
+}
+
+function waitToBoxFoot(feet: ShownFeet, box: () => void): () => void {
+  feet.waiting.add(box);
+  feet.frame ??= requestAnimationFrame(() => boxNextFoot(feet));
+
+  return () => {
+    feet.waiting.delete(box);
+  };
+}
+
+function useFootPlaces(keys: readonly string[], drawn: boolean) {
+  const { height: viewport } = useWindowDimensions();
+
+  const [feet] = useState<ShownFeet>(() => ({
+    opening: true,
+    frame: undefined,
+    heights: new Map(),
+    waiting: new Set(),
+  }));
+
+  const places = useMemo(
+    () => ({ first: { feet, first: true }, later: { feet, first: false } }),
+    [feet],
+  );
+
+  const firstKeys = useMemo(
+    () => new Set(keys.slice(0, Math.ceil(viewport / FIRST_SCREEN_CARD_HEIGHT))),
+    [keys, viewport],
+  );
 
   useEffect(() => {
     if (drawn) feet.opening = false;
   }, [feet, drawn]);
 
-  return feet;
+  useEffect(
+    () => () => {
+      if (feet.frame !== undefined) cancelAnimationFrame(feet.frame);
+      feet.frame = undefined;
+    },
+    [feet],
+  );
+
+  return useCallback(
+    (key: string): FootPlace => (firstKeys.has(key) ? places.first : places.later),
+    [firstKeys, places],
+  );
 }
 
 function FeedRow({
@@ -278,7 +336,7 @@ export function FeedList<Entry>({
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
   const shown = empty === undefined || empty === null;
-  const feet = useShownFeet(shown && keys.length > 0);
+  const placeOf = useFootPlaces(keys, shown && keys.length > 0);
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
 
@@ -296,7 +354,7 @@ export function FeedList<Entry>({
       const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
-        <ShownFeetContext value={feet}>
+        <FootPlaceContext value={placeOf(key)}>
           <RecycledRow value={key}>
             {onAtEnd !== undefined && key === lastKey ? (
               <RunEnd key={key} onAtEnd={onAtEnd}>
@@ -306,10 +364,10 @@ export function FeedList<Entry>({
               drawn
             )}
           </RecycledRow>
-        </ShownFeetContext>
+        </FootPlaceContext>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey, feet],
+    [card, swipesOf, onAtEnd, lastKey, placeOf],
   );
 
   return (
@@ -635,29 +693,31 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   );
 }
 
-function footShown(feet: ShownFeet | undefined, row: string | undefined): boolean {
-  if (feet === undefined) return false;
-
-  return feet.opening || (row !== undefined && feet.rows.has(row));
-}
-
 function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
-  const feet = useContext(ShownFeetContext);
+  const place = useContext(FootPlaceContext);
   const row = useRecycledRow();
-  const [shown, show] = useState(() => footShown(feet, row));
+  const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
+  const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
 
-  const modifiers = useMemo(
-    () => [
+  useEffect(() => {
+    if (boxed || place === undefined) return;
+
+    return waitToBoxFoot(place.feet, () => box(true));
+  }, [boxed, place]);
+
+  const modifiers = useMemo(() => {
+    const heights = place?.feet.heights;
+
+    return [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
-      onAppear(() => {
-        if (row !== undefined) feet?.rows.add(row);
-        show(true);
-      }),
-    ],
-    [feet, row],
-  );
+      ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
+      ...(boxed && heights !== undefined && row !== undefined
+        ? [onGeometryChange(({ height }) => heights.set(row, height))]
+        : []),
+    ];
+  }, [boxed, held, place, row]);
 
-  return <HStack modifiers={modifiers}>{foot(shown)}</HStack>;
+  return <HStack modifiers={modifiers}>{foot(boxed)}</HStack>;
 }
 
 export function FeedReplyPress({
