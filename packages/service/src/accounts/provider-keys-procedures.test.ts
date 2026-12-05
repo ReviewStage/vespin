@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { experimentInTestWorkspace, getTestDB } from "@repo/database/testing";
+import { getTestDB } from "@repo/database/testing";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -642,8 +642,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         answerGemini(new Map(refusals.map(([{ key, answer }]) => [key, answer])));
         const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
-
-        yield* experimentInTestWorkspace(owner, EXPERIMENT.GEMINI);
 
         for (const [{ key }, rejected] of refusals) {
           const saved = yield* ask(

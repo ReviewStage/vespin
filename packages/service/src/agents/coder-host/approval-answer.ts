@@ -21,7 +21,6 @@ import {
   hostedStoreOrUnavailable,
   pathUuid,
 } from "../../http/http-effect.js";
-import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
 
@@ -45,8 +44,6 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ApprovalAnswerAnswer, HostedRefusal, DatabaseServices> {
   const approvalId = yield* pathUuid(id);
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* admitsPlanWriter(userId, agent);
   const at = new Date(yield* Clock.currentTimeMillis);
 
   const claimed = yield* hostedStoreOrUnavailable(

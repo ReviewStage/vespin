@@ -9,7 +9,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "../agent-reach.js";
+import { reachedAgentById } from "../agent-reach.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
 interface ReachedAgentSession {
@@ -23,8 +23,6 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   id: string,
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const { agent } = yield* reachedAgentById(userId, id);
-
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -46,7 +44,7 @@ export function relayReachedAgent(userId: string, agentId: string) {
     if (Option.isNone(found) || found.value.archivedAt !== null) return Option.none();
     const agent = found.value;
 
-    if (!controlsAgent(userId, agent) || !hasRepository(agent)) return Option.none();
+    if (!hasRepository(agent)) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
 
     return Option.some({ agent, sessionId: session?.sessionId });

@@ -649,7 +649,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               Effect.succeed({ permissions: { screenRecording: false, accessibility: false } }),
             COMPUTER_USE_APPS: () => Effect.succeed({ apps: [] }),
             COMPUTER_USE_APP_ICON: () => Effect.succeed({}),
-            COMPUTER_USE_ASK_PERMISSIONS: () => Effect.fail(new ActRefused({})),
             COMPUTER_USE_STATUS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
           },
         };

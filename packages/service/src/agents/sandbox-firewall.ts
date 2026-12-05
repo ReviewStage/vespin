@@ -8,7 +8,9 @@ import {
   sealFirewallEntries,
 } from "@repo/database/models/provider-key-seal";
 import {
+  keepFirewallClones,
   keepFirewallLaunch,
+  readFirewallClones,
   readFirewallLaunch,
 } from "@repo/database/models/sandbox-firewall-store";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -93,6 +95,11 @@ export interface SandboxFirewall {
   readonly keepLaunch: (
     session: FirewallSession,
     launch: FirewallLaunch,
+  ) => Effect.Effect<void, SandboxError, DatabaseServices>;
+  readonly keepClones: (
+    session: FirewallSession,
+    agentId: string,
+    clones: readonly RepositoryCredential[],
   ) => Effect.Effect<void, SandboxError, DatabaseServices>;
 }
 
@@ -247,11 +254,16 @@ export function newPlaceholder(): Redacted.Redacted {
   return Redacted.make(randomBytes(PLACEHOLDER_BYTES).toString("base64url"));
 }
 
-export function composePolicy(sources: FirewallSources, swaps: LaunchSwaps): NetworkPolicy {
+export function composePolicy(
+  sources: FirewallSources,
+  swaps: LaunchSwaps,
+  keptClones: readonly FirewallEntry[] = [],
+): NetworkPolicy {
   const entries = [
     ...(sources.github === undefined ? [] : [githubEntry(sources.github)]),
     ...(sources.clone === undefined ? [] : [cloneEntry(sources.clone)]),
     ...(sources.clones ?? []).map(cloneEntry),
+    ...keptClones,
     ...SWAP_ORDER.flatMap((kind) => {
       const entry = swaps.get(kind);
 
@@ -333,26 +345,69 @@ const launchKept = (session: FirewallOwner) =>
     return { agentId: row.agentId, swaps } satisfies KeptLaunch;
   });
 
+const CLONE_SLOT = "clone";
+
+function sealedClones(
+  ring: KeyRing,
+  session: FirewallOwner,
+  entries: readonly FirewallEntry[],
+): string {
+  const kinds = entries.map((entry) => ({
+    slot: CLONE_SLOT,
+    rules: Redacted.value(entry.rules).map(
+      ([host, rules]) => [host, rules.map(storedOfRule)] as const,
+    ),
+  }));
+
+  return sealFirewallEntries(ring, session, Redacted.make(encodeSwaps(kinds)));
+}
+
+const clonesKept = (session: FirewallOwner) =>
+  Effect.gen(function* () {
+    const column = yield* readFirewallClones(session);
+
+    if (column === undefined) return [];
+    const secret = openFirewallEntries(yield* keyRing, session, column);
+    const read = Result.isFailure(secret) ? undefined : decodeSwaps(Redacted.value(secret.success));
+
+    if (read === undefined || Result.isFailure(read)) {
+      yield* Effect.logWarning(
+        "a sandbox firewall's kept clones would not open, and are sent as none",
+      );
+
+      return [];
+    }
+
+    return read.success.map(({ rules }) =>
+      entryOf(rules.map(([host, stored]) => [host, stored.map(ruleOfStored)] as const)),
+    );
+  });
+
 const storeUnavailable = (detail: string) =>
   Effect.mapError((failure: SandboxError | { readonly _tag: string }) =>
     isSandboxError(failure) ? failure : unkept(detail),
   );
 
 export function sandboxFirewall(sandbox: SandboxService): SandboxFirewall {
-  const sent = (session: FirewallSession, sources: FirewallSources, swaps: LaunchSwaps) =>
+  const sent = (
+    session: FirewallSession,
+    sources: FirewallSources,
+    swaps: LaunchSwaps,
+    kept: readonly FirewallEntry[],
+  ) =>
     sandbox.updateNetworkPolicy(
       { name: session.name, running: session.sandboxSessionId },
-      composePolicy(sources, swaps),
+      composePolicy(sources, swaps, kept),
     );
 
   return {
     write: (session, sources) =>
       Effect.gen(function* () {
-        const launch = yield* launchKept(session).pipe(
-          storeUnavailable("the firewall's launch could not be read"),
-        );
+        const [launch, kept] = yield* Effect.all([launchKept(session), clonesKept(session)], {
+          concurrency: "unbounded",
+        }).pipe(storeUnavailable("the firewall's launch could not be read"));
 
-        yield* sent(session, sources, launch?.swaps ?? NO_SWAPS);
+        yield* sent(session, sources, launch?.swaps ?? NO_SWAPS, kept);
       }).pipe(Effect.withSpan("web/writeSandboxFirewall")),
     keepLaunch: (session, launch) =>
       Effect.gen(function* () {
@@ -369,6 +424,17 @@ export function sandboxFirewall(sandbox: SandboxService): SandboxFirewall {
       }).pipe(
         storeUnavailable("the firewall's launch could not be kept"),
         Effect.withSpan("web/keepFirewallLaunch"),
+      ),
+    keepClones: (session, agentId, clones) =>
+      Effect.gen(function* () {
+        const at = yield* DateTime.nowAsDate;
+
+        if (clones.length === 0) return yield* keepFirewallClones(session, undefined, at);
+        const sealedEntries = sealedClones(yield* keyRing, session, clones.map(cloneEntry));
+        yield* keepFirewallClones(session, { agentId, sealedEntries }, at);
+      }).pipe(
+        storeUnavailable("the firewall's clones could not be kept"),
+        Effect.withSpan("web/keepFirewallClones"),
       ),
   };
 }

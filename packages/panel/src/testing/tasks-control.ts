@@ -276,6 +276,7 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     models: undefined,
     modelsFailed: false,
     macs: undefined,
+    teammateMacs: undefined,
     readModels: ignore,
     continueAgent: undefined,
     start: {
@@ -356,6 +357,7 @@ function newTaskControl(overrides: Partial<NewTask> = {}): NewTask {
     repositoriesIn: () => NO_REPOSITORIES,
     models: undefined,
     devices: undefined,
+    teammateMacs: undefined,
     modelsFailed: false,
     readModels: ignore,
     ...overrides,

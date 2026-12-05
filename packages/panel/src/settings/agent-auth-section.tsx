@@ -13,7 +13,6 @@ import {
   keyRemovalWords,
   keyStanding,
   keysOf,
-  MACHINE_SIGN_IN_FIRST,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   planDownWords,
@@ -41,7 +40,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { PortActPayload } from "@repo/host/contract";
 import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
@@ -1125,7 +1123,6 @@ function HarnessCredentials({
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
-  const machineFirst = MACHINE_SIGN_IN_FIRST[provider];
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
   useEffect(() => {
@@ -1242,7 +1239,6 @@ function HarnessCredentials({
           })}
         />
       )}
-      {machineFirst === undefined ? null : <SettingsLine>{machineFirst}</SettingsLine>}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>
@@ -1324,15 +1320,7 @@ function CredentialLists({
 }): React.JSX.Element {
   const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
 
-  const geminiOn = useQuery({
-    ...appStateQuery,
-    select: selectExperimentInAnyWorkspace(EXPERIMENT.GEMINI),
-  });
-
-  const harnesses = useMemo(
-    () => harnessesDrawn({ cursor: cursorOn.data === true, gemini: geminiOn.data === true }),
-    [cursorOn.data, geminiOn.data],
-  );
+  const harnesses = useMemo(() => harnessesDrawn(cursorOn.data === true), [cursorOn.data]);
 
   const { answer, readFailed, readError, retry } = useCredentials({
     signedIn,
@@ -1342,11 +1330,6 @@ function CredentialLists({
   });
 
   const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
-  const geminiShown = signedIn && geminiOn.data === true;
-
-  useEffect(() => {
-    if (!geminiShown && open?.provider === PROVIDER_KEY_PROVIDER.GOOGLE) setOpen(undefined);
-  }, [geminiShown, open?.provider]);
 
   if (!signedIn) {
     return (

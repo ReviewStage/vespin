@@ -1760,6 +1760,13 @@ const agentUsageSchema = EffectSchema.Struct({
 
 export type AgentUsage = typeof agentUsageSchema.Type;
 
+const agentSwitchReachSchema = EffectSchema.Struct({
+  paidProviders: arrayReadingKnown(EffectSchema.String),
+  macProviders: EffectSchema.optionalKey(arrayReadingKnown(EffectSchema.String)),
+});
+
+export type AgentSwitchReach = typeof agentSwitchReachSchema.Type;
+
 const agentContextSchema = EffectSchema.Struct({
   windowTokens: countedNumber,
   compactionThresholdTokens: countedNumber,
@@ -1841,6 +1848,7 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   payerSubscriptionId: EffectSchema.optionalKey(EffectSchema.String),
   context: EffectSchema.optionalKey(agentContextSchema),
   rewound: EffectSchema.optionalKey(countedNumber),
+  switchReach: EffectSchema.optionalKey(agentSwitchReachSchema),
 });
 
 export type AgentMessagesAnswer = typeof agentMessagesAnswerSchema.Type;

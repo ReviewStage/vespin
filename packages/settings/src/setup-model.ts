@@ -9,6 +9,7 @@ export const SETUP_STEP = {
   AGENT: "agent",
   GITHUB: "github",
   TOOLS: "tools",
+  PERMISSIONS: "permissions",
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
@@ -20,6 +21,12 @@ const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
 };
 
 type JoinedReading = Pick<Workspace, "personal" | "role">;
+
+export function setupStepsOn(audience: SetupAudience, onMac: boolean): readonly SetupStep[] {
+  const steps = setupSteps(audience);
+
+  return onMac ? [...steps, SETUP_STEP.PERMISSIONS] : steps;
+}
 
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
@@ -45,8 +52,8 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   }
 }
 
-export function setupAtOf(place: SetupPlace): number {
-  return Math.min(Math.max(place.at, 0), setupSteps(place.audience).length - 1);
+export function setupAtOf(place: SetupPlace, onMac = false): number {
+  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, onMac).length - 1);
 }
 
 export function joinedTeamOf<Listed extends JoinedReading>(

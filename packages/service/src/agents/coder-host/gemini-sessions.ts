@@ -11,7 +11,6 @@ import {
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option, type Redacted } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { geminiLaunchEffort } from "../../providers/gemini-models.js";
@@ -24,7 +23,6 @@ import {
 } from "../machine/agent-machine.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import {
   deploymentKeyRing,
   launchPayerOf,
@@ -53,8 +51,6 @@ const AGY_SIGN_IN = {
   AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
 } as const;
 
-const EXPERIMENT_OFF = "gemini off in the workspace";
-
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return {
     variable: RUNNER_ENV.GEMINI_API_KEY,
@@ -77,11 +73,6 @@ function effortOf(model: string | undefined, effort: string): GeminiEffort {
 
   return Object.values(GEMINI_EFFORT).find((known) => known === level) ?? GEMINI_EFFORT.HIGH;
 }
-
-const experimentHeld = (agent: Agent) =>
-  Effect.flatMap(experimentOnIn(agent.organizationId, EXPERIMENT.GEMINI), (on) =>
-    on ? Effect.void : Effect.fail(new LaunchRefused({ reason: EXPERIMENT_OFF })),
-  );
 
 export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
@@ -111,13 +102,10 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   });
 
   const launch = (agent: Agent, _layout: MachineLayout) =>
-    Effect.andThen(
-      experimentHeld(agent),
-      Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) =>
-        turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-          ? planLaunch(turn.subscriptionId)
-          : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine),
-      ),
+    Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) =>
+      turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
+        ? planLaunch(turn.subscriptionId)
+        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine),
     );
 
   const config = (
@@ -140,6 +128,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const allowed = yield* launchAllowedCommands(agent, mode);
       const { payer } = yield* recordedPayer(userId, agent.id);
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
+      const integrations = yield* options.integrations(agent);
 
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
@@ -153,7 +142,8 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
         mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
-        integrations: yield* options.integrations(agent),
+        integrations,
+        toolLists: yield* options.agyToolLists(agent, integrations),
         ...mode,
         ...allowed,
         ...(onPlan ? { plan: true } : undefined),
@@ -175,7 +165,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId),
     );
 
-    return Effect.as(Effect.andThen(experimentHeld(agent), asked), { lines: [choice] });
+    return Effect.as(asked, { lines: [choice] });
   };
 
   return {

@@ -79,7 +79,11 @@ const computerCommand = (
 
 const RECORDED = { seconds: 10, width: 603, height: 1311, mp4: "AAECAwQF" };
 
-const GRANTED: ComputerPermissions = { screenRecording: true, accessibility: true };
+const GRANTED: ComputerPermissions = {
+  screenRecording: true,
+  accessibility: true,
+  fullDiskAccess: true,
+};
 
 const NO_ACTION: readonly string[] = [
   COMPUTER_HELPER_OP.DESCRIBE_APP,
