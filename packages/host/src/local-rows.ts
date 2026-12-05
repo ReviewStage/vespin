@@ -18,19 +18,22 @@ const lastPositionSchema = Schema.Struct({ last: Schema.NullOr(Schema.Number) })
 
 const heldKeySchema = Schema.Struct({ kind: Schema.String, key: Schema.String });
 
-const cursorRowSchema = Schema.Struct({
-  cursor: Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
+const storedReadRowSchema = Schema.Struct({
+  cursor: Schema.NullOr(Schema.String),
+  kind: Schema.NullOr(Schema.String),
+  key: Schema.NullOr(Schema.String),
 });
 
 const decodeHeldRows = Schema.decodeUnknownSync(Schema.Array(heldRowSchema));
 const decodeLastPosition = Schema.decodeUnknownSync(Schema.Array(lastPositionSchema));
-const decodeHeldKeys = Schema.decodeUnknownEffect(Schema.Array(heldKeySchema));
-const decodeCursorRows = Schema.decodeUnknownEffect(Schema.Array(cursorRowSchema));
+const decodeStoredReadRows = Schema.decodeUnknownEffect(Schema.Array(storedReadRowSchema));
 
-const CURSOR_OF_READ = "SELECT cursor FROM cursor WHERE read = ? AND workspace = ?";
+const decodeCursor = Schema.decodeUnknownEffect(
+  Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
+);
 
-const HELD_KEYS_OF_READ =
-  "SELECT kind, key FROM held WHERE read = ? AND workspace = ? ORDER BY position";
+const STORED_READ =
+  "SELECT CASE WHEN ROW_NUMBER() OVER (ORDER BY h.position) = 1 THEN c.cursor END AS cursor, h.kind AS kind, h.key AS key FROM cursor AS c LEFT JOIN held AS h ON h.read = c.read AND h.workspace = c.workspace WHERE c.read = ? AND c.workspace = ? ORDER BY h.position";
 
 function rowsRead(
   connection: LocalDatabaseConnection,
@@ -156,13 +159,18 @@ interface StoredRead {
 
 const storedOf = Effect.fnUntraced(function* (connection: LocalDatabaseConnection, name: KeptName) {
   const named = [name.read, name.workspace ?? NO_WORKSPACE];
-  const [stored] = yield* decodeCursorRows(yield* rowsRead(connection, CURSOR_OF_READ, named));
+  const stored = yield* decodeStoredReadRows(yield* rowsRead(connection, STORED_READ, named));
+  const [first] = stored;
 
-  if (stored === undefined) return undefined;
+  if (first === undefined) return undefined;
 
-  const keys = yield* decodeHeldKeys(yield* rowsRead(connection, HELD_KEYS_OF_READ, named));
+  const cursor = yield* decodeCursor(first.cursor);
 
-  return { keys, cursor: stored.cursor ?? undefined } satisfies StoredRead;
+  const keys = stored.flatMap(({ kind, key }) =>
+    kind === null || key === null ? [] : [{ kind, key }],
+  );
+
+  return { keys, cursor: cursor ?? undefined } satisfies StoredRead;
 });
 
 const LOAD_SLICE_KEYS = { FIRST: 32, FEWEST: 16, MOST: 4096 } as const;
