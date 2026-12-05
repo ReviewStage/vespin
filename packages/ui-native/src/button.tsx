@@ -308,6 +308,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
             onPress={scope.onPress}
             modifiers={[
               id(scope.label),
+              accessibilityIdentifier(scope.label),
               buttonStyle(scope.selected ? "glassProminent" : "glass"),
               tint(scope.selected ? colors.ACCENT : colors.TEXT),
               ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),

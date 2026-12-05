@@ -160,3 +160,37 @@ onFlowComplete:
 - assertVisible: "Recent"
 - assertVisible: "Ledger rounding"
 - takeScreenshot: search-recent
+- tapOn: "Search Vespin"
+- inputText: "rounding"
+- assertVisible: "Fix ledger rounding"
+- tapOn:
+    id: "Agents"
+- waitForAnimationToEnd
+- assertVisible: "Fix ledger rounding"
+- assertNotVisible: "Ledger rounding"
+- takeScreenshot: search-scope-agents
+- tapOn: "rounding"
+- eraseText
+- inputText: "machine"
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "Settings"
+    commands:
+      - swipe:
+          from:
+            id: "Agents"
+          direction: LEFT
+      - waitForAnimationToEnd
+- tapOn:
+    id: "Settings"
+- waitForAnimationToEnd
+- assertVisible: "Machines"
+- takeScreenshot: search-scope-settings
+- tapOn: "Machines"
+- extendedWaitUntil:
+    visible: "Ada's MacBook Pro"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: search-settings-page
