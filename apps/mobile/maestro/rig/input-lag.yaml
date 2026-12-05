@@ -1,6 +1,14 @@
 appId: dev.vespin.ios
 ---
 - extendedWaitUntil:
+    visible:
+      id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+    timeout: 120000
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
     visible: "Thread 2: decide how a partial cent rounds in the billing rounding"
     timeout: 120000
 - runFlow:
