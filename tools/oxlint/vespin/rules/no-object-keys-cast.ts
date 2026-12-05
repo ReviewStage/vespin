@@ -18,13 +18,6 @@ function callsObjectKeys(node: ESTree.Node): boolean {
   );
 }
 
-/**
- * `Object.keys` answers `string[]`, so a caller that wants the object's own
- * keys casts it (`Object.keys(table) as (keyof typeof table)[]`) and states
- * the same `SAFETY:` reason at every site. Effect's `Record.keys` answers a
- * record's keys and `Struct.keys` a struct's, typed as them, so the cast has
- * one home, in Effect, and is never written again.
- */
 export const noObjectKeysCastRule = defineRule({
   meta: {
     type: "problem",

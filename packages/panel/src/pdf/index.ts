@@ -5,9 +5,6 @@ declare const PDF_WORKER: string | undefined;
 
 function workerText(): string | undefined {
   try {
-    // SAFETY: the bundler replaces this free identifier; a run that never
-    // went through it has no such global, and reading one throws rather
-    // than answering undefined.
     return PDF_WORKER;
   } catch {
     return undefined;

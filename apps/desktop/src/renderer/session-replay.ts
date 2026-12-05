@@ -29,9 +29,6 @@ declare const PACKAGED_POSTHOG_PROJECT_API_KEY: string | undefined;
 
 function projectApiKey(): string {
   try {
-    // SAFETY: esbuild replaces this free identifier when it bundles the
-    // renderer; a run that never went through the bundler has no such global,
-    // and reading one throws rather than answering undefined.
     return PACKAGED_POSTHOG_PROJECT_API_KEY ?? "";
   } catch {
     return "";

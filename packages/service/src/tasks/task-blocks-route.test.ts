@@ -77,7 +77,6 @@ const blocking = (bearers: ReadonlyMap<string, string>) =>
           webServices,
         );
 
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
         return { status: response.status, body: JSON.parse(await response.text()) };
       });
   });
