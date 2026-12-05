@@ -3,6 +3,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { repositoryFailureNote } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { countWords, orList, readingWords } from "@repo/features/words";
@@ -36,6 +37,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
+import type { ChangeMessage } from "@tanstack/react-db";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
@@ -46,9 +48,18 @@ import {
   workspaceMembersQuery,
 } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
+import { useTaskMovesWhile } from "../task-list-collections.js";
 import { appStateQuery, selectRepositoryList } from "../use-app-state.js";
 
 const NO_RECENT: readonly string[] = [];
+
+function repositoryMoved(change: ChangeMessage<TaskSummary, string>): boolean {
+  return (
+    change.type !== "update" ||
+    change.previousValue?.repository !== change.value.repository ||
+    change.previousValue.workspaceId !== change.value.workspaceId
+  );
+}
 
 export interface RepositoryChooser {
   recent: () => readonly string[];
@@ -319,7 +330,12 @@ function useRepositoryListing(
 
   const omitted = new Set((props.omit ?? []).map((each) => each.toLowerCase()));
 
-  const recent = useMemo(() => (shown ? chooser.recent() : NO_RECENT), [shown, chooser]);
+  const recentMoves = useTaskMovesWhile(shown, repositoryMoved);
+
+  const recent = useMemo(
+    () => (shown ? chooser.recent() : NO_RECENT),
+    [shown, chooser, recentMoves],
+  );
 
   const rows = repositoryRows(recent, listed?.repositories, chooser.pictures).filter(
     (row) => !omitted.has(row.id.toLowerCase()),

@@ -606,6 +606,36 @@ export function useWorkspaceTasksWhileOpen(
   );
 }
 
+export function useTaskMovesWhile(
+  open: boolean,
+  moved: (change: ChangeMessage<TaskSummary, string>) => boolean,
+): number {
+  const { tasks } = useTaskListCollections();
+  const moves = useRef(0);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      if (!open) return LISTEN_TO_NOTHING();
+
+      const subscription = tasks.subscribeChanges(
+        (changes) => {
+          if (!changes.some(moved)) return;
+          moves.current += 1;
+          heard();
+        },
+        { includeInitialState: false },
+      );
+
+      return () => subscription.unsubscribe();
+    },
+    [tasks, open, moved],
+  );
+
+  const read = () => moves.current;
+
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 export interface TaskListRows {
   readonly task: (taskId: string) => TaskSummary | undefined;
   readonly agent: (agentId: string) => NamedAgentRow | undefined;
