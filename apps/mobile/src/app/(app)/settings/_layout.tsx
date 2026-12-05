@@ -19,6 +19,7 @@ export default function SettingsLayout() {
     <IntegrationsProvider>
       <Stack
         screenOptions={{
+          title: "",
           headerUserInterfaceStyle: scheme,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },

@@ -1,4 +1,5 @@
 import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   BAR_TITLE,
   type BarAction,
@@ -35,6 +36,16 @@ const TAB_ROOT = {
 } as const;
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
+
+const AGENTS_ROOT = "agents/index";
+
+const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
+  [AGENTS_ROOT, IOS_PLACE_WORDS.AGENTS],
+  [TAB_ROOT.INBOX, IOS_PLACE_WORDS.INBOX],
+  [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
+  [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
+  [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
+]);
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
@@ -91,6 +102,7 @@ export function TabStack() {
       })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
+        title: ROOT_TITLES.get(route.name) ?? "",
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
@@ -103,7 +115,7 @@ export function TabStack() {
             headerLargeTitleStyle: { color: colors.TEXT },
             headerLargeTitleShadowVisible: false,
           }),
-        ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(SPLIT_ROOTS.has(route.name) && !compact && !APP_SIDEBAR && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
