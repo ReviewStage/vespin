@@ -4,12 +4,17 @@ import { pathToFileURL } from "node:url";
 import { APP_LINK_CLAIM, APP_LINK_SCHEME, appLinkClaim } from "@repo/features/app-links";
 import { LINK_DESTINATION, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
+import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
   type StandingCall,
   VOICE_CALL_PRESS,
   type VoiceCallPress,
 } from "@repo/features/voice-wire";
-import type { AppStateSnapshot, AppWindowFacts } from "@repo/host/app-state";
+import {
+  type AppStateSnapshot,
+  type AppWindowFacts,
+  withoutPanelReads,
+} from "@repo/host/app-state";
 import {
   applyThemePreference,
   NativeTheme,
@@ -82,6 +87,7 @@ export interface WindowService extends DesktopService {
   publishAppState: () => void;
   applyAppearance: () => Effect.Effect<void>;
   appStateFor: (sender: WebContents) => AppStateSnapshot;
+  taskListFor: (sender: WebContents) => TaskListParts;
   panelReady: () => void;
   showSettings: () => void;
   onPanelFocusChanged: (listener: (focused: boolean) => void) => () => void;
@@ -228,8 +234,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     return { fullScreen: panels.fullScreen(sender) };
   }
 
+  function sideWindow(sender: WebContents): boolean {
+    return callWindow.owns(sender) || permissionGuide.owns(sender) || permissionCoach.owns(sender);
+  }
+
   function appStateFor(sender: WebContents): AppStateSnapshot {
-    return { ...state.snapshot(), window: windowFactsFor(sender) };
+    const document = { ...state.snapshot(), window: windowFactsFor(sender) };
+
+    return sideWindow(sender) ? withoutPanelReads(document) : document;
+  }
+
+  function taskListFor(sender: WebContents): TaskListParts {
+    return sideWindow(sender) ? NO_TASK_LIST : state.taskList();
   }
 
   function publishAppState(): void {
@@ -239,15 +255,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       windowPushes.pushState(sender, appStateFor(sender), taskList);
     }
 
-    const call = callWindow.current();
+    const sides = [callWindow.current(), permissionGuide.current(), permissionCoach.current()];
 
-    if (call !== undefined) {
-      windowPushes.pushState(call.webContents, appStateFor(call.webContents), taskList);
-    }
-
-    for (const side of [permissionGuide.current(), permissionCoach.current()]) {
+    for (const side of sides) {
       if (side !== undefined) {
-        windowPushes.pushState(side.webContents, appStateFor(side.webContents), taskList);
+        windowPushes.pushState(side.webContents, appStateFor(side.webContents), NO_TASK_LIST);
       }
     }
   }
@@ -391,6 +403,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     publishAppState,
     applyAppearance,
     appStateFor,
+    taskListFor,
     panelReady: () => config.appLinks.ready(openAppLink),
     showSettings,
     onPanelFocusChanged,
