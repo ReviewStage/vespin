@@ -52,6 +52,7 @@ import {
   taskLinkStep,
   taskNumberOf,
 } from "@repo/features/link-grammar";
+import { LIST_READ, LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { isPendingManager } from "@repo/features/pending-managers-model";
@@ -121,7 +122,6 @@ import {
   repositoryPageUrl,
   type StopAgentsWords,
 } from "@repo/features/tasks-model";
-import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { provenanceText } from "@repo/features/time-format";
 import {
   CHIEF_OF_STAFF_WORDS,
@@ -312,6 +312,7 @@ import {
   useInlineMentions,
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
+import { useListRead } from "../tasks/use-list-read.js";
 import {
   askSubTaskAdd,
   type QuickAdd,
@@ -339,8 +340,6 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
-  useTasksListKept,
-  useTasksReadStatus,
   useTasksWorkspace,
   useTaskWrites,
   useWaiting,
@@ -1420,14 +1419,11 @@ function GroupSection({
   );
 }
 
-function notRead(
-  read: TasksView["listStatus"],
-  onRefresh: () => Promise<void>,
-  kept = false,
-): ReactElement | undefined {
-  if (read === TASKS_READ.READY) return undefined;
+function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement | undefined {
+  if (shows === LIST_SHOWS.READING)
+    return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 
-  if (read === TASKS_READ.FAILED) {
+  if (shows === LIST_SHOWS.FAILED) {
     return (
       <EmptyState
         title={TASKS_UNREAD}
@@ -1444,9 +1440,7 @@ function notRead(
     );
   }
 
-  if (kept) return undefined;
-
-  return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
+  return undefined;
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
@@ -1534,10 +1528,10 @@ type TasksTreeProps = {
 
 function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh }: TasksTreeProps) {
   const { tree } = listing;
-  const status = useTasksReadStatus();
-  const read = useWholeListRead() ? status : TASKS_READ.READING;
-  const kept = useTasksListKept();
-  useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
+  const listRead = useListRead();
+  const read = useWholeListRead() ? listRead : LIST_READ.READING;
+  const shows = listShows(!treeEmpty(tree), read);
+  useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
@@ -1554,7 +1548,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const firstLoaded = useTasksFirstLoaded(
     workspaceId,
-    read === TASKS_READ.READY || !treeEmpty(tree),
+    shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY,
   );
 
   const newAbove = useMemo(
@@ -1573,7 +1567,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
         return <EmptyState title={READING_TASKS} symbol={GLYPH.SEARCH} loading />;
 
       return (
-        (treeEmpty(tree) ? notRead(read, onRefresh) : undefined) ?? (
+        notRead(shows, onRefresh) ?? (
           <EmptyState
             title={noResultsForWords(search)}
             symbol={GLYPH.SEARCH}
@@ -1592,11 +1586,11 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  const unread = treeEmpty(tree) ? notRead(read, onRefresh, kept) : undefined;
+  const unread = notRead(shows, onRefresh);
 
   if (unread !== undefined && APP_SIDEBAR) return unread;
 
-  const none = treeEmpty(tree) && read === TASKS_READ.READY;
+  const none = shows === LIST_SHOWS.EMPTY;
 
   const noneYet =
     none && chief !== undefined ? (

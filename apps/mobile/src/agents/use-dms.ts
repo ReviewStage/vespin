@@ -1,5 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
   type AgentHolds,
   type GroupedTask,
@@ -36,6 +37,7 @@ import {
   useAgentWindowRead,
   useTaskRowsOf,
 } from "../tasks/task-windows.js";
+import { useListRead } from "../tasks/use-list-read.js";
 import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
@@ -96,7 +98,7 @@ export interface DmsShown {
   readonly folds: AgentListFolds;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
-  readonly read: boolean;
+  readonly read: ListRead;
 }
 
 function useAgentListFolds(): AgentListFolds {
@@ -153,6 +155,8 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     ...appStateQuery,
     select: selectSections,
   });
+
+  const listRead = useListRead();
 
   const sections = useDrawnSections(readSections);
 
@@ -230,7 +234,8 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     shown,
   ]);
 
-  const read = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
+  const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
+  const read = windowsRead ? listRead : LIST_READ.READING;
 
   return useMemo(() => {
     const drawn = sidebarAgentsDrawn(list);
