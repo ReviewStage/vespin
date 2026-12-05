@@ -64,6 +64,7 @@ import {
   NO_INBOX_STARTS,
   OWN_TRANSCRIPT,
   sharesUsageData,
+  type TaskListPagesHeard,
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
@@ -88,7 +89,11 @@ export interface FollowedAppState {
 
 export interface AppStateBeside {
   readonly heard: (delivery: AppStateDelivery) => void;
-  readonly read: (read: AppStateSnapshot, taskList: TaskListParts) => void;
+  readonly read: (
+    read: AppStateSnapshot,
+    taskList: TaskListParts,
+    pages: TaskListPagesHeard,
+  ) => void;
 }
 
 export function followAppStateOver(
@@ -106,12 +111,14 @@ export function followAppStateOver(
     reading = true;
 
     return bridge.requestAppState().then(
-      ({ taskList, ...read }) => {
+      ({ taskList, taskListMore, taskListAnswered, ...read }) => {
         reading = false;
 
         if (!following) return undefined;
 
-        if (taskList !== undefined) beside?.read(read, taskList);
+        const pages = { more: taskListMore === true, answered: taskListAnswered ?? 0 };
+
+        if (taskList !== undefined) beside?.read(read, taskList, pages);
         held = early.reduce(adoptAppStateDelivery, read);
         early = [];
 

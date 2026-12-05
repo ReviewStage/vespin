@@ -56,6 +56,8 @@ import { whenPageGone } from "./page-gone";
 import { updateProcedures } from "./update-acts";
 import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
 
+const MORE_PAGES = { taskListMore: true } as const;
+
 function portTo<Ticket, Outbound>(channel: string) {
   return (sender: WebContents, ticket: Ticket) => {
     const { port1, port2 } = new MessageChannelMain();
@@ -196,6 +198,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
   const reports: ReportHandlers = {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
+    pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),
+    wantTaskListRows: (context, ask, wanted) => windowPushes.wantRows(context.sender, ask, wanted),
     notifyReady: async (context) => {
       if (!panels.owns(context.sender)) return;
       panels.drawn(context.sender);
@@ -266,9 +270,14 @@ export function registerDesktopIpc(services: DesktopServices): void {
 
       const document = windows.appStateFor(sender);
       const taskList = windows.taskListFor(sender);
-      windowPushes.readWhole(sender, document, taskList);
+      const shown = windowPushes.readWhole(sender, document, taskList);
 
-      return { ...document, taskList };
+      return {
+        ...document,
+        taskList: shown.parts,
+        ...(shown.more ? MORE_PAGES : undefined),
+        ...(shown.answered > 0 ? { taskListAnswered: shown.answered } : undefined),
+      };
     },
   });
 }

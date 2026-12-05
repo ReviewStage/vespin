@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+
+import assert from "node:assert/strict";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { taskListFollowing } from "@repo/host/task-list-following";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, test } from "vitest";
+import { UNREAD_ROUTE_ACCESS } from "../route-gates.js";
+import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { tasksControl } from "../testing/tasks-control.js";
+import { useHistoryRows } from "./history-rows.js";
+import { routedPlace, type StepReach, useStepReach } from "./window-steps.js";
+
+const ARCHIVED: ListedAgent = {
+  id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  taskId: null,
+  model: "claude-opus-5-5",
+  effort: "high",
+  title: "Archived",
+  createdAt: 1,
+  status: AGENT_STATUS.COMPLETED,
+  turnId: null,
+  workspaceId: "workspace",
+  repository: null,
+  archivedAt: 2,
+};
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+});
+
+test("a step back to an archived agent's page stands while its row is still paging in", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+  const tasks = tasksControl({ agentsCarried: true });
+  let reach: StepReach | undefined;
+
+  function Probe() {
+    reach = useStepReach({
+      access: UNREAD_ROUTE_ACCESS,
+      tasks,
+      rows: useHistoryRows(),
+      columnSeen: false,
+      automations: { deletedNow: () => false },
+    });
+
+    return null;
+  }
+
+  const root = createRootRoute();
+  const places = createRoute({ getParentRoute: () => root, id: "places" });
+  const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
+  const agent = createRoute({ getParentRoute: () => workspace, path: "agent/$agentId" });
+  const agentIndex = createRoute({ getParentRoute: () => agent, path: "/", component: Probe });
+
+  const router = createRouter({
+    routeTree: root.addChildren([
+      places.addChildren([workspace.addChildren([agent.addChildren([agentIndex])])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [`/acme/agent/${ARCHIVED.id}/`] }),
+  });
+
+  const drawn = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(drawn);
+
+  await act(async () => {
+    drawn.render(
+      createElement(TaskListCollectionsProvider, {
+        collections: following.collections,
+        children: createElement(RouterProvider, { router }),
+      }),
+    );
+    await router.load();
+  });
+
+  const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
+  assert.equal(reach?.reachable(step), true);
+
+  act(() => following.write(2, { tasks: [], taskAgents: [] }));
+
+  assert.equal(reach?.reachable(step), false);
+});

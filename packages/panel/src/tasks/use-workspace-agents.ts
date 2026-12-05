@@ -18,7 +18,11 @@ import {
 } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useTaskListCollections,
+  useTaskListComplete,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import {
   AGENTS_LISTED,
   type AgentsListed,
@@ -136,11 +140,12 @@ export function useAgentsStartedBy(
   by: AgentsStartedBy,
 ): readonly ListedAgent[] | undefined {
   const { agents } = useTaskListCollections();
+  const reads = useTaskListComplete() && carried;
   const userId = "userId" in by ? by.userId : undefined;
   const agentId = "agentId" in by ? by.agentId : undefined;
 
   const { data } = useLiveQuery((q) => {
-    if (!carried) return undefined;
+    if (!reads) return undefined;
     const all = q.from({ agent: agents });
 
     const theirs =
@@ -190,10 +195,9 @@ export function useListedAgentPullRequests(
   carried: boolean,
 ): readonly ListedPullRequest[] | undefined {
   const { agentPullRequests } = useTaskListCollections();
+  const reads = useTaskListComplete() && carried;
 
-  const { data } = useLiveQuery((q) =>
-    carried ? q.from({ listed: agentPullRequests }) : undefined,
-  );
+  const { data } = useLiveQuery((q) => (reads ? q.from({ listed: agentPullRequests }) : undefined));
 
   return data;
 }
